@@ -45,7 +45,8 @@
 
         <Style x:Key="mainBorder" TargetType="{x:Type Border}">
             <Setter Property="Width" Value="550"/>
-            <Setter Property="Height" Value="664"/>
+            <Setter Property="MinHeight" Value="400"/>
+            <Setter Property="MaxHeight" Value="1000"/>
             <Setter Property="Background" Value="{StaticResource WindowBackgroundBrush}"/>
             <Setter Property="BorderBrush" Value="{StaticResource WindowBorderBrush}"/>
             <Setter Property="BorderThickness" Value="2"/>
@@ -55,14 +56,14 @@
                     <DataTrigger.EnterActions>
                         <BeginStoryboard>
                             <Storyboard>
-                                <DoubleAnimation Storyboard.TargetProperty="(FrameworkElement.Height)" From="664" To="130" Duration="0:0:0.1"/>
+                                <DoubleAnimation Storyboard.TargetProperty="(FrameworkElement.Height)" From="750" To="130" Duration="0:0:0.1"/>
                             </Storyboard>
                         </BeginStoryboard>
                     </DataTrigger.EnterActions>
                     <DataTrigger.ExitActions>
                         <BeginStoryboard>
                             <Storyboard>
-                                <DoubleAnimation Storyboard.TargetProperty="(FrameworkElement.Height)" From="130" To="664" Duration="0:0:0.1"/>
+                                <DoubleAnimation Storyboard.TargetProperty="(FrameworkElement.Height)" From="130" To="750" Duration="0:0:0.1"/>
                             </Storyboard>
                         </BeginStoryboard>
                     </DataTrigger.ExitActions>
@@ -91,8 +92,15 @@
             </TransformGroup>
         </Border.LayoutTransform>
         <Grid x:Name="gridMain">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>  <!-- Header -->
+                <RowDefinition Height="Auto"/>  <!-- ItemControlPanel -->
+                <RowDefinition Height="*"/>     <!-- TabControl -->
+                <RowDefinition Height="Auto"/>  <!-- Footer -->
+            </Grid.RowDefinitions>
+            
             <!-- Generate non-blocking error 40 BindingExpression on launch : instantiation order -->
-            <tb:TaskbarIcon IconSource="{StaticResource AppIcon}" Visibility="Visible" DataContext="{Binding}">
+            <tb:TaskbarIcon Grid.Row="0" IconSource="{StaticResource AppIcon}" Visibility="Visible" DataContext="{Binding}">
                 <tb:TaskbarIcon.ContextMenu>
                     <ContextMenu Placement="Mouse">
                         <MenuItem Header="{ext:Localization Main146_TrayAbout}" Height="22" Command="{Binding TrayCommands.OpenAboutCommand}"/>
@@ -109,12 +117,17 @@
                     </Border>
                 </tb:TaskbarIcon.TrayToolTip>
             </tb:TaskbarIcon>
-            <!-- Header -->
-            <uc:Header/>
             
-            <Grid Margin="13,123,12,10">
+            <!-- Header -->
+            <uc:Header Grid.Row="0"/>
+            
+            <!-- Item Control Panel -->
+            <uc:ItemControlPanel Grid.Row="1"/>
+            
+            <!-- TabControl area -->
+            <Grid Grid.Row="2" Margin="13,5,12,5">
                 <!-- Body -->
-                <TabControl Width="520" Height="476" Margin="0,0,0,0" VerticalAlignment="Top" TabStripPlacement="Bottom" HorizontalAlignment="Left">
+                <TabControl Width="520" Margin="0,0,0,0" VerticalAlignment="Stretch" TabStripPlacement="Top" HorizontalAlignment="Left" BorderThickness="0,0,0,0">
                     <!-- Quick Search -->
                     <TabItem x:Name="tabItemBasic" Header="{ext:Localization Main084_tabItemBasic}" d:IsSelected="True" IsSelected="{Binding Form.Tab.QuickSelected}">
                         <TabItem.Style>
@@ -200,46 +213,119 @@
                         </TabItem.Style>
                         <uc:PoePrices/>
                     </TabItem>
+
+                    <!-- Currency Valuation Tab -->
+                    <TabItem x:Name="tabItemCurrencyValuation" Header="Currency Valuation" IsSelected="{Binding Form.Tab.CurrencyValuationSelected}" Visibility="{Binding Form.Tab.CurrencyValuationEnable, Converter={StaticResource bool2VisibilityConverter}}">
+                        <TabItem.Style>
+                            <Style TargetType="{x:Type TabItem}" BasedOn="{StaticResource {x:Type TabItem}}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Form.Freeze}" Value="False">
+                                        <Setter Property="IsEnabled" Value="{Binding Form.Tab.CurrencyValuationEnable}"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Form.Freeze}" Value="True">
+                                        <Setter Property="IsEnabled" Value="False"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TabItem.Style>
+                        <uc:CurrencyValuation DataContext="{Binding Form.CurrencyValuation}"/>
+                    </TabItem>
                 </TabControl>
                 
-                <!-- Footer -->
-                <Button x:Name="btnSearch" Content="{ext:Localization Main098_btnSearch}" HorizontalAlignment="Left" Margin="10,487,0,5"  Width="177" Height="35" d:IsEnabled="True" Command="{Binding Commands.OpenSearchCommand}" FontSize="16" ToolTip="{ext:Localization Main107_btnSearchTip}">
-                    <Button.Style>
-                        <Style TargetType="{x:Type Button}" BasedOn="{StaticResource {x:Type Button}}">
-                            <Setter Property="IsEnabled" Value="False"/>
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsSelected, ElementName=tabItemBasic}" Value="True">
-                                    <Setter Property="IsEnabled" Value="True"/>
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding IsSelected, ElementName=tabItemDetailed}" Value="True">
-                                    <Setter Property="IsEnabled" Value="True"/>
-                                </DataTrigger>
-                                <MultiDataTrigger>
-                                    <MultiDataTrigger.Conditions>
-                                        <Condition Binding="{Binding IsSelected, ElementName=tabItemExchange}" Value="True"/>
-                                        <Condition Binding="{Binding Path=Form.Bulk.Pay.CurrencyIndex, Converter={StaticResource greaterThanZeroConverter}}" Value="True"/>
-                                        <Condition Binding="{Binding Path=Form.Bulk.Get.CurrencyIndex, Converter={StaticResource greaterThanZeroConverter}}" Value="True"/>
-                                    </MultiDataTrigger.Conditions>
-                                    <Setter Property="IsEnabled" Value="True"/>
-                                </MultiDataTrigger>
-                                <MultiDataTrigger>
-                                    <MultiDataTrigger.Conditions>
-                                        <Condition Binding="{Binding IsSelected, ElementName=tabItemShop}" Value="True"/>
-                                        <Condition Binding="{Binding Path=Form.Shop.GetList.Count, Converter={StaticResource greaterThanZeroConverter}}" Value="True"/>
-                                        <Condition Binding="{Binding Path=Form.Shop.PayList.Count, Converter={StaticResource greaterThanZeroConverter}}" Value="True"/>
-                                    </MultiDataTrigger.Conditions>
-                                    <Setter Property="IsEnabled" Value="True"/>
-                                </MultiDataTrigger>
-                                <DataTrigger Binding="{Binding Form.Freeze}" Value="True">
-                                    <Setter Property="IsEnabled" Value="False"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                </Button>
-
-                <Button x:Name="btnClose" Content="{ext:Localization Main100_btnClose}" HorizontalAlignment="Left" Margin="378,487,0,5" Width="130" Height="35" FontSize="16" ToolTip="{ext:Localization Main109_btnCloseTip}" Command="{Binding TrayCommands.CloseApplicationCommand}"/>
+                <!-- Footer with standardized buttons -->
             </Grid>
+            
+            <!-- Footer buttons -->
+            <Grid Grid.Row="3" Margin="0,5,0,5" Height="35">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="95"/>
+                        <ColumnDefinition Width="65"/>
+                        <ColumnDefinition Width="65"/>
+                        <ColumnDefinition Width="65"/>
+                        <ColumnDefinition Width="95"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="95"/>
+                    </Grid.ColumnDefinitions>
+                    
+                    <!-- Open in Browser button -->
+                    <Button Grid.Column="0" x:Name="btnSearch" Content="{ext:Localization Main098_btnSearch}" 
+                            Margin="5,0,2,0" Height="30" d:IsEnabled="True" 
+                            Command="{Binding Commands.OpenSearchCommand}" FontSize="13" 
+                            ToolTip="{ext:Localization Main107_btnSearchTip}">
+                        <Button.Style>
+                            <Style TargetType="{x:Type Button}" BasedOn="{StaticResource {x:Type Button}}">
+                                <Setter Property="IsEnabled" Value="False"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsSelected, ElementName=tabItemBasic}" Value="True">
+                                        <Setter Property="IsEnabled" Value="True"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsSelected, ElementName=tabItemDetailed}" Value="True">
+                                        <Setter Property="IsEnabled" Value="True"/>
+                                    </DataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding IsSelected, ElementName=tabItemExchange}" Value="True"/>
+                                            <Condition Binding="{Binding Path=Form.Bulk.Pay.CurrencyIndex, Converter={StaticResource greaterThanZeroConverter}}" Value="True"/>
+                                            <Condition Binding="{Binding Path=Form.Bulk.Get.CurrencyIndex, Converter={StaticResource greaterThanZeroConverter}}" Value="True"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="IsEnabled" Value="True"/>
+                                    </MultiDataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding IsSelected, ElementName=tabItemShop}" Value="True"/>
+                                            <Condition Binding="{Binding Path=Form.Shop.GetList.Count, Converter={StaticResource greaterThanZeroConverter}}" Value="True"/>
+                                            <Condition Binding="{Binding Path=Form.Shop.PayList.Count, Converter={StaticResource greaterThanZeroConverter}}" Value="True"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="IsEnabled" Value="True"/>
+                                    </MultiDataTrigger>
+                                    <DataTrigger Binding="{Binding Form.Freeze}" Value="True">
+                                        <Setter Property="IsEnabled" Value="False"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    
+                    <!-- Wiki button -->
+                    <Button Grid.Column="1" x:Name="btnWiki" Content="Wiki" 
+                            Margin="2,0,2,0" Height="30" FontSize="13"
+                            Command="{Binding Commands.OpenWikiCommand}" 
+                            ToolTip="{ext:Localization Main106_btnWikiTip}" 
+                            Visibility="{Binding Form.Visible.Wiki, Converter={StaticResource bool2VisibilityConverter}}" 
+                            Cursor="Hand"/>
+                    
+                    <!-- DB button -->
+                    <Button Grid.Column="2" x:Name="btnPoedb" Content="DB" 
+                            Margin="2,0,2,0" Height="30" FontSize="13"
+                            Command="{Binding Commands.OpenPoeDbCommand}" 
+                            ToolTip="{ext:Localization Main185_btnDbTip}" 
+                            Visibility="{Binding Form.Visible.BtnPoeDb, Converter={StaticResource bool2VisibilityConverter}}" 
+                            Cursor="Hand"/>
+                    
+                    <!-- CoE button -->
+                    <Button Grid.Column="3" x:Name="btnCoE" Content="CoE" 
+                            Margin="2,0,2,0" Height="30" FontSize="13"
+                            Command="{Binding Commands.OpenCraftOfExileCommand}" 
+                            ToolTip="{ext:Localization Main234_btnCoETip}" 
+                            Visibility="{Binding Form.Visible.BtnPoeDb, Converter={StaticResource bool2VisibilityConverter}}" 
+                            Cursor="Hand"/>
+                    
+                    <!-- Ninja button (optional, centered) -->
+                    <Button Grid.Column="4" x:Name="btnNinja" 
+                            Margin="2,0,2,0" Height="30" FontSize="13"
+                            Command="{Binding Commands.OpenNinjaCommand}" 
+                            ToolTip="{ext:Localization Main105_btnNinjaTip}" 
+                            Visibility="{Binding Form.Visible.Ninja, Converter={StaticResource bool2VisibilityConverter}}" 
+                            Cursor="Hand">
+                        <TextBlock Text="Ninja" FontFamily="{StaticResource FontinSmallCaps}"/>
+                    </Button>
+                    
+                    <!-- Close button -->
+                    <Button Grid.Column="6" x:Name="btnClose" Content="{ext:Localization Main100_btnClose}" 
+                            Margin="2,0,5,0" Height="30" FontSize="13" 
+                            ToolTip="{ext:Localization Main109_btnCloseTip}" 
+                            Command="{Binding TrayCommands.CloseApplicationCommand}"/>
+                </Grid>
         </Grid>
     </Border>
 </view:ViewBase>

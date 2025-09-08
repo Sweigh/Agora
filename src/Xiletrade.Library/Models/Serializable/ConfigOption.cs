@@ -48,6 +48,10 @@ public sealed class ConfigOption
     [JsonPropertyName("search_before_day")]
     public int SearchBeforeDay { get; set; } = 0;
 
+    [DataMember(Name = "default_market_index")]
+    [JsonPropertyName("default_market_index")]
+    public int DefaultMarketIndex { get; set; } = 0;
+
     [DataMember(Name = "search_by_type")]
     [JsonPropertyName("search_by_type")]
     public bool SearchByType { get; set; } = false;
@@ -151,4 +155,44 @@ public sealed class ConfigOption
     [DataMember(Name = "ninja_map_generation")]
     [JsonPropertyName("ninja_map_generation")]
     public string NinjaMapGeneration { get; set; } = null;
+
+    [DataMember(Name = "rate_limit_enabled")]
+    [JsonPropertyName("rate_limit_enabled")]
+    public bool RateLimitEnabled { get; set; } = true;
+
+    [DataMember(Name = "rate_limit_max_requests")]
+    [JsonPropertyName("rate_limit_max_requests")]
+    public int RateLimitMaxRequests { get; set; } = 4; // Very conservative for PoE2
+
+    [DataMember(Name = "rate_limit_window_seconds")]
+    [JsonPropertyName("rate_limit_window_seconds")]
+    public int RateLimitWindowSeconds { get; set; } = 10;
+
+    [DataMember(Name = "rate_limit_retry_delay_ms")]
+    [JsonPropertyName("rate_limit_retry_delay_ms")]
+    public int RateLimitRetryDelayMs { get; set; } = 1000;
+
+    [DataMember(Name = "rate_limit_max_retries")]
+    [JsonPropertyName("rate_limit_max_retries")]
+    public int RateLimitMaxRetries { get; set; } = 3;
+
+    [DataMember(Name = "rate_limit_backoff_multiplier")]
+    [JsonPropertyName("rate_limit_backoff_multiplier")]
+    public double RateLimitBackoffMultiplier { get; set; } = 2.0;
+
+    [DataMember(Name = "rate_limit_batch_fetch")]
+    [JsonPropertyName("rate_limit_batch_fetch")]
+    public bool RateLimitBatchFetch { get; set; } = true;
+
+    [DataMember(Name = "enable_poe2_scout")]
+    [JsonPropertyName("enable_poe2_scout")]
+    public bool EnablePoe2Scout { get; set; } = true;
+
+    [DataMember(Name = "poe2_scout_refresh_interval")]
+    [JsonPropertyName("poe2_scout_refresh_interval")]
+    public int Poe2ScoutRefreshInterval { get; set; } = 5;
+
+    [DataMember(Name = "poe2_scout_cache_duration")]
+    [JsonPropertyName("poe2_scout_cache_duration")]
+    public int Poe2ScoutCacheDuration { get; set; } = 5;
 }

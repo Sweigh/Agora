@@ -33,6 +33,9 @@ public sealed partial class ConfigViewModel : ViewModelBase
     [ObservableProperty]
     private AdditionalKeysViewModel additionalKeys;
 
+    [ObservableProperty]
+    private RateLimitViewModel rateLimit;
+
     public ConfigCommand Commands { get; private set; }
 
     // members
@@ -70,12 +73,15 @@ public sealed partial class ConfigViewModel : ViewModelBase
             "JP"
         };
 
+        RateLimit = new RateLimitViewModel(_serviceProvider);
+        
         Initialize();
     }
 
     internal void Initialize(bool initIndexCollections = true)
     {
         InitLeagueList();
+        InitMarketList();
 
         ViewScale = General.ViewScale = Config.Options.Scale;
         General.OpacityLevel = Config.Options.Opacity;
@@ -86,6 +92,7 @@ public sealed partial class ConfigViewModel : ViewModelBase
             General.LanguageIndex = Config.Options.Language;
             General.GatewayIndex = Config.Options.Gateway;
             General.GameIndex = Config.Options.GameVersion;
+            General.MarketIndex = Config.Options.DefaultMarketIndex;
         }
 
         General.SearchDayLimit = Config.Options.SearchBeforeDay;
@@ -135,6 +142,25 @@ public sealed partial class ConfigViewModel : ViewModelBase
         General.LeagueIndex = leagueIdx == -1 ? 0 : leagueIdx;
     }
 
+    internal void InitMarketList()
+    {
+        General.Market.Clear();
+        bool isPoeTwo = Config.Options.GameVersion is 1;
+        
+        if (!isPoeTwo)
+        {
+            General.Market.Add(Strings.Status.Online);
+            General.Market.Add(Strings.Status.Any);
+        }
+        else
+        {
+            General.Market.Add(Strings.Status.Available);
+            General.Market.Add(Strings.Status.Online);
+            General.Market.Add(Strings.Status.Securable);
+            General.Market.Add(Strings.Status.Any);
+        }
+    }
+
     internal void SaveConfigForm()
     {
         Config.Options.Language = General.LanguageIndex;
@@ -147,6 +173,7 @@ public sealed partial class ConfigViewModel : ViewModelBase
 
         Config.Options.League = General.League[General.LeagueIndex];
         Config.Options.GameVersion = General.GameIndex;
+        Config.Options.DefaultMarketIndex = General.MarketIndex;
 
         Config.Options.SearchBeforeDay = General.SearchDayLimit;
         Config.Options.SearchFetchDetail = General.MaxFetch;
@@ -218,6 +245,9 @@ public sealed partial class ConfigViewModel : ViewModelBase
             }
         }
 
+        // Save rate limit settings
+        RateLimit?.SaveToConfig();
+        
         string configToSave = Json.Serialize<ConfigData>(Config);
 
         var hk = _serviceProvider.GetRequiredService<HotKeyService>();

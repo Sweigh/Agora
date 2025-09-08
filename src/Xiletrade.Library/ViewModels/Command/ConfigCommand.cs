@@ -202,6 +202,7 @@ public sealed partial class ConfigCommand : ViewModelBase
         _vm.SaveConfigForm();
         _dm.TryInit();
         _vm.InitLeagueList();
+        _vm.InitMarketList();
     }
 
     [RelayCommand]

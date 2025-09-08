@@ -85,7 +85,7 @@
         <Setter Property="Foreground" Value="{StaticResource ForegroundTextBrush}"/>
         <Setter Property="BorderBrush" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="Padding" Value="6,1,6,1"/>
+        <Setter Property="Padding" Value="10,4,10,4"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
         <Setter Property="VerticalContentAlignment" Value="Stretch"/>
@@ -104,7 +104,7 @@
                             </Grid.RowDefinitions>
                             <Path x:Name="RoundedCorner" Grid.Column="1" Grid.Row="0" Width="24" Stretch="Fill" Margin="-1,-1,0,0"
                                 Data="{StaticResource TabItemRoundedCorner}" Fill="{TemplateBinding Background}"/>
-                            <Border x:Name="Bd" Grid.Column="0" CornerRadius="3,0,0,0"
+                            <Border x:Name="Bd" Grid.Column="0" CornerRadius="4,4,0,0" BorderThickness="1,1,1,0" BorderBrush="{DynamicResource WindowBorderBrush}"
                                 Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
                                 <TextBlock x:Name="ContentText"
                                     Text="{TemplateBinding Header}"
@@ -123,9 +123,11 @@
                         </Trigger>
                         <Trigger Property="IsSelected" Value="true">
                             <Setter Property="Panel.ZIndex" Value="1"/>
-                            <Setter Property="Background" TargetName="Bd" Value="{DynamicResource BlackBrush}"/>
-                            <Setter Property="Fill"  TargetName="RoundedCorner" Value="{DynamicResource BlackBrush}"/>
+                            <Setter Property="Background" TargetName="Bd" Value="{DynamicResource WindowBackgroundBrush}"/>
+                            <Setter Property="BorderBrush" TargetName="Bd" Value="{DynamicResource ThemeSecondBackgroundBrush}"/>
+                            <Setter Property="Fill"  TargetName="RoundedCorner" Value="{DynamicResource WindowBackgroundBrush}"/>
                             <Setter Property="Tag" TargetName="ContentText" Value="IsTabSelected"/>
+                            <Setter Property="Foreground" TargetName="ContentText" Value="{DynamicResource ThemeSecondForegroundBrush}"/>
                         </Trigger>
                         <MultiTrigger>
                             <MultiTrigger.Conditions>
@@ -177,7 +179,6 @@
                                 </BeginStoryboard>
                             </MultiTrigger.ExitActions>
                         </MultiTrigger>
-                        <!--
                         <MultiTrigger>
                             <MultiTrigger.Conditions>
                                 <Condition Property="IsSelected" Value="True"/>
@@ -189,7 +190,7 @@
                                         <ThicknessAnimation
                                             Storyboard.TargetName="Bd"
                                             Storyboard.TargetProperty="Margin"
-                                            To="0,1,0,0"
+                                            To="0,0,0,2"
                                             Duration="0:0:0.2"
                                             FillBehavior="HoldEnd"/>
                                     </Storyboard>
@@ -199,7 +200,7 @@
                                         <ThicknessAnimation
                                             Storyboard.TargetName="RoundedCorner"
                                             Storyboard.TargetProperty="Margin"
-                                            To="0,1,0,0"
+                                            To="0,0,0,2"
                                             Duration="0:0:0.2"
                                             FillBehavior="HoldEnd"/>
                                     </Storyboard>
@@ -228,7 +229,6 @@
                                 </BeginStoryboard>
                             </MultiTrigger.ExitActions>
                         </MultiTrigger>
-                        -->
                         <MultiTrigger>
                             <MultiTrigger.Conditions>
                                 <Condition Property="IsSelected" Value="false"/>

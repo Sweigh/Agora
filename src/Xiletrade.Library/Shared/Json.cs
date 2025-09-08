@@ -22,6 +22,17 @@ internal static class Json
         return System.Text.Json.JsonSerializer.Deserialize(strData, typeof(T), SourceGenerationContext.ContextWithOptions) as T;
     }
 
+    internal static T DeserializeWithoutSourceGen<T>(string strData) where T : class
+    {
+        var options = new System.Text.Json.JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            AllowTrailingCommas = true
+        };
+        return System.Text.Json.JsonSerializer.Deserialize<T>(strData, options);
+    }
+
     internal static string GetSerialized(DataManagerService dm, XiletradeItem xiletradeItem, ItemData item, bool useSaleType, string market)
     {
         var isPoe2 = dm.Config.Options.GameVersion is 1;

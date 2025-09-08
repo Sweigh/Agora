@@ -12,6 +12,7 @@
     <conv:MultiplyConverter x:Key="multiplyConverter" Coefficient="100"/>
     <conv:GreaterThanConverter x:Key="greaterThanZeroConverter" MaxValue="0"/>
     <conv:GreaterThanConverter x:Key="greaterThanTenConverter" MaxValue="10"/>
+    <conv:GreaterThanConverter x:Key="GreaterThanConverter"/>
     <conv:GetParentConverter x:Key="GetParent" />
     <conv:NinjaMarginConverter x:Key="ninjaMarginConverter"/>
     <conv:StartWithConverter x:Key="startWithPseudoConverter" StringValue="pseudo"/>

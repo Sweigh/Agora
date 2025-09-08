@@ -51,7 +51,8 @@
         </StackPanel>
         <!-- Mod list -->
         <Grid Margin="0,12,0,0">
-            <ListBox x:Name="listMods" BorderThickness="0" Padding="0" Margin="0,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Background="Transparent" HorizontalContentAlignment="Stretch" Height="272" Width="511" ScrollViewer.HorizontalScrollBarVisibility="Disabled" 
+            <ListBox x:Name="listMods" BorderThickness="0" Padding="0" Margin="0,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Background="Transparent" HorizontalContentAlignment="Stretch" Width="511" 
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
                      ItemsSource="{Binding Form.ModList}" d:ItemsSource="{d:SampleData ItemCount=10}" Focusable="False">
                 <ListBox.ItemContainerStyle>
                     <Style TargetType="ListBoxItem">

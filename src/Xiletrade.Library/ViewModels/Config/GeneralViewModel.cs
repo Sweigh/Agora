@@ -28,6 +28,12 @@ public sealed partial class GeneralViewModel : ViewModelBase
     private int gameIndex;
 
     [ObservableProperty]
+    private AsyncObservableCollection<string> market = new();
+
+    [ObservableProperty]
+    private int marketIndex;
+
+    [ObservableProperty]
     private int searchDayLimit;
 
     [ObservableProperty]

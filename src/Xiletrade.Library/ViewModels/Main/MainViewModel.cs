@@ -159,6 +159,7 @@ public sealed partial class MainViewModel : ViewModelBase
                 Result.Quick.LeftString = Result.Detail.LeftString = string.Empty;
                 Result.Quick.Total = string.Empty;
                 Result.DetailList.Clear();
+                Result.QuickList.Clear();
 
                 maxFetch = (int)dm.Config.Options.SearchFetchDetail;
 
@@ -575,15 +576,21 @@ public sealed partial class MainViewModel : ViewModelBase
 
         if (item.IsExchangeCurrency && (!item.Flag.Unique || item.Flag.Map))
         {
-            Form.Tab.BulkEnable = true;
-            Form.Tab.ShopEnable = true;
+            // Only enable Exchange tabs for PoE1 (GameVersion == 0)
+            // PoE2 exchange API is not yet available
+            bool isPoe1 = dm.Config.Options.GameVersion == 0;
+            Form.Tab.BulkEnable = isPoe1;
+            Form.Tab.ShopEnable = isPoe1;
 
-            bool isMap = item.MapName.Length > 0;
+            if (isPoe1)
+            {
+                bool isMap = item.MapName.Length > 0;
 
-            Form.Bulk.AutoSelect = true;
-            Form.Bulk.Args = "pay/equals";
-            Form.Bulk.Currency = isMap ? item.MapName : item.Type;
-            Form.Bulk.Tier = isMap ? tier : string.Empty;
+                Form.Bulk.AutoSelect = true;
+                Form.Bulk.Args = "pay/equals";
+                Form.Bulk.Currency = isMap ? item.MapName : item.Type;
+                Form.Bulk.Tier = isMap ? tier : string.Empty;
+            }
         }
 
         // Select Quick or Detail TAB
@@ -839,6 +846,13 @@ public sealed partial class MainViewModel : ViewModelBase
 
         item.TranslateCurrentItemGateway();
         Item = item;
+        
+        // If this is a currency item, highlight it in the Currency Valuation tab
+        if ((item.Flag.Currency || item.IsExchangeCurrency) && Form.CurrencyValuation != null)
+        {
+            DebugLogger.WriteLine($"[MainViewModel] Currency item detected: {item.Type}");
+            Task.Run(async () => await Form.CurrencyValuation.HighlightCurrencyItem(item.Type));
+        }
 
         Form.FillTime = StopWatch.StopAndGetTimeString();
     }

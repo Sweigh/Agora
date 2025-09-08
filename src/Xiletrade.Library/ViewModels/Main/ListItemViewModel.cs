@@ -18,4 +18,10 @@ public sealed partial class ListItemViewModel : ViewModelBase
 
     [ObservableProperty]
     private string fgColor;
+
+    [ObservableProperty]
+    private Models.Serializable.FetchDataItem itemData;
+    
+    [ObservableProperty]
+    private Models.SimpleItemData simpleItemData;
 }

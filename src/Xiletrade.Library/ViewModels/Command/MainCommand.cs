@@ -73,6 +73,15 @@ public sealed partial class MainCommand : ViewModelBase
     {
         return Task.Run(() =>
         {
+            // Check if this is PoE2 - exchange API is not yet available
+            if (_dm.Config.Options.GameVersion == 1)
+            {
+                var service = _serviceProvider.GetRequiredService<IMessageAdapterService>();
+                service.Show("The Exchange functionality is not yet available for Path of Exile 2.\n\nThe PoE2 exchange API endpoint is currently not functional. This feature will be enabled once the API becomes available.\n\nFor now, please use the Quick or Detailed search tabs instead.", 
+                    "Exchange Not Available for PoE2", MessageStatus.Information);
+                return;
+            }
+            
             if (_vm.Form.Bulk.Pay.CurrencyIndex < 1 || _vm.Form.Bulk.Get.CurrencyIndex < 1)
             {
                 return;
@@ -136,6 +145,15 @@ public sealed partial class MainCommand : ViewModelBase
     {
         return Task.Run(() =>
         {
+            // Check if this is PoE2 - exchange API is not yet available
+            if (_dm.Config.Options.GameVersion == 1)
+            {
+                var service = _serviceProvider.GetRequiredService<IMessageAdapterService>();
+                service.Show("The Exchange functionality is not yet available for Path of Exile 2.\n\nThe PoE2 exchange API endpoint is currently not functional. This feature will be enabled once the API becomes available.\n\nFor now, please use the Quick or Detailed search tabs instead.", 
+                    "Exchange Not Available for PoE2", MessageStatus.Information);
+                return;
+            }
+            
             var curGetList = from list in _vm.Form.Shop.GetList select list.ToolTip;
             var curPayList = from list in _vm.Form.Shop.PayList select list.ToolTip;
             if (curGetList.Any() && curPayList.Any())
@@ -153,6 +171,7 @@ public sealed partial class MainCommand : ViewModelBase
                 change.ExchangeData.Want = curGetList.ToArray();
                 change.ExchangeData.Minimum = minimumStock;
                 //change.ExchangeData.Collapse = true;
+                // Set Engine parameter for PoE1
                 change.Engine = "new";
 
                 string url = Strings.ExchangeUrl + league + "/?q=" + Uri.EscapeDataString(Json.Serialize<Exchange>(change));
@@ -385,7 +404,7 @@ public sealed partial class MainCommand : ViewModelBase
         ResultBar result = null;
         try
         {
-            result = await Task.Run(() => _vm.Result.FetchWithApi(20, market, sameUser, token), token); // maxFetch is set to 20 by default !
+            result = await Task.Run(async () => await _vm.Result.FetchWithApiAsync(20, market, sameUser, token), token); // maxFetch is set to 20 by default !
         }
         catch (InvalidOperationException ex)
         {
@@ -1004,6 +1023,8 @@ public sealed partial class MainCommand : ViewModelBase
     private void AutoClose(object commandParameter)
     {
         _dm.Config.Options.Autoclose = _vm.Form.AutoClose;
+        var configToSave = Json.Serialize<ConfigData>(_dm.Config);
+        _dm.SaveConfiguration(configToSave);
     }
 
     [RelayCommand]
@@ -1012,6 +1033,8 @@ public sealed partial class MainCommand : ViewModelBase
         if (_dm.Config is not null)
         {
             _dm.Config.Options.Opacity = _vm.Form.Opacity;
+            var configToSave = Json.Serialize<ConfigData>(_dm.Config);
+            _dm.SaveConfiguration(configToSave);
         }
     }
 

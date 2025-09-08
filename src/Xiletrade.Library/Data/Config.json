@@ -9,6 +9,7 @@
         "search_fetch_bulk": 30,
         "timeout_api_trade": 10,
         "search_before_day": 0,
+        "default_market_index": 0,
         "search_by_type": false,
         "auto_check_non_uniques": true,
         "auto_check_uniques": true,
@@ -30,11 +31,18 @@
         "check_filters": true,
         "disable_startup_message": false,
         "hide_same_occurs": true,
-        "devmod": false,
+        "devmod": true,
         "autopaste": true,
         "autoclose": false,
         "opacity": 0.7,
-		"ninja_map_generation": "gen-21"
+		"ninja_map_generation": "gen-21",
+		"rate_limit_enabled": true,
+		"rate_limit_max_requests": 4,
+		"rate_limit_window_seconds": 10,
+		"rate_limit_retry_delay_ms": 1000,
+		"rate_limit_max_retries": 3,
+		"rate_limit_backoff_multiplier": 2.0,
+		"rate_limit_batch_fetch": true
     },
     "shortcuts": [{
             "enable": true,

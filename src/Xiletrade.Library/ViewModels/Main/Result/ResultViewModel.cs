@@ -2,6 +2,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
@@ -23,6 +24,7 @@ public sealed partial class ResultViewModel : ViewModelBase
     private static IServiceProvider _serviceProvider;
     private readonly MainViewModel _vm;
     private readonly DataManagerService _dm;
+    private readonly BatchFetchService _batchFetchService;
 
     private int language = -1;
     private string _bulkFormat;
@@ -34,6 +36,9 @@ public sealed partial class ResultViewModel : ViewModelBase
 
     [ObservableProperty]
     private AsyncObservableCollection<ListItemViewModel> detailList = new();
+
+    [ObservableProperty]
+    private AsyncObservableCollection<ListItemViewModel> quickList = new();
 
     [ObservableProperty]
     private AsyncObservableCollection<ListItemViewModel> bulkList = new();
@@ -76,6 +81,7 @@ public sealed partial class ResultViewModel : ViewModelBase
         _serviceProvider = serviceProvider;
         _vm = _serviceProvider.GetRequiredService<MainViewModel>();
         _dm = _serviceProvider.GetRequiredService<DataManagerService>();
+        _batchFetchService = _serviceProvider.GetService<BatchFetchService>();
     }
 
     // internal methods
@@ -99,9 +105,24 @@ public sealed partial class ResultViewModel : ViewModelBase
             }
             else if (pricingInfo.IsExchangeEntity)
             {
+                // Check if this is PoE2 - exchange API is not yet available
+                if (_dm.Config.Options.GameVersion == 1)
+                {
+                    // Show informative message for PoE2 users
+                    var result = new ResultBar(state: ResultBarSate.NoData);
+                    RefreshResultBar(true, result);
+                    
+                    // Display a user-friendly message
+                    var service = _serviceProvider.GetRequiredService<IMessageAdapterService>();
+                    service.Show("The Exchange functionality is not yet available for Path of Exile 2.\n\nThe PoE2 exchange API endpoint is currently not functional. This feature will be enabled once the API becomes available.\n\nFor now, please use the Quick or Detailed search tabs instead.", 
+                        "Exchange Not Available for PoE2", MessageStatus.Information);
+                    return;
+                }
+                
                 var change = new Models.Serializable.Exchange();
                 change.ExchangeData.Status.Option = pricingInfo.Market;
                 change.ExchangeData.Minimum = pricingInfo.MinimumStock;
+                // Set Engine parameter for PoE1
                 change.Engine = "new";
                 change.ExchangeData.Have = pricingInfo.ExchangeHave;
                 change.ExchangeData.Want = pricingInfo.ExchangeWant;
@@ -123,7 +144,7 @@ public sealed partial class ResultViewModel : ViewModelBase
         }
     }
 
-    internal ResultBar FetchWithApi(int maxFetch, string market, bool hideSameUser, CancellationToken token)
+    internal async Task<ResultBar> FetchWithApiAsync(int maxFetch, string market, bool hideSameUser, CancellationToken token)
     {
         CurrencyFetch currencys = new();
         try
@@ -152,15 +173,30 @@ public sealed partial class ResultViewModel : ViewModelBase
                         beginFetch++;
                     }
 
-                    string url = Strings.FetchApi + string.Join(",", data) + "?query=" + dataToFetch.Id;
-
                     _serviceProvider.GetRequiredService<PoeApiService>().ApplyCooldown();
-                    var service = _serviceProvider.GetRequiredService<NetService>();
-                    string sResult = service.SendHTTP(null, url, Client.Trade).Result; // use cooldown
+                    
+                    string sResult;
+                    // Use batch fetch service if available for better rate limiting
+                    if (_batchFetchService != null && _dm.Config.Options.RateLimitBatchFetch)
+                    {
+                        sResult = await _batchFetchService.QueueFetchAsync(data, dataToFetch.Id, Strings.FetchApi);
+                    }
+                    else
+                    {
+                        string url = Strings.FetchApi + string.Join(",", data) + "?query=" + dataToFetch.Id;
+                        var service = _serviceProvider.GetRequiredService<NetService>();
+                        sResult = await service.SendHTTP(null, url, Client.Trade); // use cooldown
+                    }
 
                     if (sResult.Length > 0)
                     {
                         currencys.Add(FillDetailVm(market, hideSameUser, sResult, token));
+                    }
+                    
+                    // Add spacing between requests to ensure rate limiter can track properly
+                    if (nbFetch < maxFetch)
+                    {
+                        await Task.Delay(500, token); // 500ms between fetch batches with cancellation support
                     }
                 }
             }
@@ -228,6 +264,9 @@ public sealed partial class ResultViewModel : ViewModelBase
             Rate.MaxImage = Data.ResultBar.Max.Uri;
         }
 
+        // Update the price range display with min/max values
+        Rate.UpdatePriceRangeDisplay();
+
         Quick.RightString = Detail.RightString = Data.ResultBar.FirstLine;
         Quick.LeftString = Data.ResultBar.SecondLine;
 
@@ -290,8 +329,14 @@ public sealed partial class ResultViewModel : ViewModelBase
 
     private void RunPriceTask(PricingInfo pricingInfo, string sEntity, string urlApi)
     {
+        // Clear previous results before starting new search
+        QuickList.Clear();
+        DetailList.Clear();
+        BulkList.Clear();
+        ShopList.Clear();
+        
         var token = _vm.TaskManager.GetPriceToken(initCts: true);
-        _vm.TaskManager.PriceTask = Task.Run(() =>
+        _vm.TaskManager.PriceTask = Task.Run(async () =>
         {
             ResultBar result = null;
             try
@@ -299,7 +344,7 @@ public sealed partial class ResultViewModel : ViewModelBase
                 _serviceProvider.GetRequiredService<PoeApiService>().ApplyCooldown();
                 var netService = _serviceProvider.GetRequiredService<NetService>();
                 //var sResult = TestGetEmptyResult();
-                var sResult = netService.SendHTTP(sEntity, urlApi + pricingInfo.League, Client.Trade).Result; // use cooldown
+                var sResult = await netService.SendHTTP(sEntity, urlApi + pricingInfo.League, Client.Trade); // use cooldown
                 token.ThrowIfCancellationRequested();
                 if (sResult.Length > 0)
                 {
@@ -322,7 +367,7 @@ public sealed partial class ResultViewModel : ViewModelBase
                         return;
                     }
                     Data.ResultData = Json.Deserialize<ResultData>(sResult);
-                    result = FetchWithApi(pricingInfo.MaximumFetch, pricingInfo.Market, pricingInfo.HideSameUser, token);
+                    result = await FetchWithApiAsync(pricingInfo.MaximumFetch, pricingInfo.Market, pricingInfo.HideSameUser, token);
                     return;
                 }
                 result = new(state: ResultBarSate.NoData);
@@ -358,7 +403,263 @@ public sealed partial class ResultViewModel : ViewModelBase
         StringBuilder sbJson = new(sResult);
         // Handle bad stash names, cryptisk does not resolve :
         sbJson.Replace("\\\\\",", "\",").Replace("name:,", "\"name\":\"\",");
-        var fetchData = Json.Deserialize<FetchData>(sbJson.ToString());
+        
+        // Write raw JSON to debug log
+        try
+        {
+            string debugPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "debug.log");
+            System.IO.File.AppendAllText(debugPath, $"\n[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] FillDetailVm Raw JSON Response:\n{sbJson}\n");
+        }
+        catch { }
+        
+        var fetchData = Json.DeserializeWithoutSourceGen<FetchData>(sbJson.ToString());
+        
+        // Debug: Check if any items have item data
+        System.Diagnostics.Debug.WriteLine($"FetchData has {fetchData.Result.Length} results");
+        string logMessage = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] FetchData has {fetchData.Result.Length} results\n";
+        
+        // Manual JSON parsing to extract item data
+        var jsonString = sbJson.ToString();
+        var simpleItemDataList = new List<SimpleItemData>();
+        
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(jsonString);
+            var resultArray = doc.RootElement.GetProperty("result");
+            
+            foreach (var result in resultArray.EnumerateArray())
+            {
+                if (result.TryGetProperty("item", out var itemElement))
+                {
+                    var simpleItem = new SimpleItemData();
+                    
+                    if (itemElement.TryGetProperty("name", out var nameEl))
+                        simpleItem.Name = nameEl.GetString() ?? string.Empty;
+                    
+                    if (itemElement.TryGetProperty("typeLine", out var typeEl))
+                        simpleItem.TypeLine = typeEl.GetString() ?? string.Empty;
+                    
+                    if (itemElement.TryGetProperty("frameType", out var frameEl))
+                        simpleItem.FrameType = frameEl.GetInt32();
+                    
+                    if (itemElement.TryGetProperty("ilvl", out var ilvlEl))
+                        simpleItem.ItemLevel = ilvlEl.GetInt32();
+                    
+                    if (itemElement.TryGetProperty("corrupted", out var corrEl))
+                        simpleItem.Corrupted = corrEl.GetBoolean();
+                    
+                    if (itemElement.TryGetProperty("explicitMods", out var expEl) && expEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+                    {
+                        var mods = new List<string>();
+                        foreach (var mod in expEl.EnumerateArray())
+                        {
+                            mods.Add(mod.GetString() ?? string.Empty);
+                        }
+                        simpleItem.ExplicitMods = mods.ToArray();
+                    }
+                    
+                    // Try to extract tier information from extended.mods.explicit
+                    if (itemElement.TryGetProperty("extended", out var extendedEl))
+                    {
+                        if (extendedEl.TryGetProperty("mods", out var modsEl))
+                        {
+                            if (modsEl.TryGetProperty("explicit", out var explicitModsEl) && explicitModsEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+                            {
+                                // Build array of all tiers from the explicit mods
+                                var tierList = new List<string>();
+                                foreach (var modInfo in explicitModsEl.EnumerateArray())
+                                {
+                                    if (modInfo.TryGetProperty("tier", out var tierEl))
+                                    {
+                                        tierList.Add(tierEl.GetString() ?? string.Empty);
+                                    }
+                                }
+                                
+                                // Use hash mappings to properly group mods by affix
+                                try
+                                {
+                                    if (extendedEl.TryGetProperty("hashes", out var hashesEl) && 
+                                        hashesEl.TryGetProperty("explicit", out var explicitHashesEl) && 
+                                        explicitHashesEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+                                    {
+                                        // Build mapping from mod index to tier index based on hash structure
+                                        // hashes.explicit format: [["stat_hash", [tierIndex]], ...]
+                                        // Each hash entry corresponds to one explicitMod in order
+                                        var modToTierIndex = new Dictionary<int, int>();
+                                        int modIndex = 0;
+                                        
+                                        foreach (var hashEntry in explicitHashesEl.EnumerateArray())
+                                        {
+                                            if (modIndex >= simpleItem.ExplicitMods.Length)
+                                                break; // Don't process more hashes than we have mods
+                                                
+                                            if (hashEntry.ValueKind == System.Text.Json.JsonValueKind.Array && hashEntry.GetArrayLength() >= 2)
+                                            {
+                                                // hashEntry[0] is the stat hash, hashEntry[1] is array containing tierIndex
+                                                if (hashEntry[1].ValueKind == System.Text.Json.JsonValueKind.Array)
+                                                {
+                                                    var tierIndexArray = hashEntry[1];
+                                                    if (tierIndexArray.GetArrayLength() > 0 && 
+                                                        tierIndexArray[0].ValueKind == System.Text.Json.JsonValueKind.Number)
+                                                    {
+                                                        int tierIndex = tierIndexArray[0].GetInt32();
+                                                        modToTierIndex[modIndex] = tierIndex;
+                                                    }
+                                                }
+                                            }
+                                            modIndex++; // Each hash entry corresponds to one mod
+                                        }
+                                        
+                                        // Group mods by their tier index (affixes that create multiple mods will have same tier index)
+                                        var tierGroups = new Dictionary<int, List<int>>(); // tierIndex -> list of mod indices
+                                        
+                                        for (int currentModIndex = 0; currentModIndex < simpleItem.ExplicitMods.Length; currentModIndex++)
+                                        {
+                                            if (modToTierIndex.TryGetValue(currentModIndex, out int tierIndex))
+                                            {
+                                                if (!tierGroups.ContainsKey(tierIndex))
+                                                    tierGroups[tierIndex] = new List<int>();
+                                                tierGroups[tierIndex].Add(currentModIndex);
+                                            }
+                                            else
+                                            {
+                                                // Mod without tier mapping - use unique negative index to avoid conflicts
+                                                int unmappedTierIndex = -1000 - currentModIndex; // Use -1000 offset to avoid any conflicts
+                                                tierGroups[unmappedTierIndex] = new List<int> { currentModIndex };
+                                            }
+                                        }
+                                    
+                                        // Create ModGroups from the tier groups, ordered by tier index
+                                        var sortedTierIndices = tierGroups.Keys.Where(x => x >= 0).OrderBy(x => x)
+                                            .Concat(tierGroups.Keys.Where(x => x < 0).OrderBy(x => x)).ToList();
+                                            
+                                        foreach (int tierIndex in sortedTierIndices)
+                                        {
+                                            var modIndices = tierGroups[tierIndex];
+                                            var group = new ModGroup();
+                                            
+                                            // Set tier if we have valid tier info
+                                            if (tierIndex >= 0 && tierIndex < tierList.Count)
+                                            {
+                                                group.Tier = tierList[tierIndex];
+                                            }
+                                            
+                                            // Add all mod texts for this group
+                                            foreach (int modIdx in modIndices)
+                                            {
+                                                if (modIdx < simpleItem.ExplicitMods.Length)
+                                                {
+                                                    group.ModTexts.Add(simpleItem.ExplicitMods[modIdx]);
+                                                    
+                                                    // Also populate ExplicitModsWithTiers for compatibility
+                                                    simpleItem.ExplicitModsWithTiers.Add(new ModWithTier
+                                                    {
+                                                        Text = simpleItem.ExplicitMods[modIdx],
+                                                        Tier = group.Tier
+                                                    });
+                                                }
+                                            }
+                                            
+                                            if (group.ModTexts.Count > 0)
+                                            {
+                                                simpleItem.ExplicitModGroups.Add(group);
+                                            }
+                                        }
+                                    }
+                                    else
+                                    {
+                                        // No hash information, use fallback
+                                        throw new InvalidOperationException("No hash information available");
+                                    }
+                                }
+                                catch (Exception groupEx)
+                                {
+                                    // Log error and use fallback logic
+                                    logMessage += $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] Mod grouping error: {groupEx.Message}\n";
+                                    
+                                    // Fallback: create simple one-mod-per-group structure
+                                    for (int i = 0; i < simpleItem.ExplicitMods.Length; i++)
+                                    {
+                                        var group = new ModGroup
+                                        {
+                                            Tier = i < tierList.Count ? tierList[i] : string.Empty,
+                                            ModTexts = new List<string> { simpleItem.ExplicitMods[i] }
+                                        };
+                                        simpleItem.ExplicitModGroups.Add(group);
+                                        
+                                        // Also maintain old structure for compatibility
+                                        var modWithTier = new ModWithTier
+                                        {
+                                            Text = simpleItem.ExplicitMods[i],
+                                            Tier = i < tierList.Count ? tierList[i] : string.Empty
+                                        };
+                                        simpleItem.ExplicitModsWithTiers.Add(modWithTier);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    
+                    // If we couldn't get tier info at all, still populate ModGroups and ExplicitModsWithTiers for consistency
+                    if (simpleItem.ExplicitModGroups.Count == 0 && simpleItem.ExplicitMods.Length > 0)
+                    {
+                        foreach (var mod in simpleItem.ExplicitMods)
+                        {
+                            // Create single-mod groups
+                            var group = new ModGroup
+                            {
+                                Tier = string.Empty,
+                                ModTexts = new List<string> { mod }
+                            };
+                            simpleItem.ExplicitModGroups.Add(group);
+                            
+                            // Maintain old structure for compatibility
+                            simpleItem.ExplicitModsWithTiers.Add(new ModWithTier { Text = mod, Tier = string.Empty });
+                        }
+                    }
+                    
+                    if (itemElement.TryGetProperty("implicitMods", out var impEl) && impEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+                    {
+                        var mods = new List<string>();
+                        foreach (var mod in impEl.EnumerateArray())
+                        {
+                            mods.Add(mod.GetString() ?? string.Empty);
+                        }
+                        simpleItem.ImplicitMods = mods.ToArray();
+                    }
+                    
+                    simpleItemDataList.Add(simpleItem);
+                    logMessage += $"Manual parse: Name={simpleItem.Name}, Type={simpleItem.TypeLine}, Frame={simpleItem.FrameType}\n";
+                }
+                else
+                {
+                    simpleItemDataList.Add(null);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            logMessage += $"Manual parse error: {ex.Message}\n";
+        }
+        
+        if (fetchData.Result.Length > 0 && fetchData.Result[0] != null)
+        {
+            var firstItem = fetchData.Result[0].Item;
+            System.Diagnostics.Debug.WriteLine($"First result Item is {(firstItem != null ? "NOT NULL" : "NULL")}");
+            logMessage += $"First result Item is {(firstItem != null ? "NOT NULL" : "NULL")}\n";
+            
+            if (firstItem != null)
+            {
+                logMessage += $"  Name: {firstItem.Name}\n  TypeLine: {firstItem.TypeLine}\n  FrameType: {firstItem.FrameType}\n";
+            }
+        }
+        
+        try
+        {
+            string debugPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "debug.log");
+            System.IO.File.AppendAllText(debugPath, logMessage);
+        }
+        catch { }
 
         for (int i = 0; i < fetchData.Result.Length; i++)
         {
@@ -367,6 +668,9 @@ public sealed partial class ResultViewModel : ViewModelBase
             var info = fetchData.Result[i];
             if (info is null)
                 break;
+            
+            // Get the manually parsed item data
+            SimpleItemData simpleItemData = i < simpleItemDataList.Count ? simpleItemDataList[i] : null;
 
             if (info.Listing.Price is null)
             {
@@ -408,6 +712,45 @@ public sealed partial class ResultViewModel : ViewModelBase
             {
                 string content = string.Format(Strings.DetailListFormat1, amount, curShort, age[0], age[1], pad, Resources.Resources.Main013_ListName, account);
                 DetailList.Add(new() { Content = content, FgColor = onlineStatus == Strings.Online ? Strings.Color.LimeGreen : Strings.Color.Red });
+                
+                // Debug logging to check if item data is present
+                string itemLog = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] Adding to QuickList - ";
+                if (simpleItemData != null)
+                {
+                    System.Diagnostics.Debug.WriteLine($"SimpleItemData present: Name={simpleItemData.Name}, Type={simpleItemData.TypeLine}");
+                    itemLog += $"SimpleItemData present: Name={simpleItemData.Name}, Type={simpleItemData.TypeLine}, FrameType={simpleItemData.FrameType}\n";
+                }
+                else
+                {
+                    System.Diagnostics.Debug.WriteLine("SimpleItemData is NULL for listing");
+                    itemLog += "SimpleItemData is NULL for listing\n";
+                }
+                
+                try
+                {
+                    string debugPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "debug.log");
+                    System.IO.File.AppendAllText(debugPath, itemLog);
+                }
+                catch { }
+                
+                // Add to QuickList with SimpleItemData for display
+                string displayContent = content;
+                if (simpleItemData != null && !string.IsNullOrWhiteSpace(simpleItemData.DisplayText))
+                {
+                    displayContent += $"\n    {simpleItemData.DisplayText}";
+                    if (!string.IsNullOrWhiteSpace(simpleItemData.AllModsFormatted))
+                    {
+                        displayContent += $"\n{simpleItemData.AllModsFormatted}";
+                    }
+                }
+                
+                QuickList.Add(new() { 
+                    Content = displayContent, 
+                    FgColor = onlineStatus == Strings.Online ? Strings.Color.LimeGreen : Strings.Color.Red,
+                    ItemData = info.Item,
+                    SimpleItemData = simpleItemData
+                });
+                
                 Data.StatDetail.ResultLoaded++;
             }
             else
@@ -435,6 +778,39 @@ public sealed partial class ResultViewModel : ViewModelBase
                     string content = string.Format(Strings.DetailListFormat2, amount, curShort, age[0], age[1], pad, Resources.Resources.Main015_ListCount, itemCount, Resources.Resources.Main013_ListName, account);
                     DetailList.RemoveAt(iLastInd); // Remove last record from same user account found
                     DetailList.Add(new() { Content = content, FgColor = onlineStatus == Strings.Online ? Strings.Color.LimeGreen : Strings.Color.Red });
+                    
+                    // Also update QuickList with item data
+                    if (QuickList.Count > iLastInd)
+                    {
+                        // Debug logging for grouped items
+                        if (simpleItemData != null)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"[Grouped] SimpleItemData present: Name={simpleItemData.Name}, Type={simpleItemData.TypeLine}");
+                        }
+                        else
+                        {
+                            System.Diagnostics.Debug.WriteLine("[Grouped] SimpleItemData is NULL for listing");
+                        }
+                        
+                        // Add grouped content with SimpleItemData
+                        string displayContent = content;
+                        if (simpleItemData != null && !string.IsNullOrWhiteSpace(simpleItemData.DisplayText))
+                        {
+                            displayContent += $"\n    {simpleItemData.DisplayText}";
+                            if (!string.IsNullOrWhiteSpace(simpleItemData.AllModsFormatted))
+                            {
+                                displayContent += $"\n{simpleItemData.AllModsFormatted}";
+                            }
+                        }
+                        
+                        QuickList.RemoveAt(iLastInd);
+                        QuickList.Add(new() { 
+                            Content = displayContent, 
+                            FgColor = onlineStatus == Strings.Online ? Strings.Color.LimeGreen : Strings.Color.Red,
+                            ItemData = info.Item,
+                            SimpleItemData = simpleItemData
+                        });
+                    }
                 }
             }
 
@@ -704,6 +1080,15 @@ public sealed partial class ResultViewModel : ViewModelBase
                 Quick.RightString = Detail.RightString = result.FirstLine;
                 Quick.LeftString = Detail.LeftString = result.SecondLine;
                 Detail.Total = string.Empty;
+                
+                // Add "No results found" message to QuickList when there are no results
+                if (result.State == ResultBarSate.NoResult && QuickList.Count == 0)
+                {
+                    QuickList.Add(new() { 
+                        Content = "No results found for this item", 
+                        FgColor = Strings.Color.Red
+                    });
+                }
             }
 
             return true;

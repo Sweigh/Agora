@@ -1,0 +1,1 @@
+- always publish new builds to "C:\Users\user\projects\New folder\xiletrade\publish"

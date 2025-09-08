@@ -18,6 +18,7 @@ public sealed class NetService
 {
     private const string USERAGENT = "User-Agent";
     private static IServiceProvider _serviceProvider;
+    private static RateLimiterService _rateLimiter;
 
     private HttpClient Default { get; } = new();
     private HttpClient Update { get; } = new();
@@ -29,6 +30,7 @@ public sealed class NetService
     public NetService(IServiceProvider service)
     {
         _serviceProvider = service;
+        _rateLimiter = _serviceProvider.GetService<RateLimiterService>();
 
         Default.Timeout = TimeSpan.FromSeconds(10);
         Default.DefaultRequestHeaders.Add(USERAGENT, Strings.Net.UserAgent);
@@ -69,27 +71,71 @@ public sealed class NetService
     {
         string result = string.Empty;
         var client = GetClient(idClient);
+        Guid reservationId = Guid.Empty;
+        string endpointType = string.Empty;
 
         try
         {
-            HttpRequestMessage request = new()
+            // Apply rate limiting for trade API calls with two-phase tracking
+            if (idClient == Client.Trade && _rateLimiter != null)
             {
-                RequestUri = new Uri(urlString)
-            };
-            request.Headers.ProxyAuthorization = null;
-            //request.Headers.UserAgent.Add(new ProductInfoHeaderValue(Strings.Net.UserAgent));
-
-            request.Method = entity is not null ? HttpMethod.Post : HttpMethod.Get;
-            if (entity is not null)
-            {
-                StringContent content = new(entity, Encoding.UTF8, "application/json");
-                request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-                request.Content = content;
+                endpointType = RateLimiterService.GetEndpointType(urlString);
+                var (waitTime, resId) = await _rateLimiter.ReserveRequestSlotAsync(endpointType);
+                reservationId = resId;
+                
+                if (waitTime > TimeSpan.Zero)
+                {
+                    System.Diagnostics.Debug.WriteLine($"Rate limit wait: {waitTime.TotalMilliseconds}ms for {endpointType}");
+                }
             }
+            HttpRequestMessage request = CreateRequest(entity, urlString);
 
             var response = await client.SendAsync(request);
 
+            // Handle rate limit exceeded (429) with retry logic
+            if ((int)response.StatusCode == 429)
+            {
+                var retryAfter = GetRetryAfterSeconds(response);
+                bool isPoe2 = urlString.Contains("/trade2/") || urlString.Contains("/api/trade2/");
+                
+                System.Diagnostics.Debug.WriteLine($"[RATE LIMIT HIT] {(isPoe2 ? "PoE2" : "PoE1")} endpoint: {endpointType}");
+                System.Diagnostics.Debug.WriteLine($"[RATE LIMIT HIT] URL: {urlString}");
+                System.Diagnostics.Debug.WriteLine($"[RATE LIMIT HIT] Retry after: {retryAfter} seconds");
+                
+                // Log all rate limit headers for debugging
+                foreach (var header in response.Headers)
+                {
+                    if (header.Key.Contains("Rate", StringComparison.OrdinalIgnoreCase))
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[RATE LIMIT HIT] {header.Key}: {string.Join(", ", header.Value)}");
+                    }
+                }
+                
+                if (_rateLimiter != null)
+                {
+                    // Rollback the reservation since we hit rate limit
+                    if (reservationId != Guid.Empty)
+                    {
+                        _rateLimiter.RollbackRequest(endpointType, reservationId);
+                        reservationId = Guid.Empty; // Clear so we don't confirm it later
+                    }
+                    
+                    // Trigger emergency stop to prevent any further requests
+                    _rateLimiter.TriggerEmergencyStop(retryAfter > 0 ? retryAfter : 60);
+                    
+                    // DO NOT RETRY - emergency stop will handle the wait
+                    throw new HttpRequestException($"Rate limit exceeded. API locked for {retryAfter} seconds. Please wait before trying again.");
+                }
+            }
+
             response.EnsureSuccessStatusCode(); // if Http response failed : throw HttpRequestException
+
+            // Confirm the reservation only after successful response
+            if (_rateLimiter != null && reservationId != Guid.Empty)
+            {
+                _rateLimiter.ConfirmRequest(endpointType, reservationId);
+                reservationId = Guid.Empty; // Mark as confirmed
+            }
 
             if (response.Content is not null)
             {
@@ -99,23 +145,41 @@ public sealed class NetService
                 {
                     var service = _serviceProvider?.GetRequiredService<PoeApiService>();
                     service?.UpdateCooldown(GetResponseTimeouts(response));
+                    
+                    // Update rate limiter with actual limits from headers
+                    if (_rateLimiter != null && idClient == Client.Trade)
+                    {
+                        UpdateRateLimiterFromHeaders(response, urlString);
+                    }
                 }
             }
         }
         catch (HttpRequestException)
         {
-            /*
-            throw new HttpRequestException("The request encountered an exception.", ex, ex.StatusCode);
-            */
+            // Rollback reservation on failure
+            if (_rateLimiter != null && reservationId != Guid.Empty)
+            {
+                _rateLimiter.RollbackRequest(endpointType, reservationId);
+            }
             throw;
         }
         catch (TaskCanceledException ex)
         {
+            // Rollback reservation on cancellation
+            if (_rateLimiter != null && reservationId != Guid.Empty)
+            {
+                _rateLimiter.RollbackRequest(endpointType, reservationId);
+            }
             throw ex.InnerException is TimeoutException ? new TimeoutException("The request was canceled due to the configured timeout.", ex)
                 : new TaskCanceledException("A task was canceled.", ex);
         }
         catch (Exception ex) // not done : ArgumentNullException / InvalidOperationException / AggregateException
         {
+            // Rollback reservation on any other failure
+            if (_rateLimiter != null && reservationId != Guid.Empty)
+            {
+                _rateLimiter.RollbackRequest(endpointType, reservationId);
+            }
             throw ex.InnerException is ThreadAbortException || ex.Message.ToLowerInvariant().Contain("thread") ?
                  new Exception("Abort called before the end, Application thread error", ex)
                  : ex.InnerException is TimeoutException ? new TimeoutException("The request was canceled due to the configured timeout (inner).", ex)
@@ -201,5 +265,104 @@ public sealed class NetService
         StringBuilder sbReturn = new();
         sbReturn.Append(retrySeconds).Append(':').Append(cdSearch).Append(':').Append(cdFetch).Append(':').Append(cdBulk);
         return sbReturn.ToString();
+    }
+
+    private static HttpRequestMessage CreateRequest(string entity, string urlString)
+    {
+        HttpRequestMessage request = new()
+        {
+            RequestUri = new Uri(urlString)
+        };
+        request.Headers.ProxyAuthorization = null;
+
+        request.Method = entity is not null ? HttpMethod.Post : HttpMethod.Get;
+        if (entity is not null)
+        {
+            StringContent content = new(entity, Encoding.UTF8, "application/json");
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            request.Content = content;
+        }
+
+        return request;
+    }
+
+    private static int GetRetryAfterSeconds(HttpResponseMessage response)
+    {
+        if (response.Headers.TryGetValues(Strings.Net.RetryAfter, out IEnumerable<string> values))
+        {
+            if (int.TryParse(values.First(), out int seconds))
+            {
+                return seconds;
+            }
+        }
+        return 10; // Default retry after 10 seconds
+    }
+
+    private static void UpdateRateLimiterFromHeaders(HttpResponseMessage response, string urlString)
+    {
+        var endpointType = RateLimiterService.GetEndpointType(urlString);
+        bool isPoe2 = urlString.Contains("/trade2/") || urlString.Contains("/api/trade2/");
+        
+        // Parse rate limit headers according to documentation:
+        // X-Rate-Limit-{Rule}: "max_hits:period_seconds:penalty_seconds"
+        // X-Rate-Limit-{Rule}-State: "current_hits:period_seconds:active_penalty"
+        string[] rulesKind = ["Ip", "Account", "Client"];
+        int mostRestrictiveLimit = int.MaxValue;
+        int correspondingWindow = 0;
+        int currentUsage = 0;
+        int penaltyTime = 0;
+        
+        foreach (string ruleKind in rulesKind)
+        {
+            string headerName = Strings.Net.XrateLimit + ruleKind;
+            if (response.Headers.TryGetValues(headerName, out IEnumerable<string> values))
+            {
+                // Parse limit header: "max_hits:period_seconds:penalty_seconds"
+                var parts = values.First().Split(',')[0].Split(':');
+                if (parts.Length >= 3)
+                {
+                    if (int.TryParse(parts[0], out int maxHits) && 
+                        int.TryParse(parts[1], out int periodSeconds) &&
+                        int.TryParse(parts[2], out int penaltySeconds))
+                    {
+                        int currentHits = 0;
+                        int activePenalty = 0;
+                        
+                        // Parse state header: "current_hits:period_seconds:active_penalty"
+                        if (response.Headers.TryGetValues(headerName + Strings.Net.State, out IEnumerable<string> stateValues))
+                        {
+                            var stateParts = stateValues.First().Split(',')[0].Split(':');
+                            if (stateParts.Length >= 3)
+                            {
+                                int.TryParse(stateParts[0], out currentHits);
+                                // stateParts[1] is the period (should match)
+                                int.TryParse(stateParts[2], out activePenalty);
+                            }
+                        }
+                        
+                        // Track the most restrictive limit
+                        if (maxHits < mostRestrictiveLimit)
+                        {
+                            mostRestrictiveLimit = maxHits;
+                            correspondingWindow = periodSeconds;
+                            currentUsage = currentHits;
+                            penaltyTime = activePenalty;
+                        }
+                        
+                        int remaining = Math.Max(0, maxHits - currentHits);
+                        System.Diagnostics.Debug.WriteLine($"[RateLimit Header] {(isPoe2 ? "PoE2" : "PoE1")} {ruleKind}: max={maxHits}, period={periodSeconds}s, penalty={penaltySeconds}s, current={currentHits}, remaining={remaining}, activePenalty={activePenalty}s");
+                    }
+                }
+            }
+        }
+        
+        // Apply the most restrictive limit found
+        if (mostRestrictiveLimit != int.MaxValue)
+        {
+            // Pass the actual values - let the rate limiter decide on safety margins
+            _rateLimiter?.UpdateFromHeaders(endpointType, mostRestrictiveLimit, correspondingWindow, currentUsage, penaltyTime);
+            
+            System.Diagnostics.Debug.WriteLine($"[RateLimit] Updated {(isPoe2 ? "PoE2" : "PoE1")} {endpointType}: limit={mostRestrictiveLimit}/{correspondingWindow}s, current usage={currentUsage}, penalty={penaltyTime}s");
+        }
     }
 }

@@ -11,6 +11,7 @@ using Xiletrade.Library.Models.Enums;
 using Xiletrade.Library.Models.Parser;
 using Xiletrade.Library.Services;
 using Xiletrade.Library.Shared;
+using Xiletrade.Library.ViewModels.Main.Currency;
 using Xiletrade.Library.ViewModels.Main.Exchange;
 using Xiletrade.Library.ViewModels.Main.Form.Panel;
 
@@ -81,7 +82,7 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
     private AsyncObservableCollection<string> market;
 
     [ObservableProperty]
-    private int marketIndex = 0;
+    private int marketIndex;
 
     [ObservableProperty]
     private AsyncObservableCollection<string> league;
@@ -96,7 +97,7 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
     private ConditionViewModel condition = new();
 
     [ObservableProperty]
-    private TabViewModel tab = new(useBulk);
+    private TabViewModel tab;
 
     [ObservableProperty]
     private VisibilityViewModel visible;
@@ -106,6 +107,9 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
 
     [ObservableProperty]
     private ShopViewModel shop;
+
+    [ObservableProperty]
+    private CurrencyValuationViewModel currencyValuation;
 
     [ObservableProperty]
     private RarityViewModel rarity = new();
@@ -138,6 +142,18 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
     private bool sameUser;
 
     [ObservableProperty]
+    private bool rateLimitEnabled = true;
+
+    [ObservableProperty]
+    private double searchRateLimitUsage = 0;
+
+    [ObservableProperty]
+    private double fetchRateLimitUsage = 0;
+
+    [ObservableProperty]
+    private double exchangeRateLimitUsage = 0;
+
+    [ObservableProperty]
     private bool chaosDiv;
 
     [ObservableProperty]
@@ -164,19 +180,56 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
 
         bulk = new(_serviceProvider);
         shop = new(_serviceProvider);
+        
+        // Initialize CurrencyValuation only if enabled in config
+        try
+        {
+            if (_dm.Config.Options.EnablePoe2Scout)
+            {
+                currencyValuation = new(_serviceProvider);
+                currencyValuation.SetFormViewModel(this);
+                DebugLogger.WriteLine("[FormViewModel] CurrencyValuation initialized and linked");
+            }
+        }
+        catch (Exception ex)
+        {
+            DebugLogger.WriteException("[FormViewModel] Failed to initialize CurrencyValuation", ex);
+            // Continue without currency valuation feature
+        }
+        
         panel = new(_serviceProvider);
         visible = new(iSpoe1English, useBulk);
 
         isPoeTwo = _dm.Config.Options.GameVersion is 1;
+        
+        // Initialize tab with Exchange disabled for PoE2
+        tab = new(useBulk && !isPoeTwo);
+        
+        // Enable Currency Valuation tab if POE2Scout is enabled and ViewModel was created successfully
+        if (_dm.Config.Options.EnablePoe2Scout && currencyValuation != null)
+        {
+            tab.CurrencyValuationEnable = true;
+        }
 
         market = !isPoeTwo ? new() { Strings.Status.Online, Strings.Status.Any }
             : new() { Strings.Status.Available, Strings.Status.Online, Strings.Status.Securable, Strings.Status.Any };
+
+        // Set marketIndex from config, with bounds checking
+        var configMarketIndex = _dm.Config.Options.DefaultMarketIndex;
+        marketIndex = configMarketIndex >= 0 && configMarketIndex < market.Count ? configMarketIndex : 0;
 
         autoClose = _dm.Config.Options.Autoclose;
         sameUser = _dm.Config.Options.HideSameOccurs;
         opacity = _dm.Config.Options.Opacity;
         leagueIndex = _dm.GetDefaultLeagueIndex();
         league = _dm.GetLeagueAsyncCollection();
+        
+        // Initialize currency valuation data after leagues are loaded
+        if (currencyValuation != null && league != null && league.Count > 0)
+        {
+            DebugLogger.WriteLine($"[FormViewModel] Leagues loaded, initializing CurrencyValuation. League count: {league.Count}");
+            currencyValuation.InitializeData();
+        }
     }
 
     internal void SetModCurrent(bool clear = true)

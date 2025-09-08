@@ -112,6 +112,9 @@
 
                             <ComboBox Margin="56,103,0,0" Height="26" Width="140" HorizontalAlignment="Left" VerticalAlignment="Top" HorizontalContentAlignment="Center" ToolTip="{ext:Localization Config049_lbLeagueTip}" ItemsSource="{Binding General.League}" SelectedIndex="{Binding General.LeagueIndex}" Cursor="Hand"/>
 
+                            <TextBlock Margin="10,135,0,0" VerticalAlignment="Top" HorizontalAlignment="Left" Text="Default Market" ToolTip="Select the default market status for searches" Style="{StaticResource TextBlockTitle}"/>
+                            <ComboBox Margin="100,132,0,0" Width="96" Height="26" HorizontalAlignment="Left" VerticalAlignment="Top" HorizontalContentAlignment="Center" ToolTip="Select the default market status for searches" ItemsSource="{Binding General.Market}" SelectedIndex="{Binding General.MarketIndex}" Cursor="Hand"/>
+
                             <Button x:Name="btnUpdate" IsEnabled="{Binding General.BtnUpdateEnable}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="446,1,0,0" Width="90" ToolTip="{ext:Localization Config048_btnUpdateTip}" Command="{Binding Commands.UpdateFiltersCommand}" Panel.ZIndex="1">
                                 <Button.Style>
                                     <Style TargetType="{x:Type Button}" BasedOn="{StaticResource {x:Type Button}}">
@@ -231,7 +234,7 @@
 
                             </Grid>
 
-                            <Grid Margin="10,145,0,0" HorizontalAlignment="Left" VerticalAlignment="Top">
+                            <Grid Margin="10,170,0,0" HorizontalAlignment="Left" VerticalAlignment="Top">
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top">
                                     <TextBlock Margin="0,1,10,0" Text="{ext:Localization Config164_userInterfaceScale}" ToolTip="{ext:Localization Config165_userInterfaceScaleTip}" HorizontalAlignment="Left" VerticalAlignment="Top" Style="{StaticResource TextBlockTitle}" Cursor=""/>
                                     <Slider Style="{StaticResource sliderFlatConfigPerCent}"
@@ -556,6 +559,9 @@
                             </Grid>
                             -->
                         </Grid>
+                    </TabItem>
+                    <TabItem x:Name="tabRateLimit" Header="Rate Limits" Margin="0,1,0,-1">
+                        <uc:RateLimit/>
                     </TabItem>
                 </TabControl>
             </Grid>
