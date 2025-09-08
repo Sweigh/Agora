@@ -73,6 +73,12 @@ public sealed partial class ResultViewModel : ViewModelBase
     [ObservableProperty]
     private ResultListIndexViewModel selectedIndex = new();
 
+    [ObservableProperty]
+    private bool isSearching = false;
+
+    [ObservableProperty]
+    private bool hasSearched = false;
+
     // model
     internal PricingData Data { get; private set; } = new();
 
@@ -335,6 +341,10 @@ public sealed partial class ResultViewModel : ViewModelBase
         BulkList.Clear();
         ShopList.Clear();
         
+        // Set loading state
+        IsSearching = true;
+        HasSearched = false;
+        
         var token = _vm.TaskManager.GetPriceToken(initCts: true);
         _vm.TaskManager.PriceTask = Task.Run(async () =>
         {
@@ -392,6 +402,8 @@ public sealed partial class ResultViewModel : ViewModelBase
             finally
             {
                 RefreshResultBar(pricingInfo.IsExchangeEntity, result);
+                IsSearching = false;
+                HasSearched = true;
             }
         }, token);
         GC.Collect();
@@ -471,7 +483,9 @@ public sealed partial class ResultViewModel : ViewModelBase
                                 {
                                     if (modInfo.TryGetProperty("tier", out var tierEl))
                                     {
-                                        tierList.Add(tierEl.GetString() ?? string.Empty);
+                                        var tierStr = tierEl.GetString() ?? string.Empty;
+                                        tierList.Add(tierStr);
+                                        System.Diagnostics.Debug.WriteLine($"[JSON TIER] Found tier: '{tierStr}'");
                                     }
                                 }
                                 
@@ -661,6 +675,12 @@ public sealed partial class ResultViewModel : ViewModelBase
         }
         catch { }
 
+        // Don't process if there are no results
+        if (fetchData.Result.Length == 0)
+        {
+            return cur;
+        }
+        
         for (int i = 0; i < fetchData.Result.Length; i++)
         {
             token.ThrowIfCancellationRequested();
@@ -748,7 +768,13 @@ public sealed partial class ResultViewModel : ViewModelBase
                     Content = displayContent, 
                     FgColor = onlineStatus == Strings.Online ? Strings.Color.LimeGreen : Strings.Color.Red,
                     ItemData = info.Item,
-                    SimpleItemData = simpleItemData
+                    SimpleItemData = simpleItemData,
+                    // Set price data directly
+                    PriceValue = (decimal)amount,
+                    Currency = curShort,
+                    ListedTime = ageIndex,
+                    SellerName = account,
+                    IsPoe2 = _dm.Config.Options.GameVersion == 1 // 1 = PoE2, 0 = PoE1
                 });
                 
                 Data.StatDetail.ResultLoaded++;
@@ -808,7 +834,13 @@ public sealed partial class ResultViewModel : ViewModelBase
                             Content = displayContent, 
                             FgColor = onlineStatus == Strings.Online ? Strings.Color.LimeGreen : Strings.Color.Red,
                             ItemData = info.Item,
-                            SimpleItemData = simpleItemData
+                            SimpleItemData = simpleItemData,
+                            // Set price data directly for grouped items
+                            PriceValue = (decimal)amount,
+                            Currency = curShort,
+                            ListedTime = ageIndex,
+                            SellerName = account,
+                            IsPoe2 = _dm.Config.Options.GameVersion == 1 // 1 = PoE2, 0 = PoE1
                         });
                     }
                 }
@@ -1081,14 +1113,8 @@ public sealed partial class ResultViewModel : ViewModelBase
                 Quick.LeftString = Detail.LeftString = result.SecondLine;
                 Detail.Total = string.Empty;
                 
-                // Add "No results found" message to QuickList when there are no results
-                if (result.State == ResultBarSate.NoResult && QuickList.Count == 0)
-                {
-                    QuickList.Add(new() { 
-                        Content = "No results found for this item", 
-                        FgColor = Strings.Color.Red
-                    });
-                }
+                // Don't add any items to QuickList when there are no results
+                // The XAML will automatically show the "No results" message when QuickList.Count == 0
             }
 
             return true;

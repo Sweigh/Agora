@@ -45,6 +45,23 @@
     <Color x:Key="EnchantAndCraftColor">#B4B4FF</Color>
     <Color x:Key="UniqueWebColor">#af6025</Color>
     <!-- #F1772C -->
+    <!-- Tier Colors -->
+    <Color x:Key="TierGoldColor">#FFD700</Color>
+    <Color x:Key="TierPurpleColor">#AB9FD2</Color>
+    <Color x:Key="TierBlueColor">#61CCFF</Color>
+    <Color x:Key="TierGrayColor">#777777</Color>
+    
+    <!-- Price Confidence Colors -->
+    <Color x:Key="PriceGoodColor">#4CAF50</Color>
+    <Color x:Key="PriceAverageColor">#FFC107</Color>
+    <Color x:Key="PriceHighColor">#F44336</Color>
+    
+    <!-- Item Quality Colors -->
+    <Color x:Key="QualityLegendaryColor">#FFD700</Color>
+    <Color x:Key="QualityExcellentColor">#AB9FD2</Color>
+    <Color x:Key="QualityGoodColor">#61CCFF</Color>
+    <Color x:Key="QualityStandardColor">#777777</Color>
+    
     <Color x:Key="AttackTagColor">#dc895c</Color>
     <Color x:Key="PhysicalTagColor">#c69c92</Color>
     <Color x:Key="CasterTagColor">#7bf4ff</Color>
@@ -79,6 +96,23 @@
     <SolidColorBrush x:Key="FractureBrush" Color="{StaticResource FractureColor}" options:Freeze="True"/>
     <SolidColorBrush x:Key="SkillBrush" Color="{StaticResource SkillColor}" options:Freeze="True"/>
     <SolidColorBrush x:Key="ModBrush" Color="{StaticResource ModColor}" options:Freeze="True"/>
+    
+    <!-- Tier Brushes -->
+    <SolidColorBrush x:Key="TierGoldBrush" Color="{StaticResource TierGoldColor}" options:Freeze="True"/>
+    <SolidColorBrush x:Key="TierPurpleBrush" Color="{StaticResource TierPurpleColor}" options:Freeze="True"/>
+    <SolidColorBrush x:Key="TierBlueBrush" Color="{StaticResource TierBlueColor}" options:Freeze="True"/>
+    <SolidColorBrush x:Key="TierGrayBrush" Color="{StaticResource TierGrayColor}" options:Freeze="True"/>
+    
+    <!-- Price Confidence Brushes -->
+    <SolidColorBrush x:Key="PriceGoodBrush" Color="{StaticResource PriceGoodColor}" options:Freeze="True"/>
+    <SolidColorBrush x:Key="PriceAverageBrush" Color="{StaticResource PriceAverageColor}" options:Freeze="True"/>
+    <SolidColorBrush x:Key="PriceHighBrush" Color="{StaticResource PriceHighColor}" options:Freeze="True"/>
+    
+    <!-- Item Quality Brushes -->
+    <SolidColorBrush x:Key="QualityLegendaryBrush" Color="{StaticResource QualityLegendaryColor}" options:Freeze="True"/>
+    <SolidColorBrush x:Key="QualityExcellentBrush" Color="{StaticResource QualityExcellentColor}" options:Freeze="True"/>
+    <SolidColorBrush x:Key="QualityGoodBrush" Color="{StaticResource QualityGoodColor}" options:Freeze="True"/>
+    <SolidColorBrush x:Key="QualityStandardBrush" Color="{StaticResource QualityStandardColor}" options:Freeze="True"/>
     
     <SolidColorBrush x:Key="AttackTagBrush" Color="{StaticResource AttackTagColor}" options:Freeze="True"/>
     <SolidColorBrush x:Key="PhysicalTagBrush" Color="{StaticResource PhysicalTagColor}" options:Freeze="True"/>

@@ -52,81 +52,155 @@
                    Foreground="{StaticResource ForegroundTextBrush}"/>
 
         <!-- Row 3: Trade Results Headers -->
-        <Grid Grid.Row="3" Margin="0,0,0,2">
-            <TextBlock x:Name="lblQuickPrice" Text="{ext:Localization Main087_lblPrice}" 
-                       HorizontalAlignment="Left" Margin="23,0,0,0" VerticalAlignment="Top" 
-                       FontSize="10" Style="{StaticResource TextBlockTitle}" Width="98"/>
-            <TextBlock x:Name="lblQuickIndexed" Text="{ext:Localization Main088_lblIndexed}" 
-                       HorizontalAlignment="Left" Margin="138,0,0,0" VerticalAlignment="Top" 
-                       FontSize="10" Style="{StaticResource TextBlockTitle}" Width="128" TextAlignment="Left"/>
-            <TextBlock x:Name="lblQuickSellers" Text="{ext:Localization Main089_lblSellers}" 
-                       HorizontalAlignment="Left" Margin="321,0,0,0" VerticalAlignment="Top" 
-                       FontSize="10" Style="{StaticResource TextBlockTitle}" Width="125"/>
+        <Grid Grid.Row="3" Margin="5,0,5,2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" MinWidth="20"/>  <!-- Expand/Collapse -->
+                <ColumnDefinition Width="120"/>                  <!-- Price -->
+                <ColumnDefinition Width="*" MinWidth="200"/>     <!-- Item Name -->
+                <ColumnDefinition Width="200"/>                  <!-- Quality -->
+                <ColumnDefinition Width="100"/>                  <!-- Tiers -->
+                <ColumnDefinition Width="80"/>                   <!-- Listed -->
+                <ColumnDefinition Width="120"/>                  <!-- Seller -->
+            </Grid.ColumnDefinitions>
+            
+            <TextBlock Grid.Column="1" Text="Price" 
+                       FontSize="11" FontWeight="Bold"
+                       Foreground="{StaticResource TitleForegroundBrush}"
+                       Margin="5,0"/>
+            <TextBlock Grid.Column="2" Text="Item" 
+                       FontSize="11" FontWeight="Bold"
+                       Foreground="{StaticResource TitleForegroundBrush}"
+                       Margin="5,0"/>
+            <TextBlock Grid.Column="3" Text="Quality" 
+                       FontSize="11" FontWeight="Bold"
+                       Foreground="{StaticResource TitleForegroundBrush}"
+                       HorizontalAlignment="Center"/>
+            <TextBlock Grid.Column="4" Text="Tiers" 
+                       FontSize="11" FontWeight="Bold"
+                       Foreground="{StaticResource TitleForegroundBrush}"
+                       HorizontalAlignment="Center"/>
+            <TextBlock Grid.Column="5" Text="Listed" 
+                       FontSize="11" FontWeight="Bold"
+                       Foreground="{StaticResource TitleForegroundBrush}"
+                       HorizontalAlignment="Center"/>
+            <TextBlock Grid.Column="6" Text="Seller" 
+                       FontSize="11" FontWeight="Bold"
+                       Foreground="{StaticResource TitleForegroundBrush}"
+                       Margin="5,0"/>
         </Grid>
 
-        <!-- Row 4: Trade Results List (scrollable) -->
-        <Grid Grid.Row="4" x:Name="grQuickLayout" Margin="-2,0,0,0" HorizontalAlignment="Left" Width="505">
-            <ListBox x:Name="liQuickDetail"
-                     FontFamily="Consolas"
-                     BorderThickness="1"
-                     ItemsSource="{Binding Path=Result.QuickList}"
-                     d:ItemsSource="{d:SampleData ItemCount=5}"
-                     VirtualizingStackPanel.IsVirtualizing="True"
-                     VirtualizingStackPanel.VirtualizationMode="Recycling"
-                     HorizontalContentAlignment="Stretch"
-                     AlternationCount="2"
-                     ScrollViewer.VerticalScrollBarVisibility="Auto">
-                <ListBox.Resources>
-                    <Style TargetType="{x:Type Border}">
-                        <Setter Property="CornerRadius" Value="3"/>
-                    </Style>
-                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
-                        <Style.Triggers>
-                            <Trigger Property="ItemsControl.AlternationIndex" Value="1">
-                                <Setter Property="Background" Value="{DynamicResource BlackBrush}"/>
-                            </Trigger>
-                            <DataTrigger Binding="{Binding FgColor}" Value="Red">
-                                <Setter Property="Foreground" Value="Red"/>
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding FgColor}" Value="LimeGreen">
-                                <Setter Property="Foreground" Value="LimeGreen"/>
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </ListBox.Resources>
-                <ListBox.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <VirtualizingStackPanel />
-                    </ItemsPanelTemplate>
-                </ListBox.ItemsPanel>
-                <ListBox.ItemTemplate>
-                    <DataTemplate>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="20"/>
-                            </Grid.ColumnDefinitions>
-                            
-                            <TextBlock Grid.Column="0" Text="{Binding Content}" Tag="{Binding Tag}"/>
-                            
-                            <!-- Info icon with tooltip -->
-                            <Border Grid.Column="1" Width="16" Height="16" 
-                                    Visibility="{Binding ItemData, Converter={StaticResource null2CollapseConverter}}"
-                                    Cursor="Hand">
-                                <TextBlock Text="ℹ" FontSize="14" Foreground="#8888FF" 
-                                          HorizontalAlignment="Center" VerticalAlignment="Center"
-                                          ToolTipService.InitialShowDelay="100"
-                                          ToolTipService.ShowDuration="60000">
-                                    <TextBlock.ToolTip>
-                                        <uc:ItemTooltip DataContext="{Binding ItemData}"/>
-                                    </TextBlock.ToolTip>
-                                </TextBlock>
-                            </Border>
-                        </Grid>
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
-        </Grid>
+        <!-- Row 4: Enhanced Trade Results List (scrollable) -->
+        <Border Grid.Row="4" 
+                BorderBrush="{StaticResource WindowBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="3"
+                Background="{StaticResource WindowBackgroundBrush}"
+                Margin="0,0,0,0">
+            <Grid>
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                             HorizontalScrollBarVisibility="Hidden">
+                    <ItemsControl x:Name="liQuickDetail"
+                                 ItemsSource="{Binding Path=Result.QuickList}"
+                                 d:ItemsSource="{d:SampleData ItemCount=5}"
+                                 VirtualizingStackPanel.IsVirtualizing="True"
+                                 VirtualizingStackPanel.VirtualizationMode="Recycling"
+                                 HorizontalContentAlignment="Stretch">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <VirtualizingStackPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border>
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Path=(ItemsControl.AlternationIndex), 
+                                                            RelativeSource={RelativeSource AncestorType=ContentPresenter}}" 
+                                                            Value="1">
+                                                    <Setter Property="Background" Value="{StaticResource BlackBrush}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <uc:TradeResultRow DataContext="{Binding}"/>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                
+                <!-- Loading Indicator -->
+                <Border x:Name="LoadingIndicator"
+                        Background="{StaticResource WindowBackgroundBrush}"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Padding="30,20"
+                        CornerRadius="5">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding Path=Result.IsSearching}" Value="True"/>
+                                        <Condition Binding="{Binding Path=Result.QuickList.Count}" Value="0"/>
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <StackPanel>
+                        <ProgressBar IsIndeterminate="True" 
+                                     Width="150" 
+                                     Height="20"
+                                     Margin="0,0,0,10"/>
+                        <TextBlock Text="Searching..."
+                                   FontSize="14"
+                                   Foreground="{StaticResource ForegroundTextBrush}"
+                                   HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+                
+                <!-- No Results Message Overlay -->
+                <Border x:Name="NoResultsMessage"
+                        Background="{StaticResource WindowBackgroundBrush}"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Padding="30,20"
+                        CornerRadius="5">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding Path=Result.QuickList.Count}" Value="0"/>
+                                        <Condition Binding="{Binding Path=Result.HasSearched}" Value="True"/>
+                                        <Condition Binding="{Binding Path=Result.IsSearching}" Value="False"/>
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <StackPanel>
+                        <TextBlock Text="No results returned"
+                                   FontSize="18"
+                                   FontWeight="Bold"
+                                   Foreground="{StaticResource TierGoldBrush}"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,0,0,10"/>
+                        <TextBlock Text="Please adjust stats and try again."
+                                   FontSize="14"
+                                   Foreground="{StaticResource ForegroundTextBrush}"
+                                   HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
 
         <!-- Row 5: Bottom separator -->
         <Border Grid.Row="5" BorderBrush="{DynamicResource WindowBorderBrush}" BorderThickness="1" 
@@ -160,6 +234,7 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             
             <!-- Min/Max prices on the left -->
@@ -175,8 +250,67 @@
                        Foreground="{StaticResource ForegroundTextBrush}"
                        d:Text="Min: 10c  |  Max: 2ex"/>
             
+            <!-- Quality Help Icon -->
+            <Border Grid.Column="1"
+                    Background="Transparent"
+                    Cursor="Help"
+                    Width="24" Height="24"
+                    VerticalAlignment="Center"
+                    Margin="0,0,10,0">
+                <TextBlock Text="❓" 
+                           FontSize="16"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Foreground="{StaticResource ForegroundTextBrush}">
+                    <TextBlock.ToolTip>
+                        <ToolTip MaxWidth="350">
+                            <StackPanel>
+                                <TextBlock Text="Item Quality Score" FontWeight="Bold" FontSize="14" Margin="0,0,0,5"/>
+                                <TextBlock TextWrapping="Wrap" Margin="0,0,0,5">
+                                    Quality is calculated based on the average tier of all explicit mods on an item.
+                                </TextBlock>
+                                
+                                <Grid Margin="0,5,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="80"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition/>
+                                        <RowDefinition/>
+                                        <RowDefinition/>
+                                        <RowDefinition/>
+                                        <RowDefinition/>
+                                        <RowDefinition/>
+                                    </Grid.RowDefinitions>
+                                    
+                                    <!-- Quality Tiers -->
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="90-100:" FontWeight="Bold" Foreground="{StaticResource QualityLegendaryBrush}"/>
+                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="Legendary (GG) - Multiple T1 mods" Margin="5,0,0,0"/>
+                                    
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="70-89:" FontWeight="Bold" Foreground="{StaticResource QualityExcellentBrush}"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="Excellent - Mostly T1-T3 mods" Margin="5,0,0,0"/>
+                                    
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="50-69:" FontWeight="Bold" Foreground="{StaticResource QualityGoodBrush}"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="1" Text="Good - Mix of mid-tier mods" Margin="5,0,0,0"/>
+                                    
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="0-49:" FontWeight="Bold" Foreground="{StaticResource QualityStandardBrush}"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="1" Text="Standard - Lower tier mods" Margin="5,0,0,0"/>
+                                    
+                                    <Rectangle Grid.Row="4" Grid.ColumnSpan="2" Height="1" Fill="{StaticResource DisabledForegroundBrush}" Margin="0,5"/>
+                                    
+                                    <TextBlock Grid.Row="5" Grid.ColumnSpan="2" TextWrapping="Wrap" FontStyle="Italic" Foreground="{StaticResource DisabledForegroundBrush}">
+                                        Note: In PoE2, tiers range from T1 (best) to T13 (worst). Quality helps identify well-rolled items at a glance.
+                                    </TextBlock>
+                                </Grid>
+                            </StackPanel>
+                        </ToolTip>
+                    </TextBlock.ToolTip>
+                </TextBlock>
+            </Border>
+            
             <!-- Refresh button on the right -->
-            <Button Grid.Column="1"
+            <Button Grid.Column="2"
                     x:Name="btnRefreshSearch" 
                     HorizontalAlignment="Right" 
                     VerticalAlignment="Center"
