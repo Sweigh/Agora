@@ -39,6 +39,7 @@
     <Color x:Key="FractureColor">#A29162</Color>
     <Color x:Key="SkillColor">#62E5DE</Color>
     <Color x:Key="ModColor">#79AAFF</Color>
+    <Color x:Key="DesecratedColor">#7FFF00</Color> <!-- Acid Green for desecrated mods -->
     <Color x:Key="SuffixColor">#7AAFF1</Color>
     <Color x:Key="PrefixColor">#EC7676</Color>
     <Color x:Key="EnchantAndCraftGameColor">#FFB8DAF1</Color>
@@ -96,6 +97,7 @@
     <SolidColorBrush x:Key="FractureBrush" Color="{StaticResource FractureColor}" options:Freeze="True"/>
     <SolidColorBrush x:Key="SkillBrush" Color="{StaticResource SkillColor}" options:Freeze="True"/>
     <SolidColorBrush x:Key="ModBrush" Color="{StaticResource ModColor}" options:Freeze="True"/>
+    <SolidColorBrush x:Key="DesecratedBrush" Color="{StaticResource DesecratedColor}" options:Freeze="True"/>
     
     <!-- Tier Brushes -->
     <SolidColorBrush x:Key="TierGoldBrush" Color="{StaticResource TierGoldColor}" options:Freeze="True"/>

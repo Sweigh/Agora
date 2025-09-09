@@ -20,6 +20,7 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             
             <!-- Item Header with Name and Type -->
@@ -223,8 +224,42 @@
                 </ItemsControl>
             </StackPanel>
             
+            <!-- Desecrated Mods Section -->
+            <StackPanel Grid.Row="6" 
+                       Visibility="{Binding HasDesecratedMods, Converter={StaticResource bool2VisibilityConverter}}"
+                       Margin="0,5">
+                <Border Height="1" Background="#444444" Margin="0,0,0,5"/>
+                <TextBlock Text="Desecrated Mods" FontSize="11" FontWeight="Bold" 
+                          Foreground="{StaticResource DesecratedBrush}" 
+                          Margin="0,0,0,3"/>
+                <ItemsControl ItemsSource="{Binding DesecratedModsWithInfo}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                
+                                <!-- Tier Badge for desecrated mods -->
+                                <uc:ModTierBadge Grid.Column="0" 
+                                                TierDisplay="{Binding TierDisplay}"
+                                                Margin="0,0,5,0"/>
+                                
+                                <!-- Mod Text with acid green color -->
+                                <TextBlock Grid.Column="1" 
+                                          Text="{Binding ModText}" 
+                                          Foreground="{StaticResource DesecratedBrush}" 
+                                          FontSize="12" 
+                                          VerticalAlignment="Center"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+            
             <!-- Item Quality Summary -->
-            <Grid Grid.Row="6" Margin="0,10,0,0">
+            <Grid Grid.Row="7" Margin="0,10,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>

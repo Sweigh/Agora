@@ -7,8 +7,8 @@ namespace Xiletrade.Library.Shared;
 public static class Strings
 {
     // public members
-    public const string UrlGithubVersion = "https://raw.githubusercontent.com/maxensas/xiletrade/master/version_win.xml";
-    public const string GitHubApiLatestRelease = "https://api.github.com/repos/maxensas/xiletrade/releases/latest";
+    public const string UrlGithubVersion = "https://raw.githubusercontent.com/Sweigh/Agora/master/version_win.xml";
+    public const string GitHubApiLatestRelease = "https://api.github.com/repos/Sweigh/Agora/releases/latest";
     
     public static class WindowName
     {
@@ -99,7 +99,7 @@ public static class Strings
     internal const string UrlPoeNinja = "https://poe.ninja/economy/";    
     internal const string UrlPoeRegex = "https://poe.re/";
     internal const string UrlPaypalDonate = "https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_id=9TEA8EMSSB846";
-    internal const string UrlGithubData = "https://raw.githubusercontent.com/maxensas/xiletrade/master/Xiletrade/Data/";
+    internal const string UrlGithubData = "https://raw.githubusercontent.com/Sweigh/Agora/master/Xiletrade/Data/";
 
     internal static readonly string[] Culture = ["en-US", "ko-KR", "fr-FR", "es-ES", "de-DE", "pt-BR", "ru-RU", "th-TH", "zh-TW", "zh-CN", "ja-JP"];
 

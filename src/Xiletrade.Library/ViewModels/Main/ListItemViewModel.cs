@@ -68,6 +68,9 @@ public sealed partial class ListItemViewModel : ViewModelBase
     
     [ObservableProperty]
     private ObservableCollection<ModInfo> implicitModsWithInfo;
+    
+    [ObservableProperty]
+    private ObservableCollection<ModInfo> desecratedModsWithInfo;
 
     [ObservableProperty]
     private bool hasProperties;
@@ -77,6 +80,9 @@ public sealed partial class ListItemViewModel : ViewModelBase
 
     [ObservableProperty]
     private bool hasExplicitMods;
+    
+    [ObservableProperty]
+    private bool hasDesecratedMods;
 
     [ObservableProperty]
     private bool hasSockets;
@@ -96,6 +102,8 @@ public sealed partial class ListItemViewModel : ViewModelBase
             CalculateQualityScoreFromSimpleData();
             // Also update explicit mods now that we have tier data
             UpdateExplicitMods();
+            // Update desecrated mods
+            UpdateDesecratedMods();
         }
     }
 
@@ -104,6 +112,7 @@ public sealed partial class ListItemViewModel : ViewModelBase
         HasProperties = ItemData?.Properties?.Any() == true;
         HasImplicitMods = ItemData?.ImplicitMods?.Any() == true;
         HasExplicitMods = ItemData?.ExplicitMods?.Any() == true;
+        HasDesecratedMods = SimpleItemData?.DesecratedMods?.Any() == true || SimpleItemData?.DesecratedModGroups?.Any() == true;
         HasSockets = ItemData?.Sockets?.Any() == true;
         
         // Parse explicit mods (will use SimpleItemData if available)
@@ -233,12 +242,13 @@ public sealed partial class ListItemViewModel : ViewModelBase
             ExplicitModsWithInfo.Add(mod);
     }
     
-    private string GetTierDisplayString(int tier, bool isUnique, bool isImplicit, bool isPrefix)
+    private string GetTierDisplayString(int tier, bool isUnique, bool isImplicitOrDesecrated, bool isPrefix)
     {
-        if (isImplicit) return "I";
+        if (isImplicitOrDesecrated && tier == -1) return "I"; // Implicit
+        if (isImplicitOrDesecrated && tier == -3) return "D"; // Desecrated without tier
         if (isUnique) return "U";
         
-        // For non-unique, non-implicit mods, ALWAYS show P# or S#
+        // For non-unique, non-implicit mods (including desecrated with tiers), ALWAYS show P# or S#
         if (tier > 0)
             return isPrefix ? $"P{tier}" : $"S{tier}";
         else
@@ -302,6 +312,27 @@ public sealed partial class ListItemViewModel : ViewModelBase
             }
         }
         
+        // Also include desecrated mod tiers in quality calculation
+        if (SimpleItemData.DesecratedModGroups?.Count > 0)
+        {
+            System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] DesecratedModGroups count: {SimpleItemData.DesecratedModGroups.Count}");
+            foreach (var group in SimpleItemData.DesecratedModGroups)
+            {
+                System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Desecrated group tier raw: '{group.Tier}'");
+                if (!string.IsNullOrWhiteSpace(group.Tier))
+                {
+                    int tierNum = ExtractTierNumber(group.Tier);
+                    System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Extracted desecrated tier number: {tierNum}");
+                    if (tierNum > 0)
+                    {
+                        tiers.Add(tierNum);
+                        if (tierNum == 1) T1Count++;
+                        else if (tierNum <= 3) T2T3Count++;
+                    }
+                }
+            }
+        }
+        
         System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Final T1Count: {T1Count}, T2T3Count: {T2T3Count}");
         
         // Calculate quality score based on average tier
@@ -316,8 +347,10 @@ public sealed partial class ListItemViewModel : ViewModelBase
         else
         {
             // No tier data available, base quality on number of mods
-            int modCount = SimpleItemData.ExplicitMods?.Length ?? 0;
-            ItemQualityScore = Math.Min(100, modCount * 15); // Basic scoring based on mod count
+            int explicitModCount = SimpleItemData.ExplicitMods?.Length ?? 0;
+            int desecratedModCount = SimpleItemData.DesecratedMods?.Length ?? 0;
+            int totalModCount = explicitModCount + desecratedModCount;
+            ItemQualityScore = Math.Min(100, totalModCount * 15); // Basic scoring based on mod count
         }
     }
     
@@ -380,14 +413,25 @@ public sealed partial class ListItemViewModel : ViewModelBase
 
     private void CalculateQualityScore()
     {
-        if (ExplicitModsWithInfo == null || !ExplicitModsWithInfo.Any())
+        // Combine explicit and desecrated mods for quality calculation
+        var allMods = new List<ModInfo>();
+        if (ExplicitModsWithInfo != null && ExplicitModsWithInfo.Any())
+        {
+            allMods.AddRange(ExplicitModsWithInfo.Where(m => m.Tier > 0)); // Only include mods with valid tiers
+        }
+        if (DesecratedModsWithInfo != null && DesecratedModsWithInfo.Any())
+        {
+            allMods.AddRange(DesecratedModsWithInfo.Where(m => m.Tier > 0)); // Only include mods with valid tiers
+        }
+        
+        if (!allMods.Any())
         {
             ItemQualityScore = 0;
             return;
         }
 
         // Calculate average tier (lower tier number = better)
-        double avgTier = ExplicitModsWithInfo.Average(m => m.Tier);
+        double avgTier = allMods.Average(m => m.Tier);
         
         // For PoE2: T1-T13 scale, for PoE1: T1-T10 scale
         int maxTier = IsPoe2 ? 13 : 10;
@@ -540,6 +584,60 @@ public sealed partial class ListItemViewModel : ViewModelBase
         }
         
         return prefixCount <= suffixCount;
+    }
+    
+    private void UpdateDesecratedMods()
+    {
+        // Don't update if we don't have SimpleItemData
+        if (SimpleItemData == null)
+            return;
+            
+        DesecratedModsWithInfo = new ObservableCollection<ModInfo>();
+        
+        // Process desecrated mod groups if available (with tier info)
+        if (SimpleItemData.DesecratedModGroups?.Any() == true)
+        {
+            foreach (var group in SimpleItemData.DesecratedModGroups)
+            {
+                foreach (var modText in group.ModTexts)
+                {
+                    if (!string.IsNullOrWhiteSpace(modText))
+                    {
+                        // Extract tier info from group tier
+                        var tierInfo = ExtractTierInfo(group.Tier);
+                        
+                        var modInfo = new ModInfo
+                        {
+                            ModText = modText,
+                            Tier = tierInfo.tier,
+                            TierDisplay = GetTierDisplayString(tierInfo.tier, false, true, tierInfo.isPrefix ?? false),
+                            IsPrefix = tierInfo.isPrefix ?? false
+                        };
+                        DesecratedModsWithInfo.Add(modInfo);
+                    }
+                }
+            }
+        }
+        // Fallback to basic desecrated mods if no groups
+        else if (SimpleItemData.DesecratedMods?.Any() == true)
+        {
+            foreach (var mod in SimpleItemData.DesecratedMods)
+            {
+                if (!string.IsNullOrWhiteSpace(mod))
+                {
+                    var modInfo = new ModInfo
+                    {
+                        ModText = mod,
+                        Tier = -3, // -3 for desecrated without tier info
+                        TierDisplay = "D", // "D" for desecrated
+                        IsPrefix = false
+                    };
+                    DesecratedModsWithInfo.Add(modInfo);
+                }
+            }
+        }
+        
+        HasDesecratedMods = DesecratedModsWithInfo?.Any() == true;
     }
 }
 

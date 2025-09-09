@@ -642,6 +642,152 @@ public sealed partial class ResultViewModel : ViewModelBase
                         simpleItem.ImplicitMods = mods.ToArray();
                     }
                     
+                    // Parse desecrated mods
+                    if (itemElement.TryGetProperty("desecratedMods", out var desEl) && desEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+                    {
+                        var mods = new List<string>();
+                        foreach (var mod in desEl.EnumerateArray())
+                        {
+                            mods.Add(mod.GetString() ?? string.Empty);
+                        }
+                        simpleItem.DesecratedMods = mods.ToArray();
+                    }
+                    
+                    // Try to extract tier information for desecrated mods from extended.mods.desecrated
+                    if (extendedEl.ValueKind != System.Text.Json.JsonValueKind.Undefined)
+                    {
+                        if (extendedEl.TryGetProperty("mods", out var modsElDes))
+                        {
+                            if (modsElDes.TryGetProperty("desecrated", out var desecratedModsEl) && desecratedModsEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+                            {
+                                // Build array of all tiers from the desecrated mods
+                                var tierList = new List<string>();
+                                foreach (var modInfo in desecratedModsEl.EnumerateArray())
+                                {
+                                    if (modInfo.TryGetProperty("tier", out var tierEl))
+                                    {
+                                        var tierStr = tierEl.GetString() ?? string.Empty;
+                                        tierList.Add(tierStr);
+                                        System.Diagnostics.Debug.WriteLine($"[JSON TIER DESECRATED] Found tier: '{tierStr}'");
+                                    }
+                                }
+                                
+                                // Use hash mappings to properly group desecrated mods by affix
+                                try
+                                {
+                                    if (extendedEl.TryGetProperty("hashes", out var hashesEl) && 
+                                        hashesEl.TryGetProperty("desecrated", out var desecratedHashesEl) && 
+                                        desecratedHashesEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+                                    {
+                                        // Build mapping from mod index to tier index based on hash structure
+                                        var modToTierIndex = new Dictionary<int, int>();
+                                        int modIndex = 0;
+                                        
+                                        foreach (var hashEntry in desecratedHashesEl.EnumerateArray())
+                                        {
+                                            if (modIndex >= simpleItem.DesecratedMods.Length)
+                                                break;
+                                                
+                                            if (hashEntry.ValueKind == System.Text.Json.JsonValueKind.Array && hashEntry.GetArrayLength() >= 2)
+                                            {
+                                                if (hashEntry[1].ValueKind == System.Text.Json.JsonValueKind.Array)
+                                                {
+                                                    var tierIndexArray = hashEntry[1];
+                                                    if (tierIndexArray.GetArrayLength() > 0 && 
+                                                        tierIndexArray[0].ValueKind == System.Text.Json.JsonValueKind.Number)
+                                                    {
+                                                        int tierIndex = tierIndexArray[0].GetInt32();
+                                                        modToTierIndex[modIndex] = tierIndex;
+                                                    }
+                                                }
+                                            }
+                                            modIndex++;
+                                        }
+                                        
+                                        // Group mods by their tier index
+                                        var tierGroups = new Dictionary<int, List<int>>();
+                                        
+                                        for (int currentModIndex = 0; currentModIndex < simpleItem.DesecratedMods.Length; currentModIndex++)
+                                        {
+                                            if (modToTierIndex.TryGetValue(currentModIndex, out int tierIndex))
+                                            {
+                                                if (!tierGroups.ContainsKey(tierIndex))
+                                                    tierGroups[tierIndex] = new List<int>();
+                                                tierGroups[tierIndex].Add(currentModIndex);
+                                            }
+                                            else
+                                            {
+                                                int unmappedTierIndex = -2000 - currentModIndex; // Use -2000 offset for desecrated
+                                                tierGroups[unmappedTierIndex] = new List<int> { currentModIndex };
+                                            }
+                                        }
+                                    
+                                        // Create ModGroups from the tier groups
+                                        var sortedTierIndices = tierGroups.Keys.Where(x => x >= 0).OrderBy(x => x)
+                                            .Concat(tierGroups.Keys.Where(x => x < 0).OrderBy(x => x)).ToList();
+                                            
+                                        foreach (int tierIndex in sortedTierIndices)
+                                        {
+                                            var modIndices = tierGroups[tierIndex];
+                                            var group = new ModGroup();
+                                            
+                                            if (tierIndex >= 0 && tierIndex < tierList.Count)
+                                            {
+                                                group.Tier = tierList[tierIndex];
+                                            }
+                                            
+                                            foreach (int modIdx in modIndices)
+                                            {
+                                                if (modIdx < simpleItem.DesecratedMods.Length)
+                                                {
+                                                    group.ModTexts.Add(simpleItem.DesecratedMods[modIdx]);
+                                                }
+                                            }
+                                            
+                                            if (group.ModTexts.Count > 0)
+                                            {
+                                                simpleItem.DesecratedModGroups.Add(group);
+                                            }
+                                        }
+                                    }
+                                    else
+                                    {
+                                        throw new InvalidOperationException("No desecrated hash information available");
+                                    }
+                                }
+                                catch (Exception groupEx)
+                                {
+                                    logMessage += $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] Desecrated mod grouping error: {groupEx.Message}\n";
+                                    
+                                    // Fallback: create simple one-mod-per-group structure
+                                    for (int i = 0; i < simpleItem.DesecratedMods.Length; i++)
+                                    {
+                                        var group = new ModGroup
+                                        {
+                                            Tier = i < tierList.Count ? tierList[i] : string.Empty,
+                                            ModTexts = new List<string> { simpleItem.DesecratedMods[i] }
+                                        };
+                                        simpleItem.DesecratedModGroups.Add(group);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    
+                    // If we couldn't get tier info for desecrated mods, still populate ModGroups for consistency
+                    if (simpleItem.DesecratedModGroups.Count == 0 && simpleItem.DesecratedMods.Length > 0)
+                    {
+                        foreach (var mod in simpleItem.DesecratedMods)
+                        {
+                            var group = new ModGroup
+                            {
+                                Tier = string.Empty,
+                                ModTexts = new List<string> { mod }
+                            };
+                            simpleItem.DesecratedModGroups.Add(group);
+                        }
+                    }
+                    
                     simpleItemDataList.Add(simpleItem);
                     logMessage += $"Manual parse: Name={simpleItem.Name}, Type={simpleItem.TypeLine}, Frame={simpleItem.FrameType}\n";
                 }

@@ -278,8 +278,25 @@ public sealed class JsonDataTwo
                 string input = xiletradeItem.ItemFilters[i].Text;
                 string id = xiletradeItem.ItemFilters[i].Id;
                 string type = xiletradeItem.ItemFilters[i].Id.Split('.')[0];
+                
+                // Handle desecrated mods - they have "desecrated." prefix but need to lookup by actual type
+                bool isDesecrated = false;
+                string lookupId = id;
+                if (type == "desecrated" && id.StartsWith("desecrated."))
+                {
+                    isDesecrated = true;
+                    lookupId = id.Substring("desecrated.".Length); // Remove the "desecrated." prefix for lookup
+                    var parts = lookupId.Split('.');
+                    if (parts.Length > 0)
+                    {
+                        type = parts[0]; // Get the actual type (e.g., "explicit") for lookup
+                    }
+                }
+                
                 if (input.Trim().Length > 0)
                 {
+                    // For desecrated mods, we use the actual type (e.g., "explicit") for filter lookup
+                    // but we still know it's desecrated for other purposes
                     string type_name = GetAffixType(type);
 
                     if (type_name.Length is 0)
@@ -303,7 +320,9 @@ public sealed class JsonDataTwo
                     {
                         id += "_to_attacks";
                     }
-                    filter ??= filterResult.Entries.FirstOrDefault(x => x.ID == id && x.Type == type);
+                    
+                    // Use the lookupId (without desecrated prefix) for finding the filter
+                    filter ??= filterResult?.Entries?.FirstOrDefault(x => x.ID == (isDesecrated ? lookupId : id) && x.Type == type);
 
                     stats[0].Filters[idx] = new() { Value = new() };
                     if (filter is not null && filter.ID is not null && filter.ID.Trim().Length > 0)

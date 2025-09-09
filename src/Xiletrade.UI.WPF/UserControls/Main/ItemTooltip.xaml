@@ -26,6 +26,7 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
             <!-- Debug Info -->
@@ -207,8 +208,27 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
+            <!-- Desecrated Mods -->
+            <ItemsControl Grid.Row="8" ItemsSource="{Binding DesecratedMods}"
+                         Margin="0,5,0,0">
+                <ItemsControl.Style>
+                    <Style TargetType="ItemsControl">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding DesecratedMods}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ItemsControl.Style>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}" Foreground="{StaticResource DesecratedBrush}" Style="{StaticResource ModTextStyle}"/>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
             <!-- Utility Mods (for flasks, etc.) -->
-            <ItemsControl Grid.Row="8" ItemsSource="{Binding UtilityMods}"
+            <ItemsControl Grid.Row="9" ItemsSource="{Binding UtilityMods}"
                          Margin="0,5,0,0">
                 <ItemsControl.Style>
                     <Style TargetType="ItemsControl">
@@ -227,7 +247,7 @@
             </ItemsControl>
 
             <!-- Corrupted Tag -->
-            <TextBlock Grid.Row="9" 
+            <TextBlock Grid.Row="10" 
                       Text="Corrupted" 
                       Foreground="#AA0000" 
                       FontSize="12"

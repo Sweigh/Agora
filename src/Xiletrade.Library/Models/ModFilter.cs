@@ -21,10 +21,13 @@ internal sealed record ModFilter
     
     internal bool IsFetched { get; }
 
-    internal ModFilter(DataManagerService dm, ItemModifier mod, ItemData item)
+    internal AffixFlag Affix { get; }
+    
+    internal ModFilter(DataManagerService dm, ItemModifier mod, ItemData item, AffixFlag affix = null)
     {
         _dm = dm;
         Mod = mod;
+        Affix = affix;
 
         var inputRegex = GetInputRegex(mod);
         foreach (var filter in _dm.Filter.Result)
@@ -41,6 +44,12 @@ internal sealed record ModFilter
                         Entrie = entrie;
                         ModValue.Min = min;
                         ModValue.Max = max;
+                        
+                        // Update Entrie.ID with desecrated prefix if needed
+                        if (Affix?.Desecrated == true)
+                        {
+                            Entrie.ID = "desecrated." + Entrie.ID;
+                        }
                     }
                 }
             }
@@ -61,6 +70,12 @@ internal sealed record ModFilter
                 {
                     ModValue.ListAffix.Add(GetAffixEntrie(item, filter, entrie));
                     Entrie = entrie;
+                    
+                    // Update Entrie.ID with desecrated prefix if needed
+                    if (Affix?.Desecrated == true)
+                    {
+                        Entrie.ID = "desecrated." + Entrie.ID;
+                    }
                 }
             }
         }
@@ -204,7 +219,16 @@ internal sealed record ModFilter
                 isCorruption = true;
             }
         }
-        return new(entrie.ID, lblAffix, isCorruption, item.Flag.Unique && entrie.ID.StartWith(Strings.Words.Explicit));
+        
+        // Check if this is a desecrated mod and prepend "desecrated." to the ID
+        string modId = entrie.ID;
+        if (Affix?.Desecrated == true)
+        {
+            modId = "desecrated." + entrie.ID;
+            lblAffix = Resources.Resources.General158_Desecrated;
+        }
+        
+        return new(modId, lblAffix, isCorruption, item.Flag.Unique && entrie.ID.StartWith(Strings.Words.Explicit));
     }
 
     private static bool TryGetLogbookEntrie(FilterResult filter, ItemModifier mod

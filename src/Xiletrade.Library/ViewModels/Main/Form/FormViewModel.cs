@@ -1129,7 +1129,7 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
             var nextMod = (j + 1 < data.Length) && data[j + 1].Length > 0 ?
                 RegexUtil.DecimalPattern().Replace(data[j + 1], "#") : string.Empty;
             var modifier = new ItemModifier(_dm, item, affix.ParsedData, modDesc.Name, nextMod);
-            var modFilter = new ModFilter(_dm, modifier, item);
+            var modFilter = new ModFilter(_dm, modifier, item, affix);
             if (!modFilter.IsFetched)
             {
                 continue;

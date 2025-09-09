@@ -23,8 +23,10 @@ public class SimpleItemData
     public int FrameType { get; set; }
     public string[] ExplicitMods { get; set; } = [];
     public string[] ImplicitMods { get; set; } = [];
+    public string[] DesecratedMods { get; set; } = [];
     public List<ModWithTier> ExplicitModsWithTiers { get; set; } = new();
     public List<ModGroup> ExplicitModGroups { get; set; } = new();
+    public List<ModGroup> DesecratedModGroups { get; set; } = new();
     public int ItemLevel { get; set; }
     public bool Corrupted { get; set; }
     
@@ -114,6 +116,40 @@ public class SimpleItemData
                 {
                     if (!string.IsNullOrWhiteSpace(mod))
                         lines.Add($"    • {mod}");
+                }
+            }
+            
+            // Add separator if we have desecrated mods
+            if ((ExplicitModGroups?.Count > 0 || ExplicitMods?.Length > 0) && 
+                (DesecratedModGroups?.Count > 0 || DesecratedMods?.Length > 0))
+            {
+                lines.Add("    ════════ [Desecrated] ════════");
+            }
+            
+            // Add desecrated mods with acid green indicator
+            if (DesecratedModGroups?.Count > 0)
+            {
+                foreach (var group in DesecratedModGroups)
+                {
+                    foreach (var modText in group.ModTexts)
+                    {
+                        if (!string.IsNullOrWhiteSpace(modText))
+                        {
+                            if (!string.IsNullOrWhiteSpace(group.Tier))
+                                lines.Add($"    ◆ [{group.Tier}] {modText}");  // ◆ for desecrated mods
+                            else
+                                lines.Add($"    ◆ {modText}");
+                        }
+                    }
+                }
+            }
+            else if (DesecratedMods?.Length > 0)
+            {
+                // Fallback to regular desecrated mods if no tier info available
+                foreach (var mod in DesecratedMods)
+                {
+                    if (!string.IsNullOrWhiteSpace(mod))
+                        lines.Add($"    ◆ {mod}");  // ◆ for desecrated mods
                 }
             }
             
