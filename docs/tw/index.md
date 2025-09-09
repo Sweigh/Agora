@@ -1,6 +1,6 @@
 ---
 layout: default
-title: Xiletrade
+title: Agora
 lang: zh-TW
 minidesc: POE 覆蓋和價格檢查器
 description: Path Of Exile 遊戲的價格檢查器和輔助工具
@@ -50,7 +50,7 @@ strings:
 ## {% include install.svg %} 安裝與設定
 
 1. [**下載**]({% include download.html %})最新版本並**提取** **`.7zip`** 檔案至所需目錄。
-Xiletrade 是一款**便攜式應用程式**，啟動時不需要安裝任何其他東西。
+Agora 是一款**便攜式應用程式**，啟動時不需要安裝任何其他東西。
 2. **右鍵單擊**系統托盤圖示來配置或關閉程式。
 3. 在啟動或設定視窗下選擇所需的**遊戲版本**、**語言**和**聯盟**。
 4. 將**滑鼠懸停**在每個功能上，直到出現工具提示以獲得深入的解釋。  
@@ -62,10 +62,10 @@ Xiletrade 是一款**便攜式應用程式**，啟動時不需要安裝任何其
 > # {% include mouse.svg %} 工作原理
 > 
 > 請在**視窗**或**無邊框全螢幕**模式下執行遊戲，以確保正常運作。
-> 確保 Xiletrade **語言**和**聯盟**與相應的遊戲設定相符。
-> 一旦 Xiletrade 啟動並設定完畢，您現在就可以按照以下步驟進行**價格檢查**： 
+> 確保 Agora **語言**和**聯盟**與相應的遊戲設定相符。
+> 一旦 Agora 啟動並設定完畢，您現在就可以按照以下步驟進行**價格檢查**： 
 > 1. 將滑鼠**放在遊戲中的某個物品**上，然後按 ***CTRL+D*** *（預設）* 
-> 2. 它會從遊戲中複製**物品資訊描述**並開啟 Xiletrade 視窗。
+> 2. 它會從遊戲中複製**物品資訊描述**並開啟 Agora 視窗。
 > 3. 如果搜尋傳回符合的結果，視窗將顯示**預估價格**。
 > 4. 顯示的價格是根據**官方貿易網站** [PoE 1](https://www.pathofexile.com/trade/search/) 和 [PoE 2](https://www.pathofexile.com/trade2/search/poe2/)。
 <br>
@@ -93,16 +93,16 @@ Xiletrade 是一款**便攜式應用程式**，啟動時不需要安裝任何其
 <div class="panel"> <b>是的</b>，它旨在支援所有Path Of Exile用戶端語言。</div>
 
 <p class="accordion"><b>從其他網站下載該應用程式安全嗎？</b></p>
-<div class="panel">出於明顯的安全原因，強烈建議從主儲存庫或相關的 github.io 網站下載 Xiletrade。</div>
+<div class="panel">出於明顯的安全原因，強烈建議從主儲存庫或相關的 github.io 網站下載 Agora。</div>
 
-<p class="accordion"><b>我知道使用第三方應用程式可能會導致遊戲被禁。 <br>Xiletrade 與 Path Of Exile 的情況也是這樣嗎？</b></p>
-<div class="panel"> <b>否</b>，Xiletrade 於 2020 年首次發布，只要您使用此網站上發布的版本，只要 GGG 政策允許使用此類工具，您就永遠不會有被禁止的風險。
+<p class="accordion"><b>我知道使用第三方應用程式可能會導致遊戲被禁。 <br>Agora 與 Path Of Exile 的情況也是這樣嗎？</b></p>
+<div class="panel"> <b>否</b>，Agora 於 2020 年首次發布，只要您使用此網站上發布的版本，只要 GGG 政策允許使用此類工具，您就永遠不會有被禁止的風險。
 <br>請注意，遊戲發行商永遠不會保證第三方工具。
 專案維護者有責任確保所提議的工具符合規則。
 <br>我邀請您閱讀<a target="_blank" rel="noopener noreferrer" href="https://www.pathofexile.com/developer/docs#policy">使用條款</a>，以便交叉引用資訊。
 </div>
 
 <p class="accordion"><b>為什麼該軟體是免費的？ </b></p>
-<div class="panel"> Xiletrade 是一款<b>獨立軟體</b>，並不旨在像慣例那樣透過整合廣告來獲取利潤。然而，您可以根據自己的意願進行<a target="_blank" rel="noopener noreferrer" href="{{ site.github.paypal_url }}">捐贈</a>。如果您喜歡這個項目，我們將非常感激您的貢獻，謝謝您😊。
+<div class="panel"> Agora 是一款<b>獨立軟體</b>，並不旨在像慣例那樣透過整合廣告來獲取利潤。然而，您可以根據自己的意願進行<a target="_blank" rel="noopener noreferrer" href="{{ site.github.paypal_url }}">捐贈</a>。如果您喜歡這個項目，我們將非常感激您的貢獻，謝謝您😊。
 </div>
 

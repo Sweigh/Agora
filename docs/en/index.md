@@ -40,7 +40,7 @@ such as fast travel to **hideouts** or **trading** actions.
 ## {% include install.svg %} Installation and Setup
 
 1. [**Download**]({% include download.html %}) the latest version and **extract** **`.7zip`** archive in desired directory.  
-Xiletrade is a **portable application** and does not install anything additional upon launch.
+Agora is a **portable application** and does not install anything additional upon launch.
 2. **Right click** on system tray icon to configure or close the program.  
 3. Select desired **game version**, **language** and **league** under startup or settings window.
 4. **Mouse hover** on each feature until a tooltip appears to get a deep explain.   
@@ -52,10 +52,10 @@ Xiletrade is a **portable application** and does not install anything additional
 > # {% include mouse.svg %} How it works
 > 
 > Run your game in **windowed** or **borderless full screen** in order to work correctly.  
-> Make sure that Xiletrade **language** and **league** match corresponding game settings.  
-> Once Xiletrade is launched and setup, you can now **price check** following this process :
+> Make sure that Agora **language** and **league** match corresponding game settings.  
+> Once Agora is launched and setup, you can now **price check** following this process :
 >    1. Place your mouse **over an item** in game and press ***CTRL+D*** *(default)*
->    2. It will copy **item info descriptions** from game and open Xiletrade window.
+>    2. It will copy **item info descriptions** from game and open Agora window.
 >    3. The window will display **estimated prices** if the search return matching results.
 >    4. Prices displayed are based from the **official trade websites** [PoE 1](https://www.pathofexile.com/trade/search/) and [PoE 2](https://www.pathofexile.com/trade2/search/poe2/).
 <br>
@@ -86,12 +86,12 @@ in order to avoid abuses with limited data recovery and requests over time.
 
 <p class="accordion"><b>Is it safe to download the application from other website ?</b></p>
 <div class="panel">
-For obvious security reasons, it is strongly recommended to download Xiletrade from the main repository or github.io website associated.
+For obvious security reasons, it is strongly recommended to download Agora from the main repository or github.io website associated.
 </div>
 
-<p class="accordion"><b>I know that using a third party app can result in a ban from a game.<br>Is this the case for Path of Exile with Xiletrade ?</b></p>
+<p class="accordion"><b>I know that using a third party app can result in a ban from a game.<br>Is this the case for Path of Exile with Agora ?</b></p>
 <div class="panel">
-<b>No</b>, Xiletrade was first released in 2020 and as long as you use the version published on this site, you will never risk getting banned as long as GGG policy allows the use of tools like this.  
+<b>No</b>, Agora was first released in 2020 and as long as you use the version published on this site, you will never risk getting banned as long as GGG policy allows the use of tools like this.  
 <br>Note that the game publisher will never guarantee a third-party tool.
 It is up to the project maintainer to ensure that the proposed tool complies with the rules.  
 <br>I invite you to read the <a target="_blank" rel="noopener noreferrer" href="https://www.pathofexile.com/developer/docs#policy">terms of use</a> in order to cross-reference the information.
@@ -99,6 +99,6 @@ It is up to the project maintainer to ensure that the proposed tool complies wit
 
 <p class="accordion"><b>Why is the software free ?</b></p>
 <div class="panel">
-Xiletrade is a <b>standalone software</b> and is not intended to be used for profit by integrating advertisements as is customary. However, it is possible to make <a target="_blank" rel="noopener noreferrer" href="{{ site.github.paypal_url }}">donations</a> at your discretion. Contribution are appreciated if you like the project and thank you for that 😊.
+Agora is a <b>standalone software</b> and is not intended to be used for profit by integrating advertisements as is customary. However, it is possible to make <a target="_blank" rel="noopener noreferrer" href="{{ site.github.paypal_url }}">donations</a> at your discretion. Contribution are appreciated if you like the project and thank you for that 😊.
 </div>
 

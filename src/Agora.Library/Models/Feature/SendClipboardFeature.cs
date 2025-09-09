@@ -1,0 +1,24 @@
+using Microsoft.Extensions.DependencyInjection;
+using System;
+using Agora.Library.Models.Serializable;
+using Agora.Library.Services;
+using Agora.Library.Shared;
+namespace Agora.Library.Models.Feature;
+
+internal class SendClipboardFeature(IServiceProvider service, ConfigShortcut shortcut, string stringValue) 
+    : BaseFeature(service, shortcut, stringValue)
+{
+    internal override void Launch()
+    {
+        if (StringValue is not null)
+        {
+            var clipService = ServiceProvider.GetRequiredService<ClipboardService>();
+            if (StringValue is Strings.Chat.invite or Strings.Chat.tradewith or Strings.Chat.whois)
+            {
+                clipService.SendClipboardCommandLastWhisper(StringValue);
+                return;
+            }
+            clipService.SendClipboardCommand(StringValue);
+        }
+    }
+}

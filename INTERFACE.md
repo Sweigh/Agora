@@ -1,4 +1,4 @@
-## User interface on Xiletrade 1.4
+## User interface on Agora 1.4
 ### Search example 1 :  
 <img src="https://user-images.githubusercontent.com/62154281/114788994-b735d580-9d82-11eb-88f4-0cd2c8deb654.png" width="100%" height="100%"><br>  
 ### Search example 2 :  

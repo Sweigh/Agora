@@ -1,6 +1,6 @@
-# 🤝 Contribute as a developer to Xiletrade
+# 🤝 Contribute as a developer to Agora
 
-**Thank you** for your interest in contributing to **Xiletrade**, an application developed in C# with XAML Frameworks from .NET environement. Whether you're a beginner or an experienced developer, any help is welcome 🙌
+**Thank you** for your interest in contributing to **Agora**, an application developed in C# with XAML Frameworks from .NET environement. Whether you're a beginner or an experienced developer, any help is welcome 🙌
 
 ---
 
@@ -27,8 +27,8 @@ Before you begin, make sure you have:
 
 ### 1. Fork this repository, then clone it locally:
 ```bash
-git clone https://github.com/maxensas/Xiletrade.git
-cd Xiletrade
+git clone https://github.com/maxensas/Agora.git
+cd Agora
 ```
 ### 2. Open The .sln file with your IDE
 
@@ -36,14 +36,14 @@ cd Xiletrade
 ```bash
 src/
 │
-├── Xiletrade.Library/        # Project Library
-├── Xiletrade.UI.WPF/         # Main WPF App
-├── Xiletrade.UI.Avalonia/    # Avalonia App
-├── Xiletrade.Updater/        # Avalonia App
-├── Xiletrade.Json/           # Console App
-├── Xiletrade.Benchmark/      # Benchmarks Project
-├── Xiletrade.Test/           # Unit Tests Project
-├── Xiletrade.sln             # Visual Studio Solution
+├── Agora.Library/        # Project Library
+├── Agora.UI.WPF/         # Main WPF App
+├── Agora.UI.Avalonia/    # Avalonia App
+├── Agora.Updater/        # Avalonia App
+├── Agora.Json/           # Console App
+├── Agora.Benchmark/      # Benchmarks Project
+├── Agora.Test/           # Unit Tests Project
+├── Agora.sln             # Visual Studio Solution
 ```
 ## 🧪 Load and Unload projects
 
@@ -120,17 +120,17 @@ Using **parsing** algorithm:
 
 ## 📜 Code of Conduct
 
-We ask all contributors to read and **respect** our [Code of Conduct](https://github.com/maxensas/xiletrade/blob/master/CODE_OF_CONDUCT.md).
+We ask all contributors to read and **respect** our [Code of Conduct](https://github.com/maxensas/Agora/blob/master/CODE_OF_CONDUCT.md).
 
 ## 📣 Need help?
 
 **You can:**
 
-- [Open an issue](https://github.com/maxensas/xiletrade/issues)
+- [Open an issue](https://github.com/maxensas/Agora/issues)
 
 - [Join the discord](https://discord.gg/AXP5VntYgA)
 
-- [Contact the maintainer](mailto:xiletrade@gmail.com)  
+- [Contact the maintainer](mailto:Agora@gmail.com)  
 
 # 🎉 Thank you!
 

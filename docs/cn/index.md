@@ -1,6 +1,6 @@
 ---
 layout: default
-title: Xiletrade
+title: Agora
 lang: zh-CN
 minidesc: POE 覆盖和价格检查器
 description: Path Of Exile 游戏的价格检查器和辅助工具
@@ -51,7 +51,7 @@ strings:
 ## {% include install.svg %} 安装和设置
 
 1. [**下载**]({% include download.html %})最新版本并**提取** **`.7zip`**存档到所需目录。
-Xiletrade 是一个**便携式应用程序**，启动时不会安装任何其他内容。
+Agora 是一个**便携式应用程序**，启动时不会安装任何其他内容。
 2. **右键单击**系统托盘图标以配置或关闭程序。
 3. 在启动或设置窗口下选择所需的**游戏版本**、**语言**和**联赛**。
 4. **将鼠标悬停**在每个功能上，直到出现工具提示以获得深入解释。  
@@ -63,10 +63,10 @@ Xiletrade 是一个**便携式应用程序**，启动时不会安装任何其他
 > # {% include mouse.svg %} 工作原理
 >
 > 以**窗口**或**无边框全屏**模式运行游戏，以便正常工作。
-> 确保 Xiletrade **语言**和**联盟**与相应的游戏设置相匹配。
-> 一旦 Xiletrade 启动并设置完毕，您现在可以按照以下步骤**检查价格**：
+> 确保 Agora **语言**和**联盟**与相应的游戏设置相匹配。
+> 一旦 Agora 启动并设置完毕，您现在可以按照以下步骤**检查价格**：
 >   1. 将鼠标**放在游戏中的某个物品**上，然后按 ***CTRL+D*** *（默认）*
->   2. 它会从游戏中复制**物品信息描述**并打开 Xiletrade 窗口。
+>   2. 它会从游戏中复制**物品信息描述**并打开 Agora 窗口。
 >   3. 如果搜索返回匹配结果，窗口将显示**估计价格**。
 >   4. 显示的价格基于**官方交易网站** [PoE 1](https://www.pathofexile.com/trade/search/) 和 [PoE 2](https://www.pathofexile.com/trade2/search/poe2/)。
 <br>
@@ -98,12 +98,12 @@ Xiletrade 是一个**便携式应用程序**，启动时不会安装任何其他
 
 <p class="accordion"><b>从其他网站下载该应用程序是否安全？</b></p>
 <div class="panel">
-出于明显的安全原因，强烈建议从主存储库或关联的 github.io 网站下载 Xiletrade。
+出于明显的安全原因，强烈建议从主存储库或关联的 github.io 网站下载 Agora。
 </div>
 
-<p class="accordion"><b>我知道使用第三方应用可能会导致游戏被禁。<br>Path of Exile 与 Xiletrade 是否也存在这种情况？</b></p>
+<p class="accordion"><b>我知道使用第三方应用可能会导致游戏被禁。<br>Path of Exile 与 Agora 是否也存在这种情况？</b></p>
 <div class="panel">
-<b>不</b>，Xiletrade 于 2020 年首次发布，只要您使用本网站上发布的版本，只要 GGG 政策允许使用此类工具，您就永远不会面临被禁的风险。
+<b>不</b>，Agora 于 2020 年首次发布，只要您使用本网站上发布的版本，只要 GGG 政策允许使用此类工具，您就永远不会面临被禁的风险。
 <br>请注意，游戏发行商永远不会保证第三方工具。
 项目维护者有责任确保所提议的工具符合规则。
 <br>我邀请您阅读<a target="_blank" rel="noopener noreferrer" href="https://www.pathofexile.com/developer/docs#policy">使用条款</a>，以便交叉引用信息。
@@ -111,5 +111,5 @@ Xiletrade 是一个**便携式应用程序**，启动时不会安装任何其他
 
 <p class="accordion"><b>为什么该软件是免费的？</b></p>
 <div class="panel">
-Xiletrade 是一款<b>独立软件</b>，并非旨在通过集成广告来盈利。但是，您可以自行决定<a target="_blank" rel="noopener noreferrer" href="{{ site.github.paypal_url }}">捐赠</a>。如果您喜欢该项目，我们将不胜感激您的贡献，谢谢😊。
+Agora 是一款<b>独立软件</b>，并非旨在通过集成广告来盈利。但是，您可以自行决定<a target="_blank" rel="noopener noreferrer" href="{{ site.github.paypal_url }}">捐赠</a>。如果您喜欢该项目，我们将不胜感激您的贡献，谢谢😊。
 </div>

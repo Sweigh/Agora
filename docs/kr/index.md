@@ -1,6 +1,6 @@
 ---
 layout: default
-title: Xiletrade
+title: Agora
 lang: ko-KR
 minidesc: POE 오버레이 및 가격 확인기
 description: "Path Of Exile 1과 2를 위한 가격 확인 및 도우미 도구."
@@ -50,7 +50,7 @@ CPU 리소스가 거의 없이 효율적으로 실행됩니다.
 ## {% include install.svg %} 설치 및 설정
 
 1. 최신 버전을 [**다운로드**]({% include download.html %})하고 원하는 디렉토리에 **`.7zip`** 아카이브를 **추출**합니다.
-Xiletrade는 **휴대용 애플리케이션**이며 실행 시 추가로 아무것도 설치하지 않습니다.
+Agora는 **휴대용 애플리케이션**이며 실행 시 추가로 아무것도 설치하지 않습니다.
 2. 시스템 트레이 아이콘을 **마우스 오른쪽 버튼으로 클릭**하여 프로그램을 구성하거나 닫습니다.
 3. 시작 또는 설정 창에서 원하는 **게임 버전**, **언어** 및 **리그**를 선택합니다.
 4. 각 기능에 **마우스를 올려놓으면 자세한 설명을 제공하는 도구 설명이 나타납니다.**  
@@ -62,10 +62,10 @@ Xiletrade는 **휴대용 애플리케이션**이며 실행 시 추가로 아무�
 > # {% include mouse.svg %} 작동 방식
 >
 > 게임을 **창 모드** 또는 **테두리 없는 전체 화면**에서 실행하여 제대로 작동하도록 합니다.
-> Xiletrade **언어**와 **리그**가 해당 게임 설정과 일치하는지 확인합니다.
-> Xiletrade가 실행되고 설정되면 이제 다음 프로세스에 따라 **가격 확인**을 할 수 있습니다.
+> Agora **언어**와 **리그**가 해당 게임 설정과 일치하는지 확인합니다.
+> Agora가 실행되고 설정되면 이제 다음 프로세스에 따라 **가격 확인**을 할 수 있습니다.
 > 1. 게임에서 **아이템** 위에 마우스를 놓고 ***CTRL+D*** *(기본값)*를 누릅니다.
-> 2. 게임에서 **아이템 정보 설명**을 복사하여 Xiletrade 창을 엽니다.
+> 2. 게임에서 **아이템 정보 설명**을 복사하여 Agora 창을 엽니다.
 > 3. 검색 결과가 일치하는 경우 창에 **예상 가격**이 표시됩니다.
 > 4. 표시된 가격은 **공식 거래 웹사이트** [PoE 1](https://www.pathofexile.com/trade/search/) 및 [PoE 2](https://www.pathofexile.com/trade2/search/poe2/)를 기반으로 합니다.
 <br>
@@ -96,12 +96,12 @@ Xiletrade는 **휴대용 애플리케이션**이며 실행 시 추가로 아무�
 
 <p class="accordion"><b>다른 웹사이트에서 애플리케이션을 다운로드하는 것이 안전합니까?</b></p>
 <div class="panel">
-명백한 보안상의 이유로 Xiletrade는 관련 메인 저장소 또는 github.io 웹사이트에서 다운로드하는 것이 좋습니다.
+명백한 보안상의 이유로 Agora는 관련 메인 저장소 또는 github.io 웹사이트에서 다운로드하는 것이 좋습니다.
 </div>
 
-<p class="accordion"><b>타사 앱을 사용하면 게임에서 금지될 수 있다는 것을 알고 있습니다.<br>Xiletrade를 사용하는 Path of Exile의 경우도 마찬가지인가요?</b></p>
+<p class="accordion"><b>타사 앱을 사용하면 게임에서 금지될 수 있다는 것을 알고 있습니다.<br>Agora를 사용하는 Path of Exile의 경우도 마찬가지인가요?</b></p>
 <div class="panel">
-<b>아니요</b>, Xiletrade는 2020년에 처음 출시되었으며 이 사이트에 게시된 버전을 사용하는 한 GGG 정책에서 이러한 도구 사용을 허용하는 한 금지될 위험이 없습니다.
+<b>아니요</b>, Agora는 2020년에 처음 출시되었으며 이 사이트에 게시된 버전을 사용하는 한 GGG 정책에서 이러한 도구 사용을 허용하는 한 금지될 위험이 없습니다.
 <br>게임 게시자는 타사 도구를 보장하지 않습니다.
 제안된 도구가 규칙을 준수하는지 확인하는 것은 프로젝트 관리자의 몫입니다.
 <br>정보를 교차 참조하려면 <a target="_blank" rel="noopener noreferrer" href="https://www.pathofexile.com/developer/docs#policy">이용 약관</a>을 읽어보세요.
@@ -109,5 +109,5 @@ Xiletrade는 **휴대용 애플리케이션**이며 실행 시 추가로 아무�
 
 <p class="accordion"><b>소프트웨어가 무료인 이유는 무엇인가요?</b></p>
 <div class="panel">
-Xiletrade는 <b>독립형 소프트웨어</b>이며, 관례적으로 광고를 통합하여 수익을 창출하기 위한 것이 아닙니다. 그러나 귀하의 재량에 따라 <a target="_blank" rel="noopener noreferrer" href="{{ site.github.paypal_url }}">기부</a>를 할 수 있습니다. 프로젝트가 마음에 드신다면 기부를 부탁드립니다. 감사합니다 😊.
+Agora는 <b>독립형 소프트웨어</b>이며, 관례적으로 광고를 통합하여 수익을 창출하기 위한 것이 아닙니다. 그러나 귀하의 재량에 따라 <a target="_blank" rel="noopener noreferrer" href="{{ site.github.paypal_url }}">기부</a>를 할 수 있습니다. 프로젝트가 마음에 드신다면 기부를 부탁드립니다. 감사합니다 😊.
 </div>

@@ -1,6 +1,6 @@
 ---
 layout: default
-title: Xiletrade
+title: Agora
 lang: es-ES
 minidesc: Superposición de POE y verificador de precios
 description: Comprobador de precios y herramienta auxiliar para juegos Path Of Exile
@@ -51,7 +51,7 @@ como viaje rápido a **escondites** o acciones de **intercambio**.
 ## {% include install.svg %} Instalación y configuración
 
 1. [**Descarga**]({% include download.html %}) la última versión y **extrae** el archivo **`.7zip`** en el directorio deseado.
-Xiletrade es una **aplicación portátil** y no instala nada adicional al iniciarse.
+Agora es una **aplicación portátil** y no instala nada adicional al iniciarse.
 2. **Haz clic derecho** en el ícono de la bandeja del sistema para configurar o cerrar el programa.
 3. Selecciona la **versión del juego**, el **idioma** y la **liga** que desees en la ventana de inicio o configuración.
 4. **Pasa el mouse por encima** de cada función hasta que aparezca una información sobre herramientas para obtener una explicación detallada.  
@@ -63,10 +63,10 @@ Xiletrade es una **aplicación portátil** y no instala nada adicional al inicia
 > # {% include mouse.svg %} Cómo funciona
 >
 > Ejecuta tu juego en **ventana** o **pantalla completa sin bordes** para que funcione correctamente.
-> Asegúrate de que el **idioma** y la **liga** de Xiletrade coincidan con la configuración del juego correspondiente.
-> Una vez que Xiletrade se haya iniciado y configurado, podrás **verificar el precio** siguiendo este proceso:
+> Asegúrate de que el **idioma** y la **liga** de Agora coincidan con la configuración del juego correspondiente.
+> Una vez que Agora se haya iniciado y configurado, podrás **verificar el precio** siguiendo este proceso:
 > 1. Coloca el mouse **sobre un artículo** en el juego y presiona ***CTRL+D*** *(predeterminado)*
-> 2. Copiará las **descripciones del artículo** del juego y abrirá la ventana de Xiletrade.
+> 2. Copiará las **descripciones del artículo** del juego y abrirá la ventana de Agora.
 > 3. La ventana mostrará **precios estimados** si la búsqueda arroja resultados coincidentes.
 > 4. Los precios que se muestran se basan en los **sitios web oficiales** [PoE 1](https://www.pathofexile.com/trade/search/) y [PoE 2](https://www.pathofexile.com/trade2/search/poe2/).
 <br>
@@ -97,12 +97,12 @@ con el fin de evitar abusos con recuperación de datos limitada y solicitudes a 
 
 <p class="accordion"><b>¿Es seguro descargar la aplicación desde otro sitio web?</b></p>
 <div class="panel">
-Por razones obvias de seguridad, se recomienda encarecidamente descargar Xiletrade desde el repositorio principal o el sitio web asociado github.io.
+Por razones obvias de seguridad, se recomienda encarecidamente descargar Agora desde el repositorio principal o el sitio web asociado github.io.
 </div>
 
-<p class="accordion"><b>Sé que usar una aplicación de terceros puede resultar en una prohibición de un juego.<br>¿Es este el caso de Path of Exile con Xiletrade?</b></p>
+<p class="accordion"><b>Sé que usar una aplicación de terceros puede resultar en una prohibición de un juego.<br>¿Es este el caso de Path of Exile con Agora?</b></p>
 <div class="panel">
-<b>No</b>, Xiletrade se lanzó por primera vez en 2020 y, siempre que uses la versión publicada en este sitio, nunca correrás el riesgo de que te prohíban el uso de herramientas como esta, siempre y cuando la política de GGG permita el uso de herramientas como esta.
+<b>No</b>, Agora se lanzó por primera vez en 2020 y, siempre que uses la versión publicada en este sitio, nunca correrás el riesgo de que te prohíban el uso de herramientas como esta, siempre y cuando la política de GGG permita el uso de herramientas como esta.
 <br>Ten en cuenta que el editor del juego nunca garantizará una herramienta de terceros.
 Depende del responsable del proyecto asegurarse de que la herramienta propuesta cumpla con las reglas.
 <br>Te invito a leer los <a target="_blank" rel="noopener noreferrer" href="https://www.pathofexile.com/developer/docs#policy">términos de uso</a> para poder contrastar la información.
@@ -110,5 +110,5 @@ Depende del responsable del proyecto asegurarse de que la herramienta propuesta 
 
 <p class="accordion"><b>¿Por qué el software es gratuito?</b></p>
 <div class="panel">
-Xiletrade es un <b>software independiente</b> y no está destinado a utilizarse con fines de lucro mediante la integración de anuncios como es habitual. Sin embargo, es posible realizar <a target="_blank" rel="noopener noreferrer" href="{{ site.github.paypal_url }}">donaciones</a> a su discreción. Se agradecen las contribuciones si le gusta el proyecto y gracias por eso 😊.
+Agora es un <b>software independiente</b> y no está destinado a utilizarse con fines de lucro mediante la integración de anuncios como es habitual. Sin embargo, es posible realizar <a target="_blank" rel="noopener noreferrer" href="{{ site.github.paypal_url }}">donaciones</a> a su discreción. Se agradecen las contribuciones si le gusta el proyecto y gracias por eso 😊.
 </div>

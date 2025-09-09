@@ -1,6 +1,6 @@
 ---
 layout: default
-title: Xiletrade
+title: Agora
 lang: pt-BR
 minidesc: Sobreposição de POE e verificador de preços
 description: Verificador de preços e ferramenta auxiliar para jogos Path Of Exile
@@ -50,7 +50,7 @@ Utiliza máx 250 MB de RAM sem picos de alocação de memória.
 ## {% include install.svg %} Instalação e configuração
 
 1. [**Descarregue**]({% include download.html %}) a versão mais recente e **extraia** o ficheiro **`.7zip`** para o directório pretendido.
-Xiletrade é uma **aplicação portátil** e não instala nada adicional quando é iniciado.
+Agora é uma **aplicação portátil** e não instala nada adicional quando é iniciado.
 2. **Clique com o botão direito do rato** no ícone da bandeja do sistema para configurar ou fechar o programa.
 3. Selecione a **versão** do jogo, o **idioma** e a **liga** pretendidos na janela de arranque ou nas definições.
 4. **Passe o rato** sobre cada recurso até que apareça uma dica de ferramenta para uma explicação mais detalhada.   
@@ -63,10 +63,10 @@ Xiletrade é uma **aplicação portátil** e não instala nada adicional quando 
 > # {% include mouse.svg %} Como funciona
 >
 > Execute o seu jogo em **janela** ou **ecrã completo sem bordas** para funcionar correctamente.
-> Certifique-se de que o **idioma** e a **liga** do Xiletrade correspondem às definições do jogo.
-> Depois de o Xiletrade ser iniciado e configurado, pode **verificar o preço** seguindo este processo: 
+> Certifique-se de que o **idioma** e a **liga** do Agora correspondem às definições do jogo.
+> Depois de o Agora ser iniciado e configurado, pode **verificar o preço** seguindo este processo: 
 >   1. Coloque o rato **sobre um item** no jogo e prima ***CTRL+D*** *(padrão)* 
->   2. Irá copiar as **descrições de informação do item** do jogo e abrirá a janela do Xiletrade.
+>   2. Irá copiar as **descrições de informação do item** do jogo e abrirá a janela do Agora.
 >   3. A janela irá apresentar **preços estimados** se a pesquisa devolver resultados correspondentes.
 >   4. Os preços apresentados baseiam-se nos **sites comerciais oficiais** [PoE 1](https://www.pathofexile.com/trade/search/) e [PoE 2](https://www.pathofexile.com/trade2/search/poe2/).  
 
@@ -95,15 +95,15 @@ com recuperação limitada de dados e pedidos ao longo do tempo.
 <div class="panel"> <b>Sim</b>, foi concebida para suportar todos os idiomas do cliente Path of Exile.</div>
 
 <p class="accordion"><b>É seguro descarregar a aplicação de outro site?</b></p>
-<div class="panel"> Por razões óbvias de segurança, é altamente recomendável descarregar o Xiletrade do repositório principal ou do site github.io associado.</div>
+<div class="panel"> Por razões óbvias de segurança, é altamente recomendável descarregar o Agora do repositório principal ou do site github.io associado.</div>
 
-<p class="accordion"><b>Eu sei que a utilização de uma aplicação de terceiros pode resultar no banimento de um jogo. <br>É esse o caso do Path of Exile com o Xiletrade?</b></p>
-<div class="panel"> <b>Não</b>, o Xiletrade foi lançado pela primeira vez em 2020 e, desde que utilize a versão publicada neste site, nunca correrá o risco de ser banido, desde que a política do GGG permita o uso de ferramentas como esta.
+<p class="accordion"><b>Eu sei que a utilização de uma aplicação de terceiros pode resultar no banimento de um jogo. <br>É esse o caso do Path of Exile com o Agora?</b></p>
+<div class="panel"> <b>Não</b>, o Agora foi lançado pela primeira vez em 2020 e, desde que utilize a versão publicada neste site, nunca correrá o risco de ser banido, desde que a política do GGG permita o uso de ferramentas como esta.
 <br>Note que o editor do jogo nunca garantirá uma ferramenta de terceiros.
 Cabe ao mantenedor do projeto garantir que a ferramenta proposta está em conformidade com as regras.
 <br>Convido-o a ler os <a target="_blank" rel="noopener noreferrer" href="https://www.pathofexile.com/developer/docs#policy">termos de utilização</a> para fazer uma referência cruzada da informação.
 </div>
 
 <p class="accordion"><b>Porque é que o software é gratuito?</b></p>
-<div class="panel"> O Xiletrade é um <b>software autónomo</b> e não se destina a ser utilizado para fins lucrativos, integrando anúncios, como é habitual. No entanto, é possível fazer <a target="_blank" rel="noopener noreferrer" href="{{ site.github.paypal_url }}">donativos</a> a seu critério. Contribuições serão apreciadas se gostar do projeto e obrigado por isso 😊.
+<div class="panel"> O Agora é um <b>software autónomo</b> e não se destina a ser utilizado para fins lucrativos, integrando anúncios, como é habitual. No entanto, é possível fazer <a target="_blank" rel="noopener noreferrer" href="{{ site.github.paypal_url }}">donativos</a> a seu critério. Contribuições serão apreciadas se gostar do projeto e obrigado por isso 😊.
 </div>
