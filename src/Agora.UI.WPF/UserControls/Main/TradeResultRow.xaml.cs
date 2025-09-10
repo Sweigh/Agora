@@ -5,38 +5,343 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace Agora.UI.WPF.UserControls.Main
 {
     public partial class TradeResultRow : UserControl
     {
         private static readonly string DebugLogPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "debug.log");
+        private DispatcherTimer _showTimer;
+        private DispatcherTimer _hideTimer;
+        private bool _isClickedOpen = false;
+        private bool _isDragging = false;
+        private Point _initialMouseScreenPosition;
+        private Point _initialPopupScreenPosition;
+        private double _originalHorizontalOffset;
+        private double _originalVerticalOffset;
+        private System.Windows.Controls.Primitives.PlacementMode _originalPlacement;
 
         public TradeResultRow()
         {
             InitializeComponent();
             
-            // Handle click on main border to toggle expansion
-            MainBorder.MouseLeftButtonUp += (s, e) =>
+            // Initialize timers for smooth hover behavior
+            _showTimer = new DispatcherTimer();
+            _showTimer.Interval = TimeSpan.FromMilliseconds(0); // Immediate display
+            _showTimer.Tick += (s, e) =>
             {
-                try
+                _showTimer.Stop();
+                ShowPopupWithAnimation();
+            };
+
+            _hideTimer = new DispatcherTimer();
+            _hideTimer.Interval = TimeSpan.FromMilliseconds(100); // Small delay before hiding
+            _hideTimer.Tick += (s, e) =>
+            {
+                _hideTimer.Stop();
+                if (!IsMouseOverPopupOrIcon())
                 {
-                    if (DataContext is Library.ViewModels.Main.ListItemViewModel vm)
-                    {
-                        vm.IsExpanded = !vm.IsExpanded;
-                        e.Handled = true;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    // Log but don't crash
-                    LogToFile($"TradeResultRow expansion error: {ex.Message}");
+                    HidePopupWithAnimation();
                 }
             };
+
+            // Add popup mouse event handlers
+            ItemDetailsPopup.MouseEnter += Popup_MouseEnter;
+            ItemDetailsPopup.MouseLeave += Popup_MouseLeave;
             
             // Add defensive layout handling
             this.Loaded += TradeResultRow_Loaded;
             this.DataContextChanged += TradeResultRow_DataContextChanged;
+        }
+
+        private void InfoIcon_Click(object sender, MouseButtonEventArgs e)
+        {
+            try
+            {
+                _showTimer.Stop();
+                _hideTimer.Stop();
+                
+                if (ItemDetailsPopup.IsOpen)
+                {
+                    if (_isClickedOpen)
+                    {
+                        // If popup is open from a click, close it
+                        _isClickedOpen = false;
+                        HidePopupWithAnimation();
+                    }
+                    else
+                    {
+                        // Popup is open from hover, transition to click mode
+                        _isClickedOpen = true;
+                        UpdateTitleBarVisibility();
+                    }
+                }
+                else
+                {
+                    // Open popup and mark as opened by click
+                    _isClickedOpen = true;
+                    ShowPopupWithAnimation();
+                }
+                
+                e.Handled = true;
+            }
+            catch (Exception ex)
+            {
+                LogToFile($"TradeResultRow info icon click error: {ex.Message}");
+            }
+        }
+
+        private void InfoIcon_MouseEnter(object sender, MouseEventArgs e)
+        {
+            try
+            {
+                // Don't interfere if popup was opened by click
+                if (_isClickedOpen)
+                    return;
+                    
+                _hideTimer.Stop();
+                _showTimer.Stop(); // Stop any pending show timer
+                ShowPopupWithAnimation(); // Show immediately
+            }
+            catch (Exception ex)
+            {
+                LogToFile($"TradeResultRow info icon enter error: {ex.Message}");
+            }
+        }
+
+        private void InfoIcon_MouseLeave(object sender, MouseEventArgs e)
+        {
+            try
+            {
+                // Don't hide if popup was opened by click
+                if (_isClickedOpen)
+                    return;
+                    
+                _showTimer.Stop();
+                // Only start hide timer if not moving to popup
+                if (!IsMouseOverPopup())
+                {
+                    _hideTimer.Start();
+                }
+            }
+            catch (Exception ex)
+            {
+                LogToFile($"TradeResultRow info icon leave error: {ex.Message}");
+            }
+        }
+
+        private void Popup_MouseEnter(object sender, MouseEventArgs e)
+        {
+            _hideTimer.Stop();
+        }
+
+        private void Popup_MouseLeave(object sender, MouseEventArgs e)
+        {
+            // Don't hide if popup was opened by click
+            if (_isClickedOpen)
+                return;
+                
+            // Check if mouse is still over the icon
+            if (!IsMouseOverIcon())
+            {
+                _hideTimer.Start();
+            }
+        }
+
+        private bool IsMouseOverPopup()
+        {
+            if (ItemDetailsPopup?.Child == null || !ItemDetailsPopup.IsOpen)
+                return false;
+
+            var mousePos = Mouse.GetPosition(ItemDetailsPopup.Child);
+            var popupBounds = new Rect(0, 0, ItemDetailsPopup.Child.RenderSize.Width, ItemDetailsPopup.Child.RenderSize.Height);
+            return popupBounds.Contains(mousePos);
+        }
+
+        private bool IsMouseOverIcon()
+        {
+            if (InfoIconBorder == null)
+                return false;
+
+            return InfoIconBorder.IsMouseOver;
+        }
+
+        private bool IsMouseOverPopupOrIcon()
+        {
+            return IsMouseOverPopup() || IsMouseOverIcon();
+        }
+
+        private void ShowPopupWithAnimation()
+        {
+            if (!ItemDetailsPopup.IsOpen)
+            {
+                // Store original offsets
+                _originalHorizontalOffset = ItemDetailsPopup.HorizontalOffset;
+                _originalVerticalOffset = ItemDetailsPopup.VerticalOffset;
+                
+                ItemDetailsPopup.IsOpen = true;
+                
+                // Apply fade-in animation after popup is opened
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    var popupBorder = ItemDetailsPopup.Child as Border;
+                    if (popupBorder != null)
+                    {
+                        // Show/hide title bar based on how popup was opened
+                        if (TitleBar != null)
+                        {
+                            TitleBar.Visibility = _isClickedOpen ? Visibility.Visible : Visibility.Collapsed;
+                        }
+                        
+                        popupBorder.Opacity = 0;
+                        var fadeIn = new System.Windows.Media.Animation.DoubleAnimation
+                        {
+                            From = 0,
+                            To = 1,
+                            Duration = TimeSpan.FromMilliseconds(200)
+                        };
+                        popupBorder.BeginAnimation(UIElement.OpacityProperty, fadeIn);
+                    }
+                }), System.Windows.Threading.DispatcherPriority.Loaded);
+            }
+        }
+
+        private void UpdateTitleBarVisibility()
+        {
+            // Update title bar visibility when transitioning from hover to click
+            if (TitleBar != null)
+            {
+                TitleBar.Visibility = _isClickedOpen ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        private void HidePopupWithAnimation()
+        {
+            if (ItemDetailsPopup.IsOpen)
+            {
+                var popupBorder = ItemDetailsPopup.Child as Border;
+                if (popupBorder != null)
+                {
+                    var fadeOut = new System.Windows.Media.Animation.DoubleAnimation
+                    {
+                        From = popupBorder.Opacity,
+                        To = 0,
+                        Duration = TimeSpan.FromMilliseconds(150)
+                    };
+                    
+                    fadeOut.Completed += (s, e) =>
+                    {
+                        ItemDetailsPopup.IsOpen = false;
+                        _isClickedOpen = false; // Reset click state when popup closes
+                        _isDragging = false; // Ensure dragging is reset
+                        // Reset position and placement for next opening
+                        ItemDetailsPopup.Placement = System.Windows.Controls.Primitives.PlacementMode.Right;
+                        ItemDetailsPopup.HorizontalOffset = _originalHorizontalOffset;
+                        ItemDetailsPopup.VerticalOffset = _originalVerticalOffset;
+                    };
+                    
+                    popupBorder.BeginAnimation(UIElement.OpacityProperty, fadeOut);
+                }
+                else
+                {
+                    // Fallback if popup border is not found
+                    ItemDetailsPopup.IsOpen = false;
+                    _isClickedOpen = false; // Reset click state when popup closes
+                    _isDragging = false; // Ensure dragging is reset
+                    // Reset position and placement for next opening
+                    ItemDetailsPopup.Placement = System.Windows.Controls.Primitives.PlacementMode.Right;
+                    ItemDetailsPopup.HorizontalOffset = _originalHorizontalOffset;
+                    ItemDetailsPopup.VerticalOffset = _originalVerticalOffset;
+                }
+            }
+        }
+
+        // Close button click handler
+        private void CloseButton_Click(object sender, RoutedEventArgs e)
+        {
+            _isClickedOpen = false;
+            HidePopupWithAnimation();
+        }
+
+        // Drag handlers
+        private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (_isClickedOpen && ItemDetailsPopup.IsOpen)
+            {
+                try
+                {
+                    _isDragging = true;
+                    
+                    // Store original placement mode
+                    _originalPlacement = ItemDetailsPopup.Placement;
+                    
+                    // Get the current screen position of the popup content
+                    if (ItemDetailsPopup.Child != null)
+                    {
+                        // Get popup's current screen position
+                        var popupScreenPos = ItemDetailsPopup.Child.PointToScreen(new Point(0, 0));
+                        _initialPopupScreenPosition = popupScreenPos;
+                        
+                        // Get mouse's current screen position
+                        var mouseScreenPos = e.GetPosition(this);
+                        mouseScreenPos = this.PointToScreen(mouseScreenPos);
+                        _initialMouseScreenPosition = mouseScreenPos;
+                        
+                        // Switch to absolute placement using screen coordinates
+                        ItemDetailsPopup.Placement = System.Windows.Controls.Primitives.PlacementMode.Absolute;
+                        ItemDetailsPopup.HorizontalOffset = popupScreenPos.X;
+                        ItemDetailsPopup.VerticalOffset = popupScreenPos.Y;
+                    }
+                    
+                    var titleBar = sender as UIElement;
+                    titleBar?.CaptureMouse();
+                    e.Handled = true;
+                }
+                catch (Exception ex)
+                {
+                    LogToFile($"TradeResultRow drag start error: {ex.Message}");
+                    _isDragging = false;
+                }
+            }
+        }
+
+        private void TitleBar_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            if (_isDragging)
+            {
+                _isDragging = false;
+                var titleBar = sender as UIElement;
+                titleBar?.ReleaseMouseCapture();
+                e.Handled = true;
+            }
+        }
+
+        private void TitleBar_MouseMove(object sender, MouseEventArgs e)
+        {
+            if (_isDragging && _isClickedOpen && ItemDetailsPopup.IsOpen)
+            {
+                try
+                {
+                    // Get current mouse screen position
+                    var currentMousePos = e.GetPosition(this);
+                    currentMousePos = this.PointToScreen(currentMousePos);
+                    
+                    // Calculate delta from initial mouse position
+                    var deltaX = currentMousePos.X - _initialMouseScreenPosition.X;
+                    var deltaY = currentMousePos.Y - _initialMouseScreenPosition.Y;
+                    
+                    // Set new popup position based on initial position + delta
+                    ItemDetailsPopup.HorizontalOffset = _initialPopupScreenPosition.X + deltaX;
+                    ItemDetailsPopup.VerticalOffset = _initialPopupScreenPosition.Y + deltaY;
+                    
+                    e.Handled = true;
+                }
+                catch (Exception ex)
+                {
+                    LogToFile($"TradeResultRow drag move error: {ex.Message}");
+                }
+            }
         }
 
         private void TradeResultRow_Loaded(object sender, RoutedEventArgs e)

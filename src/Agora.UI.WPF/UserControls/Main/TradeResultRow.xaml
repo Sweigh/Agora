@@ -30,74 +30,28 @@
                     Cursor="Hand">
                 <Border.Style>
                     <Style TargetType="Border">
+                        <Setter Property="Background" Value="Transparent"/>
                         <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                            <Trigger Property="IsMouseOver" Value="True">
                                 <Setter Property="Background" Value="{StaticResource WindowLightBackgroundBrush}"/>
                                 <Setter Property="BorderBrush" Value="{StaticResource WindowBorderBrush}"/>
                                 <Setter Property="BorderThickness" Value="1"/>
-                            </DataTrigger>
+                            </Trigger>
                         </Style.Triggers>
                     </Style>
                 </Border.Style>
             
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>    <!-- Expand/Collapse -->
-                    <ColumnDefinition Width="Auto"/>    <!-- Price -->
-                    <ColumnDefinition Width="3*"/>      <!-- Item Name (gets more space) -->
-                    <ColumnDefinition Width="2*"/>      <!-- Quality Meter (gets more space) -->
-                    <ColumnDefinition Width="Auto"/>    <!-- Tier Summary -->
+                    <ColumnDefinition Width="60"/>                   <!-- Price -->
+                    <ColumnDefinition Width="160"/>                  <!-- Item Name (adjusted) -->
+                    <ColumnDefinition Width="140"/>                  <!-- Quality -->
+                    <ColumnDefinition Width="80"/>                   <!-- Tiers -->
+                    <ColumnDefinition Width="50"/>                   <!-- Details (expanded) -->
                 </Grid.ColumnDefinitions>
                 
-                <!-- Expand/Collapse Button -->
-                <ToggleButton Grid.Column="0" 
-                             x:Name="ExpandButton"
-                             IsChecked="{Binding IsExpanded}"
-                             Width="16" Height="16"
-                             VerticalAlignment="Center"
-                             HorizontalAlignment="Center">
-                    <ToggleButton.Template>
-                        <ControlTemplate TargetType="ToggleButton">
-                            <Border Background="Transparent">
-                                <Path x:Name="ExpandPath" 
-                                     Stroke="{StaticResource ForegroundTextBrush}" 
-                                     StrokeThickness="1"
-                                     Width="8" Height="8"
-                                     Data="M 0 0 L 4 4 L 8 0"
-                                     RenderTransformOrigin="0.5,0.5">
-                                    <Path.RenderTransform>
-                                        <RotateTransform x:Name="ExpandRotate" Angle="0"/>
-                                    </Path.RenderTransform>
-                                </Path>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsChecked" Value="True">
-                                    <Trigger.EnterActions>
-                                        <BeginStoryboard>
-                                            <Storyboard>
-                                                <DoubleAnimation Storyboard.TargetName="ExpandRotate" 
-                                                               Storyboard.TargetProperty="Angle" 
-                                                               To="180" Duration="0:0:0.2"/>
-                                            </Storyboard>
-                                        </BeginStoryboard>
-                                    </Trigger.EnterActions>
-                                    <Trigger.ExitActions>
-                                        <BeginStoryboard>
-                                            <Storyboard>
-                                                <DoubleAnimation Storyboard.TargetName="ExpandRotate" 
-                                                               Storyboard.TargetProperty="Angle" 
-                                                               To="0" Duration="0:0:0.2"/>
-                                            </Storyboard>
-                                        </BeginStoryboard>
-                                    </Trigger.ExitActions>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </ToggleButton.Template>
-                </ToggleButton>
-                
                 <!-- Price Display -->
-                <uc:PriceDisplay Grid.Column="1" 
+                <uc:PriceDisplay Grid.Column="0" 
                                 PriceValue="{Binding PriceValue}"
                                 Currency="{Binding Currency}"
                                 PriceConfidence="{Binding PriceConfidence}"
@@ -107,13 +61,16 @@
                                 Margin="5,0"/>
                 
                 <!-- Item Name and Type -->
-                <StackPanel Grid.Column="2" 
+                <StackPanel Grid.Column="1" 
                            VerticalAlignment="Center"
+                           HorizontalAlignment="Center"
                            Margin="5,0">
                     <TextBlock Text="{Binding ItemData.Name}" 
                               FontSize="13" 
                               FontWeight="SemiBold"
-                              TextTrimming="CharacterEllipsis">
+                              TextTrimming="CharacterEllipsis"
+                              HorizontalAlignment="Center"
+                              ToolTip="{Binding ItemData.Name}">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
                                 <Style.Triggers>
@@ -136,19 +93,23 @@
                     <TextBlock Text="{Binding ItemData.TypeLine}" 
                               FontSize="10"
                               Foreground="{StaticResource DisabledForegroundBrush}"
-                              TextTrimming="CharacterEllipsis"/>
+                              TextTrimming="CharacterEllipsis"
+                              HorizontalAlignment="Center"
+                              ToolTip="{Binding ItemData.TypeLine}"/>
                 </StackPanel>
                 
                 <!-- Quality Meter -->
-                <uc:ItemQualityMeter Grid.Column="3" 
+                <uc:ItemQualityMeter Grid.Column="2" 
                                     QualityScore="{Binding ItemQualityScore}"
                                     VerticalAlignment="Center"
+                                    HorizontalAlignment="Center"
                                     Margin="5,0"/>
                 
                 <!-- Tier Summary -->
-                <StackPanel Grid.Column="4" 
+                <StackPanel Grid.Column="3" 
                            Orientation="Horizontal"
                            VerticalAlignment="Center"
+                           HorizontalAlignment="Center"
                            Margin="5,0">
                     <TextBlock Text="T1:" 
                               FontSize="10" 
@@ -169,24 +130,124 @@
                               FontWeight="Bold"
                               Foreground="{StaticResource TierPurpleBrush}"/>
                 </StackPanel>
+                
+                <!-- Info Icon for Details -->
+                <Border Grid.Column="4" 
+                        x:Name="InfoIconBorder"
+                        Width="24" Height="24"
+                        Background="Transparent"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Center"
+                        Cursor="Help"
+                        MouseEnter="InfoIcon_MouseEnter"
+                        MouseLeave="InfoIcon_MouseLeave"
+                        MouseLeftButtonUp="InfoIcon_Click">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Opacity" Value="0.6"/>
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Opacity" Value="1"/>
+                                    <Setter Property="Background" Value="{StaticResource WindowLightBackgroundBrush}"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <TextBlock Text="ℹ" 
+                               FontSize="16" 
+                               FontWeight="Bold"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               Foreground="{StaticResource ForegroundTextBrush}"/>
+                </Border>
             </Grid>
         </Border>
         
         <!-- Floating Item Details Popup -->
         <Popup x:Name="ItemDetailsPopup" 
-               IsOpen="{Binding IsExpanded}"
-               Placement="Bottom"
-               PlacementTarget="{Binding ElementName=MainBorder}"
+               IsOpen="False"
+               Placement="Right"
+               PlacementTarget="{Binding ElementName=InfoIconBorder}"
                StaysOpen="True"
                AllowsTransparency="True"
-               HorizontalOffset="-5">
-            <Border Background="{StaticResource DarkBackgroundBrush}"
+               HorizontalOffset="5"
+               VerticalOffset="-20"
+               PopupAnimation="Fade">
+            <Border x:Name="PopupBorder"
+                    Background="{StaticResource DarkBackgroundBrush}"
                     BorderBrush="{StaticResource WindowBorderBrush}"
                     BorderThickness="1"
                     CornerRadius="3"
                     MaxWidth="480"
                     Margin="0,2,0,0">
-                <uc:InlineItemCard DataContext="{Binding}"/>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>  <!-- Title bar -->
+                        <RowDefinition Height="*"/>     <!-- Content -->
+                    </Grid.RowDefinitions>
+                    
+                    <!-- Title Bar (only visible when clicked open) -->
+                    <Border Grid.Row="0" 
+                            x:Name="TitleBar"
+                            Background="{StaticResource DarkBackgroundBrush}"
+                            Height="25"
+                            CornerRadius="3,3,0,0"
+                            Visibility="Collapsed"
+                            Cursor="SizeAll"
+                            MouseLeftButtonDown="TitleBar_MouseLeftButtonDown"
+                            MouseLeftButtonUp="TitleBar_MouseLeftButtonUp"
+                            MouseMove="TitleBar_MouseMove">
+                        <Grid>
+                            <TextBlock Text="Item Details" 
+                                       VerticalAlignment="Center"
+                                       HorizontalAlignment="Left"
+                                       Margin="8,0,0,0"
+                                       FontSize="11"
+                                       Foreground="{StaticResource ForegroundTextBrush}"/>
+                            
+                            <!-- Close Button -->
+                            <Button x:Name="CloseButton"
+                                    Content="✕"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center"
+                                    Width="20"
+                                    Height="20"
+                                    Margin="0,0,3,0"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    Foreground="{StaticResource ForegroundTextBrush}"
+                                    FontSize="12"
+                                    FontWeight="Bold"
+                                    Cursor="Hand"
+                                    Click="CloseButton_Click">
+                                <Button.Style>
+                                    <Style TargetType="Button">
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border Background="{TemplateBinding Background}"
+                                                            BorderThickness="0">
+                                                        <ContentPresenter HorizontalAlignment="Center"
+                                                                          VerticalAlignment="Center"/>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Background" Value="{StaticResource RedBrush}"/>
+                                                <Setter Property="Foreground" Value="White"/>
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                        </Grid>
+                    </Border>
+                    
+                    <!-- Content -->
+                    <uc:InlineItemCard Grid.Row="1" DataContext="{Binding}"/>
+                </Grid>
             </Border>
         </Popup>
         </Grid>

@@ -16,7 +16,6 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             
             <!-- Price Value -->
@@ -52,34 +51,6 @@
                        VerticalAlignment="Center"
                        Margin="0,0,5,0"
                        Foreground="{StaticResource ForegroundTextBrush}"/>
-            
-            <!-- Price Indicator -->
-            <Border Grid.Column="2" 
-                    Width="6" 
-                    Height="6" 
-                    CornerRadius="3"
-                    VerticalAlignment="Center"
-                    ToolTip="{Binding PriceTooltip, RelativeSource={RelativeSource AncestorType=UserControl}}">
-                <Border.Style>
-                    <Style TargetType="Border">
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding PriceConfidence, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="Good">
-                                <Setter Property="Background" Value="{StaticResource PriceGoodBrush}"/>
-                                <Setter Property="ToolTip" Value="Below market average - Good deal!"/>
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding PriceConfidence, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="Average">
-                                <Setter Property="Background" Value="{StaticResource PriceAverageBrush}"/>
-                                <Setter Property="ToolTip" Value="Average market price"/>
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding PriceConfidence, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="High">
-                                <Setter Property="Background" Value="{StaticResource PriceHighBrush}"/>
-                                <Setter Property="ToolTip" Value="Above market average"/>
-                            </DataTrigger>
-                        </Style.Triggers>
-                        <Setter Property="Background" Value="Transparent"/>
-                    </Style>
-                </Border.Style>
-            </Border>
         </Grid>
         
     </Grid>
