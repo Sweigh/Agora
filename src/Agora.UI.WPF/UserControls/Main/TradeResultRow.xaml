@@ -20,8 +20,7 @@
             </Style>
         </Border.Style>
         
-        <StackPanel>
-            
+        <Grid>
             <!-- Main Row Content -->
             <Border x:Name="MainBorder"
                     Background="Transparent"
@@ -45,11 +44,9 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>    <!-- Expand/Collapse -->
                     <ColumnDefinition Width="Auto"/>    <!-- Price -->
-                    <ColumnDefinition Width="2*"/>      <!-- Item Name (gets 2 parts) -->
-                    <ColumnDefinition Width="*"/>       <!-- Quality Meter (gets 1 part) -->
+                    <ColumnDefinition Width="3*"/>      <!-- Item Name (gets more space) -->
+                    <ColumnDefinition Width="2*"/>      <!-- Quality Meter (gets more space) -->
                     <ColumnDefinition Width="Auto"/>    <!-- Tier Summary -->
-                    <ColumnDefinition Width="Auto"/>    <!-- Listed Time -->
-                    <ColumnDefinition Width="*"/>       <!-- Seller (gets 1 part) -->
                 </Grid.ColumnDefinitions>
                 
                 <!-- Expand/Collapse Button -->
@@ -172,70 +169,26 @@
                               FontWeight="Bold"
                               Foreground="{StaticResource TierPurpleBrush}"/>
                 </StackPanel>
-                
-                <!-- Listed Time -->
-                <TextBlock Grid.Column="5" 
-                          Text="{Binding ListedTime}" 
-                          FontSize="11"
-                          Foreground="{StaticResource DisabledForegroundBrush}"
-                          VerticalAlignment="Center"
-                          HorizontalAlignment="Center"
-                          Margin="5,0"/>
-                
-                <!-- Seller Info -->
-                <Grid Grid.Column="6" 
-                     VerticalAlignment="Center"
-                     Margin="5,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    
-                    <ToggleButton Grid.Column="0" 
-                                 x:Name="FavoriteButton"
-                                 IsChecked="{Binding IsFavoriteSeller}"
-                                 Width="16" Height="16"
-                                 Margin="0,0,3,0">
-                        <ToggleButton.Template>
-                            <ControlTemplate TargetType="ToggleButton">
-                                <Border Background="Transparent">
-                                    <TextBlock FontSize="14">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="Text" Value="☆"/>
-                                                <Setter Property="Foreground" Value="{StaticResource DisabledForegroundBrush}"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=ToggleButton}}" Value="True">
-                                                        <Setter Property="Text" Value="★"/>
-                                                        <Setter Property="Foreground" Value="{StaticResource TierGoldBrush}"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
-                                </Border>
-                            </ControlTemplate>
-                        </ToggleButton.Template>
-                    </ToggleButton>
-                    
-                    <TextBlock Grid.Column="1" 
-                              Text="{Binding SellerName}" 
-                              FontSize="11"
-                              Foreground="{StaticResource ForegroundTextBrush}"
-                              TextTrimming="CharacterEllipsis"/>
-                </Grid>
             </Grid>
         </Border>
         
-        <!-- Expanded Item Details -->
-            <Border x:Name="ExpandedContent"
-                    Visibility="{Binding IsExpanded, Converter={StaticResource bool2VisibilityConverter}}"
-                    Background="{StaticResource DarkBackgroundBrush}"
+        <!-- Floating Item Details Popup -->
+        <Popup x:Name="ItemDetailsPopup" 
+               IsOpen="{Binding IsExpanded}"
+               Placement="Bottom"
+               PlacementTarget="{Binding ElementName=MainBorder}"
+               StaysOpen="True"
+               AllowsTransparency="True"
+               HorizontalOffset="-5">
+            <Border Background="{StaticResource DarkBackgroundBrush}"
                     BorderBrush="{StaticResource WindowBorderBrush}"
-                    BorderThickness="1,0,1,1"
-                    Margin="1,0,1,1">
-                <uc:InlineItemCard DataContext="{Binding}" Margin="5"/>
+                    BorderThickness="1"
+                    CornerRadius="3"
+                    MaxWidth="480"
+                    Margin="0,2,0,0">
+                <uc:InlineItemCard DataContext="{Binding}"/>
             </Border>
-        </StackPanel>
+        </Popup>
+        </Grid>
     </Border>
 </UserControl>

@@ -55,12 +55,10 @@
         <Grid Grid.Row="3" Margin="5,0,5,2">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" MinWidth="20"/>  <!-- Expand/Collapse -->
-                <ColumnDefinition Width="120"/>                  <!-- Price -->
+                <ColumnDefinition Width="140"/>                  <!-- Price -->
                 <ColumnDefinition Width="*" MinWidth="200"/>     <!-- Item Name -->
-                <ColumnDefinition Width="200"/>                  <!-- Quality -->
-                <ColumnDefinition Width="100"/>                  <!-- Tiers -->
-                <ColumnDefinition Width="80"/>                   <!-- Listed -->
-                <ColumnDefinition Width="120"/>                  <!-- Seller -->
+                <ColumnDefinition Width="220"/>                  <!-- Quality -->
+                <ColumnDefinition Width="120"/>                  <!-- Tiers -->
             </Grid.ColumnDefinitions>
             
             <TextBlock Grid.Column="1" Text="Price" 
@@ -79,26 +77,17 @@
                        FontSize="11" FontWeight="Bold"
                        Foreground="{StaticResource TitleForegroundBrush}"
                        HorizontalAlignment="Center"/>
-            <TextBlock Grid.Column="5" Text="Listed" 
-                       FontSize="11" FontWeight="Bold"
-                       Foreground="{StaticResource TitleForegroundBrush}"
-                       HorizontalAlignment="Center"/>
-            <TextBlock Grid.Column="6" Text="Seller" 
-                       FontSize="11" FontWeight="Bold"
-                       Foreground="{StaticResource TitleForegroundBrush}"
-                       Margin="5,0"/>
         </Grid>
 
         <!-- Row 4: Enhanced Trade Results List (scrollable) -->
-        <Border Grid.Row="4" 
-                BorderBrush="{StaticResource WindowBorderBrush}"
-                BorderThickness="1"
-                CornerRadius="3"
-                Background="{StaticResource WindowBackgroundBrush}"
-                Margin="0,0,0,0">
-            <Grid>
-                <ScrollViewer VerticalScrollBarVisibility="Auto"
-                             HorizontalScrollBarVisibility="Hidden">
+        <Grid Grid.Row="4">
+            <ScrollViewer VerticalScrollBarVisibility="Auto"
+                         HorizontalScrollBarVisibility="Hidden">
+                <Border BorderBrush="{StaticResource WindowBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="3"
+                        Background="{StaticResource WindowBackgroundBrush}"
+                        Margin="0,0,2,0">
                     <ItemsControl x:Name="liQuickDetail"
                                  ItemsSource="{Binding Path=Result.QuickList}"
                                  d:ItemsSource="{d:SampleData ItemCount=5}"
@@ -129,9 +118,10 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                </ScrollViewer>
-                
-                <!-- Loading Indicator -->
+                </Border>
+            </ScrollViewer>
+            
+            <!-- Loading Indicator -->
                 <Border x:Name="LoadingIndicator"
                         Background="{StaticResource WindowBackgroundBrush}"
                         HorizontalAlignment="Center"
@@ -199,8 +189,7 @@
                                    HorizontalAlignment="Center"/>
                     </StackPanel>
                 </Border>
-            </Grid>
-        </Border>
+        </Grid>
 
         <!-- Row 5: Bottom separator -->
         <Border Grid.Row="5" BorderBrush="{DynamicResource WindowBorderBrush}" BorderThickness="1" 
