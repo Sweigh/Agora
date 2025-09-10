@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -12,6 +13,7 @@ namespace Agora.UI.WPF.UserControls.Main
     public partial class TradeResultRow : UserControl
     {
         private static readonly string DebugLogPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "debug.log");
+        private static readonly List<WeakReference> _allInstances = new List<WeakReference>();
         private DispatcherTimer _showTimer;
         private DispatcherTimer _hideTimer;
         private bool _isClickedOpen = false;
@@ -25,6 +27,10 @@ namespace Agora.UI.WPF.UserControls.Main
         public TradeResultRow()
         {
             InitializeComponent();
+            
+            // Register this instance for tracking
+            _allInstances.Add(new WeakReference(this));
+            CleanupDeadReferences();
             
             // Initialize timers for smooth hover behavior
             _showTimer = new DispatcherTimer();
@@ -390,6 +396,37 @@ namespace Agora.UI.WPF.UserControls.Main
                 LogToFile($"TradeResultRow: DataContext change error: {ex.Message}");
                 LogToFile($"TradeResultRow: Stack trace: {ex.StackTrace}");
             }
+        }
+
+        // Static method to close all open popups
+        public static void CloseAllPopups()
+        {
+            try
+            {
+                CleanupDeadReferences();
+                foreach (var weakRef in _allInstances.ToList())
+                {
+                    if (weakRef.IsAlive && weakRef.Target is TradeResultRow row)
+                    {
+                        if (row.ItemDetailsPopup?.IsOpen == true)
+                        {
+                            row._isClickedOpen = false;
+                            row._isDragging = false;
+                            row.HidePopupWithAnimation();
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                LogToFile($"TradeResultRow CloseAllPopups error: {ex.Message}");
+            }
+        }
+
+        // Clean up dead references from the static list
+        private static void CleanupDeadReferences()
+        {
+            _allInstances.RemoveAll(wr => !wr.IsAlive);
         }
 
         private static void LogToFile(string message)

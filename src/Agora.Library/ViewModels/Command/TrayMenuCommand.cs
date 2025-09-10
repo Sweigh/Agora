@@ -49,9 +49,14 @@ public sealed partial class TrayMenuCommand : ViewModelBase
         service.ShowConfigView();
     }
 
+    public static event EventHandler ApplicationClosing;
+
     [RelayCommand]
     private static void CloseApplication(object commandParameter)
     {
+        // Raise event to notify UI layer to close all popups
+        ApplicationClosing?.Invoke(null, EventArgs.Empty);
+        
         var service = _serviceProvider.GetRequiredService<INavigationService>();
         if (commandParameter is string str && str is "terminate")
         {
