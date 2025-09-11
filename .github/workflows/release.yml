@@ -12,9 +12,9 @@ jobs:
     runs-on: windows-latest
 
     env:
-      PROJECT_PATH: src/Xiletrade.UI.WPF/Xiletrade.UI.WPF.csproj
-      PUBLISH_DIR: Xiletrade
-      ARCHIVE: Xiletrade_win-x64.7z
+      PROJECT_PATH: src/Agora.UI.WPF/Agora.UI.WPF.csproj
+      PUBLISH_DIR: Agora
+      ARCHIVE: Agora_win-x64.7z
 
     steps:
       - name: Checkout code
@@ -78,7 +78,7 @@ jobs:
         if: steps.check_release.outputs.status != '200'
         id: hash
         run: |
-          $exe = Get-ChildItem -Path "${{ env.PUBLISH_DIR }}" -Filter Xiletrade.exe -Recurse | Select-Object -First 1
+          $exe = Get-ChildItem -Path "${{ env.PUBLISH_DIR }}" -Filter Agora.exe -Recurse | Select-Object -First 1
           $hash = Get-FileHash -Path $exe.FullName -Algorithm SHA256
           echo "sha256=$($hash.Hash)" >> $env:GITHUB_OUTPUT
 
@@ -95,17 +95,17 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.get_version.outputs.version }}
-          name: Xiletrade v${{ steps.get_version.outputs.version }}
+          name: Agora v${{ steps.get_version.outputs.version }}
           body: |
             ${{ github.event.pull_request.body }}
 
             You can report an issue if you are experiencing any abnormal behaviour : 
 
-            https://github.com/maxensas/xiletrade/issues
+            https://github.com/maxensas/Agora/issues
 
             `Release info`
             - Related PR : ${{ github.event.pull_request.html_url }}
-            - Xiletrade SHA256 : ${{ steps.hash.outputs.sha256 }}
+            - Agora SHA256 : ${{ steps.hash.outputs.sha256 }}
           files: "${{ env.ARCHIVE }}"
         env:
           GITHUB_TOKEN: ${{ secrets.GH_DEPLOY }}

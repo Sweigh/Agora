@@ -1,4 +1,4 @@
-# PowerShell script to rename Xiletrade to Agora across the codebase
+# PowerShell script to rename Agora to Agora across the codebase
 
 $rootPath = Get-Location
 
@@ -15,10 +15,10 @@ $filePatterns = @(
 
 # Replacements to make
 $replacements = @(
-    @{Pattern = "Xiletrade"; Replacement = "Agora"},
-    @{Pattern = "xiletrade"; Replacement = "agora"},
-    @{Pattern = "XileTrade"; Replacement = "Agora"},
-    @{Pattern = "XILETRADE"; Replacement = "AGORA"}
+    @{Pattern = "Agora"; Replacement = "Agora"},
+    @{Pattern = "Agora"; Replacement = "agora"},
+    @{Pattern = "Agora"; Replacement = "Agora"},
+    @{Pattern = "Agora"; Replacement = "AGORA"}
 )
 
 # Exclude patterns for URLs and specific references that should not change

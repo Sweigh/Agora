@@ -58,6 +58,9 @@ public sealed partial class CurrencyValuationViewModel : ViewModelBase
     private decimal? calculatorResult;
 
     [ObservableProperty]
+    private string calculatorErrorMessage;
+
+    [ObservableProperty]
     private AsyncObservableCollection<string> availableCurrencies = new();
     
     [ObservableProperty]
@@ -186,6 +189,27 @@ public sealed partial class CurrencyValuationViewModel : ViewModelBase
         DebugLogger.WriteLine($"[CurrencyValuation] Category changed to: {value}");
         ApplyCategoryFilter();
     }
+
+    partial void OnCalculatorAmountChanged(decimal value)
+    {
+        DebugLogger.WriteLine($"[CurrencyValuation] Calculator amount changed to: {value}");
+        CalculatorErrorMessage = null; // Clear error on input change
+        Task.Run(async () => await CalculateConversionAsync());
+    }
+
+    partial void OnCalculatorFromCurrencyChanged(string value)
+    {
+        DebugLogger.WriteLine($"[CurrencyValuation] Calculator from currency changed to: {value}");
+        CalculatorErrorMessage = null; // Clear error on input change
+        Task.Run(async () => await CalculateConversionAsync());
+    }
+
+    partial void OnCalculatorToCurrencyChanged(string value)
+    {
+        DebugLogger.WriteLine($"[CurrencyValuation] Calculator to currency changed to: {value}");
+        CalculatorErrorMessage = null; // Clear error on input change
+        Task.Run(async () => await CalculateConversionAsync());
+    }
     
     private void ApplyCategoryFilter()
     {
@@ -313,25 +337,82 @@ public sealed partial class CurrencyValuationViewModel : ViewModelBase
     [RelayCommand]
     private async Task CalculateConversionAsync()
     {
-        if (string.IsNullOrEmpty(CalculatorFromCurrency) || 
-            string.IsNullOrEmpty(CalculatorToCurrency) ||
-            string.IsNullOrEmpty(CurrentLeague))
+        DebugLogger.WriteLine($"[CurrencyValuation] Starting calculation: {CalculatorAmount} {CalculatorFromCurrency} to {CalculatorToCurrency}");
+        
+        // Clear previous results
+        CalculatorResult = null;
+        CalculatorErrorMessage = null;
+        
+        // Input validation
+        if (CalculatorAmount <= 0)
         {
-            CalculatorResult = null;
+            DebugLogger.WriteLine("[CurrencyValuation] Invalid amount - must be positive");
+            CalculatorErrorMessage = "Amount must be positive";
             return;
+        }
+        
+        if (string.IsNullOrEmpty(CalculatorFromCurrency) || 
+            string.IsNullOrEmpty(CalculatorToCurrency))
+        {
+            DebugLogger.WriteLine("[CurrencyValuation] Missing currency selection");
+            CalculatorErrorMessage = "Select currencies";
+            return;
+        }
+        
+        if (string.IsNullOrEmpty(CurrentLeague))
+        {
+            DebugLogger.WriteLine("[CurrencyValuation] No league selected");
+            CalculatorErrorMessage = "No league selected";
+            return;
+        }
+
+        // Don't calculate if same currency
+        if (string.Equals(CalculatorFromCurrency, CalculatorToCurrency, StringComparison.OrdinalIgnoreCase))
+        {
+            DebugLogger.WriteLine("[CurrencyValuation] Same currency selected - result is input amount");
+            CalculatorResult = CalculatorAmount;
+            CalculatorErrorMessage = null;
+            return;
+        }
+
+        // Check if currency data is available
+        if (CurrencyRates.Count == 0)
+        {
+            DebugLogger.WriteLine("[CurrencyValuation] No currency data available - attempting to refresh");
+            CalculatorErrorMessage = "Loading currency data...";
+            await RefreshRatesAsync();
+            if (CurrencyRates.Count == 0)
+            {
+                CalculatorErrorMessage = "No currency data available";
+                return;
+            }
         }
 
         try
         {
+            DebugLogger.WriteLine($"[CurrencyValuation] Calling conversion service for league: {CurrentLeague}");
             CalculatorResult = await _poe2ScoutService.ConvertCurrencyAsync(
                 CalculatorFromCurrency, 
                 CalculatorToCurrency, 
                 CalculatorAmount, 
                 CurrentLeague);
+                
+            if (CalculatorResult.HasValue)
+            {
+                DebugLogger.WriteLine($"[CurrencyValuation] Conversion successful: {CalculatorResult.Value:F4}");
+                CalculatorErrorMessage = null;
+            }
+            else
+            {
+                DebugLogger.WriteLine("[CurrencyValuation] Conversion returned null - currency not found or no price data");
+                CalculatorErrorMessage = "Currency rates not available";
+            }
         }
-        catch
+        catch (Exception ex)
         {
+            DebugLogger.WriteException("[CurrencyValuation] Error during currency conversion", ex);
             CalculatorResult = null;
+            CalculatorErrorMessage = $"Error: {ex.Message}";
         }
     }
 

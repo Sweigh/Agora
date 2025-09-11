@@ -118,7 +118,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="Config001_lbSettings" xml:space="preserve">
-    <value>Настройки XileTrade</value>
+    <value>Настройки Agora</value>
   </data>
   <data name="Config002_btnSave" xml:space="preserve">
     <value>Сохрани и закрой</value>
@@ -266,7 +266,7 @@
     <value>Выберите свою текущую лигу.</value>
   </data>
   <data name="Config050_lbLangTip" xml:space="preserve">
-    <value>Выберите язык, используемый в игре и Xiletrade.</value>
+    <value>Выберите язык, используемый в игре и Agora.</value>
   </data>
   <data name="Config051_lbSearchTip" xml:space="preserve">
     <value>Разрешить поиск с ограничением по дате.</value>
@@ -289,7 +289,7 @@
     <value>Позволяет отключить загрузочное сообщение.</value>
   </data>
   <data name="Config057_checkUpdateTip" xml:space="preserve">
-    <value>Проверяет, была ли выпущена новая версия Xiletrade при каждом запуске.</value>
+    <value>Проверяет, была ли выпущена новая версия Agora при каждом запуске.</value>
   </data>
   <data name="Config058_checkWhisperAutoTip" xml:space="preserve">
     <value>Автоматическая вставка торговых сообщений.</value>
@@ -372,7 +372,7 @@
     <value>Храмовая доска</value>
   </data>
   <data name="Config083_lbAdmin" xml:space="preserve">
-    <value>Запустите Xiletrade с правами админ :</value>
+    <value>Запустите Agora с правами админ :</value>
   </data>
   <data name="Config084_lbTcp" xml:space="preserve">
     <value>Быстрый выход из TCP</value>
@@ -405,10 +405,10 @@
     <value>Отобразите окно массового обмена предметами.</value>
   </data>
   <data name="Config094_lbSettingsWinTip" xml:space="preserve">
-    <value>Отобразить окно настроек Xiletrade.</value>
+    <value>Отобразить окно настроек Agora.</value>
   </data>
   <data name="Config095_lbCloseWinTip" xml:space="preserve">
-    <value>Закройте текущее окно Xiletrade переднего плана.</value>
+    <value>Закройте текущее окно Agora переднего плана.</value>
   </data>
   <data name="Config096_lbSyndicateTip" xml:space="preserve">
     <value>Открыть напоминание о синдикате в игре.</value>
@@ -417,7 +417,7 @@
     <value>Напоминание об открытии храма в игре.</value>
   </data>
   <data name="Config098_lbTcpTip" xml:space="preserve">
-    <value>Работает только в том случае, если вы запускаете Xiletrade от имени администратора:
+    <value>Работает только в том случае, если вы запускаете Agora от имени администратора:
 Позволяет быстро отключиться от игры (без использования консоли чата).</value>
   </data>
   <data name="Config099_lbWikiTip" xml:space="preserve">
@@ -594,7 +594,7 @@
     <value>Обновлять фильтры</value>
   </data>
   <data name="Config155_checkFilterTip" xml:space="preserve">
-    <value>Автоматически обновлять все фильтры, используемые Xiletrade при запуске
+    <value>Автоматически обновлять все фильтры, используемые Agora при запуске
 (из репозитория github и официального сайта GGG)</value>
   </data>
   <data name="Config156_checkCtrlWheel" xml:space="preserve">
@@ -605,7 +605,7 @@
     <value>Менеджер выражений</value>
   </data>
   <data name="Config158_lbRegexTip" xml:space="preserve">
-    <value>Отобразить окно менеджера регулярных выражений Xiletrade.</value>
+    <value>Отобразить окно менеджера регулярных выражений Agora.</value>
   </data>
   <data name="Config159_cbGameConfigTip" xml:space="preserve">
     <value>Выберите версию игры.</value>
@@ -626,7 +626,7 @@
     <value>Масштаб интерфейса:</value>
   </data>
   <data name="Config165_userInterfaceScaleTip" xml:space="preserve">
-    <value>Позволяет настраивать уровень масштаба всех окон Xiletrade.</value>
+    <value>Позволяет настраивать уровень масштаба всех окон Agora.</value>
   </data>
   <data name="Config166_priceCheckWindow" xml:space="preserve">
     <value>Окно проверки цен:</value>
@@ -639,7 +639,7 @@
   </data>
   <data name="Config169_autoCloseTip" xml:space="preserve">
     <value>Позволяет настроить автоматическое закрытие окна проверки цен. Подробности:
-1) Xiletrade необходимо активировать, предварительно щелкнув по окну.
+1) Agora необходимо активировать, предварительно щелкнув по окну.
 2) Оно автоматически закроется при повторном щелчке в игровом клиенте.</value>
   </data>
   <data name="Config170_donate" xml:space="preserve">
@@ -1683,10 +1683,10 @@
     <value>Ошибка загрузки файлов данных. Закрытие приложения ...</value>
   </data>
   <data name="Main119_Update" xml:space="preserve">
-    <value>Вышла новая версия Xiletrade, обновить сейчас ?</value>
+    <value>Вышла новая версия Agora, обновить сейчас ?</value>
   </data>
   <data name="Main120_About1" xml:space="preserve">
-    <value>XileTrade - это бесплатный инструмент, который расширяет возможности торговли POE без какой-либо автоматизации.</value>
+    <value>Agora - это бесплатный инструмент, который расширяет возможности торговли POE без какой-либо автоматизации.</value>
   </data>
   <data name="Main121_About2" xml:space="preserve">
     <value>ВНИМАНИЕ: эта программа была разработана бесплатно, и чтобы она работала, ее необходимо поддерживать.</value>
@@ -1780,10 +1780,10 @@
     <value>Позволяет изменять параметры пользовательского интерфейса. Сверните меню, чтобы сохранить настройки.</value>
   </data>
   <data name="Main151_cbAutocloseTip" xml:space="preserve">
-    <value>Позволяет автоматически закрывать окно проверки цены, когда Xiletrade теряет фокус.</value>
+    <value>Позволяет автоматически закрывать окно проверки цены, когда Agora теряет фокус.</value>
   </data>
   <data name="Main152_slideOpacityTip" xml:space="preserve">
-    <value>Позволяет вручную настраивать непрозрачность окна Xiletrade.</value>
+    <value>Позволяет вручную настраивать непрозрачность окна Agora.</value>
   </data>
   <data name="Main153_lastSearch" xml:space="preserve">
     <value>последний поиск</value>
@@ -2036,13 +2036,13 @@
 Продажи с ценами в других валютах будут игнорироваться.</value>
   </data>
   <data name="Start001_lblWelcome" xml:space="preserve">
-    <value>Добро пожаловать в Xiletrade</value>
+    <value>Добро пожаловать в Agora</value>
   </data>
   <data name="Start002_lblSelect" xml:space="preserve">
-    <value>Выберите язык, используемый в игре и Xiletrade :</value>
+    <value>Выберите язык, используемый в игре и Agora :</value>
   </data>
   <data name="Start003_tbMessage1" xml:space="preserve">
-    <value>XileTrade - это бесплатный инструмент, который расширяет возможности торговли на Path of Exile. Это позволяет быстро находить цены на ваши товары.
+    <value>Agora - это бесплатный инструмент, который расширяет возможности торговли на Path of Exile. Это позволяет быстро находить цены на ваши товары.
 
 Эта программа была разработана бесплатно, и для ее работы необходимо поддерживать ее. Если вам нравится программа и / или вы хотите больше возможностей, рассмотрите возможность участия.</value>
   </data>

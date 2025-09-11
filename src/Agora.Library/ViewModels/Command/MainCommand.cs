@@ -7,6 +7,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
+using System.Threading;
 using Agora.Library.Models;
 using Agora.Library.Models.Collections;
 using Agora.Library.Models.Enums;
@@ -27,7 +28,11 @@ public sealed partial class MainCommand : ViewModelBase
     
     // Rate limit prevention for refresh button
     private static DateTime _lastRefreshTime = DateTime.MinValue;
-    private static readonly TimeSpan _refreshThrottleDelay = TimeSpan.FromSeconds(2);
+    
+    // Cooldown progress tracking
+    private static Timer _cooldownTimer;
+    private static DateTime _cooldownStartTime;
+    private static TimeSpan _cooldownDuration;
 
     private readonly MainViewModel _vm;
     private readonly DataManagerService _dm;
@@ -287,18 +292,24 @@ public sealed partial class MainCommand : ViewModelBase
             }
             
             // Check refresh throttling
+            var cooldownDelayMs = _dm.Config.Options.RateLimitRetryDelayMs;
+            var cooldownDelay = TimeSpan.FromMilliseconds(cooldownDelayMs);
             var timeSinceLastRefresh = DateTime.Now - _lastRefreshTime;
-            if (timeSinceLastRefresh < _refreshThrottleDelay)
+            
+            if (timeSinceLastRefresh < cooldownDelay)
             {
-                var remainingSeconds = (_refreshThrottleDelay - timeSinceLastRefresh).TotalSeconds;
-                var service = _serviceProvider.GetRequiredService<IMessageAdapterService>();
-                service.Show($"Please wait {remainingSeconds:F0} seconds before refreshing again", "Refresh Throttled", MessageStatus.Warning);
+                // Still in cooldown period - ignore click
                 return;
             }
             
+            // Update last refresh time and start visual cooldown for next click
             _lastRefreshTime = DateTime.Now;
             _serviceProvider.GetRequiredService<INavigationService>().ClearKeyboardFocus();
             _vm.Result.InitData();
+            
+            // Start visual cooldown after every successful refresh
+            StartRefreshCooldown(cooldownDelay);
+            
             if (_vm.Form.Tab.QuickSelected)
             {
                 _vm.UpdatePrices(minimumStock: 1);
@@ -1136,5 +1147,49 @@ public sealed partial class MainCommand : ViewModelBase
     private static void WindowActivated(object commandParameter)
     {
         //nothing
+    }
+
+    /// <summary>
+    /// Starts the visual cooldown indicator for the refresh button
+    /// </summary>
+    /// <param name="duration">Duration of the cooldown</param>
+    private void StartRefreshCooldown(TimeSpan duration)
+    {
+        // Stop existing timer if running
+        _cooldownTimer?.Dispose();
+        
+        // Initialize cooldown tracking
+        _cooldownStartTime = DateTime.Now;
+        _cooldownDuration = duration;
+        
+        // Set initial UI state
+        _vm.Form.IsRefreshOnCooldown = true;
+        _vm.Form.RefreshCooldownProgress = 100.0; // Start at 100%, diminish to 0
+        
+        // Create and start timer for smooth updates
+        _cooldownTimer = new Timer(OnCooldownTimerTick, null, 0, 50); // 50ms for smooth animation
+    }
+
+    /// <summary>
+    /// Updates the cooldown progress and handles completion
+    /// </summary>
+    private void OnCooldownTimerTick(object state)
+    {
+        var elapsed = DateTime.Now - _cooldownStartTime;
+        var progress = 1.0 - (elapsed.TotalMilliseconds / _cooldownDuration.TotalMilliseconds);
+        
+        if (progress <= 0)
+        {
+            // Cooldown completed
+            _cooldownTimer?.Dispose();
+            _cooldownTimer = null;
+            _vm.Form.IsRefreshOnCooldown = false;
+            _vm.Form.RefreshCooldownProgress = 0.0;
+        }
+        else
+        {
+            // Update progress (100 = full, 0 = empty)
+            _vm.Form.RefreshCooldownProgress = Math.Max(0, progress * 100.0);
+        }
     }
 }

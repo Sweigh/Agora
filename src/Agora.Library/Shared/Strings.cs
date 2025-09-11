@@ -12,7 +12,7 @@ public static class Strings
     
     public static class WindowName
     {
-        //public const string Main = "XileTrade";
+        //public const string Main = "Agora";
         public const string Config = "Configuration";
         public const string Editor = "Editor";
         //public const string Start = "StartWindow";
@@ -67,7 +67,7 @@ public static class Strings
     /*internal const string DetailListFormat1 = "{0,5} {1,-12} {2,3} {3,-23} {4}{5}: {6}";
     internal const string DetailListFormat2 = "{0,5} {1,-12} {2,3} {3,-8} {4}{5}{6,2} {7,8}: {8}";*/
     internal const string PoeClass = "POEWindowClass";
-    internal const string Info = " [Xiletrade POE Helper]";
+    internal const string Info = " [Agora POE Helper]";
     internal const string TrueOption = "_TRUE_";
     internal const string Prophecy = "Prophecy";
     internal const string Blight = "Blight";
@@ -98,7 +98,7 @@ public static class Strings
     internal const string UrlPoeNinja = "https://poe.ninja/economy/";    
     internal const string UrlPoeRegex = "https://poe.re/";
     internal const string UrlPaypalDonate = "https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_id=9TEA8EMSSB846";
-    internal const string UrlGithubData = "https://raw.githubusercontent.com/Sweigh/Agora/master/Xiletrade/Data/";
+    internal const string UrlGithubData = "https://raw.githubusercontent.com/Sweigh/Agora/master/Agora/Data/";
 
     internal static readonly string[] Culture = ["en-US", "ko-KR", "fr-FR", "es-ES", "de-DE", "pt-BR", "ru-RU", "th-TH", "zh-TW", "zh-CN", "ja-JP"];
 
@@ -528,7 +528,7 @@ public static class Strings
 
     internal static class Net
     {
-        internal static readonly string UserAgent = "OAuth Xiletrade/" + Common.GetFileVersion() + " (contact: xiletrade@gmail.com)";
+        internal static readonly string UserAgent = "OAuth Agora/" + Common.GetFileVersion() + " (contact: Agora@gmail.com)";
         internal const string TencetUrl = "poe.game.qq.com";
         internal const string XrateLimitPolicy = "X-Rate-Limit-Policy";
         internal const string TradeSearchRequestLimit = "trade-search-request-limit";

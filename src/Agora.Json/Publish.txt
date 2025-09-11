@@ -1,3 +1,3 @@
 .NET 7/8 :
 
-dotnet publish Xiletrade.Json -c Release -r win-x64 --output ./Xiletrade.Json/bin/Publish
+dotnet publish Agora.Json -c Release -r win-x64 --output ./Agora.Json/bin/Publish

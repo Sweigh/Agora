@@ -118,7 +118,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="Config001_lbSettings" xml:space="preserve">
-    <value>XileTrade 설정</value>
+    <value>Agora 설정</value>
   </data>
   <data name="Config002_btnSave" xml:space="preserve">
     <value>저장하고 닫습니다</value>
@@ -266,7 +266,7 @@
     <value>현재 리그를 선택하십시오.</value>
   </data>
   <data name="Config050_lbLangTip" xml:space="preserve">
-    <value>게임 및 Xiletrade에서 사용되는 언어를 선택하십시오.</value>
+    <value>게임 및 Agora에서 사용되는 언어를 선택하십시오.</value>
   </data>
   <data name="Config051_lbSearchTip" xml:space="preserve">
     <value>날짜 제한으로 검색 할 수 있습니다.</value>
@@ -289,7 +289,7 @@
     <value>시작 메시지를 비활성화 할 수 있습니다.</value>
   </data>
   <data name="Config057_checkUpdateTip" xml:space="preserve">
-    <value>시작할 때마다 새로운 Xiletrade 버전이 출시되었는지 확인합니다.</value>
+    <value>시작할 때마다 새로운 Agora 버전이 출시되었는지 확인합니다.</value>
   </data>
   <data name="Config058_checkWhisperAutoTip" xml:space="preserve">
     <value>거래 메시지를 자동으로 붙여 넣습니다.</value>
@@ -372,7 +372,7 @@
     <value>템플 보드</value>
   </data>
   <data name="Config083_lbAdmin" xml:space="preserve">
-    <value>관리자 권한으로 Xiletrade 시작 :</value>
+    <value>관리자 권한으로 Agora 시작 :</value>
   </data>
   <data name="Config084_lbTcp" xml:space="preserve">
     <value>빠른 TCP 로그 아웃</value>
@@ -405,10 +405,10 @@
     <value>벌크 항목 교환 창을 표시합니다.</value>
   </data>
   <data name="Config094_lbSettingsWinTip" xml:space="preserve">
-    <value>Xiletrade 설정 창을 표시합니다.</value>
+    <value>Agora 설정 창을 표시합니다.</value>
   </data>
   <data name="Config095_lbCloseWinTip" xml:space="preserve">
-    <value>현재 전경 Xiletrade 창을 닫습니다.</value>
+    <value>현재 전경 Agora 창을 닫습니다.</value>
   </data>
   <data name="Config096_lbSyndicateTip" xml:space="preserve">
     <value>게임에서 신디케이트 알림을 엽니 다.</value>
@@ -417,7 +417,7 @@
     <value>게임에서 사원 알림을 엽니 다.</value>
   </data>
   <data name="Config098_lbTcpTip" xml:space="preserve">
-    <value>관리자로 Xiletrade를 시작하는 경우에만 작동합니다.
+    <value>관리자로 Agora를 시작하는 경우에만 작동합니다.
 게임에서 빠르게 연결 해제 할 수 있습니다 (채팅 콘솔을 사용하지 않음).</value>
   </data>
   <data name="Config099_lbWikiTip" xml:space="preserve">
@@ -590,7 +590,7 @@
     <value>필터 자동 업데이트</value>
   </data>
   <data name="Config155_checkFilterTip" xml:space="preserve">
-    <value>시작 시 Xiletrade가 사용하는 모든 필터를 자동으로 업데이트합니다
+    <value>시작 시 Agora가 사용하는 모든 필터를 자동으로 업데이트합니다
 (github 저장소 및 GGG 공식 웹사이트에서).</value>
   </data>
   <data name="Config156_checkCtrlWheel" xml:space="preserve">
@@ -601,7 +601,7 @@ POE 게임 창이 활성화된 경우에만 작동합니다.</value>
     <value>정규식 관리자</value>
   </data>
   <data name="Config158_lbRegexTip" xml:space="preserve">
-    <value>Xiletrade 정규식 관리자 창을 표시합니다.</value>
+    <value>Agora 정규식 관리자 창을 표시합니다.</value>
   </data>
   <data name="Config159_cbGameConfigTip" xml:space="preserve">
     <value>게임 버전을 선택하세요.</value>
@@ -622,7 +622,7 @@ POE 게임 창이 활성화된 경우에만 작동합니다.</value>
     <value>사용자 인터페이스 크기:</value>
   </data>
   <data name="Config165_userInterfaceScaleTip" xml:space="preserve">
-    <value>모든 Xiletrade 창의 크기 수준을 조정할 수 있습니다.</value>
+    <value>모든 Agora 창의 크기 수준을 조정할 수 있습니다.</value>
   </data>
   <data name="Config166_priceCheckWindow" xml:space="preserve">
     <value>가격 확인 창:</value>
@@ -635,7 +635,7 @@ POE 게임 창이 활성화된 경우에만 작동합니다.</value>
   </data>
   <data name="Config169_autoCloseTip" xml:space="preserve">
     <value>가격 확인 창의 자동 닫기를 설정할 수 있습니다. 세부 정보:
-1) Xiletrade를 활성화하려면 먼저 창을 클릭해야 합니다.
+1) Agora를 활성화하려면 먼저 창을 클릭해야 합니다.
 2) 게임 클라이언트에서 창을 두 번째 클릭하면 자동으로 닫힙니다.</value>
   </data>
   <data name="Config170_donate" xml:space="preserve">
@@ -1684,10 +1684,10 @@ POE 게임 창이 활성화된 경우에만 작동합니다.</value>
     <value>데이터 파일을 로드하는 동안 오류가 발생했습니다. 응용 프로그램을 닫는 중...</value>
   </data>
   <data name="Main119_Update" xml:space="preserve">
-    <value>Xiletrade의 새 버전이 출시되었습니다. 지금 업데이트 하시겠습니까?</value>
+    <value>Agora의 새 버전이 출시되었습니다. 지금 업데이트 하시겠습니까?</value>
   </data>
   <data name="Main120_About1" xml:space="preserve">
-    <value>XileTrade는 거래를 자동화하지 않고 POE 거래 경험을 향상시키는 무료 도구입니다.</value>
+    <value>Agora는 거래를 자동화하지 않고 POE 거래 경험을 향상시키는 무료 도구입니다.</value>
   </data>
   <data name="Main121_About2" xml:space="preserve">
     <value>주의하세요 :이 프로그램은 무료로 개발되었으며 작동하려면 유지해야합니다.</value>
@@ -1781,10 +1781,10 @@ POE 게임 창이 활성화된 경우에만 작동합니다.</value>
     <value>사용자 인터페이스 옵션을 수정할 수 있습니다. 메뉴를 축소하여 기본 설정을 저장합니다.</value>
   </data>
   <data name="Main151_cbAutocloseTip" xml:space="preserve">
-    <value>Xiletrade가 초점을 잃을 때 가격 확인 창을 자동으로 닫을 수 있습니다.</value>
+    <value>Agora가 초점을 잃을 때 가격 확인 창을 자동으로 닫을 수 있습니다.</value>
   </data>
   <data name="Main152_slideOpacityTip" xml:space="preserve">
-    <value>Allows you to manually adjust the opacity of the Xiletrade window.</value>
+    <value>Allows you to manually adjust the opacity of the Agora window.</value>
   </data>
   <data name="Main153_lastSearch" xml:space="preserve">
     <value>마지막 검색</value>
@@ -2037,13 +2037,13 @@ POE 게임 창이 활성화된 경우에만 작동합니다.</value>
 다른 통화로 표시된 판매는 무시합니다.</value>
   </data>
   <data name="Start001_lblWelcome" xml:space="preserve">
-    <value>Xiletrade 에 오신 것을 환영합니다</value>
+    <value>Agora 에 오신 것을 환영합니다</value>
   </data>
   <data name="Start002_lblSelect" xml:space="preserve">
-    <value>게임 및 Xiletrade 에서 사용되는 언어 선택 :</value>
+    <value>게임 및 Agora 에서 사용되는 언어 선택 :</value>
   </data>
   <data name="Start003_tbMessage1" xml:space="preserve">
-    <value>XileTrade 는 Path of Exile 에서 거래 경험을 향상시키는 무료 도구입니다. 항목의 가격을 빠르게 찾을 수 있습니다.
+    <value>Agora 는 Path of Exile 에서 거래 경험을 향상시키는 무료 도구입니다. 항목의 가격을 빠르게 찾을 수 있습니다.
 
 이 프로그램은 무료로 개발되었으며 작동하려면 유지해야합니다. 프로그램이 마음에 들거나 더 많은 기능을 원하면 기여를 고려하십시오.</value>
   </data>

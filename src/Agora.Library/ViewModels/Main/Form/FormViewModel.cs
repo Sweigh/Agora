@@ -160,6 +160,12 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
     private string rateLimitStatusMessage = string.Empty;
 
     [ObservableProperty]
+    private bool isRefreshOnCooldown = false;
+
+    [ObservableProperty]
+    private double refreshCooldownProgress = 0.0; // 0-100 percentage
+
+    [ObservableProperty]
     private bool chaosDiv;
 
     [ObservableProperty]

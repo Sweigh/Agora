@@ -1,4 +1,4 @@
-title: Xiletrade
+title: Agora
 minidesc: POE Overlay and Price Checker
 description: Open source overlay, Price Checker and Helper tool for Path Of Exile series
 show_downloads: true
@@ -14,13 +14,13 @@ strings:
   latest: latest release
   support: Donate
 github:
-  repository_name: Xiletrade
+  repository_name: Agora
   owner_name: maxensas
   is_project_page: true
-  archive_file: Xiletrade_win-x64.7z
+  archive_file: Agora_win-x64.7z
   owner_url: https://github.com/maxensas/
-  repository_url: https://github.com/maxensas/xiletrade
-  direct_download_url: https://github.com/maxensas/xiletrade/releases/latest/download/Xiletrade_win-x64.7z
-  download_directory_url: https://github.com/maxensas/xiletrade/releases/download/
+  repository_url: https://github.com/maxensas/Agora
+  direct_download_url: https://github.com/maxensas/Agora/releases/latest/download/Agora_win-x64.7z
+  download_directory_url: https://github.com/maxensas/Agora/releases/download/
   discord_url: https://discord.gg/AXP5VntYgA
   paypal_url: https://www.paypal.me/maxensas

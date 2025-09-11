@@ -1,6 +1,6 @@
 ﻿using System.Windows.Controls;
 
-namespace Xiletrade.UI.WPF.UserControls.Main
+namespace Agora.UI.WPF.UserControls.Main
 {
     /// <summary>
     /// Logique d'interaction pour Quick.xaml
