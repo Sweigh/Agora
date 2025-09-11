@@ -12,34 +12,31 @@
             CornerRadius="3" 
             Margin="5"
             MaxWidth="480">
-        <Grid Margin="10">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
+        <StackPanel Margin="10">
             
             <!-- Seller Information Row -->
-            <Border Grid.Row="0" 
-                    Background="{StaticResource WindowLightBackgroundBrush}"
+            <Border Background="{StaticResource WindowLightBackgroundBrush}"
                     BorderBrush="{StaticResource WindowBorderBrush}"
                     BorderThickness="0,0,0,1"
                     Padding="5"
                     Margin="0,-10,0,5">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
+                <DockPanel LastChildFill="True">
+                    
+                    <!-- Listed Time -->
+                    <TextBlock DockPanel.Dock="Right" 
+                              FontSize="12"
+                              Foreground="{StaticResource DisabledForegroundBrush}"
+                              VerticalAlignment="Center"
+                              HorizontalAlignment="Right">
+                        <TextBlock.Text>
+                            <MultiBinding StringFormat="Listed: {0}">
+                                <Binding Path="ListedTime"/>
+                            </MultiBinding>
+                        </TextBlock.Text>
+                    </TextBlock>
                     
                     <!-- Seller Name with Favorite Button -->
-                    <StackPanel Grid.Column="0" Orientation="Horizontal">
+                    <StackPanel Orientation="Horizontal">
                         <TextBlock Text="Seller: " 
                                   FontSize="12"
                                   FontWeight="Bold"
@@ -76,30 +73,27 @@
                                   Foreground="{StaticResource ForegroundTextBrush}"
                                   VerticalAlignment="Center"/>
                     </StackPanel>
-                    
-                    <!-- Listed Time -->
-                    <TextBlock Grid.Column="2" 
-                              FontSize="12"
-                              Foreground="{StaticResource DisabledForegroundBrush}"
-                              VerticalAlignment="Center"
-                              HorizontalAlignment="Right">
-                        <TextBlock.Text>
-                            <MultiBinding StringFormat="Listed: {0}">
-                                <Binding Path="ListedTime"/>
-                            </MultiBinding>
-                        </TextBlock.Text>
-                    </TextBlock>
-                </Grid>
+                </DockPanel>
             </Border>
             
             <!-- Item Header with Name and Type -->
-            <Grid Grid.Row="1">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
+            <DockPanel Margin="0,5,0,0">
+                <!-- Item Level and Corrupted indicator -->
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <TextBlock Text="{Binding ItemData.ItemLevel, StringFormat='iLvl: {0}'}" 
+                              FontSize="12"
+                              Foreground="{StaticResource DisabledForegroundBrush}"
+                              Margin="0,0,10,0"
+                              VerticalAlignment="Center"/>
+                    <TextBlock Text="Corrupted" 
+                              FontSize="12"
+                              FontWeight="Bold"
+                              Foreground="#AA0000"
+                              VerticalAlignment="Center"
+                              Visibility="{Binding ItemData.Corrupted, Converter={StaticResource bool2VisibilityConverter}}"/>
+                </StackPanel>
                 
-                <StackPanel Grid.Column="0">
+                <StackPanel>
                     <TextBlock Text="{Binding ItemData.Name}" 
                               FontSize="18" 
                               FontWeight="Bold"
@@ -128,28 +122,13 @@
                               Foreground="{StaticResource DisabledForegroundBrush}"
                               HorizontalAlignment="Left"/>
                 </StackPanel>
-                
-                <!-- Item Level and Corrupted indicator -->
-                <StackPanel Grid.Column="1" Orientation="Horizontal">
-                    <TextBlock Text="{Binding ItemData.ItemLevel, StringFormat='iLvl: {0}'}" 
-                              FontSize="12"
-                              Foreground="{StaticResource DisabledForegroundBrush}"
-                              Margin="0,0,10,0"
-                              VerticalAlignment="Center"/>
-                    <TextBlock Text="Corrupted" 
-                              FontSize="12"
-                              FontWeight="Bold"
-                              Foreground="#AA0000"
-                              VerticalAlignment="Center"
-                              Visibility="{Binding ItemData.Corrupted, Converter={StaticResource bool2VisibilityConverter}}"/>
-                </StackPanel>
-            </Grid>
+            </DockPanel>
             
             <!-- Separator -->
-            <Border Grid.Row="2" Height="1" Background="#666666" Margin="0,5"/>
+            <Border Height="1" Background="#666666" Margin="0,5"/>
             
             <!-- Socket Information -->
-            <Grid Grid.Row="3" 
+            <Grid 
                   Visibility="{Binding HasSockets, Converter={StaticResource bool2VisibilityConverter}}"
                   Margin="0,5">
                 <ItemsControl ItemsSource="{Binding ItemData.Sockets}" 
@@ -194,7 +173,7 @@
             </Grid>
             
             <!-- Properties Section -->
-            <ItemsControl Grid.Row="4" ItemsSource="{Binding ItemData.Properties}"
+            <ItemsControl ItemsSource="{Binding ItemData.Properties}"
                          Visibility="{Binding HasProperties, Converter={StaticResource bool2VisibilityConverter}}"
                          Margin="0,5">
                 <ItemsControl.ItemTemplate>
@@ -212,7 +191,7 @@
             </ItemsControl>
             
             <!-- Implicit Mods Section -->
-            <StackPanel Grid.Row="5" 
+            <StackPanel 
                        Visibility="{Binding HasImplicitMods, Converter={StaticResource bool2VisibilityConverter}}"
                        Margin="0,5">
                 <Border Height="1" Background="#444444" Margin="0,0,0,5"/>
@@ -249,7 +228,7 @@
             </StackPanel>
             
             <!-- Explicit Mods Section -->
-            <StackPanel Grid.Row="6" 
+            <StackPanel 
                        Visibility="{Binding HasExplicitMods, Converter={StaticResource bool2VisibilityConverter}}"
                        Margin="0,5">
                 <Border Height="1" Background="#444444" Margin="0,0,0,5"/>
@@ -298,8 +277,7 @@
             </StackPanel>
             
             <!-- Desecrated Mods Section -->
-            <StackPanel Grid.Row="7" 
-                       Visibility="{Binding HasDesecratedMods, Converter={StaticResource bool2VisibilityConverter}}"
+            <StackPanel Visibility="{Binding HasDesecratedMods, Converter={StaticResource bool2VisibilityConverter}}"
                        Margin="0,5">
                 <Border Height="1" Background="#444444" Margin="0,0,0,5"/>
                 <TextBlock Text="Desecrated Mods" FontSize="11" FontWeight="Bold" 
@@ -308,30 +286,24 @@
                 <ItemsControl ItemsSource="{Binding DesecratedModsWithInfo}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Grid Margin="0,2">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                
+                            <DockPanel Margin="0,2" LastChildFill="True">
                                 <!-- Tier Badge for desecrated mods -->
-                                <uc:ModTierBadge Grid.Column="0" 
+                                <uc:ModTierBadge DockPanel.Dock="Left" 
                                                 TierDisplay="{Binding TierDisplay}"
                                                 Margin="0,0,5,0"/>
                                 
                                 <!-- Mod Text with acid green color -->
-                                <TextBlock Grid.Column="1" 
-                                          Text="{Binding ModText}" 
+                                <TextBlock Text="{Binding ModText}" 
                                           Foreground="{StaticResource DesecratedBrush}" 
                                           FontSize="12" 
                                           VerticalAlignment="Center"
                                           TextTrimming="CharacterEllipsis"
                                           ToolTip="{Binding ModText}"/>
-                            </Grid>
+                            </DockPanel>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </StackPanel>
-        </Grid>
+        </StackPanel>
     </Border>
 </UserControl>

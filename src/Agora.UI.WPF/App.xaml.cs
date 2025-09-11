@@ -75,6 +75,9 @@ public partial class App : Application, IDisposable
 
         // Subscribe to global exception handler
         Current.DispatcherUnhandledException += AppDispatcherUnhandledException;
+        
+        // Enable WPF data binding error tracing
+        EnableDataBindingTracing();
 
         // Starts Agora application.
         ServiceProvider.GetRequiredService<AgoraService>();
@@ -141,21 +144,89 @@ public partial class App : Application, IDisposable
         RunException(e.Exception);
         e.Handled = true;
     }
+    
+    private static void EnableDataBindingTracing()
+    {
+        // Enable WPF binding error tracing
+        System.Diagnostics.PresentationTraceSources.DataBindingSource.Switch.Level = System.Diagnostics.SourceLevels.Error;
+        System.Diagnostics.PresentationTraceSources.DataBindingSource.Listeners.Add(new BindingErrorTraceListener());
+    }
+    
+    // Custom trace listener for binding errors
+    private class BindingErrorTraceListener : System.Diagnostics.TraceListener
+    {
+        public override void Write(string message)
+        {
+            // Ignore partial messages
+        }
+        
+        public override void WriteLine(string message)
+        {
+            try
+            {
+                var timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff");
+                var logMessage = $"[{timestamp}] BINDING ERROR: {message}\r\n";
+                File.AppendAllText(_logFilePath, logMessage);
+                System.Diagnostics.Debug.WriteLine($"BINDING ERROR: {message}");
+            }
+            catch { }
+        }
+    }
 
     private static void RunException(Exception ex)
     {
         try
         {
-            File.AppendAllText(_logFilePath, String.Format("{0} Error:  {1}\r\n\r\n{2}\r\n\r\n"
-                , ex.Source, ex.Message, ex.StackTrace));
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine($"========== EXCEPTION LOGGED AT {DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} ==========");
+            sb.AppendLine($"Thread ID: {System.Threading.Thread.CurrentThread.ManagedThreadId}");
+            sb.AppendLine($"Is Background Thread: {System.Threading.Thread.CurrentThread.IsBackground}");
+            sb.AppendLine($"Exception Type: {ex.GetType().FullName}");
+            sb.AppendLine($"Source: {ex.Source}");
+            sb.AppendLine($"Message: {ex.Message}");
+            
+            // Add data context if available
+            if (ex.Data != null && ex.Data.Count > 0)
+            {
+                sb.AppendLine("Exception Data:");
+                foreach (var key in ex.Data.Keys)
+                {
+                    sb.AppendLine($"  {key}: {ex.Data[key]}");
+                }
+            }
+            
+            // Add target site information
+            if (ex.TargetSite != null)
+            {
+                sb.AppendLine($"Target Site: {ex.TargetSite.DeclaringType?.FullName}.{ex.TargetSite.Name}");
+            }
+            
+            sb.AppendLine($"Stack Trace:\r\n{ex.StackTrace}");
+            
+            // Log all inner exceptions
+            var innerEx = ex.InnerException;
+            int innerLevel = 1;
+            while (innerEx != null)
+            {
+                sb.AppendLine($"\r\n--- Inner Exception {innerLevel} ---");
+                sb.AppendLine($"Type: {innerEx.GetType().FullName}");
+                sb.AppendLine($"Message: {innerEx.Message}");
+                sb.AppendLine($"Stack Trace:\r\n{innerEx.StackTrace}");
+                innerEx = innerEx.InnerException;
+                innerLevel++;
+            }
+            
+            sb.AppendLine("========== END OF EXCEPTION ==========\r\n");
+            
+            File.AppendAllText(_logFilePath, sb.ToString());
         }
         catch { }
-        if (ex.InnerException is not null)
+        
+        // Only shutdown if there's no inner exception to process
+        if (ex.InnerException is null)
         {
-            RunException(ex.InnerException);
-            return;
+            Current.Shutdown();
         }
-        Current.Shutdown();
     }
 
     protected override void OnExit(ExitEventArgs e)

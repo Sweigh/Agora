@@ -11,320 +11,293 @@
              mc:Ignorable="d" 
              d:DesignHeight="600" d:DesignWidth="520"
              d:DataContext="{d:DesignInstance Type=t:MainViewModel}">
-    <Grid>
-        <Grid Margin="4,0,-4,0">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>  <!-- Row 0: Mods Section -->
-            <RowDefinition Height="Auto"/>  <!-- Row 1: Separator -->
-            <RowDefinition Height="Auto"/>  <!-- Row 2: Trade Results header -->
-            <RowDefinition Height="Auto"/>  <!-- Row 3: Trade Headers -->
-            <RowDefinition Height="*" MinHeight="80" MaxHeight="250"/>  <!-- Row 4: Trade Results (scrollable) -->
-            <RowDefinition Height="Auto"/>  <!-- Row 5: Bottom separator -->
-            <RowDefinition Height="Auto"/>  <!-- Row 6: Bottom controls -->
-            <RowDefinition Height="Auto"/>  <!-- Row 7: Footer with min/max and refresh -->
-        </Grid.RowDefinitions>
+    <DockPanel LastChildFill="True">
+        <StackPanel DockPanel.Dock="Top" Margin="4,0,-4,0">
 
-        <!-- Row 0: Mods Section (grows as needed) -->
-        <Grid Grid.Row="0" Margin="-3,0,0,0">
-            <uc:ModList/>
+            <!-- Mods Section (grows as needed) -->
+            <Border Margin="-3,0,0,0">
+                <uc:ModList/>
+            </Border>
+
+            <!-- Separator between Mods and Trade Results -->
+            <Border BorderBrush="{DynamicResource WindowBorderBrush}" BorderThickness="1" 
+                    HorizontalAlignment="Stretch" Height="1" Margin="0,5,0,5" />
+        
+            <!-- Trade Results Header -->
+            <TextBlock Text="Trade Results" 
+                       HorizontalAlignment="Center" 
+                       VerticalAlignment="Center"
+                       Margin="0,5,0,2"
+                       FontSize="14" 
+                       FontWeight="Bold" 
+                       Foreground="{StaticResource ForegroundTextBrush}"/>
+
+            <!-- Trade Results Headers -->
+            <Grid Margin="5,0,5,2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="60"/>                   <!-- Price -->
+                    <ColumnDefinition Width="160"/>                  <!-- Item Name (adjusted) -->
+                    <ColumnDefinition Width="140"/>                  <!-- Quality -->
+                    <ColumnDefinition Width="80"/>                   <!-- Tiers -->
+                    <ColumnDefinition Width="50"/>                   <!-- Details (expanded) -->
+                </Grid.ColumnDefinitions>
+                
+                <TextBlock Grid.Column="0" Text="Price" 
+                           FontSize="11" FontWeight="Bold"
+                           Foreground="{StaticResource TitleForegroundBrush}"
+                           Margin="5,0"/>
+                <TextBlock Grid.Column="1" Text="Item" 
+                           FontSize="11" FontWeight="Bold"
+                           Foreground="{StaticResource TitleForegroundBrush}"
+                           HorizontalAlignment="Center"/>
+                <TextBlock Grid.Column="2" Text="Quality" 
+                           FontSize="11" FontWeight="Bold"
+                           Foreground="{StaticResource TitleForegroundBrush}"
+                           HorizontalAlignment="Center"/>
+                <TextBlock Grid.Column="3" Text="Tiers" 
+                           FontSize="11" FontWeight="Bold"
+                           Foreground="{StaticResource TitleForegroundBrush}"
+                           HorizontalAlignment="Center"/>
+                <TextBlock Grid.Column="4" Text="Details" 
+                           FontSize="11" FontWeight="Bold"
+                           Foreground="{StaticResource TitleForegroundBrush}"
+                           HorizontalAlignment="Center"/>
+            </Grid>
+        </StackPanel>
+
+        <!-- Bottom Section - Dock this BEFORE the results list to ensure it stays visible -->
+        <StackPanel DockPanel.Dock="Bottom" Margin="4,0,-4,0">
+            <!-- Bottom separator -->
+            <Border BorderBrush="{DynamicResource WindowBorderBrush}" BorderThickness="1" 
+                    HorizontalAlignment="Stretch" Height="1" Margin="0,5,0,2" />
+            
+            <!-- Bottom controls -->
+            <Border Margin="0,0,0,2">
+                <uc:BottomForm/>
+            </Border>
+
+            <!-- Footer with min/max prices and action buttons -->
+            <Grid Margin="5,5,5,5">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>  <!-- Min/Max prices on left -->
+                    <ColumnDefinition Width="*"/>     <!-- Spacer -->
+                    <ColumnDefinition Width="Auto"/>  <!-- Buttons on right -->
+                </Grid.ColumnDefinitions>
+                
+                <!-- Min/Max prices on the left -->
+                <TextBlock Grid.Column="0"
+                           x:Name="cbPriceRange" 
+                           HorizontalAlignment="Left" 
+                           VerticalAlignment="Center" 
+                           Panel.ZIndex="2" 
+                           FontFamily="Consolas"
+                           FontSize="14"
+                           FontWeight="Bold"
+                           Text="{Binding Result.Rate.PriceRangeDisplay}"
+                           Foreground="{StaticResource ForegroundTextBrush}"
+                           d:Text="Min: 10c  |  Max: 2ex"
+                           Margin="5,0,0,0"/>
+                
+                <!-- Action buttons on the right -->
+                <StackPanel Grid.Column="2" 
+                            Orientation="Horizontal" 
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center">
+                    
+                    <!-- Fetch More button -->
+                    <Button x:Name="btnFetchMore" 
+                            HorizontalAlignment="Right" 
+                            VerticalAlignment="Center"
+                            Width="110" Height="28"
+                            Cursor="Hand"
+                            Margin="0,0,5,0"
+                            ToolTip="Fetch more results from trade API"
+                            Command="{Binding Commands.FetchCommand}">
+                        <Button.Style>
+                            <Style TargetType="{x:Type Button}" BasedOn="{StaticResource {x:Type Button}}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Form.Freeze}" Value="False">
+                                        <Setter Property="IsEnabled" Value="{Binding Form.FetchDetailIsEnabled}"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Form.Freeze}" Value="True">
+                                        <Setter Property="IsEnabled" Value="False"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="📥" FontSize="14" Margin="0,0,5,0"/>
+                            <TextBlock Text="Fetch More" VerticalAlignment="Center" FontSize="11"/>
+                        </StackPanel>
+                    </Button>
+                    
+                    <!-- Refresh button -->
+                    <Button x:Name="btnRefreshSearch" 
+                            HorizontalAlignment="Right" 
+                            VerticalAlignment="Center"
+                            Width="100" Height="28"
+                            Cursor="Hand"
+                            ToolTip="Refresh search with selected mods"
+                            Command="{Binding Commands.RefreshSearchCommand}"
+                            IsEnabled="{Binding Path=Form.Freeze, Converter={StaticResource inverseBooleanConverter}}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="🔄" FontSize="14" Margin="0,0,5,0"/>
+                            <TextBlock Text="Refresh" VerticalAlignment="Center" FontSize="11"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+
+        <!-- Trade Results List with HIGH-PERFORMANCE LAZY LOADING - fills remaining space -->
+        <Grid MinHeight="80">
+            <Border BorderBrush="{StaticResource WindowBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="3"
+                    Background="{StaticResource WindowBackgroundBrush}"
+                    Margin="0,0,2,0">
+                <!-- Direct ListView without pagination - all items with virtualization -->
+                <ListView x:Name="liQuickDetail"
+                         ItemsSource="{Binding Path=Result.QuickList}"
+                         d:ItemsSource="{d:SampleData ItemCount=100}"
+                         HorizontalContentAlignment="Stretch"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         ScrollViewer.IsDeferredScrollingEnabled="False"
+                         ScrollViewer.CanContentScroll="True"
+                         BorderThickness="0"
+                         Background="Transparent"
+                         VirtualizingPanel.IsVirtualizing="True"
+                         VirtualizingPanel.VirtualizationMode="Recycling"
+                         VirtualizingPanel.ScrollUnit="Pixel"
+                         VirtualizingPanel.CacheLength="5"
+                         VirtualizingPanel.CacheLengthUnit="Page"
+                         VirtualizingPanel.IsContainerVirtualizable="True"
+                         VirtualizingPanel.IsVirtualizingWhenGrouping="True">
+                    <ListView.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <VirtualizingStackPanel/>
+                        </ItemsPanelTemplate>
+                    </ListView.ItemsPanel>
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            <Setter Property="Padding" Value="0"/>
+                            <Setter Property="Margin" Value="0"/>
+                            <Setter Property="BorderThickness" Value="0"/>
+                            <Setter Property="Background" Value="Transparent"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListViewItem">
+                                        <ContentPresenter/>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <uc:TradeResultRow DataContext="{Binding}"/>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Border>
+            
+            <!-- Loading Indicator with improved visibility -->
+            <Border x:Name="LoadingIndicator"
+                    Background="{StaticResource WindowBackgroundBrush}"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Padding="30,20"
+                    CornerRadius="5"
+                    Panel.ZIndex="10">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Path=Result.IsSearching}" Value="True">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <StackPanel>
+                    <ProgressBar IsIndeterminate="True" 
+                                 Width="150" 
+                                 Height="20"
+                                 Margin="0,0,0,10"/>
+                    <TextBlock Text="Searching..."
+                               FontSize="14"
+                               Foreground="{StaticResource ForegroundTextBrush}"
+                               HorizontalAlignment="Center"/>
+                </StackPanel>
+            </Border>
+            
+            <!-- No Results Message Overlay -->
+            <Border x:Name="NoResultsMessage"
+                    Background="{StaticResource WindowBackgroundBrush}"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Padding="30,20"
+                    CornerRadius="5"
+                    Panel.ZIndex="10">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding Path=Result.PagedQuickList.Count}" Value="0"/>
+                                    <Condition Binding="{Binding Path=Result.HasSearched}" Value="True"/>
+                                    <Condition Binding="{Binding Path=Result.IsSearching}" Value="False"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </MultiDataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <StackPanel>
+                    <TextBlock Text="No results returned"
+                               FontSize="18"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource TierGoldBrush}"
+                               HorizontalAlignment="Center"
+                               Margin="0,0,0,10"/>
+                    <TextBlock Text="Please adjust stats and try again."
+                               FontSize="14"
+                               Foreground="{StaticResource ForegroundTextBrush}"
+                               HorizontalAlignment="Center"/>
+                </StackPanel>
+            </Border>
         </Grid>
-
+        
         <!--HIDDENS PARTS-->
         <Border x:Name="bdDetail" Background="{DynamicResource DarkBackgroundBrush}" BorderBrush="{DynamicResource DarkBackgroundBrush}" 
                 BorderThickness="1" CornerRadius="3" HorizontalAlignment="Left" VerticalAlignment="Top" Width="507" Height="283" 
                 Margin="-2,0,0,0" Visibility="{Binding Form.Visible.Detail, Converter={StaticResource bool2VisibilityConverter}}" 
-                d:Opacity="0" d:Panel.ZIndex="-1" Grid.Row="0" Grid.RowSpan="8">
+                d:Opacity="0" d:Panel.ZIndex="-1" Panel.ZIndex="100">
             <TextBlock x:Name="tkDetail" TextWrapping="Wrap" d:Text="TextBlock" Padding="5" Text="{Binding Form.Detail}" 
                        FontSize="15" FontFamily="{StaticResource FontinItalic}"/>
         </Border>
-
-        <!-- Row 1: Separator between Mods and Trade Results -->
-        <Border Grid.Row="1" BorderBrush="{DynamicResource WindowBorderBrush}" BorderThickness="1" 
-                HorizontalAlignment="Stretch" Height="1" Margin="0,5,0,5" />
         
-        <!-- Row 2: Trade Results Header -->
-        <TextBlock Grid.Row="2" 
-                   Text="Trade Results" 
-                   HorizontalAlignment="Center" 
-                   VerticalAlignment="Center"
-                   Margin="0,5,0,2"
-                   FontSize="14" 
-                   FontWeight="Bold" 
-                   Foreground="{StaticResource ForegroundTextBrush}"/>
-
-        <!-- Row 3: Trade Results Headers -->
-        <Grid Grid.Row="3" Margin="5,0,5,2">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="60"/>                   <!-- Price -->
-                <ColumnDefinition Width="160"/>                  <!-- Item Name (adjusted) -->
-                <ColumnDefinition Width="140"/>                  <!-- Quality -->
-                <ColumnDefinition Width="80"/>                   <!-- Tiers -->
-                <ColumnDefinition Width="50"/>                   <!-- Details (expanded) -->
-            </Grid.ColumnDefinitions>
-            
-            <TextBlock Grid.Column="0" Text="Price" 
-                       FontSize="11" FontWeight="Bold"
-                       Foreground="{StaticResource TitleForegroundBrush}"
-                       Margin="5,0"/>
-            <TextBlock Grid.Column="1" Text="Item" 
-                       FontSize="11" FontWeight="Bold"
-                       Foreground="{StaticResource TitleForegroundBrush}"
-                       HorizontalAlignment="Center"/>
-            <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Center">
-                <TextBlock Text="Quality" 
-                           FontSize="11" FontWeight="Bold"
-                           Foreground="{StaticResource TitleForegroundBrush}"
-                           VerticalAlignment="Center"/>
-                <Border Background="Transparent"
-                        Cursor="Help"
-                        Width="14" Height="14"
-                        VerticalAlignment="Center"
-                        Margin="3,0,0,0"
-                        ToolTipService.ShowDuration="60000"
-                        ToolTipService.InitialShowDelay="500">
-                    <Border.ToolTip>
-                        <ToolTip MaxWidth="350" Placement="Bottom">
-                            <StackPanel Margin="10">
-                                <TextBlock Text="Item Quality Score" FontWeight="Bold" FontSize="14" Margin="0,0,0,5"
-                                           Foreground="{StaticResource ForegroundTextBrush}"/>
-                                <TextBlock TextWrapping="Wrap" Margin="0,0,0,5"
-                                           Foreground="{StaticResource ForegroundTextBrush}">
-                                    Quality is calculated based on the average tier of all explicit mods on an item.
-                                </TextBlock>
-                                
-                                <Grid Margin="0,5,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="80"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition/>
-                                        <RowDefinition/>
-                                        <RowDefinition/>
-                                        <RowDefinition/>
-                                        <RowDefinition/>
-                                        <RowDefinition/>
-                                    </Grid.RowDefinitions>
-                                    
-                                    <!-- Quality Tiers -->
-                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="90-100:" FontWeight="Bold" Foreground="{StaticResource QualityLegendaryBrush}"/>
-                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="Legendary (GG) - Multiple T1 mods" Margin="5,0,0,0"
-                                               Foreground="{StaticResource ForegroundTextBrush}"/>
-                                    
-                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="70-89:" FontWeight="Bold" Foreground="{StaticResource QualityExcellentBrush}"/>
-                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="Excellent - Mostly T1-T3 mods" Margin="5,0,0,0"
-                                               Foreground="{StaticResource ForegroundTextBrush}"/>
-                                    
-                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="50-69:" FontWeight="Bold" Foreground="{StaticResource QualityGoodBrush}"/>
-                                    <TextBlock Grid.Row="2" Grid.Column="1" Text="Good - Mix of mid-tier mods" Margin="5,0,0,0"
-                                               Foreground="{StaticResource ForegroundTextBrush}"/>
-                                    
-                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="0-49:" FontWeight="Bold" Foreground="{StaticResource QualityStandardBrush}"/>
-                                    <TextBlock Grid.Row="3" Grid.Column="1" Text="Standard - Lower tier mods" Margin="5,0,0,0"
-                                               Foreground="{StaticResource ForegroundTextBrush}"/>
-                                    
-                                    <Rectangle Grid.Row="4" Grid.ColumnSpan="2" Height="1" Fill="{StaticResource DisabledForegroundBrush}" Margin="0,5"/>
-                                    
-                                    <TextBlock Grid.Row="5" Grid.ColumnSpan="2" TextWrapping="Wrap" FontStyle="Italic" Foreground="{StaticResource DisabledForegroundBrush}">
-                                        Note: In PoE2, tiers range from T1 (best) to T13 (worst). Quality helps identify well-rolled items at a glance.
-                                    </TextBlock>
-                                </Grid>
-                            </StackPanel>
-                        </ToolTip>
-                    </Border.ToolTip>
-                    <TextBlock Text="ⓘ" 
-                               FontSize="10"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"
-                               Foreground="{StaticResource DisabledForegroundBrush}"
-                               Opacity="0.7"/>
-                </Border>
-            </StackPanel>
-            <TextBlock Grid.Column="3" Text="Tiers" 
-                       FontSize="11" FontWeight="Bold"
-                       Foreground="{StaticResource TitleForegroundBrush}"
-                       HorizontalAlignment="Center"/>
-            <TextBlock Grid.Column="4" Text="Details" 
-                       FontSize="11" FontWeight="Bold"
-                       Foreground="{StaticResource TitleForegroundBrush}"
-                       HorizontalAlignment="Center"/>
-        </Grid>
-
-        <!-- Row 4: Enhanced Trade Results List (scrollable) -->
-        <Grid Grid.Row="4">
-            <ScrollViewer VerticalScrollBarVisibility="Auto"
-                         HorizontalScrollBarVisibility="Hidden">
-                <Border BorderBrush="{StaticResource WindowBorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="3"
-                        Background="{StaticResource WindowBackgroundBrush}"
-                        Margin="0,0,2,0">
-                    <ItemsControl x:Name="liQuickDetail"
-                                 ItemsSource="{Binding Path=Result.QuickList}"
-                                 d:ItemsSource="{d:SampleData ItemCount=5}"
-                                 VirtualizingStackPanel.IsVirtualizing="True"
-                                 VirtualizingStackPanel.VirtualizationMode="Recycling"
-                                 HorizontalContentAlignment="Stretch">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <VirtualizingStackPanel />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border>
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Path=(ItemsControl.AlternationIndex), 
-                                                            RelativeSource={RelativeSource AncestorType=ContentPresenter}}" 
-                                                            Value="1">
-                                                    <Setter Property="Background" Value="{StaticResource BlackBrush}"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
-                                    <uc:TradeResultRow DataContext="{Binding}"/>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </Border>
-            </ScrollViewer>
-            
-            <!-- Loading Indicator -->
-                <Border x:Name="LoadingIndicator"
-                        Background="{StaticResource WindowBackgroundBrush}"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center"
-                        Padding="30,20"
-                        CornerRadius="5">
-                    <Border.Style>
-                        <Style TargetType="Border">
-                            <Setter Property="Visibility" Value="Collapsed"/>
-                            <Style.Triggers>
-                                <MultiDataTrigger>
-                                    <MultiDataTrigger.Conditions>
-                                        <Condition Binding="{Binding Path=Result.IsSearching}" Value="True"/>
-                                        <Condition Binding="{Binding Path=Result.QuickList.Count}" Value="0"/>
-                                    </MultiDataTrigger.Conditions>
-                                    <Setter Property="Visibility" Value="Visible"/>
-                                </MultiDataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Border.Style>
-                    <StackPanel>
-                        <ProgressBar IsIndeterminate="True" 
-                                     Width="150" 
-                                     Height="20"
-                                     Margin="0,0,0,10"/>
-                        <TextBlock Text="Searching..."
-                                   FontSize="14"
-                                   Foreground="{StaticResource ForegroundTextBrush}"
-                                   HorizontalAlignment="Center"/>
-                    </StackPanel>
-                </Border>
-                
-                <!-- No Results Message Overlay -->
-                <Border x:Name="NoResultsMessage"
-                        Background="{StaticResource WindowBackgroundBrush}"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center"
-                        Padding="30,20"
-                        CornerRadius="5">
-                    <Border.Style>
-                        <Style TargetType="Border">
-                            <Setter Property="Visibility" Value="Collapsed"/>
-                            <Style.Triggers>
-                                <MultiDataTrigger>
-                                    <MultiDataTrigger.Conditions>
-                                        <Condition Binding="{Binding Path=Result.QuickList.Count}" Value="0"/>
-                                        <Condition Binding="{Binding Path=Result.HasSearched}" Value="True"/>
-                                        <Condition Binding="{Binding Path=Result.IsSearching}" Value="False"/>
-                                    </MultiDataTrigger.Conditions>
-                                    <Setter Property="Visibility" Value="Visible"/>
-                                </MultiDataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Border.Style>
-                    <StackPanel>
-                        <TextBlock Text="No results returned"
-                                   FontSize="18"
-                                   FontWeight="Bold"
-                                   Foreground="{StaticResource TierGoldBrush}"
-                                   HorizontalAlignment="Center"
-                                   Margin="0,0,0,10"/>
-                        <TextBlock Text="Please adjust stats and try again."
-                                   FontSize="14"
-                                   Foreground="{StaticResource ForegroundTextBrush}"
-                                   HorizontalAlignment="Center"/>
-                    </StackPanel>
-                </Border>
-        </Grid>
-
-        <!-- Row 5: Bottom separator -->
-        <Border Grid.Row="5" BorderBrush="{DynamicResource WindowBorderBrush}" BorderThickness="1" 
-                HorizontalAlignment="Stretch" Height="1" Margin="0,5,0,2" />
-        
-        <!-- Row 6: Bottom controls -->
-        <Grid Grid.Row="6" Margin="0,0,0,2">
-            <uc:BottomForm/>
-        </Grid>
-
         <!-- Extra controls (Facetor) - overlays when visible -->
-        <Border x:Name="bdExtraControls" Grid.Row="6" Margin="-6,0,0,0" HorizontalAlignment="Left" 
-                VerticalAlignment="Top" Width="514" Height="94" d:Opacity="0" d:Panel.ZIndex="-1" 
-                Visibility="{Binding Form.Visible.Facetor, Converter={StaticResource bool2VisibilityConverter}}">
-            <Grid HorizontalAlignment="Center" VerticalAlignment="Center" Height="94" Width="514">
+        <Border x:Name="bdExtraControls" Margin="-6,0,0,0" HorizontalAlignment="Left" 
+                VerticalAlignment="Bottom" Width="514" Height="94" d:Opacity="0" d:Panel.ZIndex="-1" 
+                Visibility="{Binding Form.Visible.Facetor, Converter={StaticResource bool2VisibilityConverter}}" Panel.ZIndex="101">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Height="94" Width="514">
                 <TextBlock x:Name="tbFacetor" Text="{ext:Localization Main154_tbFacetor}" 
                            FontFamily="{StaticResource FontinSmallCaps}" Foreground="{StaticResource ForegroundTextBrush}" 
-                           VerticalAlignment="Top" HorizontalAlignment="Center" TextAlignment="Center" 
+                           HorizontalAlignment="Center" TextAlignment="Center" 
                            FontSize="12" Width="184" Margin="0,25,0,0"/>
-                <TextBox x:Name="tbFaceMin" HorizontalAlignment="Left" Height="22" Margin="166,42,0,0" 
-                         d:Text="" VerticalAlignment="Top" Width="90" Tag="textbox" FontFamily="Arial" 
-                         IsEnabled="True" Text="{Binding Form.Panel.FacetorMin}"/>
-                <TextBox x:Name="tbFaceMax" HorizontalAlignment="Left" Height="22" Margin="260,42,0,0" 
-                         d:Text="" VerticalAlignment="Top" Width="90" Tag="textbox" FontFamily="Arial" 
-                         IsEnabled="True" Text="{Binding Form.Panel.FacetorMax}"/>
-            </Grid>
-        </Border>
-        
-        <!-- Row 7: Footer with min/max prices and refresh button -->
-        <Grid Grid.Row="7" Margin="5,5,5,5">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            
-            <!-- Min/Max prices centered -->
-            <TextBlock Grid.Column="0"
-                       x:Name="cbPriceRange" 
-                       HorizontalAlignment="Center" 
-                       VerticalAlignment="Center" 
-                       Panel.ZIndex="2" 
-                       FontFamily="Consolas"
-                       FontSize="14"
-                       FontWeight="Bold"
-                       Text="{Binding Result.Rate.PriceRangeDisplay}"
-                       Foreground="{StaticResource ForegroundTextBrush}"
-                       d:Text="Min: 10c  |  Max: 2ex"/>
-            
-            <!-- Refresh button on the right (moved to column 1 since quality icon removed) -->
-            <Button Grid.Column="1"
-                    x:Name="btnRefreshSearch" 
-                    HorizontalAlignment="Right" 
-                    VerticalAlignment="Center"
-                    Width="100" Height="28"
-                    Cursor="Hand"
-                    ToolTip="Refresh search with selected mods"
-                    Command="{Binding Commands.RefreshSearchCommand}"
-                    IsEnabled="{Binding Path=Form.Freeze, Converter={StaticResource inverseBooleanConverter}}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="🔄" FontSize="14" Margin="0,0,5,0"/>
-                    <TextBlock Text="Refresh" VerticalAlignment="Center" FontSize="11"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,0">
+                    <TextBox x:Name="tbFaceMin" Height="22" 
+                             d:Text="" Width="90" Tag="textbox" FontFamily="Arial" 
+                             IsEnabled="True" Text="{Binding Form.Panel.FacetorMin}" Margin="0,0,5,0"/>
+                    <TextBox x:Name="tbFaceMax" Height="22" 
+                             d:Text="" Width="90" Tag="textbox" FontFamily="Arial" 
+                             IsEnabled="True" Text="{Binding Form.Panel.FacetorMax}"/>
                 </StackPanel>
-            </Button>
-        </Grid>
-        </Grid>
-    </Grid>
+            </StackPanel>
+        </Border>
+    </DockPanel>
 </UserControl>

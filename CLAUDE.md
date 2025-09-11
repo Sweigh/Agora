@@ -1,1 +1,2 @@
 - always publish new builds to "C:\Users\user\projects\New folder\Agora\publish"
+- Document the known bug so we can avoid replicating it in the future.

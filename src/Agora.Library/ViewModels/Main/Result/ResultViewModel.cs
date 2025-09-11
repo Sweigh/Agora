@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
@@ -33,12 +34,14 @@ public sealed partial class ResultViewModel : ViewModelBase
     internal string BulkFormat { get { InitFormat(); return _bulkFormat; } }
     internal string ShopFormat { get { InitFormat(); return _shopFormat; } }
     internal string ShopAccountFormat { get { InitFormat(); return _shopAccountFormat; } }
-
+    
     [ObservableProperty]
     private AsyncObservableCollection<ListItemViewModel> detailList = new();
 
     [ObservableProperty]
     private AsyncObservableCollection<ListItemViewModel> quickList = new();
+    
+    // Pagination removed - using direct binding with virtualization
 
     [ObservableProperty]
     private AsyncObservableCollection<ListItemViewModel> bulkList = new();
@@ -88,7 +91,11 @@ public sealed partial class ResultViewModel : ViewModelBase
         _vm = _serviceProvider.GetRequiredService<MainViewModel>();
         _dm = _serviceProvider.GetRequiredService<DataManagerService>();
         _batchFetchService = _serviceProvider.GetService<BatchFetchService>();
+        
+        // Collection change handler removed - using direct binding with virtualization
     }
+    
+    // Direct binding with virtualization - no pagination needed
 
     // internal methods
     internal void InitData()
@@ -335,11 +342,26 @@ public sealed partial class ResultViewModel : ViewModelBase
 
     private void RunPriceTask(PricingInfo pricingInfo, string sEntity, string urlApi)
     {
-        // Clear previous results before starting new search
-        QuickList.Clear();
-        DetailList.Clear();
-        BulkList.Clear();
-        ShopList.Clear();
+        // Clear previous results on UI thread to prevent concurrent modification
+        var syncContext = SynchronizationContext.Current ?? Services.AgoraService.UiThreadContext;
+        if (syncContext != null && SynchronizationContext.Current != syncContext)
+        {
+            syncContext.Send(_ =>
+            {
+                QuickList.Clear();
+                DetailList.Clear();
+                BulkList.Clear();
+                ShopList.Clear();
+            }, null);
+        }
+        else
+        {
+            // Already on UI thread or no sync context available
+            QuickList.Clear();
+            DetailList.Clear();
+            BulkList.Clear();
+            ShopList.Clear();
+        }
         
         // Set loading state
         IsSearching = true;
@@ -401,9 +423,31 @@ public sealed partial class ResultViewModel : ViewModelBase
             }
             finally
             {
-                RefreshResultBar(pricingInfo.IsExchangeEntity, result);
-                IsSearching = false;
-                HasSearched = true;
+                // Ensure UI updates happen on UI thread
+                var syncContext = SynchronizationContext.Current ?? Services.AgoraService.UiThreadContext;
+                if (syncContext != null && SynchronizationContext.Current != syncContext)
+                {
+                    syncContext.Send(_ =>
+                    {
+                        RefreshResultBar(pricingInfo.IsExchangeEntity, result);
+                        IsSearching = false;
+                        HasSearched = true;
+                        
+                        // Loading complete
+                        IsSearching = false;
+                        HasSearched = true;
+                    }, null);
+                }
+                else
+                {
+                    RefreshResultBar(pricingInfo.IsExchangeEntity, result);
+                    IsSearching = false;
+                    HasSearched = true;
+                    
+                    // Loading complete
+                    IsSearching = false;
+                    HasSearched = true;
+                }
             }
         }, token);
         GC.Collect();
@@ -827,6 +871,10 @@ public sealed partial class ResultViewModel : ViewModelBase
             return cur;
         }
         
+        // Batch items to add to prevent layout thrashing
+        var itemsToAdd = new List<ListItemViewModel>();
+        
+        // Process all results - pagination will handle display
         for (int i = 0; i < fetchData.Result.Length; i++)
         {
             token.ThrowIfCancellationRequested();
@@ -859,9 +907,12 @@ public sealed partial class ResultViewModel : ViewModelBase
             amount = info.Listing.Price.Amount;
             int tempFetch = Data.StatDetail.ResultLoaded;
             string curShort = ReplaceCurrencyChars(keyName);
-            var age = ageIndex.Split('-');
-            string pad = age[1] is "?" or "?" or "?" or "?" ? string.Empty.PadRight(1)
-                : age[1] is "???????" ? string.Empty.PadRight(2)
+            // Defensive splitting - ensure we have at least 2 parts
+            var ageParts = ageIndex.Split('-');
+            string[] age = ageParts.Length >= 2 ? ageParts : new[] { ageParts.Length > 0 ? ageParts[0] : "?", "?" };
+            
+            string pad = age.Length > 1 && (age[1] is "?" or "?" or "?" or "?") ? string.Empty.PadRight(1)
+                : age.Length > 1 && age[1] is "???????" ? string.Empty.PadRight(2)
                 : string.Empty;
             // need non-async
             bool addItem = true;
@@ -910,18 +961,65 @@ public sealed partial class ResultViewModel : ViewModelBase
                     }
                 }
                 
-                QuickList.Add(new() { 
-                    Content = displayContent, 
-                    FgColor = onlineStatus == Strings.Online ? Strings.Color.LimeGreen : Strings.Color.Red,
-                    ItemData = info.Item,
-                    SimpleItemData = simpleItemData,
-                    // Set price data directly
-                    PriceValue = (decimal)amount,
-                    Currency = curShort,
-                    ListedTime = ageIndex,
-                    SellerName = account,
-                    IsPoe2 = _dm.Config.Options.GameVersion == 1 // 1 = PoE2, 0 = PoE1
-                });
+                try
+                {
+                    // Special logging for problematic items
+                    bool isPandemonium = simpleItemData?.Name?.Contains("Pandemonium", StringComparison.OrdinalIgnoreCase) == true ||
+                                        info.Item?.Name?.Contains("Pandemonium", StringComparison.OrdinalIgnoreCase) == true;
+                    
+                    if (isPandemonium)
+                    {
+                        string debugPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "debug.log");
+                        var logMsg = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] Creating Pandemonium Strike item:\n";
+                        logMsg += $"  ItemData.Name: {info.Item?.Name ?? "null"}\n";
+                        logMsg += $"  ItemData.TypeLine: {info.Item?.TypeLine ?? "null"}\n";
+                        logMsg += $"  SimpleItemData.Name: {simpleItemData?.Name ?? "null"}\n";
+                        logMsg += $"  SimpleItemData.TypeLine: {simpleItemData?.TypeLine ?? "null"}\n";
+                        logMsg += $"  Price: {amount} {curShort}\n";
+                        logMsg += $"  Account: {account}\n";
+                        logMsg += $"  Age Index: {ageIndex}\n";
+                        logMsg += $"  QuickList.Count before add: {QuickList.Count}\n";
+                        try { System.IO.File.AppendAllText(debugPath, logMsg); } catch { }
+                    }
+                    
+                    var listItem = new ListItemViewModel
+                    { 
+                        Content = displayContent, 
+                        FgColor = onlineStatus == Strings.Online ? Strings.Color.LimeGreen : Strings.Color.Red,
+                        ItemData = info.Item,
+                        SimpleItemData = simpleItemData,
+                        // Set price data directly
+                        PriceValue = (decimal)amount,
+                        Currency = curShort,
+                        ListedTime = ageIndex,
+                        SellerName = account,
+                        IsPoe2 = _dm.Config.Options.GameVersion == 1 // 1 = PoE2, 0 = PoE1
+                    };
+                    
+                    // Initialize item fully to prevent crashes
+                    listItem.EnsureFullyInitialized();
+                    
+                    // Add to batch list instead of directly to collection
+                    itemsToAdd.Add(listItem);
+                    
+                    if (isPandemonium)
+                    {
+                        string debugPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "debug.log");
+                        try { System.IO.File.AppendAllText(debugPath, $"  Added Pandemonium Strike to batch. Batch count: {itemsToAdd.Count}\n"); } catch { }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[ResultViewModel] Error creating list item: {ex.Message}");
+                    string debugPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "debug.log");
+                    try
+                    {
+                        var itemName = simpleItemData?.Name ?? info.Item?.Name ?? "Unknown";
+                        System.IO.File.AppendAllText(debugPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] Error creating list item '{itemName}': {ex.Message}\n{ex.StackTrace}\n");
+                    }
+                    catch { }
+                    // Skip this item and continue
+                }
                 
                 Data.StatDetail.ResultLoaded++;
             }
@@ -951,8 +1049,8 @@ public sealed partial class ResultViewModel : ViewModelBase
                     DetailList.RemoveAt(iLastInd); // Remove last record from same user account found
                     DetailList.Add(new() { Content = content, FgColor = onlineStatus == Strings.Online ? Strings.Color.LimeGreen : Strings.Color.Red });
                     
-                    // Also update QuickList with item data
-                    if (QuickList.Count > iLastInd)
+                    // For grouped items, we need to update the last item in batch
+                    if (itemsToAdd.Count > 0)
                     {
                         // Debug logging for grouped items
                         if (simpleItemData != null)
@@ -975,19 +1073,43 @@ public sealed partial class ResultViewModel : ViewModelBase
                             }
                         }
                         
-                        QuickList.RemoveAt(iLastInd);
-                        QuickList.Add(new() { 
-                            Content = displayContent, 
-                            FgColor = onlineStatus == Strings.Online ? Strings.Color.LimeGreen : Strings.Color.Red,
-                            ItemData = info.Item,
-                            SimpleItemData = simpleItemData,
-                            // Set price data directly for grouped items
-                            PriceValue = (decimal)amount,
-                            Currency = curShort,
-                            ListedTime = ageIndex,
-                            SellerName = account,
-                            IsPoe2 = _dm.Config.Options.GameVersion == 1 // 1 = PoE2, 0 = PoE1
-                        });
+                        try
+                        {
+                            // Remove the last item from batch and replace with grouped item
+                            if (itemsToAdd.Count > 0)
+                            {
+                                itemsToAdd.RemoveAt(itemsToAdd.Count - 1);
+                            }
+                            
+                            var groupedItem = new ListItemViewModel
+                            { 
+                                Content = displayContent, 
+                                FgColor = onlineStatus == Strings.Online ? Strings.Color.LimeGreen : Strings.Color.Red,
+                                ItemData = info.Item,
+                                SimpleItemData = simpleItemData,
+                                // Set price data directly for grouped items
+                                PriceValue = (decimal)amount,
+                                Currency = curShort,
+                                ListedTime = ageIndex,
+                                SellerName = account,
+                                IsPoe2 = _dm.Config.Options.GameVersion == 1 // 1 = PoE2, 0 = PoE1
+                            };
+                            
+                            // Initialize item fully to prevent crashes
+                            groupedItem.EnsureFullyInitialized();
+                            itemsToAdd.Add(groupedItem);
+                        }
+                        catch (Exception ex)
+                        {
+                            System.Diagnostics.Debug.WriteLine($"[ResultViewModel] Error creating grouped item: {ex.Message}");
+                            string debugPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "debug.log");
+                            try
+                            {
+                                System.IO.File.AppendAllText(debugPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] Error creating grouped item: {ex.Message}\n{ex.StackTrace}\n");
+                            }
+                            catch { }
+                            // Skip this item and continue
+                        }
                     }
                 }
             }
@@ -1005,6 +1127,57 @@ public sealed partial class ResultViewModel : ViewModelBase
             }
             cur.Total++;
         }
+        
+        // Use progressive loading for better perceived performance
+        if (itemsToAdd.Count > 0)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ResultViewModel] Progressive loading {itemsToAdd.Count} items to QuickList");
+            
+            // For synchronous context, add first batch immediately for instant display
+            const int INITIAL_BATCH_SIZE = 20;
+            var firstBatch = itemsToAdd.Take(INITIAL_BATCH_SIZE).ToList();
+            
+            lock (QuickList)
+            {
+                foreach (var item in firstBatch)
+                {
+                    QuickList.Add(item);
+                }
+            }
+            
+            // Add remaining items in background if there are more
+            if (itemsToAdd.Count > INITIAL_BATCH_SIZE)
+            {
+                var remainingItems = itemsToAdd.Skip(INITIAL_BATCH_SIZE).ToList();
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        const int BACKGROUND_BATCH_SIZE = 50;
+                        for (int i = 0; i < remainingItems.Count; i += BACKGROUND_BATCH_SIZE)
+                        {
+                            var batch = remainingItems.Skip(i).Take(BACKGROUND_BATCH_SIZE).ToList();
+                            if (batch.Any())
+                            {
+                                await Task.Delay(50); // Small delay to prevent UI overload
+                                lock (QuickList)
+                                {
+                                    foreach (var item in batch)
+                                    {
+                                        QuickList.Add(item);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[ResultViewModel] Error in background loading: {ex.Message}");
+                    }
+                });
+            }
+        }
+        
         return cur;
     }
 

@@ -362,8 +362,9 @@ namespace Agora.UI.WPF.UserControls.Main
                 {
                     // Validate grid structure before updating layout
                     ValidateAndLogGridStructure("Loaded");
-                    this.UpdateLayout();
-                    LogToFile($"TradeResultRow: Layout update completed in Loaded event");
+                    // Removed UpdateLayout() call to prevent layout cycle crashes
+                    // this.UpdateLayout();
+                    LogToFile($"TradeResultRow: Layout validation completed in Loaded event");
                 }
             }
             catch (Exception ex)
@@ -386,8 +387,9 @@ namespace Agora.UI.WPF.UserControls.Main
                 if (this.IsLoaded && e.NewValue != null)
                 {
                     ValidateAndLogGridStructure("DataContextChanged");
-                    this.UpdateLayout();
-                    LogToFile($"TradeResultRow: Layout update completed in DataContextChanged event");
+                    // Removed UpdateLayout() call to prevent layout cycle crashes
+                    // this.UpdateLayout();
+                    LogToFile($"TradeResultRow: Layout validation completed in DataContextChanged event");
                 }
             }
             catch (Exception ex)
@@ -463,9 +465,9 @@ namespace Agora.UI.WPF.UserControls.Main
                         LogToFile($"TradeResultRow: Column {i}: Width={colDef.Width}, MinWidth={colDef.MinWidth}, MaxWidth={colDef.MaxWidth}");
                     }
                     
-                    if (mainGrid.ColumnDefinitions.Count != 7)
+                    if (mainGrid.ColumnDefinitions.Count != 5)
                     {
-                        LogToFile($"TradeResultRow: *** GRID VALIDATION FAILED *** Expected 7 columns, found {mainGrid.ColumnDefinitions.Count}");
+                        LogToFile($"TradeResultRow: *** GRID VALIDATION FAILED *** Expected 5 columns, found {mainGrid.ColumnDefinitions.Count}");
                     }
                     
                     // Log the actual children in the grid

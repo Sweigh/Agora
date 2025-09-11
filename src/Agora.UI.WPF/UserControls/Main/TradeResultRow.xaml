@@ -6,40 +6,26 @@
              xmlns:uc="clr-namespace:Agora.UI.WPF.UserControls.Main"
              mc:Ignorable="d"
              d:DesignHeight="60" d:DesignWidth="800">
-    <Border x:Name="RowBorder"
-            Background="Transparent"
-            BorderBrush="Transparent"
-            BorderThickness="0">
-        <Border.Style>
-            <Style TargetType="Border">
-                <Style.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True">
-                        <Setter Property="Background" Value="{StaticResource BlueHoverBrush}"/>
-                    </Trigger>
-                </Style.Triggers>
-            </Style>
-        </Border.Style>
-        
-        <Grid>
-            <!-- Main Row Content -->
-            <Border x:Name="MainBorder"
-                    Background="Transparent"
-                    BorderBrush="Transparent"
-                    BorderThickness="0"
-                    Padding="5"
-                    Cursor="Hand">
-                <Border.Style>
-                    <Style TargetType="Border">
-                        <Setter Property="Background" Value="Transparent"/>
-                        <Style.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Background" Value="{StaticResource WindowLightBackgroundBrush}"/>
-                                <Setter Property="BorderBrush" Value="{StaticResource WindowBorderBrush}"/>
-                                <Setter Property="BorderThickness" Value="1"/>
-                            </Trigger>
-                        </Style.Triggers>
-                    </Style>
-                </Border.Style>
+    <DockPanel LastChildFill="True">
+        <!-- Main Row Content - Using single Border with Grid inside, no nested Grids -->
+        <Border x:Name="MainBorder"
+                Background="Transparent"
+                BorderBrush="Transparent"
+                BorderThickness="0"
+                Padding="5"
+                Cursor="Hand">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Background" Value="Transparent"/>
+                    <Style.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Background" Value="{StaticResource WindowLightBackgroundBrush}"/>
+                            <Setter Property="BorderBrush" Value="{StaticResource WindowBorderBrush}"/>
+                            <Setter Property="BorderThickness" Value="1"/>
+                        </Trigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
             
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -163,7 +149,7 @@
             </Grid>
         </Border>
         
-        <!-- Floating Item Details Popup -->
+        <!-- Floating Item Details Popup - Simplified structure without nested Grid -->
         <Popup x:Name="ItemDetailsPopup" 
                IsOpen="False"
                Placement="Right"
@@ -180,15 +166,10 @@
                     CornerRadius="3"
                     MaxWidth="480"
                     Margin="0,2,0,0">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>  <!-- Title bar -->
-                        <RowDefinition Height="*"/>     <!-- Content -->
-                    </Grid.RowDefinitions>
+                <StackPanel>
                     
-                    <!-- Title Bar (only visible when clicked open) -->
-                    <Border Grid.Row="0" 
-                            x:Name="TitleBar"
+                    <!-- Title Bar (only visible when clicked open) - Using DockPanel instead of Grid -->
+                    <Border x:Name="TitleBar"
                             Background="{StaticResource DarkBackgroundBrush}"
                             Height="25"
                             CornerRadius="3,3,0,0"
@@ -197,19 +178,11 @@
                             MouseLeftButtonDown="TitleBar_MouseLeftButtonDown"
                             MouseLeftButtonUp="TitleBar_MouseLeftButtonUp"
                             MouseMove="TitleBar_MouseMove">
-                        <Grid>
-                            <TextBlock Text="Item Details" 
-                                       VerticalAlignment="Center"
-                                       HorizontalAlignment="Left"
-                                       Margin="8,0,0,0"
-                                       FontSize="11"
-                                       Foreground="{StaticResource ForegroundTextBrush}"/>
-                            
+                        <DockPanel LastChildFill="True">
                             <!-- Close Button -->
                             <Button x:Name="CloseButton"
+                                    DockPanel.Dock="Right"
                                     Content="✕"
-                                    HorizontalAlignment="Right"
-                                    VerticalAlignment="Center"
                                     Width="20"
                                     Height="20"
                                     Margin="0,0,3,0"
@@ -242,14 +215,20 @@
                                     </Style>
                                 </Button.Style>
                             </Button>
-                        </Grid>
+                            
+                            <TextBlock Text="Item Details" 
+                                       VerticalAlignment="Center"
+                                       HorizontalAlignment="Left"
+                                       Margin="8,0,0,0"
+                                       FontSize="11"
+                                       Foreground="{StaticResource ForegroundTextBrush}"/>
+                        </DockPanel>
                     </Border>
                     
                     <!-- Content -->
-                    <uc:InlineItemCard Grid.Row="1" DataContext="{Binding}"/>
-                </Grid>
+                    <uc:InlineItemCard DataContext="{Binding}"/>
+                </StackPanel>
             </Border>
         </Popup>
-        </Grid>
-    </Border>
+    </DockPanel>
 </UserControl>

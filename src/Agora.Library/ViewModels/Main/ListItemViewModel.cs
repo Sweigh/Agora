@@ -86,6 +86,28 @@ public sealed partial class ListItemViewModel : ViewModelBase
 
     [ObservableProperty]
     private bool hasSockets;
+    
+    // Performance optimization properties for lazy loading
+    private bool _isFullyLoaded = false;
+    public bool IsFullyLoaded 
+    { 
+        get => _isFullyLoaded;
+        set => SetProperty(ref _isFullyLoaded, value);
+    }
+    
+    private bool _detailsLoaded = false;
+    public bool DetailsLoaded
+    {
+        get => _detailsLoaded;
+        set => SetProperty(ref _detailsLoaded, value);
+    }
+    
+    private bool _isLoadingDetails = false;
+    public bool IsLoadingDetails
+    {
+        get => _isLoadingDetails;
+        set => SetProperty(ref _isLoadingDetails, value);
+    }
 
     partial void OnItemDataChanged(Models.Serializable.FetchDataItem value)
     {
@@ -104,6 +126,84 @@ public sealed partial class ListItemViewModel : ViewModelBase
             UpdateExplicitMods();
             // Update desecrated mods
             UpdateDesecratedMods();
+        }
+    }
+    
+    /// <summary>
+    /// Ensures all properties are fully initialized. Called to prevent crashes during visual tree reconstruction.
+    /// </summary>
+    public void EnsureFullyInitialized()
+    {
+        try
+        {
+            // Force initialization of all properties to prevent null reference during layout
+            if (ItemData != null)
+            {
+                try
+                {
+                    UpdateItemInfo();
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[ListItemViewModel] Error updating item info: {ex.Message}");
+                }
+            }
+            if (SimpleItemData != null)
+            {
+                try
+                {
+                    CalculateQualityScoreFromSimpleData();
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[ListItemViewModel] Error calculating quality score: {ex.Message}");
+                    ItemQualityScore = 0;
+                }
+                
+                try
+                {
+                    UpdateExplicitMods();
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[ListItemViewModel] Error updating explicit mods: {ex.Message}");
+                }
+                
+                try
+                {
+                    UpdateDesecratedMods();
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[ListItemViewModel] Error updating desecrated mods: {ex.Message}");
+                }
+            }
+            
+            // Ensure collections are initialized
+            ExplicitModsWithInfo ??= new ObservableCollection<ModInfo>();
+            ImplicitModsWithInfo ??= new ObservableCollection<ModInfo>();
+            DesecratedModsWithInfo ??= new ObservableCollection<ModInfo>();
+            
+            // Ensure string properties have default values
+            Content ??= string.Empty;
+            ToolTip ??= string.Empty;
+            Tag ??= string.Empty;
+            FgColor ??= string.Empty;
+            Currency ??= "chaos";
+            PriceConfidence ??= "Average";
+            ListedTime ??= string.Empty;
+            SellerName ??= string.Empty;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[ListItemViewModel] Critical error in EnsureFullyInitialized: {ex.Message}");
+            // Ensure minimum initialization even on error
+            ExplicitModsWithInfo ??= new ObservableCollection<ModInfo>();
+            ImplicitModsWithInfo ??= new ObservableCollection<ModInfo>();
+            DesecratedModsWithInfo ??= new ObservableCollection<ModInfo>();
+            Content ??= string.Empty;
+            FgColor ??= string.Empty;
+            Currency ??= "chaos";
         }
     }
 
@@ -478,33 +578,39 @@ public sealed partial class ListItemViewModel : ViewModelBase
 
     private (int tier, bool? isPrefix) GetActualTierInfoForExplicitMod(string modText, int modIndex)
     {
-        if (SimpleItemData == null)
+        try
         {
-            System.Diagnostics.Debug.WriteLine($"[TIER MATCH] No SimpleItemData available");
-            return (0, null);
-        }
-        
-        System.Diagnostics.Debug.WriteLine($"[TIER MATCH] Looking for mod at index {modIndex}: '{modText}'");
-        
-        // PRIMARY METHOD: Use index-based matching since both arrays come from same item
-        // This is much more reliable than text matching
-        if (SimpleItemData.ExplicitModsWithTiers?.Count > modIndex)
-        {
-            var modWithTier = SimpleItemData.ExplicitModsWithTiers[modIndex];
-            if (!string.IsNullOrWhiteSpace(modWithTier.Tier))
+            if (SimpleItemData == null)
             {
-                var tierInfo = ExtractTierInfo(modWithTier.Tier);
-                System.Diagnostics.Debug.WriteLine($"[TIER MATCH] Found by index! Tier: {modWithTier.Tier} -> tier={tierInfo.tier}, isPrefix={tierInfo.isPrefix}");
-                System.Diagnostics.Debug.WriteLine($"[TIER MATCH] SimpleData mod text: '{modWithTier.Text}' vs ItemData mod text: '{modText}'");
-                return tierInfo;
+                System.Diagnostics.Debug.WriteLine($"[TIER MATCH] No SimpleItemData available");
+                return (0, null);
             }
-        }
-        
-        // FALLBACK 1: Check if we have explicit mods array and it matches by index
-        if (SimpleItemData.ExplicitMods?.Length > modIndex)
-        {
-            string simpleModText = SimpleItemData.ExplicitMods[modIndex];
-            System.Diagnostics.Debug.WriteLine($"[TIER MATCH] Checking SimpleItemData.ExplicitMods[{modIndex}]: '{simpleModText}'");
+            
+            System.Diagnostics.Debug.WriteLine($"[TIER MATCH] Looking for mod at index {modIndex}: '{modText}'");
+            
+            // PRIMARY METHOD: Use index-based matching since both arrays come from same item
+            // This is much more reliable than text matching
+            if (SimpleItemData.ExplicitModsWithTiers != null && 
+                modIndex >= 0 && 
+                modIndex < SimpleItemData.ExplicitModsWithTiers.Count)
+            {
+                var modWithTier = SimpleItemData.ExplicitModsWithTiers[modIndex];
+                if (modWithTier != null && !string.IsNullOrWhiteSpace(modWithTier.Tier))
+                {
+                    var tierInfo = ExtractTierInfo(modWithTier.Tier);
+                    System.Diagnostics.Debug.WriteLine($"[TIER MATCH] Found by index! Tier: {modWithTier.Tier} -> tier={tierInfo.tier}, isPrefix={tierInfo.isPrefix}");
+                    System.Diagnostics.Debug.WriteLine($"[TIER MATCH] SimpleData mod text: '{modWithTier.Text}' vs ItemData mod text: '{modText}'");
+                    return tierInfo;
+                }
+            }
+            
+            // FALLBACK 1: Check if we have explicit mods array and it matches by index
+            if (SimpleItemData.ExplicitMods != null && 
+                modIndex >= 0 && 
+                modIndex < SimpleItemData.ExplicitMods.Length)
+            {
+                string simpleModText = SimpleItemData.ExplicitMods[modIndex];
+                System.Diagnostics.Debug.WriteLine($"[TIER MATCH] Checking SimpleItemData.ExplicitMods[{modIndex}]: '{simpleModText}'");
             
             // Now try to find this mod in the groups to get its tier
             if (SimpleItemData.ExplicitModGroups?.Count > 0)
@@ -549,6 +655,12 @@ public sealed partial class ListItemViewModel : ViewModelBase
         
         System.Diagnostics.Debug.WriteLine($"[TIER MATCH] No match found, returning (0, null)");
         return (0, null);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[TIER MATCH] Error getting tier info: {ex.Message}");
+            return (0, null);
+        }
     }
     
     private string NormalizeModText(string text)
