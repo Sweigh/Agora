@@ -2,7 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace Agora.Library.ViewModels.Main.Form;
 
-public sealed partial class VisibilityViewModel(bool iSpoe1English, bool useBulk) : ViewModelBase
+public sealed partial class VisibilityViewModel(bool useBulk) : ViewModelBase
 {
     [ObservableProperty]
     private bool corrupted;
@@ -102,9 +102,6 @@ public sealed partial class VisibilityViewModel(bool iSpoe1English, bool useBulk
 
     [ObservableProperty]
     private bool ward;
-
-    [ObservableProperty]
-    private bool poeprices = iSpoe1English;
 
     [ObservableProperty]
     private bool wiki = !useBulk;

@@ -91,7 +91,6 @@ public static class Strings
     internal const string equals = "equals";
     internal const string NullClass = "NullClass";
 
-    internal const string ApiPoePrice = "https://www.poeprices.info/api?l=";
     internal const string ApiNinjaItem = "https://poe.ninja/api/data/itemoverview?league=";
     internal const string ApiNinjaCur = "https://poe.ninja/api/data/currencyoverview?league=";
     internal const string ApiNinjaLeague = "https://poe.ninja/api/data/index-state";

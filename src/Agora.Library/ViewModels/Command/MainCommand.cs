@@ -51,7 +51,7 @@ public sealed partial class MainCommand : ViewModelBase
             await OpenShopSearchTask(market, league);
             return;
         }
-        if (_vm.Form.Tab.QuickSelected || _vm.Form.Tab.DetailSelected)
+        if (_vm.Form.Tab.QuickSelected)
         {
             try
             {
@@ -77,7 +77,7 @@ public sealed partial class MainCommand : ViewModelBase
             if (_dm.Config.Options.GameVersion == 1)
             {
                 var service = _serviceProvider.GetRequiredService<IMessageAdapterService>();
-                service.Show("The Exchange functionality is not yet available for Path of Exile 2.\n\nThe PoE2 exchange API endpoint is currently not functional. This feature will be enabled once the API becomes available.\n\nFor now, please use the Quick or Detailed search tabs instead.", 
+                service.Show("The Exchange functionality is not yet available for Path of Exile 2.\n\nThe PoE2 exchange API endpoint is currently not functional. This feature will be enabled once the API becomes available.\n\nFor now, please use the Search tab instead.", 
                     "Exchange Not Available for PoE2", MessageStatus.Information);
                 return;
             }
@@ -149,7 +149,7 @@ public sealed partial class MainCommand : ViewModelBase
             if (_dm.Config.Options.GameVersion == 1)
             {
                 var service = _serviceProvider.GetRequiredService<IMessageAdapterService>();
-                service.Show("The Exchange functionality is not yet available for Path of Exile 2.\n\nThe PoE2 exchange API endpoint is currently not functional. This feature will be enabled once the API becomes available.\n\nFor now, please use the Quick or Detailed search tabs instead.", 
+                service.Show("The Exchange functionality is not yet available for Path of Exile 2.\n\nThe PoE2 exchange API endpoint is currently not functional. This feature will be enabled once the API becomes available.\n\nFor now, please use the Search tab instead.", 
                     "Exchange Not Available for PoE2", MessageStatus.Information);
                 return;
             }
@@ -215,83 +215,6 @@ public sealed partial class MainCommand : ViewModelBase
         });
     }
 
-    [RelayCommand]
-    private async Task SearchPoeprices(object commandParameter) => await SearchPoepricesTask();
-
-    private Task SearchPoepricesTask()
-    {
-        return Task.Run(() =>
-        {
-            string errorMsg = string.Empty;
-            List<Tuple<string, string>> lines = new();
-            try
-            {
-                _vm.Result.PoepricesList.Clear();
-                _vm.Result.PoepricesList.Add(new() { Content = "Waiting response from poeprices.info ..." });
-
-                var net = _serviceProvider.GetRequiredService<NetService>();
-                string result = net.SendHTTP(null, Strings.ApiPoePrice + _dm.Config.Options.League + "&i=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(_vm.ClipboardText)), Client.PoePrice).Result;
-                if (result is null || result.Length is 0)
-                {
-                    errorMsg = "Http request error : www.poeprices.info cannot respond, please try again later.";
-                    return;
-                }
-                var jsonData = Json.Deserialize<PoePrices>(result);
-                if (jsonData is null)
-                {
-                    errorMsg = "Json deserialize error : difference between Agora and poeprices json format.";
-                    return;
-                }
-                if (jsonData.Error is not 0)
-                {
-                    errorMsg = "Issue with Poeprices.info, error received: " + jsonData.ErrorMsg;
-                    return;
-                }
-
-                lines.Add(new("Result from poeprices.info website :", string.Empty));
-
-                _ = double.TryParse(jsonData.PredConfidenceScore.ToString(), out double score);
-                lines.Add(new("Confidence score : " + string.Format("{0:0.00}", score) + "%", score >= 90 ? Strings.Color.LimeGreen : Strings.Color.Red));
-
-                if (jsonData.Min is not 0.0)
-                    lines.Add(new("Min price : " + string.Format("{0:0.0}", jsonData.Min) + " " + jsonData.Currency, Strings.Color.LimeGreen));
-                if (jsonData.Max is not 0.0)
-                    lines.Add(new("Max price : " + string.Format("{0:0.0}", jsonData.Max) + " " + jsonData.Currency, Strings.Color.LimeGreen));
-
-                if (jsonData.PredExplantion is not null && jsonData.PredExplantion.Length > 0)
-                {
-                    lines.Add(new("Weight:    Mod: ", Strings.Color.LightGray));
-                    foreach (Array items in jsonData.PredExplantion)
-                    {
-                        lines.Add(new("  " + string.Format("{0:0.00}", items.GetValue(1)) + "       " + items.GetValue(0), Strings.Color.LightGray));
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                var service = _serviceProvider.GetRequiredService<IMessageAdapterService>();
-                if (ex.InnerException is HttpRequestException exception)
-                {
-                    service.Show(ex.Message, "Poeprices error code : " + exception.StatusCode, MessageStatus.Information);
-                    return;
-                }
-                service.Show(string.Format("{0} Error:  {1}\r\n\r\n{2}\r\n\r\n", ex.Source, ex.Message, ex.StackTrace), "UTF8 Deserialize error", MessageStatus.Error);
-            }
-            finally
-            {
-                if (errorMsg.Length > 0)
-                {
-                    lines.Add(new(errorMsg, Strings.Color.Red));
-                }
-
-                _vm.Result.PoepricesList.Clear();
-                foreach (var line in lines)
-                {
-                    _vm.Result.PoepricesList.Add(new() { Content = line.Item1, FgColor = line.Item2 });
-                }
-            }
-        });
-    }
 
     [RelayCommand]
     private void OpenNinja(object commandParameter) => _vm.OpenUrlTask(_vm.Ninja.GetFullUrl(), UrlType.Ninja);
@@ -338,7 +261,7 @@ public sealed partial class MainCommand : ViewModelBase
         {
             _serviceProvider.GetRequiredService<INavigationService>().ClearKeyboardFocus();
             _vm.Result.InitData();
-            if (_vm.Form.Tab.QuickSelected || _vm.Form.Tab.DetailSelected)
+            if (_vm.Form.Tab.QuickSelected)
             {
                 _vm.UpdatePrices(minimumStock: 1);
                 return;
@@ -959,12 +882,9 @@ public sealed partial class MainCommand : ViewModelBase
     {
         if (commandParameter is string tab)
         {
-            if (tab is "quick" && _vm.Form.Tab.DetailEnable)
+            if (tab is "quick")
             {
-                _vm.Form.Tab.DetailSelected = true;
-            }
-            if (tab is "detail")
-            {
+                // Tab switching logic removed - Detail tab no longer exists
                 if (_vm.Form.Tab.BulkEnable)
                 {
                     _vm.Form.Tab.BulkSelected = true;

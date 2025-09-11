@@ -2068,8 +2068,8 @@ Please check detailed Tab.</comment>
     <comment>Rarity</comment>
   </data>
   <data name="Main084_tabItemBasic" xml:space="preserve">
-    <value>Quick</value>
-    <comment>Quick</comment>
+    <value>Search</value>
+    <comment>Search</comment>
   </data>
   <data name="Main085_tabItemDetailed" xml:space="preserve">
     <value>Detailed</value>

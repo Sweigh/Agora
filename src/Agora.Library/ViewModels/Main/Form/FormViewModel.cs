@@ -175,7 +175,6 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
     {
         _serviceProvider = serviceProvider;
         _dm = _serviceProvider.GetRequiredService<DataManagerService>();
-        var iSpoe1English = _dm.Config.Options.Language is 0 && _dm.Config.Options.GameVersion is 0;
         _showMinMax = _serviceProvider.GetRequiredService<MainViewModel>().ShowMinMax;
 
         bulk = new(_serviceProvider);
@@ -198,7 +197,7 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
         }
         
         panel = new(_serviceProvider);
-        visible = new(iSpoe1English, useBulk);
+        visible = new(useBulk);
 
         isPoeTwo = _dm.Config.Options.GameVersion is 1;
         

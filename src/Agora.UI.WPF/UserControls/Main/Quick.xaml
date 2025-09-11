@@ -76,10 +76,11 @@
                 <uc:BottomForm/>
             </Border>
 
-            <!-- Footer with min/max prices and action buttons -->
+            <!-- Footer with min/max prices, result count, and action buttons -->
             <Grid Margin="5,5,5,5">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>  <!-- Min/Max prices on left -->
+                    <ColumnDefinition Width="Auto"/>  <!-- Result count -->
                     <ColumnDefinition Width="*"/>     <!-- Spacer -->
                     <ColumnDefinition Width="Auto"/>  <!-- Buttons on right -->
                 </Grid.ColumnDefinitions>
@@ -96,10 +97,23 @@
                            Text="{Binding Result.Rate.PriceRangeDisplay}"
                            Foreground="{StaticResource ForegroundTextBrush}"
                            d:Text="Min: 10c  |  Max: 2ex"
-                           Margin="5,0,0,0"/>
+                           Margin="5,0,20,0"/>
+                
+                <!-- Result count display -->
+                <TextBlock Grid.Column="1"
+                           x:Name="tbResultCount" 
+                           HorizontalAlignment="Left" 
+                           VerticalAlignment="Center" 
+                           Panel.ZIndex="2" 
+                           FontFamily="Consolas"
+                           FontSize="11"
+                           Text="{Binding Result.ResultCountDisplay}"
+                           Foreground="{StaticResource ForegroundTextBrush}"
+                           d:Text="20/150"
+                           Margin="0,0,10,0"/>
                 
                 <!-- Action buttons on the right -->
-                <StackPanel Grid.Column="2" 
+                <StackPanel Grid.Column="3" 
                             Orientation="Horizontal" 
                             HorizontalAlignment="Right"
                             VerticalAlignment="Center">

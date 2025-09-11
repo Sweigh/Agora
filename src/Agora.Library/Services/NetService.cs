@@ -22,7 +22,6 @@ public sealed class NetService
 
     private HttpClient Default { get; } = new();
     private HttpClient Update { get; } = new();
-    private HttpClient PoePrice { get; } = new();
     private HttpClient Ninja { get; } = new();
     private HttpClient GitHub { get; } = new();
     private HttpClient Trade { get; set; }
@@ -40,9 +39,6 @@ public sealed class NetService
         */
         Update.Timeout = TimeSpan.FromSeconds(1000);
         Update.DefaultRequestHeaders.Add(USERAGENT, Strings.Net.UserAgent);
-
-        PoePrice.Timeout = TimeSpan.FromSeconds(10);
-        PoePrice.DefaultRequestHeaders.Add(USERAGENT, Strings.Net.UserAgent);
 
         Ninja.Timeout = TimeSpan.FromSeconds(10);
         Ninja.DefaultRequestHeaders.Add(USERAGENT, Strings.Net.UserAgent);
@@ -195,7 +191,6 @@ public sealed class NetService
         {
             Client.Trade => Trade,
             Client.Update => Update,
-            Client.PoePrice => PoePrice,
             Client.Ninja => Ninja,
             Client.GitHub => GitHub,
             _ => Default,

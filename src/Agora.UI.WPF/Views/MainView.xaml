@@ -145,23 +145,6 @@
                         <uc:Quick/>
                     </TabItem>
                     
-                    <!-- Detailed Search -->
-                    <TabItem x:Name="tabItemDetailed" Header="{ext:Localization Main085_tabItemDetailed}" IsSelected="{Binding Form.Tab.DetailSelected}">
-                        <TabItem.Style>
-                            <Style TargetType="{x:Type TabItem}" BasedOn="{StaticResource {x:Type TabItem}}">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Form.Freeze}" Value="False">
-                                        <Setter Property="IsEnabled" Value="{Binding Form.Tab.DetailEnable}"/>
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding Form.Freeze}" Value="True">
-                                        <Setter Property="IsEnabled" Value="False"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TabItem.Style>
-                        <uc:Detail/>
-                    </TabItem>
-                    
                     <!-- Bulk Tab -->
                     <TabItem x:Name="tabItemExchange" Header="{ext:Localization Main086_tabItemExchange}" IsSelected="{Binding Form.Tab.BulkSelected}">
                         <TabItem.Style>
@@ -196,23 +179,6 @@
                         <uc:Shop/>
                     </TabItem>
 
-                    <!-- Poeprice Tab -->
-                    <!-- Visibility="{Binding Form.Visible.Poeprices, Converter={StaticResource bool2VisibilityConverter}}"-->
-                    <TabItem Header="poeprices" IsSelected="{Binding Form.Tab.PoePriceSelected}">
-                        <TabItem.Style>
-                            <Style TargetType="{x:Type TabItem}" BasedOn="{StaticResource {x:Type TabItem}}">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Form.Freeze}" Value="False">
-                                        <Setter Property="IsEnabled" Value="{Binding Form.Tab.PoePriceEnable}"/>
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding Form.Freeze}" Value="True">
-                                        <Setter Property="IsEnabled" Value="False"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TabItem.Style>
-                        <uc:PoePrices/>
-                    </TabItem>
 
                     <!-- Currency Valuation Tab -->
                     <TabItem x:Name="tabItemCurrencyValuation" Header="Currency Valuation" IsSelected="{Binding Form.Tab.CurrencyValuationSelected}" Visibility="{Binding Form.Tab.CurrencyValuationEnable, Converter={StaticResource bool2VisibilityConverter}}">
@@ -257,9 +223,6 @@
                                 <Setter Property="IsEnabled" Value="False"/>
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding IsSelected, ElementName=tabItemBasic}" Value="True">
-                                        <Setter Property="IsEnabled" Value="True"/>
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding IsSelected, ElementName=tabItemDetailed}" Value="True">
                                         <Setter Property="IsEnabled" Value="True"/>
                                     </DataTrigger>
                                     <MultiDataTrigger>

@@ -62,7 +62,6 @@ namespace Agora.Library.Models.Serializable.SourceGeneration;
 [JsonSerializable(typeof(OnlineStatus))]
 [JsonSerializable(typeof(OptionTxt))]
 [JsonSerializable(typeof(ParserData))]
-[JsonSerializable(typeof(PoePrices))]
 [JsonSerializable(typeof(PriceData))]
 [JsonSerializable(typeof(Query))]
 [JsonSerializable(typeof(ResultData))]

@@ -152,7 +152,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
             Form.FetchDetailIsEnabled = false;
 
-            if (Form.Tab.QuickSelected || Form.Tab.DetailSelected)
+            if (Form.Tab.QuickSelected)
             {
                 Result.Detail.Total = Resources.Resources.Main005_PriceResearch;
                 Result.Quick.RightString = Result.Detail.RightString = Resources.Resources.Main006_PriceCheck;
@@ -248,8 +248,6 @@ public sealed partial class MainViewModel : ViewModelBase
         }
 
         Form.CorruptedIndex = item.Flag.Corrupted && dm.Config.Options.AutoSelectCorrupt ? 2 : 0;
-
-        if (item.Flag.Rare && !item.Flag.Map && !item.Flag.CapturedBeast) Form.Tab.PoePriceEnable = true;
 
         Form.Visible.Corrupted = true;
         if (item.Flag.Incubator)
@@ -560,7 +558,7 @@ public sealed partial class MainViewModel : ViewModelBase
         if (hideUserControls && item.Flag.Facetor)
         {
             Form.Visible.Facetor = true;
-            Form.Panel.FacetorMin = item.Option[Resources.Resources.Main154_tbFacetor].Replace(" ", string.Empty);
+            Form.Panel.FacetorMin = item.Option[Resources.Resources.Main154_tbFacetor].Replace("ï¿½", string.Empty);
         }
         var level = minMaxList.GetModel(StatPanel.CommonItemLevel);
         if (hideUserControls && item.Flag.UncutGem)
@@ -572,7 +570,6 @@ public sealed partial class MainViewModel : ViewModelBase
         }
 
         Form.Tab.QuickEnable = true;
-        Form.Tab.DetailEnable = true;
 
         if (item.IsExchangeCurrency && (!item.Flag.Unique || item.Flag.Map))
         {
@@ -598,10 +595,7 @@ public sealed partial class MainViewModel : ViewModelBase
             || item.Flag.Map || item.Flag.Gems || item.Flag.CapturedBeast || item.Flag.UltimatumPoe2 || item.Flag.UncutGem
             || (item.IsExchangeCurrency && !item.Flag.Tablet && !item.Flag.Waystones)))
         {
-            Form.Tab.DetailSelected = true;
-        }
-        if (!Form.Tab.DetailSelected)
-        {
+            // Removed Detail tab logic - always use Quick (Search) tab
             Form.Tab.QuickSelected = true;
         }
 

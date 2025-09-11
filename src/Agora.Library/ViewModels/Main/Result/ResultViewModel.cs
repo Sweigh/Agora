@@ -52,8 +52,6 @@ public sealed partial class ResultViewModel : ViewModelBase
     [ObservableProperty]
     private AsyncObservableCollection<Tuple<FetchDataListing, OfferInfo>> shopOffers = new();
 
-    [ObservableProperty]
-    private AsyncObservableCollection<ListItemViewModel> poepricesList = new();
 
     [ObservableProperty]
     private AsyncObservableCollection<ListItemViewModel> shopList = new();
@@ -81,6 +79,14 @@ public sealed partial class ResultViewModel : ViewModelBase
 
     [ObservableProperty]
     private bool hasSearched = false;
+    
+    // Result count display property - compact format
+    public string ResultCountDisplay => 
+        Data?.ResultData?.Total > 0 
+            ? $"{QuickList.Count}/{Data.ResultData.Total}"
+            : QuickList.Count > 0 
+                ? $"{QuickList.Count}"
+                : string.Empty;
 
     // model
     internal PricingData Data { get; private set; } = new();
@@ -399,6 +405,7 @@ public sealed partial class ResultViewModel : ViewModelBase
                         return;
                     }
                     Data.ResultData = Json.Deserialize<ResultData>(sResult);
+                    OnPropertyChanged(nameof(ResultCountDisplay));
                     result = await FetchWithApiAsync(pricingInfo.MaximumFetch, pricingInfo.Market, pricingInfo.HideSameUser, token);
                     return;
                 }
@@ -1144,6 +1151,7 @@ public sealed partial class ResultViewModel : ViewModelBase
                     QuickList.Add(item);
                 }
             }
+            OnPropertyChanged(nameof(ResultCountDisplay));
             
             // Add remaining items in background if there are more
             if (itemsToAdd.Count > INITIAL_BATCH_SIZE)
@@ -1167,6 +1175,7 @@ public sealed partial class ResultViewModel : ViewModelBase
                                         QuickList.Add(item);
                                     }
                                 }
+                                OnPropertyChanged(nameof(ResultCountDisplay));
                             }
                         }
                     }
