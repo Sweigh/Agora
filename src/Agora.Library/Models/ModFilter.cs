@@ -44,12 +44,6 @@ internal sealed record ModFilter
                         Entrie = entrie;
                         ModValue.Min = min;
                         ModValue.Max = max;
-                        
-                        // Update Entrie.ID with desecrated prefix if needed
-                        if (Affix?.Desecrated == true)
-                        {
-                            Entrie.ID = "desecrated." + Entrie.ID;
-                        }
                     }
                 }
             }
@@ -70,12 +64,6 @@ internal sealed record ModFilter
                 {
                     ModValue.ListAffix.Add(GetAffixEntrie(item, filter, entrie));
                     Entrie = entrie;
-                    
-                    // Update Entrie.ID with desecrated prefix if needed
-                    if (Affix?.Desecrated == true)
-                    {
-                        Entrie.ID = "desecrated." + Entrie.ID;
-                    }
                 }
             }
         }

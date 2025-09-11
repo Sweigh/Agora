@@ -272,17 +272,30 @@ public sealed class JsonDataTwo
                 string id = AgoraItem.ItemFilters[i].Id;
                 string type = AgoraItem.ItemFilters[i].Id.Split('.')[0];
                 
-                // Handle desecrated mods - they have "desecrated." prefix but need to lookup by actual type
+                // Handle desecrated mods - they may have multiple "desecrated." prefixes
                 bool isDesecrated = false;
                 string lookupId = id;
                 if (type == "desecrated" && id.StartsWith("desecrated."))
                 {
                     isDesecrated = true;
-                    lookupId = id.Substring("desecrated.".Length); // Remove the "desecrated." prefix for lookup
-                    var parts = lookupId.Split('.');
-                    if (parts.Length > 0)
+                    lookupId = id.Substring("desecrated.".Length); // Remove the first "desecrated." prefix
+                    
+                    // Keep removing "desecrated." prefixes if there are multiple
+                    while (lookupId.StartsWith("desecrated."))
                     {
-                        type = parts[0]; // Get the actual type (e.g., "explicit") for lookup
+                        lookupId = lookupId.Substring("desecrated.".Length);
+                    }
+                    
+                    var parts = lookupId.Split('.');
+                    if (parts.Length > 1)
+                    {
+                        type = parts[0]; // Get the actual type (e.g., "explicit")
+                        // Remove the type prefix to get just the stat ID for lookup
+                        lookupId = string.Join(".", parts.Skip(1));
+                    }
+                    else if (parts.Length > 0)
+                    {
+                        type = parts[0];
                     }
                 }
                 
@@ -323,7 +336,7 @@ public sealed class JsonDataTwo
                         { 
                             Value = new MinMax(),
                             Disabled = AgoraItem.ItemFilters[i].Disabled,
-                            Id = filter.ID
+                            Id = filter.ID  // Always use the filter ID (base stat) even for desecrated mods
                         };
 
                         if (AgoraItem.ItemFilters[i].Option is not 0
@@ -340,6 +353,41 @@ public sealed class JsonDataTwo
                         }
                         
                         validFilters.Add(statsFilter);
+                    }
+                    else if (isDesecrated)
+                    {
+                        // For desecrated mods that aren't in filter data, use the base stat ID
+                        // The API doesn't recognize "desecrated." prefixed IDs
+                        var baseStatId = lookupId; // This is already the stat ID without desecrated prefix
+                        if (!string.IsNullOrEmpty(type) && type != "desecrated")
+                        {
+                            baseStatId = type + "." + lookupId; // Reconstruct as type.stat_id (e.g., explicit.stat_123)
+                        }
+                        
+                        var statsFilter = new StatsFilters 
+                        { 
+                            Value = new MinMax(),
+                            Disabled = AgoraItem.ItemFilters[i].Disabled,
+                            Id = baseStatId // Use the base stat ID without desecrated prefix
+                        };
+
+                        if (AgoraItem.ItemFilters[i].Option is not 0
+                            && AgoraItem.ItemFilters[i].Option.IsNotEmpty())
+                        {
+                            statsFilter.Value.Option = AgoraItem.ItemFilters[i].Option.ToString();
+                        }
+                        else
+                        {
+                            if (AgoraItem.ItemFilters[i].Min.IsNotEmpty())
+                                statsFilter.Value.Min = AgoraItem.ItemFilters[i].Min;
+                            if (AgoraItem.ItemFilters[i].Max.IsNotEmpty())
+                                statsFilter.Value.Max = AgoraItem.ItemFilters[i].Max;
+                        }
+                        
+                        validFilters.Add(statsFilter);
+                        // Still mark as error for UI feedback, but include in search
+                        errorsFilters = true;
+                        AgoraItem.ItemFilters[i].IsNull = true;
                     }
                     else
                     {
@@ -369,16 +417,17 @@ public sealed class JsonDataTwo
         if (errorsFilters)
         {
             int errorCount = 0;
-            List<int> errors = new();
+            List<string> errorDetails = new();
             for (int i = 0; i < AgoraItem.ItemFilters.Count; i++)
             {
                 if (AgoraItem.ItemFilters[i].IsNull)
                 {
                     errorCount++;
-                    errors.Add(i + 1);
+                    string errorInfo = $"Line {i + 1}: {AgoraItem.ItemFilters[i].Text} (ID: {AgoraItem.ItemFilters[i].Id})";
+                    errorDetails.Add(errorInfo);
                 }
             }
-            throw new Exception(string.Format("{0} Mod error(s) detected: \r\n\r\nMod lines : {1}\r\n\r\n", errorCount, errors.ToString()));
+            throw new Exception(string.Format("{0} Mod error(s) detected:\r\n\r\n{1}\r\n", errorCount, string.Join("\r\n", errorDetails)));
         }
 
         return stats;
