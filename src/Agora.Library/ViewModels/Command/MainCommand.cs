@@ -24,6 +24,10 @@ public sealed partial class MainCommand : ViewModelBase
     private static IServiceProvider _serviceProvider;
     
     private static bool BlockSelectBulk { get; set; } = false;
+    
+    // Rate limit prevention for refresh button
+    private static DateTime _lastRefreshTime = DateTime.MinValue;
+    private static readonly TimeSpan _refreshThrottleDelay = TimeSpan.FromSeconds(2);
 
     private readonly MainViewModel _vm;
     private readonly DataManagerService _dm;
@@ -190,13 +194,13 @@ public sealed partial class MainCommand : ViewModelBase
 
     private static Task OpenSearchTask(string sEntity, string league)
     {
-        return Task.Run(() =>
+        return Task.Run(async () =>
         {
             string result = string.Empty;
             try
             {
                 var service = _serviceProvider.GetRequiredService<NetService>();
-                result = service.SendHTTP(sEntity, Strings.TradeApi + league, Client.Trade).Result;
+                result = await service.SendHTTP(sEntity, Strings.TradeApi + league, Client.Trade);
                 if (result.Length > 0)
                 {
                     var resultData = Json.Deserialize<ResultData>(result);
@@ -204,12 +208,26 @@ public sealed partial class MainCommand : ViewModelBase
                     Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
                 }
             }
+            catch (HttpRequestException exception)
+            {
+                var service = _serviceProvider.GetRequiredService<IMessageAdapterService>();
+                service.Show("Cannot open search in browser : \n" + exception.Message, "ERROR Code : " + exception.StatusCode, MessageStatus.Error);
+            }
+            catch (TaskCanceledException)
+            {
+                // Request was cancelled - don't show error
+            }
             catch (Exception ex)
             {
-                if (ex.InnerException is HttpRequestException exception)
+                if (ex.InnerException is HttpRequestException httpEx)
                 {
                     var service = _serviceProvider.GetRequiredService<IMessageAdapterService>();
-                    service.Show("Cannot open search in browser : \n" + exception.Message, "ERROR Code : " + exception.StatusCode, MessageStatus.Error);
+                    service.Show("Cannot open search in browser : \n" + httpEx.Message, "ERROR Code : " + httpEx.StatusCode, MessageStatus.Error);
+                }
+                else if (!(ex.InnerException is TaskCanceledException))
+                {
+                    var service = _serviceProvider.GetRequiredService<IMessageAdapterService>();
+                    service.Show("Search error: " + ex.Message, "Search Failed", MessageStatus.Error);
                 }
             }
         });
@@ -259,6 +277,26 @@ public sealed partial class MainCommand : ViewModelBase
     {
         try
         {
+            // Check rate limit restrictions
+            var poeApiService = _serviceProvider.GetService<PoeApiService>();
+            if (poeApiService != null && _vm.Form.IsRateLimitRestricted)
+            {
+                var service = _serviceProvider.GetRequiredService<IMessageAdapterService>();
+                service.Show(_vm.Form.RateLimitStatusMessage ?? "Rate limit active - please wait before refreshing", "Rate Limit Active", MessageStatus.Warning);
+                return;
+            }
+            
+            // Check refresh throttling
+            var timeSinceLastRefresh = DateTime.Now - _lastRefreshTime;
+            if (timeSinceLastRefresh < _refreshThrottleDelay)
+            {
+                var remainingSeconds = (_refreshThrottleDelay - timeSinceLastRefresh).TotalSeconds;
+                var service = _serviceProvider.GetRequiredService<IMessageAdapterService>();
+                service.Show($"Please wait {remainingSeconds:F0} seconds before refreshing again", "Refresh Throttled", MessageStatus.Warning);
+                return;
+            }
+            
+            _lastRefreshTime = DateTime.Now;
             _serviceProvider.GetRequiredService<INavigationService>().ClearKeyboardFocus();
             _vm.Result.InitData();
             if (_vm.Form.Tab.QuickSelected)

@@ -261,18 +261,11 @@ public sealed class JsonDataTwo
 
     private static Stats[] GetStats(FilterData filterData, AgoraItem AgoraItem, bool isWeapon)
     {
-        Stats[] stats = [];
+        Stats[] stats = Array.Empty<Stats>();
         bool errorsFilters = false;
         if (AgoraItem.ItemFilters.Count > 0)
         {
-            stats = new Stats[1];
-            stats[0] = new()
-            {
-                Type = "and",
-                Filters = new StatsFilters[AgoraItem.ItemFilters.Count]
-            };
-
-            int idx = 0;
+            var validFilters = new List<StatsFilters>();
             for (int i = 0; i < AgoraItem.ItemFilters.Count; i++)
             {
                 string input = AgoraItem.ItemFilters[i].Text;
@@ -324,39 +317,52 @@ public sealed class JsonDataTwo
                     // Use the lookupId (without desecrated prefix) for finding the filter
                     filter ??= filterResult?.Entries?.FirstOrDefault(x => x.ID == (isDesecrated ? lookupId : id) && x.Type == type);
 
-                    stats[0].Filters[idx] = new() { Value = new() };
                     if (filter is not null && filter.ID is not null && filter.ID.Trim().Length > 0)
                     {
-                        stats[0].Filters[idx].Disabled = AgoraItem.ItemFilters[i].Disabled;
+                        var statsFilter = new StatsFilters 
+                        { 
+                            Value = new MinMax(),
+                            Disabled = AgoraItem.ItemFilters[i].Disabled,
+                            Id = filter.ID
+                        };
 
                         if (AgoraItem.ItemFilters[i].Option is not 0
                             && AgoraItem.ItemFilters[i].Option.IsNotEmpty())
                         {
-                            stats[0].Filters[idx].Value.Option = AgoraItem.ItemFilters[i].Option.ToString();
+                            statsFilter.Value.Option = AgoraItem.ItemFilters[i].Option.ToString();
                         }
                         else
                         {
                             if (AgoraItem.ItemFilters[i].Min.IsNotEmpty())
-                                stats[0].Filters[idx].Value.Min = AgoraItem.ItemFilters[i].Min;
+                                statsFilter.Value.Min = AgoraItem.ItemFilters[i].Min;
                             if (AgoraItem.ItemFilters[i].Max.IsNotEmpty())
-                                stats[0].Filters[idx].Value.Max = AgoraItem.ItemFilters[i].Max;
+                                statsFilter.Value.Max = AgoraItem.ItemFilters[i].Max;
                         }
-                        stats[0].Filters[idx++].Id = filter.ID;
+                        
+                        validFilters.Add(statsFilter);
                     }
                     else
                     {
                         errorsFilters = true;
                         AgoraItem.ItemFilters[i].IsNull = true;
-
-                        // Add anything on null to avoid errors
-                        //Query.Stats[0].Filters[idx].Disabled = true;
-                        //Query.Stats[0].Filters[idx++].Id = "error_id";
                     }
                 }
             }
-            if (GetEnglishRarity(AgoraItem.Rarity) is not "Unique")
+            
+            // Create the stats array only with valid filters
+            if (validFilters.Count > 0)
             {
-                stats = UpdateWithCountAttribute(stats);
+                stats = new Stats[1];
+                stats[0] = new()
+                {
+                    Type = "and",
+                    Filters = validFilters.ToArray()
+                };
+                
+                if (GetEnglishRarity(AgoraItem.Rarity) is not "Unique")
+                {
+                    stats = UpdateWithCountAttribute(stats);
+                }
             }
         }
 

@@ -146,8 +146,8 @@
     <comment>Additional keys</comment>
   </data>
   <data name="Config008_tabHelp" xml:space="preserve">
-    <value>Help and Contribute</value>
-    <comment>Help and Contribute</comment>
+    <value>About</value>
+    <comment>About</comment>
   </data>
   <data name="Config009_lbPref" xml:space="preserve">
     <value>Preferences :</value>

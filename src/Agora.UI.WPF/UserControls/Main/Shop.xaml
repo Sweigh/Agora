@@ -364,7 +364,13 @@
             </Image>
         </Grid>
 
-        <Border x:Name="bdRect4" Margin="0,383,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Width="506" Height="52" Visibility="Visible" BorderThickness="1" Grid.Row="0" CornerRadius="3" IsEnabled="{Binding Path=Form.Freeze, Converter={StaticResource inverseBooleanConverter}}">
+        <Border x:Name="bdRect4" Margin="0,383,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Width="506" Height="52" Visibility="Visible" BorderThickness="1" Grid.Row="0" CornerRadius="3">
+            <Border.IsEnabled>
+                <MultiBinding Converter="{StaticResource refreshButtonEnabledConverter}">
+                    <Binding Path="Form.Freeze"/>
+                    <Binding Path="Form.IsRateLimitRestricted"/>
+                </MultiBinding>
+            </Border.IsEnabled>
             <Border.Style>
                 <Style TargetType="{x:Type Border}" BasedOn="{StaticResource BorderResult}"/>
             </Border.Style>

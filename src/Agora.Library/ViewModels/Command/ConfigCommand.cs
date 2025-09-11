@@ -124,7 +124,7 @@ public sealed partial class ConfigCommand : ViewModelBase
     [RelayCommand]
     private static void OpenGitHubIssue(object commandParameter)
     {
-        string url = "https://github.com/maxensas/Agora/issues";
+        string url = "https://github.com/sweigh/Agora/issues";
         try
         {
             Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
@@ -152,20 +152,6 @@ public sealed partial class ConfigCommand : ViewModelBase
         }
     }
 
-    [RelayCommand]
-    private static void OpenDiscord(object commandParameter)
-    {
-        string url = "https://discord.gg/AXP5VntYgA";
-        try
-        {
-            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
-        }
-        catch (Exception)
-        {
-            var service = _serviceProvider.GetRequiredService<IMessageAdapterService>();
-            service.Show("Failed to redirect to Discord.gg website.", "Error", MessageStatus.Warning);
-        }
-    }
 
     [RelayCommand]
     private static void OpenLiberapay(object commandParameter)

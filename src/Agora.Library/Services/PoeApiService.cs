@@ -1,6 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Timers;
 using Agora.Library.Services.Interface;
 using Agora.Library.ViewModels.Main;
@@ -15,7 +17,7 @@ public sealed class PoeApiService
 
     // static members != DI
     private static MainViewModel _vm;
-    private static Timer CooldownTimer { get; } = new(1000);
+    private static System.Timers.Timer CooldownTimer { get; } = new(1000);
 
     private static int TimerValue { get; set; } = 0;
     private static int Search { get; set; } = 0;
@@ -52,15 +54,46 @@ public sealed class PoeApiService
     {
         if (_rateLimiter != null && _vm?.Form != null)
         {
-            _vm.Form.SearchRateLimitUsage = _rateLimiter.GetUsagePercentage("trade_search");
-            _vm.Form.FetchRateLimitUsage = _rateLimiter.GetUsagePercentage("trade_fetch");
-            _vm.Form.ExchangeRateLimitUsage = _rateLimiter.GetUsagePercentage("trade_exchange");
+            var searchUsage = _rateLimiter.GetUsagePercentage("trade_search");
+            var fetchUsage = _rateLimiter.GetUsagePercentage("trade_fetch");
+            var exchangeUsage = _rateLimiter.GetUsagePercentage("trade_exchange");
+            
+            _vm.Form.SearchRateLimitUsage = searchUsage;
+            _vm.Form.FetchRateLimitUsage = fetchUsage;
+            _vm.Form.ExchangeRateLimitUsage = exchangeUsage;
             
             // Update enabled status from config
             var dm = _serviceProvider?.GetService<DataManagerService>();
             if (dm?.Config?.Options != null)
             {
                 _vm.Form.RateLimitEnabled = dm.Config.Options.RateLimitEnabled;
+            }
+            
+            // Update restriction status
+            bool isEmergencyActive = _rateLimiter.IsEmergencyStopActive();
+            bool isHighUsage = searchUsage > 80 || fetchUsage > 80 || exchangeUsage > 80;
+            bool isCooldownActive = CooldownTimer.Enabled;
+            
+            _vm.Form.IsRateLimitRestricted = isEmergencyActive || isHighUsage || isCooldownActive;
+            
+            // Update status message
+            if (isEmergencyActive)
+            {
+                var remainingTime = _rateLimiter.GetEmergencyStopRemaining();
+                _vm.Form.RateLimitStatusMessage = $"API rate limited - {remainingTime.TotalSeconds:F0}s remaining";
+            }
+            else if (isHighUsage)
+            {
+                var maxUsage = Math.Max(searchUsage, Math.Max(fetchUsage, exchangeUsage));
+                _vm.Form.RateLimitStatusMessage = $"Rate limit warning - {maxUsage:F0}% usage";
+            }
+            else if (isCooldownActive && TimerValue > 0)
+            {
+                _vm.Form.RateLimitStatusMessage = $"Cooldown active - {TimerValue}s remaining";
+            }
+            else
+            {
+                _vm.Form.RateLimitStatusMessage = string.Empty;
             }
         }
     }
@@ -69,7 +102,7 @@ public sealed class PoeApiService
     internal static void StartRateLimitMonitoring()
     {
         // Update rate limit usage every 500ms for smooth UI updates
-        var timer = new Timer(500);
+        var timer = new System.Timers.Timer(500);
         timer.Elapsed += (sender, e) => 
         {
             _serviceProvider?.GetRequiredService<INavigationService>()?.DelegateActionToUiThread(UpdateRateLimitUsage);
@@ -100,7 +133,7 @@ public sealed class PoeApiService
         }
     }
 
-    internal void ApplyCooldown()
+    internal async Task ApplyCooldownAsync(CancellationToken cancellationToken = default)
     {
         int cooldown = GetMaxCooldown();
         if (cooldown > TimerValue)
@@ -122,8 +155,25 @@ public sealed class PoeApiService
                 if (Bulk > 0) _rateLimiter.ResetEndpoint("trade_exchange");
             }
 
-            System.Threading.Thread.Sleep(1000 * (cooldown + 1));
+            try
+            {
+                await Task.Delay(1000 * (cooldown + 1), cancellationToken);
+            }
+            catch (TaskCanceledException)
+            {
+                // Cooldown was cancelled
+                _vm.Form.Freeze = false;
+                CooldownTimer.Stop();
+                throw;
+            }
         }
+    }
+    
+    // Keep old synchronous method for backward compatibility, but mark as obsolete
+    [Obsolete("Use ApplyCooldownAsync instead")]
+    internal void ApplyCooldown()
+    {
+        ApplyCooldownAsync().GetAwaiter().GetResult();
     }
 
     private static readonly Action cooldownAction = new(() =>

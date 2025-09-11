@@ -25,6 +25,9 @@ public sealed partial class ConfigViewModel : ViewModelBase
     private double viewScale = 1;
 
     [ObservableProperty]
+    private string version = Common.GetFileVersion();
+
+    [ObservableProperty]
     private GeneralViewModel general = new();
 
     [ObservableProperty]
@@ -55,10 +58,10 @@ public sealed partial class ConfigViewModel : ViewModelBase
         {
             new(Lang.English, "English"),
             new(Lang.Korean, "???"),
-            new(Lang.French, "Français"),
+            new(Lang.French, "Franï¿½ais"),
             new(Lang.Spanish, "Castellano"),
             new(Lang.German, "Deutsch"),
-            new(Lang.Portuguese, "Português"),
+            new(Lang.Portuguese, "Portuguï¿½s"),
             new(Lang.Russian, "???????"),
             new(Lang.Thai, "???????"),
             new(Lang.Taiwanese, "????"),

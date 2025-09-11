@@ -21,13 +21,15 @@ public sealed partial class TrayMenuCommand : ViewModelBase
     [RelayCommand]
     private static void OpenAbout(object commandParameter)
     {
-        StringBuilder message = new("Version: ");
-        message.Append(Common.GetFileVersion()).AppendLine().AppendLine()
-            .Append(Resources.Resources.Main120_About1).AppendLine().AppendLine()
-            .Append(Resources.Resources.Main121_About2).AppendLine().AppendLine()
-            .Append(Resources.Resources.Main122_About3);
-        var service = _serviceProvider.GetRequiredService<IMessageAdapterService>();
-        service.Show(message.ToString(), "Agora by maxensas", MessageStatus.Information);
+        // Open config window and navigate to About tab instead of showing dialog
+        IntPtr pHwnd = Native.FindWindow(null, Strings.WindowName.Config);
+        if (pHwnd.ToInt32() > 0)
+        {
+            Native.SendMessage(pHwnd, Native.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+        }
+        var service = _serviceProvider.GetRequiredService<INavigationService>();
+        service.CloseMainView();
+        service.ShowConfigView();
     }
 
     [RelayCommand]

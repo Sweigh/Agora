@@ -63,7 +63,7 @@ public sealed class NetService
         }
     }
 
-    internal async Task<string> SendHTTP(string entity, string urlString, Client idClient)
+    internal async Task<string> SendHTTP(string entity, string urlString, Client idClient, CancellationToken cancellationToken = default)
     {
         string result = string.Empty;
         var client = GetClient(idClient);
@@ -76,7 +76,7 @@ public sealed class NetService
             if (idClient == Client.Trade && _rateLimiter != null)
             {
                 endpointType = RateLimiterService.GetEndpointType(urlString);
-                var (waitTime, resId) = await _rateLimiter.ReserveRequestSlotAsync(endpointType);
+                var (waitTime, resId) = await _rateLimiter.ReserveRequestSlotAsync(endpointType, cancellationToken);
                 reservationId = resId;
                 
                 if (waitTime > TimeSpan.Zero)
@@ -119,8 +119,11 @@ public sealed class NetService
                     // Trigger emergency stop to prevent any further requests
                     _rateLimiter.TriggerEmergencyStop(retryAfter > 0 ? retryAfter : 60);
                     
-                    // DO NOT RETRY - emergency stop will handle the wait
-                    throw new HttpRequestException($"Rate limit exceeded. API locked for {retryAfter} seconds. Please wait before trying again.");
+                    // Throw a specific exception that can be caught and handled properly
+                    var rateLimitEx = new HttpRequestException($"Rate limit exceeded. API locked for {retryAfter} seconds. Please wait before trying again.");
+                    rateLimitEx.Data["IsRateLimit"] = true;
+                    rateLimitEx.Data["RetryAfter"] = retryAfter;
+                    throw rateLimitEx;
                 }
             }
 
@@ -166,8 +169,16 @@ public sealed class NetService
             {
                 _rateLimiter.RollbackRequest(endpointType, reservationId);
             }
-            throw ex.InnerException is TimeoutException ? new TimeoutException("The request was canceled due to the configured timeout.", ex)
-                : new TaskCanceledException("A task was canceled.", ex);
+            
+            // Check if this was a timeout or user cancellation
+            if (ex.InnerException is TimeoutException)
+            {
+                throw new TimeoutException("The request was canceled due to the configured timeout.", ex);
+            }
+            
+            // This was a user cancellation (likely due to rate limit)
+            System.Diagnostics.Debug.WriteLine("[NetService] Request cancelled - likely due to rate limit or user action");
+            throw new TaskCanceledException("Request was cancelled. This may be due to hitting API rate limits.", ex);
         }
         catch (Exception ex) // not done : ArgumentNullException / InvalidOperationException / AggregateException
         {

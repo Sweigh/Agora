@@ -496,35 +496,36 @@
                     </TabItem>
                     <TabItem x:Name="tabHelp" Header="{ext:Localization Config008_tabHelp}" Margin="0,1,0,-1">
                         <Grid Margin="0,10,0,0" Cursor="">
-                            <TextBlock Text="{ext:Localization Config136_lbHelp1}" HorizontalAlignment="Left" Margin="10,19,0,0" VerticalAlignment="Top" Style="{StaticResource TextBlockTitle}"/>
-                            <TextBlock Text="{ext:Localization Config137_lbHelp2}" HorizontalAlignment="Left" Margin="161,64,0,0" VerticalAlignment="Top" Foreground="{StaticResource ForegroundBrush}" FontWeight="Bold"/>
-                            <Button HorizontalAlignment="Left" VerticalAlignment="Top" FontWeight="Bold" Margin="31,52,0,0" Width="115" Height="35" Command="{Binding Commands.OpenGitHubIssueCommand}" ToolTip="{ext:Localization Config144_btnGithubTip}">
+                            <!-- About Section -->
+                            <TextBlock Text="About Agora" HorizontalAlignment="Left" Margin="10,19,0,0" VerticalAlignment="Top" Style="{StaticResource TextBlockTitle}"/>
+                            <TextBlock HorizontalAlignment="Left" Margin="32,50,0,0" VerticalAlignment="Top" Width="500" TextWrapping="Wrap" FontWeight="Light">
+                                <Run Text="Version: "/><Run Text="{Binding Version}"/>
+                            </TextBlock>
+                            <TextBlock Text="{ext:Localization Main120_About1}" Margin="32,75,0,0" Width="500" HorizontalAlignment="Left" VerticalAlignment="Top" TextWrapping="Wrap" FontWeight="Light"/>
+                            <TextBlock Text="{ext:Localization Main121_About2}" Margin="32,110,0,0" Width="500" HorizontalAlignment="Left" VerticalAlignment="Top" TextWrapping="Wrap" FontWeight="Light"/>
+                            <TextBlock Text="{ext:Localization Main122_About3}" Margin="32,145,0,0" Width="500" HorizontalAlignment="Left" VerticalAlignment="Top" TextWrapping="Wrap" FontWeight="Light"/>
+
+                            <!-- Issues Section -->
+                            <TextBlock Text="{ext:Localization Config136_lbHelp1}" HorizontalAlignment="Left" Margin="10,190,0,0" VerticalAlignment="Top" Style="{StaticResource TextBlockTitle}"/>
+                            <TextBlock Text="{ext:Localization Config137_lbHelp2}" HorizontalAlignment="Left" Margin="161,235,0,0" VerticalAlignment="Top" Foreground="{StaticResource ForegroundBrush}" FontWeight="Bold"/>
+                            <Button HorizontalAlignment="Left" VerticalAlignment="Top" FontWeight="Bold" Margin="31,223,0,0" Width="115" Height="35" Command="{Binding Commands.OpenGitHubIssueCommand}" ToolTip="{ext:Localization Config144_btnGithubTip}">
                                 <Grid Margin="0,0,0,0" Width="110">
                                     <Image x:Name="imgGithub" Height="25" Margin="15,1,68,2" Source="{StaticResource ImgGithub}"/>
                                     <TextBlock Text="Github" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" HorizontalAlignment="Left" Margin="48,6,0,0" VerticalAlignment="Top" FontSize="14" />
                                 </Grid>
                             </Button>
-                            <TextBlock Text="{ext:Localization Config138_tbIssues}" Margin="32,97,0,0" Width="500" HorizontalAlignment="Left" VerticalAlignment="Top" TextWrapping="Wrap" FontWeight="Light"/>
+                            <TextBlock Text="{ext:Localization Config138_tbIssues}" Margin="32,268,0,0" Width="500" HorizontalAlignment="Left" VerticalAlignment="Top" TextWrapping="Wrap" FontWeight="Light"/>
 
-                            <TextBlock Text="{ext:Localization Config139_lbHelp3}" HorizontalAlignment="Left" Margin="10,159,0,0" VerticalAlignment="Top" Style="{StaticResource TextBlockTitle}"/>
-
-                            <TextBlock Text="{ext:Localization Config140_lbHelp4}" HorizontalAlignment="Left" Margin="161,204,0,0" VerticalAlignment="Top" Foreground="{StaticResource ForegroundBrush}" FontWeight="Bold"/>
-                            <Button HorizontalAlignment="Left" VerticalAlignment="Top" FontWeight="Bold" Margin="31,191,0,0" Width="115" Height="35" Command="{Binding Commands.OpenPaypalCommand}" ToolTip="{ext:Localization Config145_btnDonateTip}">
+                            <!-- Contribute Section -->
+                            <TextBlock Text="{ext:Localization Config139_lbHelp3}" HorizontalAlignment="Left" Margin="10,320,0,0" VerticalAlignment="Top" Style="{StaticResource TextBlockTitle}"/>
+                            <TextBlock Text="{ext:Localization Config140_lbHelp4}" HorizontalAlignment="Left" Margin="161,365,0,0" VerticalAlignment="Top" Foreground="{StaticResource ForegroundBrush}" FontWeight="Bold"/>
+                            <Button HorizontalAlignment="Left" VerticalAlignment="Top" FontWeight="Bold" Margin="31,352,0,0" Width="115" Height="35" Command="{Binding Commands.OpenPaypalCommand}" ToolTip="{ext:Localization Config145_btnDonateTip}">
                                 <Grid Margin="0,0,0,0" Width="110">
                                     <Image x:Name="imgPaypal" Source="{StaticResource ImgPaypal}" Height="25" Margin="15,1,68,2"/>
                                     <TextBlock Text="Paypal" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" HorizontalAlignment="Left" Margin="48,6,0,0" VerticalAlignment="Top" FontSize="14"/>
                                 </Grid>
                             </Button>
-                            <TextBlock Text="{ext:Localization Config170_donate}" Margin="32,237,0,0" Width="500" HorizontalAlignment="Left" VerticalAlignment="Top" TextWrapping="Wrap" FontWeight="Light"/>
-
-                            <TextBlock Text="{ext:Localization Config152_lbHelp7}" HorizontalAlignment="Left" Margin="161,298,0,0" VerticalAlignment="Top" Foreground="{StaticResource ForegroundBrush}" FontWeight="Bold"/>
-                            <Button HorizontalAlignment="Left" VerticalAlignment="Top" Margin="31,285,0,0" Width="115" Height="35" FontWeight="Bold" Command="{Binding Commands.OpenDiscordCommand}" ToolTip="{ext:Localization Config153_btnDiscordTip}" Visibility="Visible">
-                                <Grid Width="110">
-                                    <Image Source="{StaticResource ImgDiscord}" Height="25" Margin="7,1,76,2"/>
-                                    <TextBlock Text="Discord" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" HorizontalAlignment="Left" Margin="38,6,0,0" VerticalAlignment="Top" FontSize="14"/>
-                                </Grid>
-                            </Button>
-                            <TextBlock Text="{ext:Localization Config171_discord}" Margin="32,330,0,0" Width="500" HorizontalAlignment="Left" VerticalAlignment="Top" TextWrapping="Wrap" FontWeight="Light"/>
+                            <TextBlock Text="{ext:Localization Config170_donate}" Margin="32,398,0,0" Width="500" HorizontalAlignment="Left" VerticalAlignment="Top" TextWrapping="Wrap" FontWeight="Light"/>
 
                             <!--
                             <Label x:Name="lbHelp5" Content="{ext:Localization Config141_lbHelp5}" HorizontalAlignment="Left" Margin="156,246,0,0" VerticalAlignment="Top" Width="414" Visibility="Hidden"/>

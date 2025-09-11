@@ -152,8 +152,13 @@
                             Width="100" Height="28"
                             Cursor="Hand"
                             ToolTip="Refresh search with selected mods"
-                            Command="{Binding Commands.RefreshSearchCommand}"
-                            IsEnabled="{Binding Path=Form.Freeze, Converter={StaticResource inverseBooleanConverter}}">
+                            Command="{Binding Commands.RefreshSearchCommand}">
+                        <Button.IsEnabled>
+                            <MultiBinding Converter="{StaticResource refreshButtonEnabledConverter}">
+                                <Binding Path="Form.Freeze"/>
+                                <Binding Path="Form.IsRateLimitRestricted"/>
+                            </MultiBinding>
+                        </Button.IsEnabled>
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="🔄" FontSize="14" Margin="0,0,5,0"/>
                             <TextBlock Text="Refresh" VerticalAlignment="Center" FontSize="11"/>

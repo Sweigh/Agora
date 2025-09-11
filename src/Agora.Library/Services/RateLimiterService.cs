@@ -18,6 +18,8 @@ public sealed class RateLimiterService
     private readonly ConcurrentDictionary<string, SlidingWindow> _windows = new();
     private readonly ConcurrentDictionary<string, RequestQueue> _queues = new();
     private readonly SemaphoreSlim _semaphore = new(1, 1);
+    private readonly SemaphoreSlim _requestQueueSemaphore = new(1, 1); // Serialize all requests
+    private CancellationTokenSource _globalCancellationSource = new();
     
     private const int DEFAULT_MAX_REQUESTS = 10; // Default until we get actual limits from API
     private const int DEFAULT_WINDOW_SIZE = 10000; // 10 seconds default
@@ -129,22 +131,39 @@ public sealed class RateLimiterService
     }
     
     /// <summary>Reserve a slot for a request, waiting if necessary. Call ConfirmRequest after success or RollbackRequest on failure.</summary>
-    public async Task<(TimeSpan waitTime, Guid reservationId)> ReserveRequestSlotAsync(string endpointType)
+    public async Task<(TimeSpan waitTime, Guid reservationId)> ReserveRequestSlotAsync(string endpointType, CancellationToken cancellationToken = default)
     {
         if (!IsEnabled) return (TimeSpan.Zero, Guid.Empty);
         
-        // Check for emergency stop
-        if (EmergencyStop && DateTimeOffset.UtcNow < EmergencyStopUntil)
-        {
-            var remainingStop = EmergencyStopUntil - DateTimeOffset.UtcNow;
-            Debug.WriteLine($"[RateLimit] EMERGENCY STOP active for {remainingStop.TotalSeconds:F0} more seconds");
-            await Task.Delay(remainingStop);
-            EmergencyStop = false; // Clear after waiting
-        }
-        
-        await _semaphore.WaitAsync();
+        // Serialize requests to prevent race conditions
+        await _requestQueueSemaphore.WaitAsync(cancellationToken);
         try
         {
+            // Use linked token source to allow global cancellation
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _globalCancellationSource.Token);
+            var linkedToken = linkedCts.Token;
+            
+            // Check for emergency stop
+            if (EmergencyStop && DateTimeOffset.UtcNow < EmergencyStopUntil)
+            {
+                var remainingStop = EmergencyStopUntil - DateTimeOffset.UtcNow;
+                Debug.WriteLine($"[RateLimit] EMERGENCY STOP active for {remainingStop.TotalSeconds:F0} more seconds");
+                
+                try
+                {
+                    await Task.Delay(remainingStop, linkedToken);
+                    EmergencyStop = false; // Clear after waiting
+                }
+                catch (TaskCanceledException)
+                {
+                    Debug.WriteLine("[RateLimit] Emergency stop wait cancelled");
+                    throw;
+                }
+            }
+            
+            await _semaphore.WaitAsync(linkedToken);
+            try
+            {
             if (_windows.TryGetValue(endpointType, out var window))
             {
                 // Check circuit breaker state first
@@ -155,8 +174,17 @@ public sealed class RateLimiterService
                     {
                         var remainingTime = CircuitBreakerTimeout - timeSinceOpened;
                         Debug.WriteLine($"[RateLimit] CIRCUIT BREAKER OPEN: Waiting {remainingTime.TotalSeconds:F0}s before retry");
-                        await Task.Delay(remainingTime);
-                        ConsecutiveFailures = 0; // Reset after waiting
+                        
+                        try
+                        {
+                            await Task.Delay(remainingTime, linkedToken);
+                            ConsecutiveFailures = 0; // Reset after waiting
+                        }
+                        catch (TaskCanceledException)
+                        {
+                            Debug.WriteLine("[RateLimit] Circuit breaker wait cancelled");
+                            throw;
+                        }
                     }
                 }
                 
@@ -170,9 +198,18 @@ public sealed class RateLimiterService
                     {
                         Debug.WriteLine($"[RateLimit] AT LIMIT: {endpointType} at {usage:F1}% - waiting {forceWaitTime.TotalMilliseconds}ms for window reset");
                     }
-                    await Task.Delay(forceWaitTime);
-                    // After waiting, recalculate
-                    usage = window.GetUsagePercentage();
+                    
+                    try
+                    {
+                        await Task.Delay(forceWaitTime, linkedToken);
+                        // After waiting, recalculate
+                        usage = window.GetUsagePercentage();
+                    }
+                    catch (TaskCanceledException)
+                    {
+                        Debug.WriteLine("[RateLimit] Rate limit wait cancelled");
+                        throw;
+                    }
                 }
                 
                 var waitTime = window.GetWaitTime();
@@ -188,7 +225,16 @@ public sealed class RateLimiterService
                     {
                         Debug.WriteLine($"[RateLimit] Delaying {waitTime.TotalMilliseconds}ms for {endpointType}");
                     }
-                    await Task.Delay(waitTime);
+                    
+                    try
+                    {
+                        await Task.Delay(waitTime, linkedToken);
+                    }
+                    catch (TaskCanceledException)
+                    {
+                        Debug.WriteLine("[RateLimit] Delay cancelled");
+                        throw;
+                    }
                 }
                 
                 // Reserve the slot but don't permanently record it yet
@@ -205,17 +251,32 @@ public sealed class RateLimiterService
                     var additionalDelay = (int)(100 * ((usage - 80) / 20.0)); // 0-100ms from 80-100% usage
                     if (additionalDelay > 0)
                     {
-                        await Task.Delay(additionalDelay);
+                        try
+                        {
+                            await Task.Delay(additionalDelay, linkedToken);
+                        }
+                        catch (TaskCanceledException)
+                        {
+                            // Rollback the reservation if cancelled
+                            window.RollbackReservation(reservationId);
+                            Debug.WriteLine("[RateLimit] Additional delay cancelled");
+                            throw;
+                        }
                     }
                 }
                 
                 return (waitTime, reservationId);
             }
             return (TimeSpan.Zero, Guid.Empty);
+            }
+            finally
+            {
+                _semaphore.Release();
+            }
         }
         finally
         {
-            _semaphore.Release();
+            _requestQueueSemaphore.Release();
         }
     }
     
@@ -354,6 +415,12 @@ public sealed class RateLimiterService
         EmergencyStop = true;
         EmergencyStopUntil = DateTimeOffset.UtcNow.AddSeconds(seconds);
         
+        // Cancel all pending requests
+        var oldCts = _globalCancellationSource;
+        _globalCancellationSource = new CancellationTokenSource();
+        oldCts.Cancel();
+        oldCts.Dispose();
+        
         // Update circuit breaker state
         ConsecutiveFailures++;
         if (ConsecutiveFailures >= CIRCUIT_BREAKER_THRESHOLD)
@@ -369,6 +436,7 @@ public sealed class RateLimiterService
         }
         
         Debug.WriteLine($"[RateLimit] EMERGENCY STOP triggered for {seconds} seconds! (Failures: {ConsecutiveFailures})");
+        Debug.WriteLine("[RateLimit] All pending requests have been cancelled");
         
         // Notify UI if possible
         var dm = _serviceProvider?.GetService<DataManagerService>();

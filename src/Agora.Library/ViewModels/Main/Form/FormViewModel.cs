@@ -154,6 +154,12 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
     private double exchangeRateLimitUsage = 0;
 
     [ObservableProperty]
+    private bool isRateLimitRestricted = false;
+
+    [ObservableProperty]
+    private string rateLimitStatusMessage = string.Empty;
+
+    [ObservableProperty]
     private bool chaosDiv;
 
     [ObservableProperty]
