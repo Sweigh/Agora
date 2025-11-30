@@ -88,6 +88,29 @@ public sealed class NetService
 
             var response = await client.SendAsync(request);
 
+            // Log error responses (4xx/5xx) before throwing exception
+            if (!response.IsSuccessStatusCode && (int)response.StatusCode != 429)
+            {
+                var errorBody = await response.Content.ReadAsStringAsync();
+                System.Diagnostics.Debug.WriteLine($"[API ERROR] Status: {response.StatusCode}, Body: {errorBody}");
+                System.Diagnostics.Debug.WriteLine($"[API ERROR] Request URL: {urlString}");
+                System.Diagnostics.Debug.WriteLine($"[API ERROR] Request Body: {entity?.Substring(0, Math.Min(entity?.Length ?? 0, 2000)) ?? "null"}");
+
+                // Also log to file for easier debugging
+                try
+                {
+                    string debugPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "api_errors.log");
+                    var logEntry = $"\n[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] API Error\n" +
+                                   $"Status: {response.StatusCode}\n" +
+                                   $"URL: {urlString}\n" +
+                                   $"Response: {errorBody}\n" +
+                                   $"Request Body: {entity ?? "null"}\n" +
+                                   $"-------------------------------------------\n";
+                    System.IO.File.AppendAllText(debugPath, logEntry);
+                }
+                catch { /* Ignore logging errors */ }
+            }
+
             // Handle rate limit exceeded (429) with retry logic
             if ((int)response.StatusCode == 429)
             {

@@ -370,18 +370,16 @@ internal sealed class ItemData
                 }
             }
 
+            // English only - removed French/Spanish-specific handling
             if ((Flag.Unidentified || Flag.Normal) && Type.Contain(Resources.Resources.General030_Higher))
             {
-                if (Lang is Lang.French)
-                {
-                    Type = Type.Replace(Resources.Resources.General030_Higher + "es", string.Empty).Trim();
-                    Type = Type.Replace(Resources.Resources.General030_Higher + "e", string.Empty).Trim();
-                }
-                if (Lang is Lang.Spanish)
-                {
-                    Type = Type.Replace(Resources.Resources.General030_Higher + "es", string.Empty).Trim();
-                }
                 Type = Type.Replace(Resources.Resources.General030_Higher, string.Empty).Trim();
+            }
+
+            // PoE2: Strip "Exceptional" quality prefix (items with 21-30% quality)
+            if (IsPoe2 && (Flag.Unidentified || Flag.Normal) && Type.Contain(Resources.Resources.General159_Exceptional))
+            {
+                Type = Type.Replace(Resources.Resources.General159_Exceptional, string.Empty).Trim();
             }
 
             if (Flag.Map && Type.Length > 5)
@@ -395,29 +393,11 @@ internal sealed class ItemData
                     IsBlightRavagedMap = true;
                 }
             }
+            // English only - removed French/German/Russian-specific handling
             else if (Option[Resources.Resources.General047_Synthesis] is Strings.TrueOption)
             {
                 if (Type.Contain(Resources.Resources.General048_Synthesised))
                 {
-                    if (Lang is Lang.French)
-                    {
-                        Type = Type.Replace(Resources.Resources.General048_Synthesised + "e", string.Empty).Trim();
-                    }
-                    if (Lang is Lang.German)
-                    {
-                        StringBuilder iType = new(Type);
-                        iType.Replace(Resources.Resources.General048_Synthesised + "s", string.Empty)
-                            .Replace(Resources.Resources.General048_Synthesised + "r", string.Empty);
-                        Type = iType.ToString().Trim();
-                    }
-                    if (Lang is Lang.Russian)
-                    {
-                        StringBuilder iType = new(Type);
-                        iType.Replace(Resources.Resources.General048_Synthesised + "??", string.Empty)
-                            .Replace(Resources.Resources.General048_Synthesised + "??", string.Empty)
-                            .Replace(Resources.Resources.General048_Synthesised + "??", string.Empty);
-                        Type = iType.ToString().Trim();
-                    }
                     Type = Type.Replace(Resources.Resources.General048_Synthesised, string.Empty).Trim();
                 }
             }

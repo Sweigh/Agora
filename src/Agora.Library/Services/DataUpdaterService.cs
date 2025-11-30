@@ -28,7 +28,7 @@ public sealed class DataUpdaterService
         _serviceProvider = serviceProvider;
     }
     
-    internal Task Update(ConfigViewModel cfgVm = null, bool allLanguages = false, bool updateGenerated = true)
+    internal Task Update(ConfigViewModel cfgVm = null, bool allLanguages = false)
     {
         return Task.Run(() =>
         {
@@ -53,21 +53,13 @@ public sealed class DataUpdaterService
                 {
                     continue;
                 }
+                // Only GGG API downloads - GitHub downloads removed (use local bundled files)
                 taskList.Add(LeaguesUpdate(i));
                 taskList.Add(FilterDataUpdates(i));
                 taskList.Add(CurrencyUpdate(i));
-                taskList.Add(RuleUpdate(i));
-                if (updateGenerated)
-                {
-                    taskList.Add(BaseUpdate(i, Strings.File.Bases));
-                    taskList.Add(BaseUpdate(i, Strings.File.Mods));
-                    taskList.Add(BaseUpdate(i, Strings.File.Monsters));
-                    taskList.Add(WordUpdate(i));
-                    taskList.Add(GemUpdate(i));
-                }
             }
-            taskList.Add(DivinationUpdate());
-            taskList.Add(DustLevelUpdate());
+            // GitHub downloads removed: RuleUpdate, BaseUpdate, GemUpdate, DivinationUpdate, DustLevelUpdate
+            // All use local bundled files instead
 
             bool alive;
             bool aborted = false;
@@ -272,257 +264,8 @@ public sealed class DataUpdaterService
         });
     }
 
-    private static Task BaseUpdate(int idxLang, string jsonName)
-    {
-        return Task.Run(() =>
-        {
-            string urlStats = Strings.UrlGithubData + "Lang\\" + Strings.Culture[idxLang] + "\\" + jsonName;
-            try
-            {
-                string path = Path.GetFullPath("Data\\Lang\\");
-                if (Uri.TryCreate(Strings.UrlGithubData, UriKind.Absolute, out Uri res)) // res not used
-                {
-                    Thread.Sleep(200);
-                    var service = _serviceProvider.GetRequiredService<NetService>();
-                    string sResult = service.SendHTTP(null, urlStats, Client.Update).Result;
-
-                    if (sResult.Length > 0)
-                    {
-                        BaseData baseInfo = Json.Deserialize<BaseData>(sResult);
-                        if (baseInfo is not null)
-                        {
-                            if (!Directory.Exists(path))
-                            {
-                                Directory.CreateDirectory(path);
-                            }
-
-                            string pathLang = path + Strings.Culture[idxLang] + "\\";
-                            if (!Directory.Exists(pathLang))
-                            {
-                                Directory.CreateDirectory(pathLang);
-                            }
-                            using StreamWriter writer = new(pathLang + jsonName, false, Encoding.UTF8);
-                            writer.Write(Json.Serialize<BaseData>(baseInfo));
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                ErrorMsg += ex.InnerException is not HttpRequestException ? Strings.LF + "[Base Update] Exception with Json writting : " + Common.GetInnerExceptionMessages(ex) + Strings.LF
-                    : idxLang != 9 ? Strings.LF + "GITHUB : Base Update" + Strings.LF + urlStats + " : " + Common.GetInnerExceptionMessages(ex) + Strings.LF : string.Empty;
-            }
-        });
-    }
-
-    private static Task WordUpdate(int idxLang)
-    {
-        return Task.Run(() =>
-        {
-            string urlStats = Strings.UrlGithubData + "Lang\\" + Strings.Culture[idxLang] + "\\" + Strings.File.Words;
-            try
-            {
-                string path = Path.GetFullPath("Data\\Lang\\");
-                if (Uri.TryCreate(Strings.UrlGithubData, UriKind.Absolute, out Uri res)) // res not used
-                {
-                    Thread.Sleep(200);
-                    var service = _serviceProvider.GetRequiredService<NetService>();
-                    string sResult = service.SendHTTP(null, urlStats, Client.Update).Result;
-
-                    if (sResult.Length > 0)
-                    {
-                        WordData modInfo = Json.Deserialize<WordData>(sResult);
-                        if (modInfo is not null)
-                        {
-                            if (!Directory.Exists(path))
-                            {
-                                Directory.CreateDirectory(path);
-                            }
-
-                            string pathLang = path + Strings.Culture[idxLang] + "\\";
-                            if (!Directory.Exists(pathLang))
-                            {
-                                Directory.CreateDirectory(pathLang);
-                            }
-                            using StreamWriter writer = new(pathLang + Strings.File.Words, false, Encoding.UTF8);
-                            writer.Write(Json.Serialize<WordData>(modInfo));
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                ErrorMsg += ex.InnerException is not HttpRequestException ? Strings.LF + "[Word Update] Exception with Json writting : " + Common.GetInnerExceptionMessages(ex) + Strings.LF
-                    : idxLang != 9 ? Strings.LF + "GITHUB : Word Update" + Strings.LF + urlStats + " : " + Common.GetInnerExceptionMessages(ex) + Strings.LF : string.Empty;
-            }
-        });
-    }
-
-    private static Task GemUpdate(int idxLang)
-    {
-        return Task.Run(() =>
-        {
-            string urlStats = Strings.UrlGithubData + "Lang\\" + Strings.Culture[idxLang] + "\\" + Strings.File.Gems;
-            try
-            {
-                string path = Path.GetFullPath("Data\\Lang\\");
-                if (Uri.TryCreate(Strings.UrlGithubData, UriKind.Absolute, out Uri res)) // res not used
-                {
-                    Thread.Sleep(200);
-                    var service = _serviceProvider.GetRequiredService<NetService>();
-                    string sResult = service.SendHTTP(null, urlStats, Client.Update).Result;
-
-                    if (sResult.Length > 0)
-                    {
-                        GemData modInfo = Json.Deserialize<GemData>(sResult);
-                        if (modInfo is not null)
-                        {
-                            if (!Directory.Exists(path))
-                            {
-                                Directory.CreateDirectory(path);
-                            }
-
-                            string pathLang = path + Strings.Culture[idxLang] + "\\";
-                            if (!Directory.Exists(pathLang))
-                            {
-                                Directory.CreateDirectory(pathLang);
-                            }
-                            using StreamWriter writer = new(pathLang + Strings.File.Gems, false, Encoding.UTF8);
-                            writer.Write(Json.Serialize<GemData>(modInfo));
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                ErrorMsg += ex.InnerException is not HttpRequestException ? Strings.LF + "[Gem Update] Exception with Json writting : " + Common.GetInnerExceptionMessages(ex) + Strings.LF
-                    : idxLang != 9 ? Strings.LF + "GITHUB : Gem Update" + Strings.LF + urlStats + " : " + Common.GetInnerExceptionMessages(ex) + Strings.LF : string.Empty;
-            }
-        });
-    }
-
-    private static Task RuleUpdate(int idxLang)
-    {
-        return Task.Run(() =>
-        {
-            string urlStats = Strings.UrlGithubData + "Lang\\" + Strings.Culture[idxLang] + "\\" + Strings.File.ParsingRules;
-            try
-            {
-                string path = Path.GetFullPath("Data\\Lang\\");
-                if (Uri.TryCreate(Strings.UrlGithubData, UriKind.Absolute, out Uri res)) // res not used
-                {
-                    Thread.Sleep(200);
-                    var service = _serviceProvider.GetRequiredService<NetService>();
-                    string sResult = service.SendHTTP(null, urlStats, Client.Update).Result;
-
-                    if (sResult.Length > 0)
-                    {
-                        ParserData rules = Json.Deserialize<ParserData>(sResult);
-                        if (rules is not null)
-                        {
-                            if (!Directory.Exists(path))
-                            {
-                                Directory.CreateDirectory(path);
-                            }
-
-                            string pathLang = path + Strings.Culture[idxLang] + "\\";
-                            if (!Directory.Exists(pathLang))
-                            {
-                                Directory.CreateDirectory(pathLang);
-                            }
-                            using StreamWriter writer = new(pathLang + Strings.File.ParsingRules, false, Encoding.UTF8);
-                            writer.Write(Json.Serialize<ParserData>(rules));
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                ErrorMsg += ex.InnerException is not HttpRequestException ? Strings.LF + "[Rule Update] Exception with Json writting : " + Common.GetInnerExceptionMessages(ex) + Strings.LF
-                    : idxLang != 9 ? Strings.LF + "GITHUB : Rule Update" + Strings.LF + urlStats + " : " + Common.GetInnerExceptionMessages(ex) + Strings.LF : string.Empty;
-            }
-        });
-    }
-
-    private static Task DivinationUpdate()
-    {
-        return Task.Run(() =>
-        {
-            string urlStats = Strings.UrlGithubData + Strings.File.Divination;
-            try
-            {
-                string path = Path.GetFullPath("Data\\");
-                if (Uri.TryCreate(Strings.UrlGithubData, UriKind.Absolute, out Uri res)) // res not used
-                {
-                    Thread.Sleep(200);
-                    var service = _serviceProvider.GetRequiredService<NetService>();
-                    string sResult = service.SendHTTP(null, urlStats, Client.Update).Result;
-
-                    if (sResult.Length > 0)
-                    {
-                        DivTiersData divInfo = Json.Deserialize<DivTiersData>(sResult);
-                        if (divInfo is not null)
-                        {
-                            if (!Directory.Exists(path))
-                            {
-                                Directory.CreateDirectory(path);
-                            }
-
-                            using StreamWriter writer = new(path + Strings.File.Divination, false, Encoding.UTF8);
-                            writer.Write(Json.Serialize<DivTiersData>(divInfo));
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                if (ex.InnerException is not HttpRequestException)
-                {
-                    ErrorMsg += Strings.LF + "[Divination Update] Exception with Json writting : " + Common.GetInnerExceptionMessages(ex) + Strings.LF;
-                }
-            }
-        });
-    }
-
-    private static Task DustLevelUpdate()
-    {
-        return Task.Run(() =>
-        {
-            string urlStats = Strings.UrlGithubData + Strings.File.DustLevel;
-            try
-            {
-                string path = Path.GetFullPath("Data\\");
-                if (Uri.TryCreate(Strings.UrlGithubData, UriKind.Absolute, out Uri res)) // res not used
-                {
-                    Thread.Sleep(200);
-                    var service = _serviceProvider.GetRequiredService<NetService>();
-                    string sResult = service.SendHTTP(null, urlStats, Client.Update).Result;
-
-                    if (sResult.Length > 0)
-                    {
-                        var dustJson = Json.Deserialize<DustData>(sResult);
-                        if (dustJson is not null)
-                        {
-                            if (!Directory.Exists(path))
-                            {
-                                Directory.CreateDirectory(path);
-                            }
-
-                            using StreamWriter writer = new(path + Strings.File.DustLevel, false, Encoding.UTF8);
-                            writer.Write(Json.Serialize<DustData>(dustJson));
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                if (ex.InnerException is not HttpRequestException)
-                {
-                    ErrorMsg += Strings.LF + "[DustLevel Update] Exception with Json writting : " + Common.GetInnerExceptionMessages(ex) + Strings.LF;
-                }
-            }
-        });
-    }
+    // GitHub download methods removed - using local bundled files only:
+    // BaseUpdate, WordUpdate, GemUpdate, RuleUpdate, DivinationUpdate, DustLevelUpdate
 
     private static string GetPoeServer(int idxLang)
     {

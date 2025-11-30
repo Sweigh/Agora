@@ -24,6 +24,9 @@ public sealed class AsyncObservableCollection<T> : ObservableCollection<T>
             action();
             return;
         }
+        // Use Send() for collection integrity - operations must be synchronous and ordered
+        // Deadlock is prevented by ensuring UI thread never blocks waiting for background tasks
+        // (see CancelPreviousTasksFireAndForget in TaskManager)
         _synchronizationContext.Send(_ => action(), null);
     }
 

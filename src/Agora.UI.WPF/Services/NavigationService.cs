@@ -99,7 +99,9 @@ public class NavigationService(IServiceProvider serviceProvider) : INavigationSe
         {
             return func();
         }
-        return Application.Current.Dispatcher.Invoke(func, DispatcherPriority.Normal);
+        // Use InvokeAsync instead of Invoke to prevent deadlocks
+        // InvokeAsync cooperates better with the dispatcher message pump
+        return Application.Current.Dispatcher.InvokeAsync(func, DispatcherPriority.Normal).Result;
     }
 
     public void ShutDownAgora() => Application.Current.Shutdown();

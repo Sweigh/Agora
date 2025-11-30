@@ -54,19 +54,10 @@ public sealed partial class ConfigViewModel : ViewModelBase
         ConfigBackup = _dm.LoadConfiguration(Strings.File.Config); //parentWindow
         Config = Json.Deserialize<ConfigData>(ConfigBackup);
 
+        // English only - other languages removed
         General.Language = new()
         {
-            new(Lang.English, "English"),
-            new(Lang.Korean, "???"),
-            new(Lang.French, "Fran�ais"),
-            new(Lang.Spanish, "Castellano"),
-            new(Lang.German, "Deutsch"),
-            new(Lang.Portuguese, "Portugu�s"),
-            new(Lang.Russian, "???????"),
-            new(Lang.Thai, "???????"),
-            new(Lang.Taiwanese, "????"),
-            new(Lang.Chinese, "????"),
-            new(Lang.Japanese, "???")
+            new(Lang.English, "English")
         };
 
         General.Gateway = new()
@@ -92,7 +83,7 @@ public sealed partial class ConfigViewModel : ViewModelBase
 
         if (initIndexCollections)
         {
-            General.LanguageIndex = Config.Options.Language;
+            General.LanguageIndex = 0; // Always English
             General.GatewayIndex = Config.Options.Gateway;
             General.GameIndex = Config.Options.GameVersion;
             General.MarketIndex = Config.Options.DefaultMarketIndex;

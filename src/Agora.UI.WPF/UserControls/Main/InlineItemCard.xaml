@@ -124,14 +124,17 @@
                 </StackPanel>
             </DockPanel>
             
-            <!-- Separator -->
-            <Border Height="1" Background="#666666" Margin="0,5"/>
-            
-            <!-- Socket Information -->
-            <Grid 
+            <!-- Separator - only show if there are properties -->
+            <Border Height="1" Background="#666666" Margin="0,2,0,3"
+                    Visibility="{Binding HasProperties, Converter={StaticResource bool2VisibilityConverter}}"/>
+
+            <!-- Socket Information - DISABLED: PoE2 uses different socket system, causes blank space -->
+            <!-- TODO: Implement proper PoE2 socket/rune display if needed -->
+            <!--
+            <Grid Background="Blue"
                   Visibility="{Binding HasSockets, Converter={StaticResource bool2VisibilityConverter}}"
-                  Margin="0,5">
-                <ItemsControl ItemsSource="{Binding ItemData.Sockets}" 
+                  Margin="0,0,0,5">
+                <ItemsControl ItemsSource="{Binding ItemData.Sockets}"
                              HorizontalAlignment="Left">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -140,8 +143,8 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Border Width="20" Height="20" 
-                                   CornerRadius="10" 
+                            <Border Width="20" Height="20"
+                                   CornerRadius="10"
                                    Margin="2"
                                    BorderThickness="2">
                                 <Border.Style>
@@ -171,11 +174,12 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </Grid>
+            -->
             
             <!-- Properties Section -->
             <ItemsControl ItemsSource="{Binding ItemData.Properties}"
                          Visibility="{Binding HasProperties, Converter={StaticResource bool2VisibilityConverter}}"
-                         Margin="0,5">
+                         Margin="0,0,0,5">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <TextBlock Foreground="#7F7F7F" FontSize="12" Margin="0,1">

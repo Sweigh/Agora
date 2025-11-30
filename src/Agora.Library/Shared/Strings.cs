@@ -93,14 +93,14 @@ public static class Strings
 
     internal const string ApiNinjaItem = "https://poe.ninja/api/data/itemoverview?league=";
     internal const string ApiNinjaCur = "https://poe.ninja/api/data/currencyoverview?league=";
-    internal const string ApiNinjaLeague = "https://poe.ninja/api/data/index-state";
     internal const string UrlPoelab = "https://www.poelab.com/";
     internal const string UrlPoeNinja = "https://poe.ninja/economy/";    
     internal const string UrlPoeRegex = "https://poe.re/";
     internal const string UrlPaypalDonate = "https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_id=9TEA8EMSSB846";
     internal const string UrlGithubData = "https://raw.githubusercontent.com/Sweigh/Agora/master/Agora/Data/";
 
-    internal static readonly string[] Culture = ["en-US", "ko-KR", "fr-FR", "es-ES", "de-DE", "pt-BR", "ru-RU", "th-TH", "zh-TW", "zh-CN", "ja-JP"];
+    // English only - other languages removed
+    internal static readonly string[] Culture = ["en-US"];
 
     // parameters
     internal static string PoeCaption { get => IsPoe2 ? _poeCaption2 : _poeCaption1; }

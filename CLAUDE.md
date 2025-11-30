@@ -45,3 +45,32 @@
 - Always register array types explicitly in source generation contexts
 - Use `Array.Empty<T>()` instead of collection expressions for empty arrays when using source generation
 - Process and validate collection elements before creating arrays for serialization
+
+### UI Thread Deadlock on Rapid Hotkey Presses (Fixed)
+**Issue:** Rapid CTRL+D lookups caused complete UI freeze - can't close window, can't right-click taskbar, requires killing process. No errors in event viewer.
+
+**Root Cause:** Cross-thread deadlock when UI thread blocks waiting for background tasks:
+- UI thread blocked (e.g., `.Wait()`, `.Result`, `.GetAwaiter().GetResult()`) waiting for background tasks
+- Background tasks blocked on `SynchronizationContext.Send()` waiting for UI thread
+- Circular wait = deadlock
+
+**Deadlock Chain:**
+1. User presses CTRL+D → hotkey handler runs on UI thread
+2. Task cancellation waits for previous tasks → UI THREAD BLOCKS
+3. Background task (from previous lookup) tries to update QuickList/DetailList
+4. `AsyncObservableCollection.InsertItem()` calls `SynchronizationContext.Send()` → BACKGROUND BLOCKS
+5. DEADLOCK: UI waits for background, background waits for UI
+
+**Fix Applied:**
+1. **TaskManager:** Added `CancelPreviousTasksFireAndForget()` method that cancels but doesn't wait
+2. **GetItemInfoFeature:** Uses fire-and-forget cancellation - UI thread never blocks
+3. **AsyncObservableCollection:** Keeps `SynchronizationContext.Send()` for collection integrity (safe because UI thread no longer blocks)
+4. **NavigationService:** Changed `Dispatcher.Invoke()` to `InvokeAsync().Result` (cooperates better with dispatcher)
+
+**Important:** Do NOT change `AsyncObservableCollection` to use `Post()` instead of `Send()` - this causes race conditions and crashes because collection operations become non-blocking and can interleave.
+
+**Prevention:**
+- NEVER block UI thread waiting for background tasks (no `.Wait()`, `.Result`, `.GetAwaiter().GetResult()`)
+- Use fire-and-forget pattern when cancelling tasks from UI thread
+- Keep `SynchronizationContext.Send()` in AsyncObservableCollection for proper ordering
+- `Dispatcher.Invoke()` is safe from background threads as long as UI thread isn't blocked

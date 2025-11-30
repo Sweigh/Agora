@@ -49,7 +49,9 @@ internal sealed class GetItemInfoFeature(IServiceProvider service, ConfigShortcu
             bool openMainWindow = !openWikiOnly && !openNinjaOnly && !openCoeOnly;
 
             vm.StopWatch.Restart();
-            vm.TaskManager.CancelPreviousTasks();
+            // Use fire-and-forget cancellation to prevent UI thread deadlock
+            // Don't block - background tasks will handle their own cancellation
+            vm.TaskManager.CancelPreviousTasksFireAndForget();
             vm.InitViewModels();
 
             string clipText = clipService.GetClipboard(true);

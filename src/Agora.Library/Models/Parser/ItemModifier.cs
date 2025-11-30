@@ -160,7 +160,7 @@ internal sealed record ItemModifier
 
     private string ParseUnscalableValue(ReadOnlySpan<char> data)
     {
-        int separatorIndex = data.IndexOf('—');
+        int separatorIndex = data.IndexOf('ï¿½');
         if (separatorIndex is not -1)
         {
             var before = data[..separatorIndex].Trim();
@@ -210,7 +210,7 @@ internal sealed record ItemModifier
         deliriumReward = string.Empty;
         if (mod.StartWith(Resources.Resources.General098_DeliriumReward))
         {
-            deliriumReward = mod + " (×#)";
+            deliriumReward = mod + " (ï¿½#)";
             return true;
         }
         return false;
@@ -295,8 +295,8 @@ internal sealed record ItemModifier
             result = entry.Text;
             return true;
         }
-        // Done after to prevent new bug if filters are fixed/translated in future
-        if (mod == Resources.Resources.General068_ApexAtzoatl && _item.Lang is not (Lang.Korean or Lang.Taiwanese))
+        // English only - simplified fallback logic
+        if (mod == Resources.Resources.General068_ApexAtzoatl)
         {
             var rm = new System.Resources.ResourceManager(typeof(Resources.Resources));
             var enMod = rm.GetString("General068_ApexAtzoatl", new CultureInfo(Strings.Culture[0]));
@@ -307,7 +307,7 @@ internal sealed record ItemModifier
                 {
                     result = fallback.Text;
                     return true;
-                }                    
+                }
             }
         }
         return false;
@@ -315,7 +315,8 @@ internal sealed record ItemModifier
 
     private string ParseWeaponAndShieldStats(string mod, string modKind)
     {
-        string part = _item.Lang is not Lang.Korean ? " " : string.Empty;
+        // English only - simplified
+        string part = " ";
         var returnMod = string.Empty;
         List<string> stats = new();
 

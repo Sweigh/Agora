@@ -18,11 +18,11 @@ namespace Agora.UI.WPF.UserControls.Main
         private DispatcherTimer _hideTimer;
         private bool _isClickedOpen = false;
         private bool _isDragging = false;
-        private Point _initialMouseScreenPosition;
-        private Point _initialPopupScreenPosition;
+        private Point _dragStartMouseScreenPos;
+        private double _dragStartHorizontalOffset;
+        private double _dragStartVerticalOffset;
         private double _originalHorizontalOffset;
         private double _originalVerticalOffset;
-        private System.Windows.Controls.Primitives.PlacementMode _originalPlacement;
 
         public TradeResultRow()
         {
@@ -278,28 +278,14 @@ namespace Agora.UI.WPF.UserControls.Main
                 try
                 {
                     _isDragging = true;
-                    
-                    // Store original placement mode
-                    _originalPlacement = ItemDetailsPopup.Placement;
-                    
-                    // Get the current screen position of the popup content
-                    if (ItemDetailsPopup.Child != null)
-                    {
-                        // Get popup's current screen position
-                        var popupScreenPos = ItemDetailsPopup.Child.PointToScreen(new Point(0, 0));
-                        _initialPopupScreenPosition = popupScreenPos;
-                        
-                        // Get mouse's current screen position
-                        var mouseScreenPos = e.GetPosition(this);
-                        mouseScreenPos = this.PointToScreen(mouseScreenPos);
-                        _initialMouseScreenPosition = mouseScreenPos;
-                        
-                        // Switch to absolute placement using screen coordinates
-                        ItemDetailsPopup.Placement = System.Windows.Controls.Primitives.PlacementMode.Absolute;
-                        ItemDetailsPopup.HorizontalOffset = popupScreenPos.X;
-                        ItemDetailsPopup.VerticalOffset = popupScreenPos.Y;
-                    }
-                    
+
+                    // Store current mouse position in DIPs (not screen coords to avoid DPI scaling issues)
+                    _dragStartMouseScreenPos = e.GetPosition(this);
+
+                    // Store current offsets - DO NOT change placement mode
+                    _dragStartHorizontalOffset = ItemDetailsPopup.HorizontalOffset;
+                    _dragStartVerticalOffset = ItemDetailsPopup.VerticalOffset;
+
                     var titleBar = sender as UIElement;
                     titleBar?.CaptureMouse();
                     e.Handled = true;
@@ -329,18 +315,17 @@ namespace Agora.UI.WPF.UserControls.Main
             {
                 try
                 {
-                    // Get current mouse screen position
+                    // Get current mouse position in DIPs (same coordinate system as offsets)
                     var currentMousePos = e.GetPosition(this);
-                    currentMousePos = this.PointToScreen(currentMousePos);
-                    
-                    // Calculate delta from initial mouse position
-                    var deltaX = currentMousePos.X - _initialMouseScreenPosition.X;
-                    var deltaY = currentMousePos.Y - _initialMouseScreenPosition.Y;
-                    
-                    // Set new popup position based on initial position + delta
-                    ItemDetailsPopup.HorizontalOffset = _initialPopupScreenPosition.X + deltaX;
-                    ItemDetailsPopup.VerticalOffset = _initialPopupScreenPosition.Y + deltaY;
-                    
+
+                    // Calculate delta from drag start
+                    var deltaX = currentMousePos.X - _dragStartMouseScreenPos.X;
+                    var deltaY = currentMousePos.Y - _dragStartMouseScreenPos.Y;
+
+                    // Apply delta to starting offsets
+                    ItemDetailsPopup.HorizontalOffset = _dragStartHorizontalOffset + deltaX;
+                    ItemDetailsPopup.VerticalOffset = _dragStartVerticalOffset + deltaY;
+
                     e.Handled = true;
                 }
                 catch (Exception ex)

@@ -271,21 +271,12 @@ public sealed class DataManagerService
         return parserData;
     }
 
-    internal async Task LoadNinjaStateAsync()
+    internal Task LoadNinjaStateAsync()
     {
-        try
-        {
-            var service = _serviceProvider.GetRequiredService<NetService>();
-            string result = await service.SendHTTP(null, Strings.ApiNinjaLeague, Client.Ninja);
-            var ninjaState = Json.Deserialize<NinjaState>(result);
-            NinjaState = ninjaState ?? GenerateCustomState();
-        }
-        catch (Exception ex)
-        {
-            var messageService = _serviceProvider.GetRequiredService<IMessageAdapterService>();
-            messageService.Show(ex.ToString(), "Can not load leagues list from poe.ninja", MessageStatus.Information);
-            NinjaState ??= GenerateCustomState();
-        }
+        // poe.ninja removed their /api/data/index-state endpoint, so we generate
+        // league state from the official PoE API league data instead
+        NinjaState = GenerateCustomState();
+        return Task.CompletedTask;
     }
 
     private NinjaState GenerateCustomState()

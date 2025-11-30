@@ -454,20 +454,8 @@ public sealed partial class ModLineViewModel : ViewModelBase
             sbMod.Replace(enStr, "#"); // if mod wasnt translated
         }
 
-        if (lang is Lang.Korean)
-        {
-            sbMod.Replace("#~#", "#");
-            var match = RegexUtil.DiezeSpacePattern().Matches(sbMod.ToString());
-            if (match.Count is 2)
-            {
-                int idx = sbMod.ToString().IdxOf("# ");
-                sbMod.Remove(idx, 2);
-            }
-        }
-        else
-        {
-            sbMod.Replace(Resources.Resources.General096_AddsTo, "#");
-        }
+        // English only - removed Korean-specific handling
+        sbMod.Replace(Resources.Resources.General096_AddsTo, "#");
 
         if (modFilter.Mod.TierMin.IsNotEmpty() && modFilter.Mod.TierMax.IsNotEmpty())
         {

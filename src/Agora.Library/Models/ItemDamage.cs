@@ -83,10 +83,7 @@ internal sealed record ItemDamage
         double dps = 0;
         try
         {
-            if (_lang is Lang.Taiwanese)
-            {
-                damage = damage.Replace('?', '-').Replace(" ", string.Empty);
-            }
+            // English only - removed Taiwanese-specific handling
             var stmps = RegexUtil.LetterPattern().Replace(damage, string.Empty).Split(',');
             for (int t = 0; t < stmps.Length; t++)
             {

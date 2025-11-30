@@ -40,21 +40,12 @@ public sealed partial class StartViewModel : ViewModelBase
         ConfigBackup = dm.LoadConfiguration(Strings.File.Config);
         Config = Json.Deserialize<ConfigData>(ConfigBackup);
 
+        // English only - other languages removed
         Language = new()
         {
-            new(Lang.English, "English"),
-            new(Lang.Korean, "???"),
-            new(Lang.French, "Français"),
-            new(Lang.Spanish, "Castellano"),
-            new(Lang.German, "Deutsch"),
-            new(Lang.Portuguese, "Português"),
-            new(Lang.Russian, "???????"),
-            new(Lang.Thai, "???????"),
-            new(Lang.Taiwanese, "????"),
-            new(Lang.Chinese, "????"),
-            new(Lang.Japanese, "???")
+            new(Lang.English, "English")
         };
-        LanguageIndex = Config.Options.Language;
+        LanguageIndex = 0; // Always English
         GameIndex = Config.Options.GameVersion;
 
         System.Threading.Thread.CurrentThread.CurrentUICulture = System.Globalization.CultureInfo.InstalledUICulture;
