@@ -469,4 +469,41 @@ public sealed class DataManagerService
         int idx = tempLeague.IndexOf(Config.Options.League);
         return idx > -1 ? idx : 0;
     }
+
+    /// <summary>
+    /// Returns true if at least one game path (PoE1 or PoE2) is configured.
+    /// </summary>
+    internal bool HasAnyGamePathConfigured()
+    {
+        return !string.IsNullOrEmpty(Config?.Options?.Poe1InstallPath)
+            || !string.IsNullOrEmpty(Config?.Options?.Poe2InstallPath);
+    }
+
+    /// <summary>
+    /// Returns true if PoE1 install path is configured.
+    /// </summary>
+    internal bool HasPoe1PathConfigured()
+        => !string.IsNullOrEmpty(Config?.Options?.Poe1InstallPath);
+
+    /// <summary>
+    /// Returns true if PoE2 install path is configured.
+    /// </summary>
+    internal bool HasPoe2PathConfigured()
+        => !string.IsNullOrEmpty(Config?.Options?.Poe2InstallPath);
+
+    /// <summary>
+    /// Determines the default game version based on configured paths.
+    /// If both configured, defaults to PoE1 (0). If only one, uses that one.
+    /// </summary>
+    /// <returns>0 for PoE1, 1 for PoE2</returns>
+    internal int GetDefaultGameFromPaths()
+    {
+        bool hasPoe1 = HasPoe1PathConfigured();
+        bool hasPoe2 = HasPoe2PathConfigured();
+
+        if (hasPoe2 && !hasPoe1)
+            return 1; // Only PoE2 configured
+
+        return 0; // PoE1 configured, or both, or neither (default to PoE1)
+    }
 }

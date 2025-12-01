@@ -63,6 +63,58 @@ public class NavigationService(IServiceProvider serviceProvider) : INavigationSe
         service.CreateDialog<StartView>(new StartViewModel(_serviceProvider));
     }
 
+    public void ShowPathConfigView()
+    {
+        var service = _serviceProvider.GetRequiredService<IDialogService>();
+        service.CreateDialog<PathConfigView>(new PathConfigViewModel(_serviceProvider));
+    }
+
+    private SplashView _splashView;
+    private SplashViewModel _splashViewModel;
+
+    public void ShowSplashView()
+    {
+        // Use synchronous Invoke to ensure splash is shown before returning
+        Application.Current.Dispatcher.Invoke(() =>
+        {
+            _splashViewModel = new SplashViewModel();
+            _splashView = new SplashView(_splashViewModel);
+            _splashView.Show();
+
+            // Force layout and render before returning
+            _splashView.UpdateLayout();
+        }, DispatcherPriority.Render);
+    }
+
+    public void CloseSplashView()
+    {
+        Action closeSplash = new(() =>
+        {
+            _splashView?.Close();
+            _splashView = null;
+            _splashViewModel = null;
+        });
+        DelegateActionToUiThread(closeSplash);
+    }
+
+    public void UpdateSplashStatus(string status)
+    {
+        Action updateStatus = new(() =>
+        {
+            _splashViewModel?.UpdateStatus(status);
+        });
+        DelegateActionToUiThread(updateStatus);
+    }
+
+    public void WaitForTaskWithPump(System.Threading.Tasks.Task task)
+    {
+        // Use dispatcher frame to pump messages while waiting for the task
+        // This keeps the UI responsive (splash screen renders, animations play)
+        var frame = new DispatcherFrame();
+        task.ContinueWith(_ => frame.Continue = false);
+        Dispatcher.PushFrame(frame);
+    }
+
     public void ShowWhisperView(Tuple<FetchDataListing, OfferInfo> data)
     {
         var service = _serviceProvider.GetRequiredService<IWindowService>();

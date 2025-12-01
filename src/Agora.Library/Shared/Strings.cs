@@ -122,6 +122,21 @@ public static class Strings
         Gateway = gateway;
     }
 
+    /// <summary>
+    /// Sets the game version at runtime for dynamic game switching.
+    /// </summary>
+    /// <param name="isPoe2">True for PoE2, false for PoE1.</param>
+    internal static void SetGameVersion(bool isPoe2)
+    {
+        IsPoe2 = isPoe2;
+    }
+
+    /// <summary>
+    /// Gets the current game version setting.
+    /// </summary>
+    /// <returns>True if PoE2, false if PoE1.</returns>
+    internal static bool GetIsPoe2() => IsPoe2;
+
     internal static string GetUpdateApi(int idxLang) => IsPoe2 ? _updateApi2[idxLang] : _updateApi1[idxLang];
     
     /// <summary>

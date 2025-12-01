@@ -1901,7 +1901,7 @@ A second click to load or unload all values.</value>
     <value>Duplicate execution</value>
   </data>
   <data name="Main190_FiltersOk" xml:space="preserve">
-    <value>League and filters datas are now up to date.</value>
+    <value>League and filter data updated.</value>
   </data>
   <data name="Main191_FiltersKo" xml:space="preserve">
     <value>Some filters can not be retrieved from official website.</value>

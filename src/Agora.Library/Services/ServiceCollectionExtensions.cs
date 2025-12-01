@@ -22,6 +22,7 @@ public static class ServiceCollectionExtensions
             .AddSingleton<DataManagerService>()
             .AddSingleton<DataUpdaterService>()
             .AddSingleton<DataVersionService>()
+            .AddSingleton<GameDetectionService>()
             .AddSingleton<WndProcService>()
             .AddSingleton<RateLimiterService>()
             .AddSingleton<NetService>()

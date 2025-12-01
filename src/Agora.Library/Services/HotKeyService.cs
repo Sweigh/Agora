@@ -43,7 +43,27 @@ public sealed class HotKeyService
 
     internal Action hotkeyHandler = new(() =>
     {
-        var isPoeFocused = Native.GetForegroundWindow().Equals(Native.FindWindow(Strings.PoeClass, Strings.PoeCaption));
+        // Use GameDetectionService for auto-detection of PoE1/PoE2
+        var gameDetection = _serviceProvider.GetRequiredService<GameDetectionService>();
+        gameDetection.RefreshState();
+        var isPoeFocused = gameDetection.IsAnyPoeFocused();
+
+        // Handle game switching: if a different game is focused, update Strings
+        if (isPoeFocused)
+        {
+            var dm2 = _serviceProvider.GetRequiredService<DataManagerService>();
+            int detectedGame = gameDetection.DetectActiveGame(dm2.GetDefaultGameFromPaths() == 1);
+            bool currentIsPoe2 = Strings.GetIsPoe2();
+            bool detectedIsPoe2 = detectedGame == 1;
+
+            if (currentIsPoe2 != detectedIsPoe2)
+            {
+                // Game switched! Update Strings and reinitialize data
+                Strings.SetGameVersion(detectedIsPoe2);
+                dm2.TryInit();
+            }
+        }
+
         var dm = _serviceProvider.GetRequiredService<DataManagerService>();
         if (!_capturingMouse && isPoeFocused && dm.Config.Options.CtrlWheel)
         {

@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Agora.Library.Models.Enums;
 using Agora.Library.Services.Interface;
@@ -23,14 +25,43 @@ public sealed class AgoraService
         try
         {
             var dm = _serviceProvider.GetRequiredService<DataManagerService>();
-
-            // MainWindow need to be instantiated before StartWindow.
             var nav = _serviceProvider.GetRequiredService<INavigationService>();
-            nav.InstantiateMainView();
-            if (!dm.Config.Options.DisableStartupMessage)
+
+            // Check if any game path is configured
+            bool hasGamePath = dm.HasAnyGamePathConfigured();
+
+            if (!hasGamePath)
             {
-                nav.ShowStartView();
+                // First launch: show path configuration dialog (blocking)
+                nav.ShowPathConfigView();
+
+                // After dialog closes, reinitialize config with new paths
+                dm.TryInit();
+
+                // Show splash for data update after path config
+                hasGamePath = dm.HasAnyGamePathConfigured();
+                if (hasGamePath)
+                {
+                    nav.ShowSplashView();
+                }
             }
+            else
+            {
+                // Show splash screen while loading (non-blocking)
+                nav.ShowSplashView();
+            }
+
+            // Auto-update game data during splash screen (parallel if both configured)
+            if (hasGamePath)
+            {
+                UpdateGameDataDuringSplash(dm, nav);
+            }
+
+            // MainWindow need to be instantiated
+            nav.InstantiateMainView();
+
+            // Skip StartView - no longer needed (English only, game auto-detected)
+
             if (dm.Config.Options.CheckFilters)
             {
                 _serviceProvider.GetRequiredService<DataUpdaterService>().Update();
@@ -55,12 +86,62 @@ public sealed class AgoraService
             {
                 _serviceProvider.GetRequiredService<IProtocolHandlerService>().HandleUrl(args);
             }
+
+            // Close splash screen if it was shown
+            if (hasGamePath)
+            {
+                nav.CloseSplashView();
+            }
         }
         catch (Exception ex)
         {
             var message = _serviceProvider.GetRequiredService<IMessageAdapterService>();
             message.Show("Failed to launch Agora :\n" + ex.Message, Resources.Resources.Main187_Fatalerror, MessageStatus.Exclamation);
             _serviceProvider.GetRequiredService<INavigationService>().ShutDownAgora();
+        }
+    }
+
+    /// <summary>
+    /// Updates game data during splash screen. Runs PoE1 and PoE2 updates in parallel if both paths are configured.
+    /// </summary>
+    private void UpdateGameDataDuringSplash(DataManagerService dm, INavigationService nav)
+    {
+        try
+        {
+            var versionService = _serviceProvider.GetRequiredService<DataVersionService>();
+            var updateTasks = new List<Task<(bool Success, string Message)>>();
+
+            bool hasPoe1 = dm.HasPoe1PathConfigured();
+            bool hasPoe2 = dm.HasPoe2PathConfigured();
+
+            nav.UpdateSplashStatus("Synchronizing item data...");
+
+            // Build update tasks for configured paths
+            if (hasPoe1)
+            {
+                updateTasks.Add(Task.Run(() => versionService.UpdateDataAsync(isPoe2: false, dm.Config.Options.Poe1InstallPath)));
+            }
+
+            if (hasPoe2)
+            {
+                updateTasks.Add(Task.Run(() => versionService.UpdateDataAsync(isPoe2: true, dm.Config.Options.Poe2InstallPath)));
+            }
+
+            // Run updates in parallel and wait for all to complete
+            // Use WaitForTaskWithPump to keep UI responsive during wait
+            if (updateTasks.Count > 0)
+            {
+                nav.WaitForTaskWithPump(Task.WhenAll(updateTasks));
+            }
+
+            // Reinitialize data after updates
+            nav.UpdateSplashStatus("Initializing price check engine...");
+            dm.TryInit();
+        }
+        catch (Exception)
+        {
+            // Silently handle errors - don't block startup on update failure
+            // Data will use whatever was previously available
         }
     }
 

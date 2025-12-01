@@ -112,8 +112,11 @@ public sealed class ClipboardService
                 return;
             }
 
-            nint findHwnd = Native.FindWindow(Strings.PoeClass, Strings.PoeCaption);
-            if (findHwnd.ToInt32() > 0 && findHwnd.ToInt32() != origHwnd.ToInt32()) // POE launched
+            // Use GameDetectionService for auto-detection of PoE1/PoE2
+            var gameDetection = _serviceProvider.GetRequiredService<GameDetectionService>();
+            gameDetection.RefreshState();
+            nint findHwnd = gameDetection.GetActiveGameHandle();
+            if (findHwnd.ToInt64() > 0 && findHwnd.ToInt64() != origHwnd.ToInt64()) // POE launched
             {
                 if (!tradechat.Contain(Strings.Info))
                 {
@@ -163,11 +166,13 @@ public sealed class ClipboardService
             }
             nint origHwnd = Native.GetForegroundWindow();
 
-            nint findPoeHwnd = Native.FindWindow(Strings.PoeClass, Strings.PoeCaption);
-            bool poeLaunched = findPoeHwnd.ToInt32() > 0;
-            //bool poeFocused = Native.GetForegroundWindow().Equals(findPoeHwnd);
+            // Use GameDetectionService for auto-detection of PoE1/PoE2
+            var gameDetection = _serviceProvider.GetRequiredService<GameDetectionService>();
+            gameDetection.RefreshState();
+            nint findPoeHwnd = gameDetection.GetActiveGameHandle();
+            bool poeLaunched = findPoeHwnd.ToInt64() > 0;
 
-            if (poeLaunched && findPoeHwnd.ToInt32() != origHwnd.ToInt32())
+            if (poeLaunched && findPoeHwnd.ToInt64() != origHwnd.ToInt64())
             {
                 var msg = $"\"{message}\"";
                 SetClipboard(msg);

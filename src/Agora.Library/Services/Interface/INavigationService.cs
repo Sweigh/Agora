@@ -1,6 +1,7 @@
 using System;
 using Agora.Library.Models;
 using Agora.Library.Models.Serializable;
+using Agora.Library.ViewModels;
 
 namespace Agora.Library.Services.Interface;
 
@@ -15,6 +16,11 @@ public interface INavigationService
     void ShowRegexView();
     void ShowPopupView(string imgName);
     void ShowStartView();
+    void ShowPathConfigView();
+    void ShowSplashView();
+    void CloseSplashView();
+    void UpdateSplashStatus(string status);
+    void WaitForTaskWithPump(System.Threading.Tasks.Task task);
     void ShowUpdateView(GitHubRelease release);
     void ShowWhisperView(Tuple<FetchDataListing, OfferInfo> data);
     void SetMainHandle(object view);
