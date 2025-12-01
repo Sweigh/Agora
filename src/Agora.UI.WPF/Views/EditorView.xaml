@@ -201,11 +201,39 @@
                         <TextBlock Text="Editing file :" Foreground="#FFDBDCDC" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10,10,0,0" FontFamily="Consolas" FontSize="14"/>
                         <TextBlock Text="{Binding Configlocation}" Foreground="#FFDBDCDC" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="130,10,0,0" MinWidth="42" FontFamily="Consolas" FontSize="14"/>
                         <TextBlock Text="Configure waystone mod highlighting. Set tier to Good (green), Warning (orange), or Dangerous (red)." FontFamily="Consolas" FontSize="14" Foreground="#FFDBDCDC" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10,50,0,0"/>
+                        <TextBlock Text="Search:" Foreground="#FFDBDCDC" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10,78,0,0" FontFamily="Consolas" FontSize="14"/>
+                        <TextBox Text="{Binding WaystoneModSearchField, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Left" VerticalAlignment="Top" Height="25" Width="400" Margin="80,75,0,0" FontFamily="Consolas" ToolTip="Type to filter mods by text or stat ID">
+                            <TextBox.InputBindings>
+                                <KeyBinding Key="Return" Command="{Binding FilterWaystoneModsCommand}" />
+                            </TextBox.InputBindings>
+                        </TextBox>
 
-                        <DataGrid HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,80,0,0" AutoGenerateColumns="False" ItemsSource="{Binding Poe2WaystoneMods}">
+                        <DataGrid HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,110,0,0" AutoGenerateColumns="False"
+                                  ItemsSource="{Binding FilteredPoe2WaystoneMods}"
+                                  Background="#FF1E1E1E" RowBackground="#FF1E1E1E" AlternatingRowBackground="#FF252526"
+                                  GridLinesVisibility="None" BorderBrush="#FF3E3E42" HeadersVisibility="Column">
                             <DataGrid.Resources>
                                 <Style TargetType="DataGridCellsPresenter">
                                     <Setter Property="Height" Value="{Binding RowHeight}" />
+                                </Style>
+                                <Style TargetType="DataGridColumnHeader">
+                                    <Setter Property="Background" Value="#FF2D2D30"/>
+                                    <Setter Property="Foreground" Value="#FFDBDCDC"/>
+                                    <Setter Property="Padding" Value="5,3"/>
+                                    <Setter Property="BorderBrush" Value="#FF3E3E42"/>
+                                    <Setter Property="BorderThickness" Value="0,0,1,1"/>
+                                </Style>
+                                <Style TargetType="DataGridCell">
+                                    <Setter Property="Background" Value="Transparent"/>
+                                    <Setter Property="BorderThickness" Value="0"/>
+                                    <Setter Property="Padding" Value="5,2"/>
+                                    <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridRow}}"/>
+                                    <Style.Triggers>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter Property="Background" Value="#FF3E3E42"/>
+                                            <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridRow}}"/>
+                                        </Trigger>
+                                    </Style.Triggers>
                                 </Style>
                                 <ObjectDataProvider x:Key="TierEnumValues" MethodName="GetValues" ObjectType="{x:Type enums:ModHighlightTier}">
                                     <ObjectDataProvider.MethodParameters>
@@ -213,10 +241,110 @@
                                     </ObjectDataProvider.MethodParameters>
                                 </ObjectDataProvider>
                             </DataGrid.Resources>
+                            <DataGrid.RowStyle>
+                                <Style TargetType="DataGridRow">
+                                    <Setter Property="Foreground" Value="#FFDBDCDC"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Tier}" Value="Good">
+                                            <Setter Property="Foreground" Value="LimeGreen"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Tier}" Value="Warning">
+                                            <Setter Property="Foreground" Value="Orange"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Tier}" Value="Dangerous">
+                                            <Setter Property="Foreground" Value="Red"/>
+                                        </DataTrigger>
+                                        <!-- Preserve tier colors when selected -->
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                                <Condition Binding="{Binding Tier}" Value="Good"/>
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Foreground" Value="LimeGreen"/>
+                                        </MultiDataTrigger>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                                <Condition Binding="{Binding Tier}" Value="Warning"/>
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Foreground" Value="Orange"/>
+                                        </MultiDataTrigger>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                                <Condition Binding="{Binding Tier}" Value="Dangerous"/>
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Foreground" Value="Red"/>
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </DataGrid.RowStyle>
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="Stat" Binding="{Binding Id}" Width="200" FontFamily="Consolas"/>
                                 <DataGridTextColumn Header="Mod text" Binding="{Binding Text}" Width="550" FontFamily="Consolas"/>
-                                <DataGridComboBoxColumn Header="Tier" SelectedItemBinding="{Binding Tier}" ItemsSource="{Binding Source={StaticResource TierEnumValues}}" Width="100"/>
+                                <DataGridTemplateColumn Header="Tier" Width="120">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <ComboBox ItemsSource="{Binding Source={StaticResource TierEnumValues}}"
+                                                      SelectedItem="{Binding Tier, UpdateSourceTrigger=PropertyChanged}"
+                                                      Background="#FF2D2D30" Foreground="#FFDBDCDC" BorderThickness="0">
+                                                <ComboBox.ItemContainerStyle>
+                                                    <Style TargetType="ComboBoxItem">
+                                                        <Setter Property="Background" Value="#FF2D2D30"/>
+                                                        <Setter Property="Foreground" Value="#FFDBDCDC"/>
+                                                        <Style.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter Property="Background" Value="#FF3E3E42"/>
+                                                            </Trigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </ComboBox.ItemContainerStyle>
+                                                <ComboBox.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="●" Margin="0,0,5,0" VerticalAlignment="Center">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="Foreground" Value="Gray"/>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding}" Value="Good">
+                                                                                <Setter Property="Foreground" Value="LimeGreen"/>
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding}" Value="Warning">
+                                                                                <Setter Property="Foreground" Value="Orange"/>
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding}" Value="Dangerous">
+                                                                                <Setter Property="Foreground" Value="Red"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                            <TextBlock Text="{Binding}" VerticalAlignment="Center">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="Foreground" Value="#FFDBDCDC"/>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding}" Value="Good">
+                                                                                <Setter Property="Foreground" Value="LimeGreen"/>
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding}" Value="Warning">
+                                                                                <Setter Property="Foreground" Value="Orange"/>
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding}" Value="Dangerous">
+                                                                                <Setter Property="Foreground" Value="Red"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ComboBox.ItemTemplate>
+                                            </ComboBox>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
                             </DataGrid.Columns>
                         </DataGrid>
                     </Grid>

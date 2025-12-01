@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.DependencyInjection;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -26,6 +27,12 @@ public sealed partial class EditorViewModel : ViewModelBase
 
     [ObservableProperty]
     private AsyncObservableCollection<EditorWaystoneModViewModel> poe2WaystoneMods = new();
+
+    [ObservableProperty]
+    private AsyncObservableCollection<EditorWaystoneModViewModel> filteredPoe2WaystoneMods = new();
+
+    [ObservableProperty]
+    private string waystoneModSearchField = string.Empty;
 
     [ObservableProperty]
     private AsyncObservableCollection<ModOption> parser = new();
@@ -82,7 +89,7 @@ public sealed partial class EditorViewModel : ViewModelBase
         _dm.Config.DangerousMapMods = [.. DangerousMods.Where(x => x.Id.Length > 0 && x.Id.Contain("stat_"))];
         _dm.Config.RareItemMods = [.. RareMods.Where(x => x.Id.Length > 0 && x.Id.Contain("stat_"))];
         _dm.Config.Poe2WaystoneMods = [.. Poe2WaystoneMods
-            .Where(x => x.Id.Length > 0 && x.Id.Contain("stat_") && x.Tier != ModHighlightTier.None)
+            .Where(x => !string.IsNullOrEmpty(x.Id) && x.Tier != ModHighlightTier.None)
             .Select(x => new TieredModConfig { Id = x.Id, Text = x.Text, Tier = x.Tier })];
         fileToSave = Json.Serialize<ConfigData>(_dm.Config);
         await _dm.SaveFileAsync(fileToSave, ConfigLocation);
@@ -126,19 +133,60 @@ public sealed partial class EditorViewModel : ViewModelBase
             });
         }
 
+        // Load ALL waystone mods from filter data and merge with saved tier preferences
         Poe2WaystoneMods.Clear();
+        WaystoneModSearchField = string.Empty;
+
+        // Build lookup of saved mods by stat ID
+        var savedMods = new Dictionary<string, TieredModConfig>(StringComparer.OrdinalIgnoreCase);
         if (_dm.Config.Poe2WaystoneMods is not null)
         {
-            foreach (var modOption in _dm.Config.Poe2WaystoneMods)
+            foreach (var saved in _dm.Config.Poe2WaystoneMods)
             {
-                Poe2WaystoneMods.Add(new()
+                if (!string.IsNullOrEmpty(saved.Id))
                 {
-                    Id = modOption.Id,
-                    Text = modOption.Text,
-                    Tier = modOption.Tier
-                });
+                    // Store by stat ID (without "stat_" prefix if present)
+                    var key = saved.Id.StartsWith("stat_", StringComparison.OrdinalIgnoreCase)
+                        ? saved.Id.Substring(5)
+                        : saved.Id;
+                    savedMods[key] = saved;
+                }
             }
         }
+
+        // Load all explicit mods from filter data
+        if (_dm.Filter?.Result is not null)
+        {
+            var allMods = _dm.Filter.Result
+                .Where(r => r.Label?.Contains("Explicit", StringComparison.OrdinalIgnoreCase) == true)
+                .SelectMany(r => r.Entries ?? Array.Empty<FilterResultEntrie>())
+                .Where(e => !string.IsNullOrEmpty(e.ID) && !string.IsNullOrEmpty(e.Text))
+                .DistinctBy(e => e.ID)
+                .OrderBy(e => e.Text);
+
+            foreach (var mod in allMods)
+            {
+                // Extract stat ID (e.g., "explicit.stat_123456" -> "stat_123456")
+                var statId = mod.ID.Contains('.') ? mod.ID.Split('.')[1] : mod.ID;
+                var statIdKey = statId.StartsWith("stat_", StringComparison.OrdinalIgnoreCase)
+                    ? statId.Substring(5)
+                    : statId;
+
+                // Look up saved tier
+                var tier = savedMods.TryGetValue(statIdKey, out var saved) ? saved.Tier : ModHighlightTier.None;
+
+                var vm = new EditorWaystoneModViewModel
+                {
+                    Id = statId,
+                    Text = mod.Text,
+                    Tier = tier,
+                    TierChangedCallback = AutoSaveWaystoneMods
+                };
+                Poe2WaystoneMods.Add(vm);
+            }
+        }
+
+        FilterWaystoneMods();
     }
 
     [RelayCommand]
@@ -214,7 +262,41 @@ public sealed partial class EditorViewModel : ViewModelBase
                 });
             }
         }
+    }
 
+    [RelayCommand]
+    private void FilterWaystoneMods()
+    {
+        FilteredPoe2WaystoneMods.Clear();
+        var search = WaystoneModSearchField?.Trim() ?? string.Empty;
 
+        var filtered = string.IsNullOrEmpty(search)
+            ? Poe2WaystoneMods
+            : Poe2WaystoneMods.Where(m =>
+                m.Text?.Contains(search, StringComparison.OrdinalIgnoreCase) == true ||
+                m.Id?.Contains(search, StringComparison.OrdinalIgnoreCase) == true);
+
+        foreach (var mod in filtered)
+        {
+            FilteredPoe2WaystoneMods.Add(mod);
+        }
+    }
+
+    partial void OnWaystoneModSearchFieldChanged(string value)
+    {
+        FilterWaystoneMods();
+    }
+
+    /// <summary>
+    /// Auto-saves waystone mods when a tier is changed.
+    /// </summary>
+    private async void AutoSaveWaystoneMods()
+    {
+        _dm.Config.Poe2WaystoneMods = [.. Poe2WaystoneMods
+            .Where(x => !string.IsNullOrEmpty(x.Id) && x.Tier != ModHighlightTier.None)
+            .Select(x => new TieredModConfig { Id = x.Id, Text = x.Text, Tier = x.Tier })];
+
+        var configJson = Json.Serialize<ConfigData>(_dm.Config);
+        await _dm.SaveFileAsync(configJson, ConfigLocation);
     }
 }

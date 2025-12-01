@@ -265,7 +265,7 @@
                                 <ToggleButton Margin="10,0,0,0" Content="{ext:Localization Config046_checkEnchants}" ToolTip="{ext:Localization Config075_checkEnchantsTip}" IsChecked="{Binding General.CheckEnchants}" Style="{StaticResource ToggleSwitchContentSmall}" HorizontalAlignment="Left" VerticalAlignment="Top"/>
                             </StackPanel>
 
-                            <Button Content="Manager" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="347,1,0,0" Width="61" ToolTip="Open resources manager window" Command="{Binding Commands.OpenEditorCommand}" Visibility="{Binding General.DevMode, Converter={StaticResource bool2VisibilityConverter}}" Panel.ZIndex="1"/>
+                            <Button Content="Manager" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="347,1,0,0" Width="61" ToolTip="Open resources manager window (edit waystone mods)" Command="{Binding Commands.OpenEditorCommand}" Panel.ZIndex="1"/>
 
                             <DockPanel Margin="0,2,0,0" HorizontalAlignment="Right" VerticalAlignment="Top" ToolTip="Developer mode : can price check without launching POE instance.">
                                 <TextBlock Margin="0,-1,2,0" Text="{ext:Localization Config023_tbDev}" Foreground="{StaticResource DisabledForegroundBrush}"/>
