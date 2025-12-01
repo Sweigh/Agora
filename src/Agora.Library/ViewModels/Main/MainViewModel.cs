@@ -125,7 +125,18 @@ public sealed partial class MainViewModel : ViewModelBase
                 if (openWindow)
                 {
                     _serviceProvider.GetRequiredService<INavigationService>().ShowMainView();
-                    UpdatePrices(minimumStock: 0);
+
+                    // For waystones with Mods tab selected, defer the trade search
+                    // until user navigates to the Search tab
+                    if (Form.Tab.ModsSelected && Form.Tab.ModsEnable)
+                    {
+                        Form.Tab.SearchDeferred = true;
+                        Form.Tab.OnDeferredSearchRequested = () => UpdatePrices(minimumStock: 0);
+                    }
+                    else
+                    {
+                        UpdatePrices(minimumStock: 0);
+                    }
                 }
             }
             catch (OperationCanceledException)
@@ -591,12 +602,25 @@ public sealed partial class MainViewModel : ViewModelBase
         }
 
         // Select Quick or Detail TAB
-        if (!(item.Flag.Map && item.Flag.Corrupted) && (item.Flag.StackableCurrency 
+        if (!(item.Flag.Map && item.Flag.Corrupted) && (item.Flag.StackableCurrency
             || item.Flag.Map || item.Flag.Gems || item.Flag.CapturedBeast || item.Flag.UltimatumPoe2 || item.Flag.UncutGem
             || (item.IsExchangeCurrency && !item.Flag.Tablet && !item.Flag.Waystones)))
         {
             // Removed Detail tab logic - always use Quick (Search) tab
             Form.Tab.QuickSelected = true;
+        }
+
+        // Enable and select Mods tab for PoE2 Waystones
+        if (item.Flag.Waystones)
+        {
+            Form.Tab.ModsEnable = true;
+            Form.Tab.ModsSelected = true;
+            Form.Tab.QuickSelected = false;
+        }
+        else
+        {
+            Form.Tab.ModsEnable = false;
+            Form.Tab.ModsSelected = false;
         }
 
         if (!(item.IsExchangeCurrency && !item.Flag.Tablet && !item.Flag.Waystones && !item.Flag.Map) 

@@ -100,6 +100,9 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
     private TabViewModel tab;
 
     [ObservableProperty]
+    private ModsTabViewModel modsTab;
+
+    [ObservableProperty]
     private VisibilityViewModel visible;
 
     [ObservableProperty]
@@ -215,7 +218,10 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
         
         // Initialize tab with Exchange disabled for PoE2
         tab = new(useBulk && !isPoeTwo);
-        
+
+        // Initialize ModsTab for waystone mod highlighting
+        modsTab = new(_dm);
+
         // Enable Currency Valuation tab if POE2Scout is enabled and ViewModel was created successfully
         if (_dm.Config.Options.EnablePoe2Scout && currencyValuation != null)
         {
@@ -800,6 +806,12 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
             }
         }
 
+        // Load mods into ModsTab for PoE2 Waystones
+        if (item.Flag.Waystones)
+        {
+            ModsTab.LoadMods(item, ModList, clipData);
+        }
+
         return item;
     }
 
@@ -1061,12 +1073,31 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
         var idStat = affix.ID.Split('.');
         if (idStat.Length is 2)
         {
-            if (item.Flag.Map &&
+            // PoE2 Waystones use three-tier highlighting system
+            if (item.Flag.Waystones && _dm.Config.Poe2WaystoneMods != null)
+            {
+                var match = _dm.Config.Poe2WaystoneMods
+                    .FirstOrDefault(x => x.Id?.IndexOf(idStat[1], StringComparison.Ordinal) > -1);
+
+                if (match != null)
+                {
+                    modLine.ModKind = match.Tier switch
+                    {
+                        ModHighlightTier.Good => Strings.ModKind.GoodMod,
+                        ModHighlightTier.Warning => Strings.ModKind.WarningMod,
+                        ModHighlightTier.Dangerous => Strings.ModKind.DangerousMod,
+                        _ => string.Empty
+                    };
+                }
+            }
+            // PoE1 Maps use the legacy two-tier system
+            else if (item.Flag.Map &&
                 _dm.Config.DangerousMapMods.FirstOrDefault(x => x.Id.IndexOf(idStat[1], StringComparison.Ordinal) > -1) is not null)
             {
                 modLine.ModKind = Strings.ModKind.DangerousMod;
             }
-            if (!item.Flag.Map &&
+            // Non-map items use RareMod highlighting
+            if (!item.Flag.Map && !item.Flag.Waystones &&
                 _dm.Config.RareItemMods.FirstOrDefault(x => x.Id.IndexOf(idStat[1], StringComparison.Ordinal) > -1) is not null)
             {
                 modLine.ModKind = Strings.ModKind.RareMod;

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Agora.Library.Models.Collections;
+using Agora.Library.Models.Enums;
 using Agora.Library.Models.Serializable;
 using Agora.Library.Services;
 using Agora.Library.Shared;
@@ -22,6 +23,9 @@ public sealed partial class EditorViewModel : ViewModelBase
 
     [ObservableProperty]
     private AsyncObservableCollection<ConfigMods> rareMods = new();
+
+    [ObservableProperty]
+    private AsyncObservableCollection<EditorWaystoneModViewModel> poe2WaystoneMods = new();
 
     [ObservableProperty]
     private AsyncObservableCollection<ModOption> parser = new();
@@ -77,6 +81,9 @@ public sealed partial class EditorViewModel : ViewModelBase
 
         _dm.Config.DangerousMapMods = [.. DangerousMods.Where(x => x.Id.Length > 0 && x.Id.Contain("stat_"))];
         _dm.Config.RareItemMods = [.. RareMods.Where(x => x.Id.Length > 0 && x.Id.Contain("stat_"))];
+        _dm.Config.Poe2WaystoneMods = [.. Poe2WaystoneMods
+            .Where(x => x.Id.Length > 0 && x.Id.Contain("stat_") && x.Tier != ModHighlightTier.None)
+            .Select(x => new TieredModConfig { Id = x.Id, Text = x.Text, Tier = x.Tier })];
         fileToSave = Json.Serialize<ConfigData>(_dm.Config);
         await _dm.SaveFileAsync(fileToSave, ConfigLocation);
     }
@@ -117,6 +124,20 @@ public sealed partial class EditorViewModel : ViewModelBase
                 Id = modOption.Id,
                 Text = modOption.Text
             });
+        }
+
+        Poe2WaystoneMods.Clear();
+        if (_dm.Config.Poe2WaystoneMods is not null)
+        {
+            foreach (var modOption in _dm.Config.Poe2WaystoneMods)
+            {
+                Poe2WaystoneMods.Add(new()
+                {
+                    Id = modOption.Id,
+                    Text = modOption.Text,
+                    Tier = modOption.Tier
+                });
+            }
         }
     }
 

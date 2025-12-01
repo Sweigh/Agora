@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json.Serialization;
 using System.Text.Json;
+using Agora.Library.Models.Enums;
 
 namespace Agora.Library.Models.Serializable.SourceGeneration;
 
@@ -19,6 +20,9 @@ namespace Agora.Library.Models.Serializable.SourceGeneration;
 [JsonSerializable(typeof(ConfigMods))]
 [JsonSerializable(typeof(ConfigOption))]
 [JsonSerializable(typeof(ConfigShortcut))]
+[JsonSerializable(typeof(TieredModConfig))]
+[JsonSerializable(typeof(TieredModConfig[]))]
+[JsonSerializable(typeof(ModHighlightTier))]
 [JsonSerializable(typeof(CurrencyEntrie))]
 [JsonSerializable(typeof(CurrencyResult))]
 [JsonSerializable(typeof(CurrencyResultData))]

@@ -290,6 +290,8 @@ public static class Strings
     {
         internal const string DangerousMod = "DangerousMod";
         internal const string RareMod = "RareMod";
+        internal const string GoodMod = "GoodMod";
+        internal const string WarningMod = "WarningMod";
     }
 
     internal static class TierKind

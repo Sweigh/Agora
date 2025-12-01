@@ -250,6 +250,12 @@
                                                 <DataTrigger Binding="{Binding ModKind}" Value="RareMod">
                                                     <Setter Property="Foreground" Value="Gold"/>
                                                 </DataTrigger>
+                                                <DataTrigger Binding="{Binding ModKind}" Value="GoodMod">
+                                                    <Setter Property="Foreground" Value="LimeGreen"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding ModKind}" Value="WarningMod">
+                                                    <Setter Property="Foreground" Value="Orange"/>
+                                                </DataTrigger>
                                                 <Trigger Property="IsEnabled" Value="False">
                                                     <Setter Property="Foreground" Value="{StaticResource DisabledForegroundBrush}"/>
                                                     <Setter Property="FontWeight" Value="Normal"/>
@@ -297,6 +303,12 @@
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding ModKind}" Value="RareMod">
                                                     <Setter Property="Foreground" Value="Gold"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding ModKind}" Value="GoodMod">
+                                                    <Setter Property="Foreground" Value="LimeGreen"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding ModKind}" Value="WarningMod">
+                                                    <Setter Property="Foreground" Value="Orange"/>
                                                 </DataTrigger>
                                                 <Trigger Property="IsEnabled" Value="False">
                                                     <Setter Property="Foreground" Value="{StaticResource DisabledForegroundBrush}"/>

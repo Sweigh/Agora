@@ -25,6 +25,10 @@ public sealed class ConfigData
     [JsonPropertyName("rares_item_mods")]
     public ConfigMods[] RareItemMods { get; set; } = null;
 
+    [DataMember(Name = "poe2_waystone_mods")]
+    [JsonPropertyName("poe2_waystone_mods")]
+    public TieredModConfig[] Poe2WaystoneMods { get; set; } = null;
+
     [DataMember(Name = "chat_commands")]
     [JsonPropertyName("chat_commands")]
     public ChatCommands[] ChatCommands { get; set; } = null;
