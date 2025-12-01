@@ -59,7 +59,9 @@ public sealed partial class EditorViewModel : ViewModelBase
           .Append(Strings.Culture[_dm.Config.Options.Language])
           .Append("\\");
 
-        ConfigLocation = dataPath + Strings.File.Config;
+        // Config is stored in AppData to persist across updates
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        ConfigLocation = System.IO.Path.Combine(appData, "Agora", Strings.File.Config);
         ParserLocation = sb.ToString() + Strings.File.ParsingRules;
         FilterLocation = sb.ToString() + Strings.File.Filters;
 

@@ -21,6 +21,37 @@ public sealed class DataManagerService
 {
     private static IServiceProvider _serviceProvider;
 
+    /// <summary>
+    /// Gets the AppData path for storing user configuration.
+    /// Returns %APPDATA%\Agora\Config.json
+    /// </summary>
+    private static string GetAppDataConfigPath()
+    {
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        return Path.Combine(appData, "Agora", Strings.File.Config);
+    }
+
+    /// <summary>
+    /// Migrates config to AppData during initialization (before services are available).
+    /// </summary>
+    private static void MigrateConfigToAppData(string configJson, string appDataConfigPath)
+    {
+        try
+        {
+            var appDataDir = Path.GetDirectoryName(appDataConfigPath);
+            if (!Directory.Exists(appDataDir))
+            {
+                Directory.CreateDirectory(appDataDir);
+            }
+            File.WriteAllText(appDataConfigPath, configJson, Encoding.UTF8);
+        }
+        catch
+        {
+            // Silently fail during migration - will use in-memory config
+            // User can save explicitly later to create the file
+        }
+    }
+
     internal ConfigData Config { get; private set; }
     internal FilterData Filter { get; private set; }
     internal FilterData FilterEn { get; private set; }
@@ -70,19 +101,31 @@ public sealed class DataManagerService
     public bool InitConfig()
     {
         string configJson;
-        string path = Path.GetFullPath("Data\\");
-        if (File.Exists(path + Strings.File.Config))
+        var appDataConfigPath = GetAppDataConfigPath();
+        string appPath = Path.GetFullPath("Data\\");
+
+        // Check AppData first (persists across updates)
+        if (File.Exists(appDataConfigPath))
         {
-            configJson = LoadConfiguration(Strings.File.Config);
+            configJson = File.ReadAllText(appDataConfigPath, Encoding.UTF8);
         }
+        // Fall back to app directory Config.json (legacy location)
+        else if (File.Exists(appPath + Strings.File.Config))
+        {
+            configJson = File.ReadAllText(appPath + Strings.File.Config, Encoding.UTF8);
+            // Migrate to AppData immediately (SaveConfiguration may fail during init)
+            MigrateConfigToAppData(configJson, appDataConfigPath);
+        }
+        // Fall back to DefaultConfig.json (fresh install)
         else
         {
-            if (!File.Exists(path + Strings.File.DefaultConfig))
+            if (!File.Exists(appPath + Strings.File.DefaultConfig))
             {
                 return false;
             }
-            configJson = LoadConfiguration(Strings.File.DefaultConfig);
-            SaveConfiguration(configJson);
+            configJson = File.ReadAllText(appPath + Strings.File.DefaultConfig, Encoding.UTF8);
+            // Save initial config to AppData
+            MigrateConfigToAppData(configJson, appDataConfigPath);
         }
 
         Config = Json.Deserialize<ConfigData>(configJson);
@@ -311,7 +354,27 @@ public sealed class DataManagerService
         string config;
         try
         {
-            string pathFile = Path.GetFullPath("Data\\") + configfile;
+            string pathFile;
+
+            // For Config.json, check AppData first (where user settings are stored)
+            if (configfile == Strings.File.Config)
+            {
+                var appDataPath = GetAppDataConfigPath();
+                if (File.Exists(appDataPath))
+                {
+                    pathFile = appDataPath;
+                }
+                else
+                {
+                    // Fall back to Data folder
+                    pathFile = Path.GetFullPath("Data\\") + configfile;
+                }
+            }
+            else
+            {
+                pathFile = Path.GetFullPath("Data\\") + configfile;
+            }
+
             if (!File.Exists(pathFile))
                 throw new FileNotFoundException(pathFile);
 
@@ -344,11 +407,17 @@ public sealed class DataManagerService
 
     internal bool SaveConfiguration(string configToSave)
     {
-        string path = Path.GetFullPath("Data\\");
-        string filePath = Path.Combine(path, Strings.File.Config);
+        var filePath = GetAppDataConfigPath();
         string configBackup = string.Empty;
         try
         {
+            // Ensure AppData directory exists
+            var appDataDir = Path.GetDirectoryName(filePath);
+            if (!Directory.Exists(appDataDir))
+            {
+                Directory.CreateDirectory(appDataDir);
+            }
+
             if (File.Exists(filePath))
             {
                 configBackup = File.ReadAllText(filePath, Encoding.UTF8);
