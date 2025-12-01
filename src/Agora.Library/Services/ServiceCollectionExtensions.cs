@@ -21,6 +21,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(s => new AgoraService(s, args))
             .AddSingleton<DataManagerService>()
             .AddSingleton<DataUpdaterService>()
+            .AddSingleton<DataVersionService>()
             .AddSingleton<WndProcService>()
             .AddSingleton<RateLimiterService>()
             .AddSingleton<NetService>()

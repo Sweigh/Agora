@@ -195,4 +195,18 @@ public sealed class ConfigOption
     [DataMember(Name = "poe2_scout_cache_duration")]
     [JsonPropertyName("poe2_scout_cache_duration")]
     public int Poe2ScoutCacheDuration { get; set; } = 5;
+
+    /// <summary>
+    /// Path to PoE1 installation directory (e.g., "C:\Path of Exile")
+    /// </summary>
+    [DataMember(Name = "poe1_install_path")]
+    [JsonPropertyName("poe1_install_path")]
+    public string Poe1InstallPath { get; set; } = "";
+
+    /// <summary>
+    /// Path to PoE2 installation directory (e.g., "C:\Path of Exile 2")
+    /// </summary>
+    [DataMember(Name = "poe2_install_path")]
+    [JsonPropertyName("poe2_install_path")]
+    public string Poe2InstallPath { get; set; } = "";
 }

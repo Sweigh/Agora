@@ -14,6 +14,16 @@ namespace Agora.Json
         internal static BaseData? MonstersEn { get; set; }
         internal static GemData? GemsEn { get; set; }
 
+        /// <summary>
+        /// Game executable version to embed in generated JSON files.
+        /// </summary>
+        internal static string GameExeVersion { get; set; } = "unknown";
+
+        /// <summary>
+        /// Timestamp when the JSON files were generated.
+        /// </summary>
+        internal static string GeneratedAt { get; set; } = DateTime.UtcNow.ToString("o");
+
         // not used atm, progam run once.
         internal static void ReInitEnglishData() 
         {
@@ -319,10 +329,13 @@ namespace Agora.Json
 
             if (datName == game.BaseItemTypes)
             {
-                BaseData bases = new();
-                bases.Result = new BaseResult[1];
+                BaseData bases = new()
+                {
+                    GameVersion = GameExeVersion,
+                    GeneratedAt = GeneratedAt,
+                    Result = new BaseResult[1]
+                };
                 bases.Result[0] = new();
-                bases.Result[0].Data = new BaseResultData[listResultData.Count];
                 bases.Result[0].Data = listResultData.ToArray();
 
                 BasesOrigin = bases;
@@ -340,10 +353,13 @@ namespace Agora.Json
             }
             if (datName == game.Mods)
             {
-                BaseData mods = new();
-                mods.Result = new BaseResult[1];
+                BaseData mods = new()
+                {
+                    GameVersion = GameExeVersion,
+                    GeneratedAt = GeneratedAt,
+                    Result = new BaseResult[1]
+                };
                 mods.Result[0] = new();
-                mods.Result[0].Data = new BaseResultData[listResultData.Count];
                 mods.Result[0].Data = listResultData.ToArray();
 
                 if (ModsEn is null)
@@ -359,10 +375,13 @@ namespace Agora.Json
             }
             if (datName == game.MonsterVarieties)
             {
-                BaseData monsters = new();
-                monsters.Result = new BaseResult[1];
+                BaseData monsters = new()
+                {
+                    GameVersion = GameExeVersion,
+                    GeneratedAt = GeneratedAt,
+                    Result = new BaseResult[1]
+                };
                 monsters.Result[0] = new();
-                monsters.Result[0].Data = new BaseResultData[listResultData.Count];
                 monsters.Result[0].Data = listResultData.ToArray();
 
                 if (MonstersEn is null)
@@ -370,7 +389,7 @@ namespace Agora.Json
                     MonstersEn = monsters;
                 }
 
-                // handle Black Mórrigan duplicates
+                // handle Black MÃ³rrigan duplicates
                 var cnt = monsters.Result[0].Data.Where(x => x.Id is "LeagueAzmeri/GullGoliath_").Count()
                     + monsters.Result[0].Data.Where(x => x.Id is "LeagueAzmeri/GullGoliathBestiary_").Count();
                 if (cnt is 2)
@@ -393,10 +412,13 @@ namespace Agora.Json
 
             if (datName == game.Words && listWordResultData.Count > 0)
             {
-                WordData words = new();
-                words.Result = new WordResult[1];
+                WordData words = new()
+                {
+                    GameVersion = GameExeVersion,
+                    GeneratedAt = GeneratedAt,
+                    Result = new WordResult[1]
+                };
                 words.Result[0] = new();
-                words.Result[0].Data = new WordResultData[listWordResultData.Count];
                 words.Result[0].Data = listWordResultData.ToArray();
 
                 outputJson = jsonPath + game.Names[game.Words];
@@ -414,10 +436,13 @@ namespace Agora.Json
 
             if (datName == game.Gems && listGemResultData.Count > 0)
             {
-                GemData gems = new();
-                gems.Result = new GemResult[1];
+                GemData gems = new()
+                {
+                    GameVersion = GameExeVersion,
+                    GeneratedAt = GeneratedAt,
+                    Result = new GemResult[1]
+                };
                 gems.Result[0] = new();
-                gems.Result[0].Data = new GemResultData[listGemResultData.Count];
                 gems.Result[0].Data = listGemResultData.ToArray();
 
                 if (GemsEn is null)

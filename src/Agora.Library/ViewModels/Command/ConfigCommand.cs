@@ -211,4 +211,100 @@ public sealed partial class ConfigCommand : ViewModelBase
         Thread.CurrentThread.CurrentUICulture = cultureRefresh;
         TranslationViewModel.Instance.CurrentCulture = cultureRefresh;
     }
+
+    [RelayCommand]
+    private void BrowsePoe1Path(object commandParameter)
+    {
+        var path = _serviceProvider.GetRequiredService<INavigationService>().SelectFolder("Select PoE1 Installation Directory");
+        if (!string.IsNullOrEmpty(path))
+        {
+            _vm.General.Poe1InstallPath = path;
+            _vm.RefreshVersionInfo();
+        }
+    }
+
+    [RelayCommand]
+    private void BrowsePoe2Path(object commandParameter)
+    {
+        var path = _serviceProvider.GetRequiredService<INavigationService>().SelectFolder("Select PoE2 Installation Directory");
+        if (!string.IsNullOrEmpty(path))
+        {
+            _vm.General.Poe2InstallPath = path;
+            _vm.RefreshVersionInfo();
+        }
+    }
+
+    [RelayCommand]
+    private async void UpdatePoe1Data(object commandParameter)
+    {
+        if (_vm.General.Poe1Updating) return;
+
+        _vm.General.Poe1Updating = true;
+        _vm.General.Poe1UpdateEnabled = false;
+        _vm.General.Poe1UpdateStatus = "Updating...";
+
+        try
+        {
+            var versionService = _serviceProvider.GetRequiredService<DataVersionService>();
+            // Pass current UI value instead of relying on saved config
+            var (success, message) = await versionService.UpdateDataAsync(isPoe2: false, _vm.General.Poe1InstallPath);
+
+            _vm.General.Poe1UpdateStatus = success ? "Updated!" : message;
+
+            if (success)
+            {
+                _vm.RefreshVersionInfo();
+                _dm.TryInit();
+            }
+        }
+        catch (Exception ex)
+        {
+            _vm.General.Poe1UpdateStatus = $"Error: {ex.Message}";
+        }
+        finally
+        {
+            _vm.General.Poe1Updating = false;
+            _vm.RefreshVersionInfo();
+        }
+    }
+
+    [RelayCommand]
+    private async void UpdatePoe2Data(object commandParameter)
+    {
+        if (_vm.General.Poe2Updating) return;
+
+        _vm.General.Poe2Updating = true;
+        _vm.General.Poe2UpdateEnabled = false;
+        _vm.General.Poe2UpdateStatus = "Updating...";
+
+        try
+        {
+            var versionService = _serviceProvider.GetRequiredService<DataVersionService>();
+            // Pass current UI value instead of relying on saved config
+            var (success, message) = await versionService.UpdateDataAsync(isPoe2: true, _vm.General.Poe2InstallPath);
+
+            _vm.General.Poe2UpdateStatus = success ? "Updated!" : message;
+
+            if (success)
+            {
+                _vm.RefreshVersionInfo();
+                _dm.TryInit();
+            }
+        }
+        catch (Exception ex)
+        {
+            _vm.General.Poe2UpdateStatus = $"Error: {ex.Message}";
+        }
+        finally
+        {
+            _vm.General.Poe2Updating = false;
+            _vm.RefreshVersionInfo();
+        }
+    }
+
+    [RelayCommand]
+    private void RefreshVersionInfo(object commandParameter)
+    {
+        _vm.RefreshVersionInfo();
+    }
 }

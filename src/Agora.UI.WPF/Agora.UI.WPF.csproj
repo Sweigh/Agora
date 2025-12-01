@@ -115,6 +115,15 @@
   <Target Name="CopyFiles" AfterTargets="Publish">
     <Copy SourceFiles="@(_CustomSourceFiles)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
   </Target>
+
+  <!-- Copy Data folder from Library project after publish -->
+  <Target Name="CopyDataFolder" AfterTargets="Publish">
+    <Message Text="Copying Data folder to publish directory..." Importance="high" />
+    <ItemGroup>
+      <DataFiles Include="..\Agora.Library\Data\**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(DataFiles)" DestinationFiles="@(DataFiles->'$(PublishDir)\Data\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
 </Project>
 
 

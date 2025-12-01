@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace Agora.Json;
 
 /// <summary>
@@ -6,6 +8,11 @@ namespace Agora.Json;
 internal sealed class GameStrings
 {
     private static bool _isPoe2;
+
+    /// <summary>
+    /// The game version read from the executable.
+    /// </summary>
+    internal string GameExeVersion { get; private set; } = "unknown";
 
     internal string BaseItemTypes { get; } = "baseitemtypes";
     internal string Mods { get; } = "mods";
@@ -95,10 +102,78 @@ internal sealed class GameStrings
 
     /// <summary>
     /// Return DAT file extension.
+    /// Both PoE1 and PoE2 now use .datc64 format (as of PoE1 3.25+).
     /// </summary>
     /// <returns></returns>
     public string GetDatExtension()
     {
-        return _isPoe2 ? ".datc64" : ".dat64";
+        // Both PoE1 and PoE2 use .datc64 in modern versions
+        return ".datc64";
+    }
+
+    /// <summary>
+    /// Reads the game executable version from the installation directory.
+    /// </summary>
+    /// <param name="ggpkPath">Path to Content.ggpk file or Bundles2/_.index.bin for Steam</param>
+    internal void ReadGameExeVersion(string ggpkPath)
+    {
+        try
+        {
+            string? gameDir;
+
+            if (ggpkPath.EndsWith("_.index.bin", StringComparison.OrdinalIgnoreCase))
+            {
+                // Steam/Epic: ggpkPath is "C:\...\Bundles2\_.index.bin"
+                // Need to go up two directories to get game root
+                var bundlesDir = Path.GetDirectoryName(ggpkPath);
+                gameDir = bundlesDir is not null ? Path.GetDirectoryName(bundlesDir) : null;
+            }
+            else
+            {
+                // Standalone: ggpkPath is "C:\...\Content.ggpk"
+                gameDir = Path.GetDirectoryName(ggpkPath);
+            }
+
+            if (string.IsNullOrEmpty(gameDir))
+            {
+                return;
+            }
+
+            // Check multiple possible executable names
+            // Both PoE1 and PoE2 use the same Steam exe names, differentiated only by install directory
+            string[] poe1Exes = ["PathOfExile.exe", "PathOfExileSteam.exe", "PathOfExile_x64Steam.exe"];
+            string[] poe2Exes = ["PathOfExile2.exe", "PathOfExileSteam.exe", "PathOfExile_x64Steam.exe"];
+
+            var exeNames = _isPoe2 ? poe2Exes : poe1Exes;
+
+            foreach (var exeName in exeNames)
+            {
+                var exePath = Path.Combine(gameDir, exeName);
+                if (File.Exists(exePath))
+                {
+                    var versionInfo = FileVersionInfo.GetVersionInfo(exePath);
+                    // Try FileVersion first, then ProductVersion as fallback
+                    // Steam/Epic builds don't have embedded version info
+                    var version = versionInfo.FileVersion ?? versionInfo.ProductVersion;
+                    if (!string.IsNullOrWhiteSpace(version))
+                    {
+                        GameExeVersion = version;
+                        return;
+                    }
+                    // Check if it's a Steam build (exe found but no version)
+                    if (exeName.Contains("Steam", StringComparison.OrdinalIgnoreCase))
+                    {
+                        GameExeVersion = "Steam build";
+                        return;
+                    }
+                    GameExeVersion = "Build (no version)";
+                    return;
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // Keep default "unknown" value on error
+        }
     }
 }

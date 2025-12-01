@@ -27,5 +27,6 @@ public interface INavigationService
     string GetKeyPressed(EventArgs e);
     int GetModifierCode(string textMod);
     string GetModifierText(int modifier);
-    void ClearKeyboardFocus();    
+    void ClearKeyboardFocus();
+    string SelectFolder(string title);
 }

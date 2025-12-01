@@ -119,7 +119,34 @@ public sealed partial class ConfigViewModel : ViewModelBase
         General.AutoWhisper = Config.Options.Autopaste;
         General.CtrlWheel = Config.Options.CtrlWheel;
 
+        // Initialize install paths
+        General.Poe1InstallPath = Config.Options.Poe1InstallPath ?? "";
+        General.Poe2InstallPath = Config.Options.Poe2InstallPath ?? "";
+
+        // Initialize version info
+        RefreshVersionInfo();
+
         InitShortcuts();
+    }
+
+    /// <summary>
+    /// Refreshes the version information display for both PoE1 and PoE2.
+    /// Uses current UI values (not saved config) so updates show immediately.
+    /// </summary>
+    internal void RefreshVersionInfo()
+    {
+        var versionService = _serviceProvider.GetRequiredService<DataVersionService>();
+
+        // Pass current UI values instead of relying on saved config
+        General.Poe1LocalDataVersion = versionService.GetLocalDataVersion(isPoe2: false);
+        General.Poe1InstalledGameVersion = versionService.GetInstalledGameVersion(isPoe2: false, General.Poe1InstallPath);
+        General.Poe1DataGeneratedAt = versionService.GetDataGeneratedAt(isPoe2: false);
+        General.Poe1UpdateEnabled = !versionService.IsDataUpToDate(isPoe2: false, General.Poe1InstallPath) && !General.Poe1Updating;
+
+        General.Poe2LocalDataVersion = versionService.GetLocalDataVersion(isPoe2: true);
+        General.Poe2InstalledGameVersion = versionService.GetInstalledGameVersion(isPoe2: true, General.Poe2InstallPath);
+        General.Poe2DataGeneratedAt = versionService.GetDataGeneratedAt(isPoe2: true);
+        General.Poe2UpdateEnabled = !versionService.IsDataUpToDate(isPoe2: true, General.Poe2InstallPath) && !General.Poe2Updating;
     }
 
     internal void InitLeagueList()
@@ -199,6 +226,10 @@ public sealed partial class ConfigViewModel : ViewModelBase
         Config.Options.DevMode = General.DevMode;
         Config.Options.Autopaste = General.AutoWhisper;
         Config.Options.CtrlWheel = General.CtrlWheel;
+
+        // Save install paths
+        Config.Options.Poe1InstallPath = General.Poe1InstallPath ?? "";
+        Config.Options.Poe2InstallPath = General.Poe2InstallPath ?? "";
 
         var listKv = GetListHotkey();
         var listKvValue = GetListHotkeyWithValue();

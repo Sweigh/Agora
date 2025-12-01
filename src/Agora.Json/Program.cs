@@ -5,124 +5,238 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Text;
 
-try
-{
-    bool isPoe2 = false;
-    string inputGgpk = string.Empty;
-    bool exportCsv = false;
-    bool exportDat = false;
-    
-    Assembly a = typeof(Program).Assembly;
+// Parse command line arguments
+bool cliMode = args.Length > 0;
+bool isPoe2 = false;
+string inputGgpk = string.Empty;
+string outputDir = string.Empty;
+bool exportCsv = false;
+bool exportDat = false;
+bool silent = false;
+bool isSteamClient = false; // True if using Steam/Epic Bundles2 folder
 
-    Console.WriteLine($"Launching Agora JSON generator v{a.GetName().Version?.ToString()} ..");
-    Console.WriteLine();
-    try
+if (cliMode)
+{
+    // CLI mode - parse arguments
+    isPoe2 = HasArg(args, "--poe2");
+    inputGgpk = GetArgValue(args, "--ggpk") ?? string.Empty;
+    outputDir = GetArgValue(args, "--output") ?? string.Empty;
+    silent = HasArg(args, "--silent");
+
+    if (string.IsNullOrEmpty(inputGgpk))
     {
-#pragma warning disable IL2026
-        var refAssemblies = a.GetReferencedAssemblies();
-#pragma warning restore IL2026
-        if (refAssemblies is not null)
+        Console.Error.WriteLine("Error: --ggpk argument is required in CLI mode");
+        Environment.Exit(1);
+    }
+
+    if (!File.Exists(inputGgpk))
+    {
+        Console.Error.WriteLine($"Error: GGPK/Index file not found: {inputGgpk}");
+        Environment.Exit(1);
+    }
+
+    // Detect if Steam/Epic client (_.index.bin) vs standalone (Content.ggpk)
+    isSteamClient = inputGgpk.EndsWith("_.index.bin", StringComparison.OrdinalIgnoreCase);
+
+    if (string.IsNullOrEmpty(outputDir))
+    {
+        outputDir = Path.GetFullPath("Data\\");
+    }
+}
+
+static bool HasArg(string[] args, string name)
+{
+    return args.Any(a => a.Equals(name, StringComparison.OrdinalIgnoreCase));
+}
+
+static string? GetArgValue(string[] args, string name)
+{
+    for (int i = 0; i < args.Length - 1; i++)
+    {
+        if (args[i].Equals(name, StringComparison.OrdinalIgnoreCase))
         {
-            Console.WriteLine("[Dependencies]");
-            foreach (AssemblyName an in refAssemblies)
-            {
-                if (an.Name is "LibBundledGGPK3" or "CsvHelper" or "Utf8Json")
-                {
-                    Console.WriteLine($"Nuget : {an.Name} v{an.Version}");
-                }
-                if (an.Name is "LibDat2")
-                {
-                    Console.WriteLine($"Lib   : {an.Name} v{an.Version}");
-                }
-            }
-            Console.WriteLine();
+            return args[i + 1];
         }
     }
-    catch(Exception) 
-    { 
-    }
-    
-    Console.WriteLine("This program will create small JSON files consumed by Agora.");
-    Console.WriteLine();
-    Console.Write("Do you want to export POE 2 files ? ");
+    return null;
+}
 
-    if (Console.ReadLine()!.ToLower() is "yes" or "y")
+try
+{
+    Assembly a = typeof(Program).Assembly;
+
+    if (!silent)
     {
-        isPoe2 = true;
+        Console.WriteLine($"Launching Agora JSON generator v{a.GetName().Version?.ToString()} ..");
+        Console.WriteLine();
+        try
+        {
+#pragma warning disable IL2026
+            var refAssemblies = a.GetReferencedAssemblies();
+#pragma warning restore IL2026
+            if (refAssemblies is not null)
+            {
+                Console.WriteLine("[Dependencies]");
+                foreach (AssemblyName an in refAssemblies)
+                {
+                    if (an.Name is "LibBundledGGPK3" or "CsvHelper" or "Utf8Json")
+                    {
+                        Console.WriteLine($"Nuget : {an.Name} v{an.Version}");
+                    }
+                    if (an.Name is "LibDat2")
+                    {
+                        Console.WriteLine($"Lib   : {an.Name} v{an.Version}");
+                    }
+                }
+                Console.WriteLine();
+            }
+        }
+        catch(Exception)
+        {
+        }
+    }
+
+    // Interactive mode - prompt for settings
+    if (!cliMode)
+    {
+        Console.WriteLine("This program will create small JSON files consumed by Agora.");
+        Console.WriteLine();
+        Console.Write("Do you want to export POE 2 files ? ");
+
+        if (Console.ReadLine()!.ToLower() is "yes" or "y")
+        {
+            isPoe2 = true;
+        }
     }
 
     GameStrings game = new(isPoe2);
-    
-    foreach (var path in game.PathGgpk) // look if we can find without asking.
+
+    // In CLI mode, inputGgpk is already set from args
+    if (!cliMode)
     {
-        if (File.Exists(path))
+        // First check for standalone Content.ggpk
+        foreach (var path in game.PathGgpk) // look if we can find without asking.
         {
+            if (File.Exists(path))
+            {
+                inputGgpk = path;
+                isSteamClient = false;
+                break;
+            }
+        }
+
+        // If not found, check for Steam Bundles2 folder
+        if (inputGgpk.Length is 0)
+        {
+            foreach (var path in game.PathGgpk)
+            {
+                // Convert Content.ggpk path to Bundles2/_.index.bin
+                var dir = Path.GetDirectoryName(path);
+                if (dir is not null)
+                {
+                    var indexPath = Path.Combine(dir, "Bundles2", "_.index.bin");
+                    if (File.Exists(indexPath))
+                    {
+                        inputGgpk = indexPath;
+                        isSteamClient = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (inputGgpk.Length is 0)
+        {
+            Console.Write("Please specify a path for 'Content.ggpk' or 'Bundles2/_.index.bin' : ");
+            string path = Console.ReadLine()!;
+            if (!File.Exists(path))
+            {
+                Console.WriteLine();
+                Console.WriteLine(path + " not found . . . ending program.");
+                Console.ReadLine();
+                Environment.Exit(0);
+            }
             inputGgpk = path;
-            break;
+            isSteamClient = path.EndsWith("_.index.bin", StringComparison.OrdinalIgnoreCase);
         }
+
+        outputDir = Path.GetFullPath("Data\\");
     }
 
-    if (inputGgpk.Length is 0)
-    {
-        Console.Write("Please specify a path for 'Content.ggpk' : ");
-        string path = Console.ReadLine()!;
-        if (!File.Exists(path))
-        {
-            Console.WriteLine();
-            Console.WriteLine(path + " not found . . . ending program.");
-            Console.ReadLine();
-            Environment.Exit(0);
-        }
-        inputGgpk = path;
-    }
-
-    string dataDirectory = "Data\\";
-    string outputDir = Path.GetFullPath(dataDirectory); // not set as an entry
     if (!Directory.Exists(outputDir))
     {
         Directory.CreateDirectory(outputDir);
     }
 
-    Console.WriteLine();
-    Console.WriteLine("[Settings]");
-    Console.WriteLine("POE version       : " + game.GetVersion());
-    Console.WriteLine("GGPK path         : " + inputGgpk);
-    Console.WriteLine("DAT Schemas used  : " + Path.GetFullPath(game.GetDefinition()));
-    Console.WriteLine("DAT64 targets     : " + string.Join(" + ", game.Names.Keys));
-    Console.WriteLine("Output directory  : " + outputDir);
-    Console.WriteLine("Output JSON files : " + string.Join(" + ", game.Names.Values));
+    // Read game executable version
+    game.ReadGameExeVersion(inputGgpk);
 
-    Console.WriteLine();
+    // Set version info for JSON generation
+    Util.GameExeVersion = game.GameExeVersion;
+    Util.GeneratedAt = DateTime.UtcNow.ToString("o");
 
-    Console.Write("Do you want to export CSV files aswell ? ");
-    if (Console.ReadLine()!.ToLower() is "yes" or "y")
+    string dataDirectory = "Data\\";
+
+    if (!silent)
     {
-        exportCsv = true;
+        Console.WriteLine();
+        Console.WriteLine("[Settings]");
+        Console.WriteLine("POE version       : " + game.GetVersion());
+        Console.WriteLine("Game exe version  : " + game.GameExeVersion);
+        Console.WriteLine("GGPK path         : " + inputGgpk);
+        Console.WriteLine("DAT Schemas used  : " + Path.GetFullPath(game.GetDefinition()));
+        Console.WriteLine("DAT64 targets     : " + string.Join(" + ", game.Names.Keys));
+        Console.WriteLine("Output directory  : " + outputDir);
+        Console.WriteLine("Output JSON files : " + string.Join(" + ", game.Names.Values));
+        Console.WriteLine();
     }
-    Console.Write("Do you want to export DAT files aswell ? ");
-    if (Console.ReadLine()!.ToLower() is "yes" or "y")
+
+    // Interactive mode - prompt for export options
+    if (!cliMode)
     {
-        exportDat = true;
+        Console.Write("Do you want to export CSV files aswell ? ");
+        if (Console.ReadLine()!.ToLower() is "yes" or "y")
+        {
+            exportCsv = true;
+        }
+        Console.Write("Do you want to export DAT files aswell ? ");
+        if (Console.ReadLine()!.ToLower() is "yes" or "y")
+        {
+            exportDat = true;
+        }
     }
 
     Stopwatch watch = new();
     watch.Start();
     int files = 0;
-    Console.WriteLine();
-    Console.WriteLine("Reading ggpk file . . .");
+
+    if (!silent)
+    {
+        Console.WriteLine();
+        Console.WriteLine(isSteamClient ? "Reading Steam bundle index . . ." : "Reading ggpk file . . .");
+    }
 
     BundledGGPK? ggpk = null;
     LibBundle3.Index? index = null;
 
     var failed = await Task.Run(() => {
-        ggpk = new(inputGgpk, false); 
-        index = ggpk.Index;
+        if (isSteamClient)
+        {
+            // Steam/Epic: Use Index directly with _.index.bin
+            index = new LibBundle3.Index(inputGgpk, false);
+        }
+        else
+        {
+            // Standalone: Use BundledGGPK with Content.ggpk
+            ggpk = new(inputGgpk, false);
+            index = ggpk.Index;
+        }
         return index.ParsePaths();
     });
 
-    if (ggpk is null || index is null)
+    if (index is null)
     {
-        Console.WriteLine($"Errors {failed} : GGPK or Index is null !");
+        Console.WriteLine($"Errors {failed} : Index is null !");
         Console.WriteLine("Ending program . . .");
         return;
     }
@@ -146,11 +260,17 @@ try
     bool tencentGgpk = lFiles.Any(x => x.Path.StartsWith("data/" + Strings.TencentLang[1].Key));
     var langs = tencentGgpk ? Strings.TencentLang : Strings.GlobalLang;
 
-    Console.WriteLine("Exporting files . . .");
-    foreach (var lang in langs)
+    // English-only: filter to just English
+    var englishLang = langs.First(l => l.Key == "english");
+
+    if (!silent) Console.WriteLine("Exporting files . . .");
+    foreach (var lang in new[] { englishLang })
     {
-        Console.WriteLine();
-        Console.WriteLine("Language selected : " + lang.Key);
+        if (!silent)
+        {
+            Console.WriteLine();
+            Console.WriteLine("Language selected : " + lang.Key);
+        }
         foreach (var datName in game.Names.Keys)
         {
             string dat = datName + game.GetDatExtension();
@@ -160,19 +280,20 @@ try
             var fileRecord = lFiles.Where(x => x.Path.Contains(datDir)).FirstOrDefault();
             if (fileRecord is null)
             {
-                Console.WriteLine("Not found in GGPK: " + datDir);
-                Console.WriteLine("Skipping file . . .");
-                Console.WriteLine();
+                if (!silent)
+                {
+                    Console.WriteLine("Not found in GGPK: " + datDir);
+                    Console.WriteLine("Skipping file . . .");
+                    Console.WriteLine();
+                }
                 continue;
             }
             FileLib file = new(fileRecord, dat);
 
-            string jsonPath = outputDir + "Lang\\";
-            if (!Directory.Exists(jsonPath))
-            {
-                Directory.CreateDirectory(jsonPath);
-            }
-            jsonPath += lang.Value + "\\";
+            // Output directly to outputDir (flat structure, no Lang subfolder)
+            string jsonPath = outputDir.EndsWith(Path.DirectorySeparatorChar)
+                ? outputDir
+                : outputDir + Path.DirectorySeparatorChar;
             if (!Directory.Exists(jsonPath))
             {
                 Directory.CreateDirectory(jsonPath);
@@ -194,7 +315,7 @@ try
                 var filePath = datPath + dat;
 
                 LibBundle3.Index.Extract(file, datPath);
-                Console.WriteLine("DAT64 created : " + filePath.Replace(outputDir, string.Empty));
+                if (!silent) Console.WriteLine("DAT64 created : " + filePath.Replace(outputDir, string.Empty));
 
                 files++;
             }
@@ -224,7 +345,7 @@ try
                     }
                     if (lang.Key is "Spanish")
                     {
-                        sbCsv.Replace("daño de fuego de Golpe infernal 1\r\n", "daño de fuego de Golpe infernal 1");
+                        sbCsv.Replace("daï¿½o de fuego de Golpe infernal 1\r\n", "daï¿½o de fuego de Golpe infernal 1");
                     }
                 }
                 sbCsv.Replace("\r", string.Empty);
@@ -244,39 +365,60 @@ try
 
                     var csvFilePath = csvPath + datName + ".csv";
                     File.WriteAllText(csvFilePath, sbCsv.ToString());
-                    Console.WriteLine("CSV created   : " + dataDirectory + csvFilePath.Replace(outputDir, string.Empty));
+                    if (!silent) Console.WriteLine("CSV created   : " + dataDirectory + csvFilePath.Replace(outputDir, string.Empty));
                     files++;
                 }
 
                 var jsonFilePath = Util.CreateJson(game, sbCsv.ToString(), datName, jsonPath, lang.Key);
                 if (jsonFilePath?.Length > 0)
                 {
-                    Console.WriteLine("JSON created  : " + dataDirectory + jsonFilePath.Replace(outputDir, string.Empty));
+                    if (!silent) Console.WriteLine("JSON created  : " + dataDirectory + jsonFilePath.Replace(outputDir, string.Empty));
                     files++;
                 }
             }
             GC.Collect();
         }
     }
-    ggpk.Dispose();
+    ggpk?.Dispose();
+    index?.Dispose();
     watch.Stop();
     var ts = watch.Elapsed;
-    Console.WriteLine();
-    Console.WriteLine("Export Done !");
-    Console.WriteLine("Total files created : " + files);
-    Console.WriteLine($"Execution time : {ts.Minutes}m {ts.Seconds}s");
+
+    if (!silent)
+    {
+        Console.WriteLine();
+        Console.WriteLine("Export Done !");
+        Console.WriteLine("Total files created : " + files);
+        Console.WriteLine($"Execution time : {ts.Minutes}m {ts.Seconds}s");
+    }
+
+    // Exit with success code for CLI mode
+    if (cliMode)
+    {
+        Environment.Exit(0);
+    }
 }
 catch(Exception e)
 {
     Console.WriteLine();
-    Console.WriteLine("Error encounterd !");
+    Console.WriteLine("Error encountered !");
     Console.WriteLine();
     Console.Error.WriteLine(e);
+
+    // Exit with error code for CLI mode
+    if (cliMode)
+    {
+        Environment.Exit(1);
+    }
 }
 finally
 {
-    Console.WriteLine("Pressa a key to exit Agora JSON generator . . .");
-    Console.ReadKey();
+    // Only wait for key press in interactive mode
+    if (!cliMode)
+    {
+        Console.WriteLine("Press a key to exit Agora JSON generator . . .");
+        Console.ReadKey();
+    }
 }
 
 

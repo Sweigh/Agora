@@ -43,7 +43,7 @@
         </Style>
     </view:ViewBase.Style>
     
-    <Border Height="514" Width="624" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,0,0,0" Background="{StaticResource WindowBackgroundBrush}" BorderBrush="{StaticResource WindowBorderBrush}" BorderThickness="1">
+    <Border Height="534" Width="624" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,0,0,0" Background="{StaticResource WindowBackgroundBrush}" BorderBrush="{StaticResource WindowBorderBrush}" BorderThickness="1">
         <Border.LayoutTransform>
             <TransformGroup>
                 <ScaleTransform ScaleX="{Binding ViewScale}" ScaleY="{Binding ViewScale}"/>
@@ -90,7 +90,7 @@
             <TextBlock Text="{ext:Localization Config001_lbSettings}" Foreground="{StaticResource ForegroundBrush}" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,6,0,0" VerticalAlignment="Top"/>
             <!-- Margin="15,30,15,50"-->
             <Grid Margin="0,30,0,0" HorizontalAlignment="Center" VerticalAlignment="Top">
-                <TabControl Width="590" Height="420" HorizontalAlignment="Left" VerticalAlignment="Top">
+                <TabControl Width="590" Height="440" HorizontalAlignment="Left" VerticalAlignment="Top">
                     <!-- SelectionChanged="TabControl_SelectionChanged"-->
                     <TabItem x:Name="tabGeneral" Header="{ext:Localization Config005_tabGeneral}" Margin="0,1,0,-1" d:IsSelected="True" Tag="BlueForeground">
                         <Grid Cursor="">
@@ -515,6 +515,64 @@
                     </TabItem>
                     <TabItem x:Name="tabRateLimit" Header="Rate Limits" Margin="0,1,0,-1">
                         <uc:RateLimit/>
+                    </TabItem>
+                    <TabItem x:Name="tabDataVersion" Header="Data Version" Margin="0,1,0,-1">
+                        <Grid Margin="10,5,10,5">
+                            <!-- PoE2 Section -->
+                            <TextBlock Text="Path of Exile 2" HorizontalAlignment="Left" Margin="0,0,0,0" VerticalAlignment="Top" Style="{StaticResource TextBlockTitle}"/>
+                            <TextBlock Text="Install Path:" HorizontalAlignment="Left" Margin="10,22,0,0" VerticalAlignment="Top" Foreground="{StaticResource ForegroundBrush}"/>
+                            <TextBox HorizontalAlignment="Left" Height="22" Margin="10,40,0,0" Text="{Binding General.Poe2InstallPath, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Top" Width="400" Tag="textbox" FontFamily="Arial" HorizontalContentAlignment="Left"/>
+                            <Button Content="Browse" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="420,39,0,0" Width="70" Height="24" Command="{Binding Commands.BrowsePoe2PathCommand}"/>
+
+                            <StackPanel Orientation="Horizontal" Margin="10,68,0,0" HorizontalAlignment="Left" VerticalAlignment="Top">
+                                <TextBlock Text="Local Data Version:" Foreground="{StaticResource ForegroundBrush}" Width="130"/>
+                                <TextBlock Text="{Binding General.Poe2LocalDataVersion}" Foreground="{StaticResource BlueForegroundBrush}" FontWeight="Bold"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="10,86,0,0" HorizontalAlignment="Left" VerticalAlignment="Top">
+                                <TextBlock Text="Installed Game Version:" Foreground="{StaticResource ForegroundBrush}" Width="130"/>
+                                <TextBlock Text="{Binding General.Poe2InstalledGameVersion}" Foreground="{StaticResource BlueForegroundBrush}" FontWeight="Bold"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="10,104,0,0" HorizontalAlignment="Left" VerticalAlignment="Top">
+                                <TextBlock Text="Last Updated:" Foreground="{StaticResource ForegroundBrush}" Width="130"/>
+                                <TextBlock Text="{Binding General.Poe2DataGeneratedAt}" Foreground="{StaticResource DisabledForegroundBrush}"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="10,126,0,0" HorizontalAlignment="Left" VerticalAlignment="Top">
+                                <Button Content="Update PoE2 Data" Width="120" Height="24" Command="{Binding Commands.UpdatePoe2DataCommand}" IsEnabled="{Binding General.Poe2UpdateEnabled}"/>
+                                <TextBlock Text="{Binding General.Poe2UpdateStatus}" Margin="10,4,0,0" Foreground="{StaticResource DisabledForegroundBrush}" FontStyle="Italic"/>
+                            </StackPanel>
+
+                            <!-- Separator -->
+                            <Border BorderBrush="{StaticResource WindowBorderBrush}" BorderThickness="0,1,0,0" Margin="0,158,0,0" HorizontalAlignment="Stretch" VerticalAlignment="Top"/>
+
+                            <!-- PoE1 Section -->
+                            <TextBlock Text="Path of Exile 1" HorizontalAlignment="Left" Margin="0,168,0,0" VerticalAlignment="Top" Style="{StaticResource TextBlockTitle}"/>
+                            <TextBlock Text="Install Path:" HorizontalAlignment="Left" Margin="10,190,0,0" VerticalAlignment="Top" Foreground="{StaticResource ForegroundBrush}"/>
+                            <TextBox HorizontalAlignment="Left" Height="22" Margin="10,208,0,0" Text="{Binding General.Poe1InstallPath, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Top" Width="400" Tag="textbox" FontFamily="Arial" HorizontalContentAlignment="Left"/>
+                            <Button Content="Browse" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="420,207,0,0" Width="70" Height="24" Command="{Binding Commands.BrowsePoe1PathCommand}"/>
+
+                            <StackPanel Orientation="Horizontal" Margin="10,236,0,0" HorizontalAlignment="Left" VerticalAlignment="Top">
+                                <TextBlock Text="Local Data Version:" Foreground="{StaticResource ForegroundBrush}" Width="130"/>
+                                <TextBlock Text="{Binding General.Poe1LocalDataVersion}" Foreground="{StaticResource BlueForegroundBrush}" FontWeight="Bold"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="10,254,0,0" HorizontalAlignment="Left" VerticalAlignment="Top">
+                                <TextBlock Text="Installed Game Version:" Foreground="{StaticResource ForegroundBrush}" Width="130"/>
+                                <TextBlock Text="{Binding General.Poe1InstalledGameVersion}" Foreground="{StaticResource BlueForegroundBrush}" FontWeight="Bold"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="10,272,0,0" HorizontalAlignment="Left" VerticalAlignment="Top">
+                                <TextBlock Text="Last Updated:" Foreground="{StaticResource ForegroundBrush}" Width="130"/>
+                                <TextBlock Text="{Binding General.Poe1DataGeneratedAt}" Foreground="{StaticResource DisabledForegroundBrush}"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="10,294,0,0" HorizontalAlignment="Left" VerticalAlignment="Top">
+                                <Button Content="Update PoE1 Data" Width="120" Height="24" Command="{Binding Commands.UpdatePoe1DataCommand}" IsEnabled="{Binding General.Poe1UpdateEnabled}"/>
+                                <TextBlock Text="{Binding General.Poe1UpdateStatus}" Margin="10,4,0,0" Foreground="{StaticResource DisabledForegroundBrush}" FontStyle="Italic"/>
+                            </StackPanel>
+
+                            <!-- Refresh Button -->
+                            <Button Content="Refresh Version Info" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10,330,0,0" Width="130" Height="24" Command="{Binding Commands.RefreshVersionInfoCommand}"/>
+
+                            <!-- Info text -->
+                            <TextBlock Text="Configure your game installation paths above to enable version tracking and data updates." Margin="10,362,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" TextWrapping="Wrap" Width="500" Foreground="{StaticResource DisabledForegroundBrush}" FontStyle="Italic"/>
+                        </Grid>
                     </TabItem>
                 </TabControl>
             </Grid>

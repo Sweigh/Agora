@@ -245,6 +245,19 @@ public class NavigationService(IServiceProvider serviceProvider) : INavigationSe
 
     public void ClearKeyboardFocus() => Keyboard.ClearFocus();
 
+    public string SelectFolder(string title)
+    {
+        using var dialog = new System.Windows.Forms.FolderBrowserDialog
+        {
+            Description = title,
+            ShowNewFolderButton = false,
+            UseDescriptionForTitle = true
+        };
+
+        var result = dialog.ShowDialog();
+        return result == System.Windows.Forms.DialogResult.OK ? dialog.SelectedPath : null;
+    }
+
     public void ShowRegexView() => _serviceProvider.GetRequiredService<RegexView>().Show();
 
     //.ShowDialog();

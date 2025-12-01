@@ -74,3 +74,8 @@
 - Use fire-and-forget pattern when cancelling tasks from UI thread
 - Keep `SynchronizationContext.Send()` in AsyncObservableCollection for proper ordering
 - `Dispatcher.Invoke()` is safe from background threads as long as UI thread isn't blocked
+
+## Known Limitations
+
+### PoE1 and PoE2 Now Use Same Dat Extension
+Both PoE1 and PoE2 now use `.datc64` extension (as of PoE1 3.25+). The `GameStrings.GetDatExtension()` method was updated to return `.datc64` for both games.

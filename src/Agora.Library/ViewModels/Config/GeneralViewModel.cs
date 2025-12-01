@@ -122,4 +122,49 @@ public sealed partial class GeneralViewModel : ViewModelBase
 
     [ObservableProperty]
     private bool ctrlWheel;
+
+    // PoE Install Path Configuration
+    [ObservableProperty]
+    private string poe1InstallPath = "";
+
+    [ObservableProperty]
+    private string poe2InstallPath = "";
+
+    // Version Display Properties
+    [ObservableProperty]
+    private string poe1LocalDataVersion = "Not loaded";
+
+    [ObservableProperty]
+    private string poe1InstalledGameVersion = "Not found";
+
+    [ObservableProperty]
+    private string poe2LocalDataVersion = "Not loaded";
+
+    [ObservableProperty]
+    private string poe2InstalledGameVersion = "Not found";
+
+    [ObservableProperty]
+    private bool poe1UpdateEnabled;
+
+    [ObservableProperty]
+    private bool poe2UpdateEnabled;
+
+    [ObservableProperty]
+    private bool poe1Updating;
+
+    [ObservableProperty]
+    private bool poe2Updating;
+
+    [ObservableProperty]
+    private string poe1UpdateStatus = "";
+
+    [ObservableProperty]
+    private string poe2UpdateStatus = "";
+
+    // Data Generation Timestamps
+    [ObservableProperty]
+    private string poe1DataGeneratedAt = "Unknown";
+
+    [ObservableProperty]
+    private string poe2DataGeneratedAt = "Unknown";
 }
