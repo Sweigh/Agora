@@ -91,12 +91,12 @@ public sealed partial class MainViewModel : ViewModelBase
     }
 
     //internal methods
-    internal void InitViewModels(bool useBulk = false)
+    internal void InitViewModels()
     {
         var dm = _serviceProvider.GetRequiredService<DataManagerService>();
         ViewScale = dm.Config.Options.Scale;
 
-        Form = new(_serviceProvider, useBulk);
+        Form = new(_serviceProvider);
         Result = new(_serviceProvider);
         Ninja = new(_serviceProvider);
     }
@@ -202,38 +202,6 @@ public sealed partial class MainViewModel : ViewModelBase
                     TaskManager.NinjaTask = Ninja.TryUpdatePriceTask(AgoraItem);
                 }
             }
-            else if (Form.Tab.BulkSelected)
-            {
-                Result.Bulk.RightString = Resources.Resources.Main003_PriceFetching;
-                Result.Bulk.Total = Resources.Resources.Main005_PriceResearch;
-                Result.Bulk.LeftString = string.Empty;
-                Result.BulkList.Clear();
-                Result.BulkOffers.Clear();
-
-                if (Form.Bulk.Pay.CurrencyIndex > 0 && Form.Bulk.Get.CurrencyIndex > 0)
-                {
-                    entity[0] = new() { Form.GetExchangeCurrencyTag(ExchangeType.Pay) };
-                    entity[1] = new() { Form.GetExchangeCurrencyTag(ExchangeType.Get) };
-                    maxFetch = (int)dm.Config.Options.SearchFetchBulk;
-                }
-            }
-            else if (Form.Tab.ShopSelected)
-            {
-                Result.Shop.RightString = Resources.Resources.Main003_PriceFetching;
-                Result.Shop.Total = Resources.Resources.Main005_PriceResearch;
-                Result.Shop.LeftString = string.Empty;
-                Result.ShopList.Clear();
-                Result.ShopOffers.Clear();
-
-                var curGetList = from list in Form.Shop.GetList select list.ToolTip;
-                var curPayList = from list in Form.Shop.PayList select list.ToolTip;
-                if (!curGetList.Any() || !curPayList.Any())
-                {
-                    return;
-                }
-                entity[0] = curPayList.ToList();
-                entity[1] = curGetList.ToList();
-            }
 
             if (entity[0] is null)
             {
@@ -249,7 +217,7 @@ public sealed partial class MainViewModel : ViewModelBase
             }
 
             var priceInfo = new PricingInfo(entity, Form.League[Form.LeagueIndex]
-                , Strings.Status.GetApiValue(Form.MarketIndex), minimumStock, maxFetch, Form.SameUser, Form.Tab.BulkSelected);
+                , Strings.Status.GetApiValue(Form.MarketIndex), minimumStock, maxFetch, Form.SameUser);
 
             Result.UpdateWithApi(priceInfo);
         }
@@ -605,25 +573,6 @@ public sealed partial class MainViewModel : ViewModelBase
 
         Form.Tab.QuickEnable = true;
 
-        if (item.IsExchangeCurrency && (!item.Flag.Unique || item.Flag.Map))
-        {
-            // Only enable Exchange tabs for PoE1 (GameVersion == 0)
-            // PoE2 exchange API is not yet available
-            bool isPoe1 = dm.Config.Options.GameVersion == 0;
-            Form.Tab.BulkEnable = isPoe1;
-            Form.Tab.ShopEnable = isPoe1;
-
-            if (isPoe1)
-            {
-                bool isMap = item.MapName.Length > 0;
-
-                Form.Bulk.AutoSelect = true;
-                Form.Bulk.Args = "pay/equals";
-                Form.Bulk.Currency = isMap ? item.MapName : item.Type;
-                Form.Bulk.Tier = isMap ? tier : string.Empty;
-            }
-        }
-
         // Select Quick or Detail TAB
         if (!(item.Flag.Map && item.Flag.Corrupted) && (item.Flag.StackableCurrency
             || item.Flag.Map || item.Flag.Gems || item.Flag.CapturedBeast || item.Flag.UltimatumPoe2 || item.Flag.UncutGem
@@ -874,11 +823,6 @@ public sealed partial class MainViewModel : ViewModelBase
         Form.Visible.HiddablePanel = Form.Visible.SynthesisBlight || Form.Visible.BlightRavaged;
         Form.Rarity.Index = Form.Rarity.ComboBox.IndexOf(Form.Rarity.Item);
 
-        if (Form.Bulk.AutoSelect)
-        {
-            await Form.SelectExchangeCurrency(Form.Bulk.Args, Form.Bulk.Currency, Form.Bulk.Tier); // Select currency in 'Pay' section
-        }
-        
         Form.Panel.Row.FillBottomFormLists(minMaxList);
         if (Form.Panel.Row.ThirdRow.Count > 0)
         {

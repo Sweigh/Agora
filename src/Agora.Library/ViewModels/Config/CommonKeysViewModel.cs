@@ -10,9 +10,6 @@ public sealed partial class CommonKeysViewModel(IServiceProvider sp) : ViewModel
     private HotkeyViewModel priceCheck = new(sp, Resources.Resources.Config077_lbPrice, Resources.Resources.Config092_lbPriceTip);
 
     [ObservableProperty]
-    private HotkeyViewModel openBulk = new(sp, Resources.Resources.Config078_lbBulkEx, Resources.Resources.Config093_lbBulkExTip);
-
-    [ObservableProperty]
     private HotkeyViewModel openConfig = new(sp, Resources.Resources.Config079_lbSettingsWin, Resources.Resources.Config094_lbSettingsWinTip);
 
     [ObservableProperty]
@@ -53,7 +50,7 @@ public sealed partial class CommonKeysViewModel(IServiceProvider sp) : ViewModel
 
     internal IEnumerable<HotkeyViewModel> GetListHotkey()
     {
-        return [PriceCheck, OpenBulk, OpenConfig, CloseWindow, OpenSyndicate
+        return [PriceCheck, OpenConfig, CloseWindow, OpenSyndicate
             , OpenIncursion, TcpLogout, OpenWiki, OpenNinja, OpenPoeLab, OpenPoeDb, OpenCoe
             , OpenCustomFirst, OpenCustomSecond, OpenRegexManager];
     }

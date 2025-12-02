@@ -21,7 +21,7 @@ internal sealed class PricingInfo
     internal string[] ExchangeWant { get { return IsExchangeEntity ? [.. Entity[1]] : null; } }
 
     internal PricingInfo(List<string>[] entity, string league, string market
-        , int minimumStock, int maximumFetch, bool hideSameUser, bool simpleBulk)
+        , int minimumStock, int maximumFetch, bool hideSameUser)
     {
         Entity = entity;
         League = league;
@@ -29,7 +29,7 @@ internal sealed class PricingInfo
         MinimumStock = minimumStock;
         MaximumFetch = maximumFetch;
         HideSameUser = hideSameUser;
-        IsSimpleBulk = simpleBulk;
+        IsSimpleBulk = false;
         IsTradeEntity = Entity[0]?.Count is 1 && Entity[1] is null;
         IsExchangeEntity = Entity[0]?.Count >= 1 && Entity[1]?.Count >= 1;
     }

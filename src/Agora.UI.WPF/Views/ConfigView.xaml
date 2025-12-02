@@ -277,33 +277,29 @@
                                 <!-- Content="{ext:Localization Config077_lbPrice}" ToolTip="{ext:Localization Config092_lbPriceTip}" -->
                                 <uc:Shortcut/>
                             </ContentControl>
-                            <ContentControl HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,67,0,0" DataContext="{Binding CommonKeys.OpenBulk}">
-                                <!-- Content="{ext:Localization Config078_lbBulkEx}" ToolTip="{ext:Localization Config093_lbBulkExTip}" -->
-                                <uc:Shortcut/>
-                            </ContentControl>
-                            <ContentControl HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,97,0,0" DataContext="{Binding CommonKeys.OpenConfig}">
+                            <ContentControl HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,67,0,0" DataContext="{Binding CommonKeys.OpenConfig}">
                                 <!-- Content="{ext:Localization Config079_lbSettingsWin}" ToolTip="{ext:Localization Config094_lbSettingsWinTip}" -->
                                 <uc:Shortcut/>
                             </ContentControl>
-                            <ContentControl HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,127,0,0" DataContext="{Binding CommonKeys.CloseWindow}">
+                            <ContentControl HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,97,0,0" DataContext="{Binding CommonKeys.CloseWindow}">
                                 <!-- Content="{ext:Localization Config080_lbCloseWin}" ToolTip="{ext:Localization Config095_lbCloseWinTip}" -->
                                 <uc:Shortcut/>
                             </ContentControl>
-                            <ContentControl HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,157,0,0" DataContext="{Binding CommonKeys.OpenSyndicate}">
+                            <ContentControl HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,127,0,0" DataContext="{Binding CommonKeys.OpenSyndicate}">
                                 <!-- Content="{ext:Localization Config081_lbSyndicate}" ToolTip="{ext:Localization Config096_lbSyndicateTip}" -->
                                 <uc:Shortcut/>
                             </ContentControl>
-                            <ContentControl HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,187,0,0" DataContext="{Binding CommonKeys.OpenIncursion}">
+                            <ContentControl HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,157,0,0" DataContext="{Binding CommonKeys.OpenIncursion}">
                                 <!-- Content="{ext:Localization Config082_lbIncursion}" ToolTip="{ext:Localization Config097_lbIncursionTip}" -->
                                 <uc:Shortcut/>
                             </ContentControl>
-                            <ContentControl HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,217,0,0" DataContext="{Binding CommonKeys.OpenRegexManager}">
+                            <ContentControl HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,187,0,0" DataContext="{Binding CommonKeys.OpenRegexManager}">
                                 <!-- Content="{ext:Localization Config157_lbRegex}" ToolTip="{ext:Localization Config158_lbRegexTip}" -->
                                 <uc:Shortcut/>
                             </ContentControl>
 
-                            <TextBlock Text="{ext:Localization Config083_lbAdmin}" HorizontalAlignment="Left" Margin="10,257,0,0" VerticalAlignment="Top" Style="{StaticResource TextBlockTitle}"/>
-                            <ContentControl HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,277,0,0" DataContext="{Binding CommonKeys.TcpLogout}">
+                            <TextBlock Text="{ext:Localization Config083_lbAdmin}" HorizontalAlignment="Left" Margin="10,227,0,0" VerticalAlignment="Top" Style="{StaticResource TextBlockTitle}"/>
+                            <ContentControl HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,247,0,0" DataContext="{Binding CommonKeys.TcpLogout}">
                                 <!-- Content="{ext:Localization Config084_lbTcp}" ToolTip="{ext:Localization Config098_lbTcpTip}" -->
                                 <uc:Shortcut/>
                             </ContentControl>

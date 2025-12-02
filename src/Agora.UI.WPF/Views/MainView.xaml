@@ -162,41 +162,6 @@
                         <uc:Quick/>
                     </TabItem>
 
-                    <!-- Bulk Tab -->
-                    <TabItem x:Name="tabItemExchange" Header="{ext:Localization Main086_tabItemExchange}" IsSelected="{Binding Form.Tab.BulkSelected}">
-                        <TabItem.Style>
-                            <Style TargetType="{x:Type TabItem}" BasedOn="{StaticResource {x:Type TabItem}}">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Form.Freeze}" Value="False">
-                                        <Setter Property="IsEnabled" Value="{Binding Form.Tab.BulkEnable}"/>
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding Form.Freeze}" Value="True">
-                                        <Setter Property="IsEnabled" Value="False"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TabItem.Style>
-                        <uc:Bulk/>
-                    </TabItem>
-
-                    <!-- Shop Tab -->
-                    <TabItem x:Name="tabItemShop" Header="{ext:Localization Main206_tabItemShop}" IsSelected="{Binding Form.Tab.ShopSelected}">
-                        <TabItem.Style>
-                            <Style TargetType="{x:Type TabItem}" BasedOn="{StaticResource {x:Type TabItem}}">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Form.Freeze}" Value="False">
-                                        <Setter Property="IsEnabled" Value="{Binding Form.Tab.ShopEnable}"/>
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding Form.Freeze}" Value="True">
-                                        <Setter Property="IsEnabled" Value="False"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TabItem.Style>
-                        <uc:Shop/>
-                    </TabItem>
-
-
                     <!-- Currency Valuation Tab -->
                     <TabItem x:Name="tabItemCurrencyValuation" Header="Currency Valuation" IsSelected="{Binding Form.Tab.CurrencyValuationSelected}" Visibility="{Binding Form.Tab.CurrencyValuationEnable, Converter={StaticResource bool2VisibilityConverter}}">
                         <TabItem.Style>
@@ -242,22 +207,6 @@
                                     <DataTrigger Binding="{Binding IsSelected, ElementName=tabItemBasic}" Value="True">
                                         <Setter Property="IsEnabled" Value="True"/>
                                     </DataTrigger>
-                                    <MultiDataTrigger>
-                                        <MultiDataTrigger.Conditions>
-                                            <Condition Binding="{Binding IsSelected, ElementName=tabItemExchange}" Value="True"/>
-                                            <Condition Binding="{Binding Path=Form.Bulk.Pay.CurrencyIndex, Converter={StaticResource greaterThanZeroConverter}}" Value="True"/>
-                                            <Condition Binding="{Binding Path=Form.Bulk.Get.CurrencyIndex, Converter={StaticResource greaterThanZeroConverter}}" Value="True"/>
-                                        </MultiDataTrigger.Conditions>
-                                        <Setter Property="IsEnabled" Value="True"/>
-                                    </MultiDataTrigger>
-                                    <MultiDataTrigger>
-                                        <MultiDataTrigger.Conditions>
-                                            <Condition Binding="{Binding IsSelected, ElementName=tabItemShop}" Value="True"/>
-                                            <Condition Binding="{Binding Path=Form.Shop.GetList.Count, Converter={StaticResource greaterThanZeroConverter}}" Value="True"/>
-                                            <Condition Binding="{Binding Path=Form.Shop.PayList.Count, Converter={StaticResource greaterThanZeroConverter}}" Value="True"/>
-                                        </MultiDataTrigger.Conditions>
-                                        <Setter Property="IsEnabled" Value="True"/>
-                                    </MultiDataTrigger>
                                     <DataTrigger Binding="{Binding Form.Freeze}" Value="True">
                                         <Setter Property="IsEnabled" Value="False"/>
                                     </DataTrigger>

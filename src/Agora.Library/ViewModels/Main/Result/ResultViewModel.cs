@@ -28,45 +28,18 @@ public sealed partial class ResultViewModel : ViewModelBase
     private readonly BatchFetchService _batchFetchService;
 
     private int language = -1;
-    private string _bulkFormat;
-    private string _shopFormat;
-    private string _shopAccountFormat;
-    internal string BulkFormat { get { InitFormat(); return _bulkFormat; } }
-    internal string ShopFormat { get { InitFormat(); return _shopFormat; } }
-    internal string ShopAccountFormat { get { InitFormat(); return _shopAccountFormat; } }
-    
+
     [ObservableProperty]
     private AsyncObservableCollection<ListItemViewModel> detailList = new();
 
     [ObservableProperty]
     private AsyncObservableCollection<ListItemViewModel> quickList = new();
-    
-    // Pagination removed - using direct binding with virtualization
-
-    [ObservableProperty]
-    private AsyncObservableCollection<ListItemViewModel> bulkList = new();
-
-    [ObservableProperty]
-    private AsyncObservableCollection<Tuple<FetchDataListing, OfferInfo>> bulkOffers = new();
-
-    [ObservableProperty]
-    private AsyncObservableCollection<Tuple<FetchDataListing, OfferInfo>> shopOffers = new();
-
-
-    [ObservableProperty]
-    private AsyncObservableCollection<ListItemViewModel> shopList = new();
 
     [ObservableProperty]
     private ResultBarViewModel quick = new(price: string.Empty, total: string.Empty);
 
     [ObservableProperty]
     private ResultBarViewModel detail = new(price: string.Empty, total: string.Empty);
-
-    [ObservableProperty]
-    private ResultBarViewModel bulk = new(price: Resources.Resources.Main001_PriceSelect, total: string.Empty);
-
-    [ObservableProperty]
-    private ResultBarViewModel shop = new(price: Resources.Resources.Main001_PriceSelect, total: string.Empty);
 
     [ObservableProperty]
     private ResultRateViewModel rate = new();
@@ -122,34 +95,6 @@ public sealed partial class ResultViewModel : ViewModelBase
                 urlApi = Strings.TradeApi;
                 Data.StatDetail = new();
             }
-            else if (pricingInfo.IsExchangeEntity)
-            {
-                // Check if this is PoE2 - exchange API is not yet available
-                if (_dm.Config.Options.GameVersion == 1)
-                {
-                    // Show informative message for PoE2 users
-                    var result = new ResultBar(state: ResultBarSate.NoData);
-                    RefreshResultBar(true, result);
-                    
-                    // Display a user-friendly message
-                    var service = _serviceProvider.GetRequiredService<IMessageAdapterService>();
-                    service.Show("The Exchange functionality is not yet available for Path of Exile 2.\n\nThe PoE2 exchange API endpoint is currently not functional. This feature will be enabled once the API becomes available.\n\nFor now, please use the Quick or Detailed search tabs instead.", 
-                        "Exchange Not Available for PoE2", MessageStatus.Information);
-                    return;
-                }
-                
-                var change = new Models.Serializable.Exchange();
-                change.ExchangeData.Status.Option = pricingInfo.Market;
-                change.ExchangeData.Minimum = pricingInfo.MinimumStock;
-                // Set Engine parameter for PoE1
-                change.Engine = "new";
-                change.ExchangeData.Have = pricingInfo.ExchangeHave;
-                change.ExchangeData.Want = pricingInfo.ExchangeWant;
-
-                sEntity = Json.Serialize<Models.Serializable.Exchange>(change);
-                urlApi = Strings.ExchangeApi;
-                Data.StatBulk = new();
-            }
             if (sEntity is null || sEntity.Length is 0)
             {
                 return;
@@ -159,7 +104,7 @@ public sealed partial class ResultViewModel : ViewModelBase
         catch(Exception ex)
         {
             var service = _serviceProvider.GetRequiredService<IMessageAdapterService>();
-            service.Show(string.Format("{0} Exception raised : {1}\r\n\r\n{2}\r\n\r\n", ex.Source, ex.Message, ex.StackTrace), "Error encountered while serializing Exchange object...", MessageStatus.Error);
+            service.Show(string.Format("{0} Exception raised : {1}\r\n\r\n{2}\r\n\r\n", ex.Source, ex.Message, ex.StackTrace), "Error encountered while fetching price data...", MessageStatus.Error);
         }
     }
 
@@ -334,18 +279,6 @@ public sealed partial class ResultViewModel : ViewModelBase
     }
 
     // private methods
-    private void InitFormat()
-    {
-        if (_dm.Config.Options.Language != language)
-        {
-            //_bulkFormat = "{0,5} {1,-1} {2,5} {3}   " + Resources.Resources.Main014_ListStock + ": {4,-8} " + Resources.Resources.Main013_ListName + ": {5}";
-            _bulkFormat = "{0,5} {1,-1} {2,5} {3}   " + Resources.Resources.Main014_ListStock + ": {4,-8} {5}";
-            _shopFormat = Resources.Resources.Main014_ListStock + " : {0,-8} {1,20} {2,-4} ? {3,4} {4}";
-            _shopAccountFormat = Resources.Resources.Main206_tabItemShop + "  : {0} ({1})";
-            language = _dm.Config.Options.Language;
-        }
-    }
-
     private void RunPriceTask(PricingInfo pricingInfo, string sEntity, string urlApi)
     {
         // Clear previous results on UI thread to prevent concurrent modification
@@ -356,8 +289,6 @@ public sealed partial class ResultViewModel : ViewModelBase
             {
                 QuickList.Clear();
                 DetailList.Clear();
-                BulkList.Clear();
-                ShopList.Clear();
             }, null);
         }
         else
@@ -365,8 +296,6 @@ public sealed partial class ResultViewModel : ViewModelBase
             // Already on UI thread or no sync context available
             QuickList.Clear();
             DetailList.Clear();
-            BulkList.Clear();
-            ShopList.Clear();
         }
         
         // Set loading state
@@ -397,13 +326,6 @@ public sealed partial class ResultViewModel : ViewModelBase
                         return;
                     }
 
-                    if (pricingInfo.IsExchangeEntity)
-                    {
-                        _serviceProvider.GetRequiredService<PoeApiService>().ApplyCooldown();
-                        var bulkData = Json.Deserialize<BulkData>(sResult);
-                        result = pricingInfo.IsSimpleBulk ? FillBulkVm(bulkData, pricingInfo) : FillShopVm(bulkData, pricingInfo);
-                        return;
-                    }
                     Data.ResultData = Json.Deserialize<ResultData>(sResult);
                     OnPropertyChanged(nameof(ResultCountDisplay));
                     result = await FetchWithApiAsync(pricingInfo.MaximumFetch, pricingInfo.Market, pricingInfo.HideSameUser, token);
@@ -1190,199 +1112,6 @@ public sealed partial class ResultViewModel : ViewModelBase
         return cur;
     }
 
-    private ResultBar FillBulkVm(BulkData data, PricingInfo pricingInfo)
-    {
-        try
-        {
-            Dictionary<string, int> currencys = new();
-
-            int total = 0;
-            int resultCount = data.Result.Count;
-            if (data.Result.Count > 0)
-            {
-                foreach (var valData in data.Result.Values)
-                {
-                    if (valData.Listing.Offers.Length is 0)
-                    {
-                        continue;
-                    }
-
-                    string account = valData.Listing.Account.Name;
-
-                    string buyerCurrency = valData.Listing.Offers[0].Exchange.Currency;
-                    string buyerCurrencyWhisper = valData.Listing.Offers[0].Exchange.Whisper;
-                    double buyerAmount = valData.Listing.Offers[0].Exchange.Amount;
-                    string sellerCurrency = valData.Listing.Offers[0].Item.Currency;
-                    string sellerCurrencyWhisper = valData.Listing.Offers[0].Item.Whisper;
-                    double sellerAmount = valData.Listing.Offers[0].Item.Amount;
-                    int sellerStock = valData.Listing.Offers[0].Item.Stock;
-                    string whisper = valData.Listing.Whisper;
-                    StringBuilder sbWhisper = new(whisper);
-
-                    string varPos1 = "{0}", varPos2 = "{1}"; // to update for handling multiple offers
-                    if (sellerCurrencyWhisper.Contain(varPos1))
-                    {
-                        sbWhisper.Replace(varPos1, sellerCurrencyWhisper);
-                    }
-
-                    if (buyerCurrencyWhisper.Contain(varPos1))
-                    {
-                        sbWhisper.Replace(varPos2, buyerCurrencyWhisper.Replace(varPos1, varPos2));
-                    }
-
-                    //temp
-                    string onlineStatus = GetOnlineStatusFromJson(pricingInfo.Market, valData.Listing.Account.Online);
-                    string status = GetStatusFromJson(valData.Listing.Account.Online);
-
-                    string charName = valData.Listing.Account.LastCharacterName;
-                    string key = valData.Listing.Offers[0].Exchange.Currency;
-                    double amount = 0;
-                    amount = valData.Listing.Offers[0].Exchange.Amount;
-                    string keyName = key;
-
-                    sbWhisper.Append('/').Append(sellerAmount).Append('/').Append(sellerCurrency).Append('/').Append(buyerAmount).Append('/').Append(buyerCurrency).Append('/').Append(sellerStock).Append('/').Append(charName);
-                    string content = string.Format(BulkFormat, sellerAmount, ReplaceCurrencyChars(sellerCurrency), buyerAmount, ReplaceCurrencyChars(buyerCurrency), sellerStock, charName); // account
-                    string tag = string.Empty;
-                    string tip = null;
-                    if (Data.NinjaEq.ChaosGet > 0 && Data.NinjaEq.ChaosPay > 0)
-                    {
-                        double ratio = Math.Round(sellerAmount * Data.NinjaEq.ChaosGet / (buyerAmount * Data.NinjaEq.ChaosPay), 2);
-                        tip = Resources.Resources.Main195_Ratio + " : " + ratio;
-                        tag = ratio >= 1.2 ? "emoji_vhappy" : ratio >= 1 ? "emoji_happy" : ratio >= 0.90 ? "emoji_neutral" : ratio >= 0.80 ? "emoji_crying" : "emoji_angry";
-                    }
-
-                    BulkList.Add(new() { Index = BulkList.Count, Content = content, ToolTip = tip, Tag = tag, FgColor = onlineStatus == Strings.Online ? status == Strings.afk ? Strings.Color.YellowGreen : Strings.Color.LimeGreen : Strings.Color.Red });
-                    BulkOffers.Add(new(valData.Listing, valData.Listing.Offers[0]));
-
-                    Data.StatBulk.ResultLoaded++;
-
-                    string replace = @"$3`$2";
-
-                    string cur0 = RegexUtil.LetterTimelessPattern().Replace(pricingInfo.ExchangeCurrency[0], replace);
-                    string cur1 = RegexUtil.LetterTimelessPattern().Replace(pricingInfo.ExchangeCurrency[1], replace);
-
-                    key = amount < 1 ? Math.Round(1 / amount, 1) + " " + cur1 : Math.Round(amount, 1) + " " + cur0;
-
-                    if (currencys.TryGetValue(key, out int value))
-                        currencys[key] = ++value;
-                    else
-                        currencys.Add(key, 1);
-
-                    total++;
-                }
-            }
-
-            Data.StatBulk.ResultCount = resultCount;
-            if (data.Total is 0)
-            {
-                return new(state: ResultBarSate.NoResult);
-            }
-        }
-        catch (Exception ex)
-        {
-            bool abort = ex.Message.ToLowerInvariant().Contain("thread");
-            if (abort || ex.InnerException is ThreadAbortException or HttpRequestException or TimeoutException)
-            {
-                return new(ex, abort);
-            }
-            var service = _serviceProvider.GetRequiredService<IMessageAdapterService>();
-            service.Show(string.Format("{0} Exception raised : {1}\r\n\r\n{2}\r\n\r\n", ex.Source, ex.Message, ex.StackTrace), "FillBulkWindow() : Error encountered while fetching data...", MessageStatus.Error);
-            return new(state: ResultBarSate.NoResult); // added
-        }
-        return new();
-    }
-
-    private ResultBar FillShopVm(BulkData data, PricingInfo pricingInfo)
-    {
-        try
-        {
-            int total = 0;
-            int resultCount = data.Result.Count;
-            if (data.Result.Count > 0)
-            {
-                foreach (var valData in data.Result.Values)
-                {
-                    if (valData.Listing.Offers.Length is 0)
-                    {
-                        continue;
-                    }
-
-                    //string account = valData.Listing.Account.Name;
-                    string onlineStatus = GetOnlineStatusFromJson(pricingInfo.Market, valData.Listing.Account.Online);
-                    string status = GetStatusFromJson(valData.Listing.Account.Online);
-
-                    var itemList = new List<ListItemViewModel>();
-                    var whisperList = new List<Tuple<FetchDataListing, OfferInfo>>();
-                    foreach (var offer in valData.Listing.Offers)
-                    {
-                        string buyerCurrency = offer.Exchange.Currency;
-                        string buyerCurrencyWhisper = offer.Exchange.Whisper;
-                        double buyerAmount = offer.Exchange.Amount;
-                        string sellerCurrency = offer.Item.Currency;
-                        string sellerCurrencyWhisper = offer.Item.Whisper;
-                        double sellerAmount = offer.Item.Amount;
-                        int sellerStock = offer.Item.Stock;
-                        string key = offer.Exchange.Currency;
-                        double amount = 0;
-                        amount = offer.Exchange.Amount;
-                        string keyName = key;
-                        string ageIndex = string.Empty;
-                        string charName = valData.Listing.Account.LastCharacterName;
-                        StringBuilder sbWhisper = new(valData.Listing.Whisper);
-
-                        string varPos1 = "{0}", varPos2 = "{1}"; // to update for handling multiple offers
-                        if (sellerCurrencyWhisper.Contain(varPos1))
-                        {
-                            sbWhisper.Replace(varPos1, sellerCurrencyWhisper);
-                        }
-                        if (buyerCurrencyWhisper.Contain(varPos1))
-                        {
-                            sbWhisper.Replace(varPos2, buyerCurrencyWhisper.Replace(varPos1, varPos2));
-                        }
-                        sbWhisper.Append('/').Append(sellerAmount).Append('/').Append(sellerCurrency).Append('/').Append(buyerAmount).Append('/').Append(buyerCurrency).Append('/').Append(sellerStock).Append('/').Append(charName);
-
-                        string content = string.Format(ShopFormat, sellerStock, ReplaceCurrencyChars(sellerCurrency), sellerAmount, buyerAmount, ReplaceCurrencyChars(buyerCurrency));
-                        itemList.Add(new() { Content = content, ToolTip = null, Tag = string.Empty, FgColor = onlineStatus == Strings.Online ? status is Strings.afk ? Strings.Color.YellowGreen : Strings.Color.LimeGreen : Strings.Color.Red });
-                        whisperList.Add(new(valData.Listing, offer));
-
-                        total++;
-                    }
-
-                    string cont = string.Format(ShopAccountFormat, valData.Listing.Account.LastCharacterName, valData.Listing.Account.Name);
-                    ShopList.Add(new() { Index = ShopList.Count, Content = cont, ToolTip = null, Tag = string.Empty, FgColor = onlineStatus == Strings.Online ? status is Strings.afk ? Strings.Color.Yellow : Strings.Color.DeepSkyBlue : Strings.Color.DarkRed });
-                    ShopOffers.Add(new(valData.Listing, null));
-
-                    foreach (var item in itemList)
-                    {
-                        item.Index = ShopList.Count;
-                        ShopList.Add(item);
-                    }
-                    foreach (var whisper in whisperList)
-                    {
-                        ShopOffers.Add(whisper);
-                    }
-                }
-            }
-
-            if (data.Total is 0)
-            {
-                return new(state: ResultBarSate.NoResult);
-            }
-        }
-        catch (Exception ex)
-        {
-            bool abort = ex.Message.ToLowerInvariant().Contain("thread");
-            if (abort || ex.InnerException is ThreadAbortException or HttpRequestException or TimeoutException)
-            {
-                return new(ex, abort);
-            }
-            var service = _serviceProvider.GetRequiredService<IMessageAdapterService>();
-            service.Show(string.Format("{0} Exception raised : {1}\r\n\r\n{2}\r\n\r\n", ex.Source, ex.Message, ex.StackTrace), "FillShopWindow() : Error encountered while fetching data...", MessageStatus.Error);
-            return new(state: ResultBarSate.NoResult); // added
-        }
-        return new();
-    }
-
     //temp:TODO proper json converter
     private static string GetOnlineStatusFromJson(string market, object status)
     {
@@ -1418,62 +1147,21 @@ public sealed partial class ResultViewModel : ViewModelBase
 
         if (result.IsEmpty)
         {
-            if (exchange)
+            if (Data.StatDetail.Total > 0)
             {
-                if (_vm.Form.Tab.BulkSelected)
-                {
-                    Bulk.RightString = result.FirstLine;
-                    Bulk.LeftString = result.SecondLine;
-                }
-                if (_vm.Form.Tab.ShopSelected)
-                {
-                    Shop.RightString = result.FirstLine;
-                    Shop.LeftString = result.SecondLine;
-                }
+                return false;
             }
-            else
-            {
-                if (Data.StatDetail.Total > 0)
-                {
-                    return false;
-                }
-                Quick.RightString = Detail.RightString = result.FirstLine;
-                Quick.LeftString = Detail.LeftString = result.SecondLine;
-                Detail.Total = string.Empty;
-                
-                // Don't add any items to QuickList when there are no results
-                // The XAML will automatically show the "No results" message when QuickList.Count == 0
-            }
+            Quick.RightString = Detail.RightString = result.FirstLine;
+            Quick.LeftString = Detail.LeftString = result.SecondLine;
+            Detail.Total = string.Empty;
 
-            return true;
-        }
+            // Don't add any items to QuickList when there are no results
+            // The XAML will automatically show the "No results" message when QuickList.Count == 0
 
-        if (exchange)
-        {
-            UpdateExchange();
             return true;
         }
 
         return false;
-    }
-
-    private void UpdateExchange()
-    {
-        if (_vm.Form.Tab.BulkSelected)
-        {
-            Bulk.RightString = Resources.Resources.Main002_PriceLoaded;
-            Bulk.LeftString = Resources.Resources.Main017_Results + " : " + Data.StatBulk.ResultLoaded + " "
-                + Resources.Resources.Main018_ResultsDisplay + " / " + Data.StatBulk.ResultCount + " "
-                + Resources.Resources.Main020_ResultsListed
-                + Strings.LF + Strings.LF + Resources.Resources.Main004_PriceRefresh;
-            Bulk.Total = string.Empty;
-            return;
-        }
-        if (_vm.Form.Tab.ShopSelected)
-        {
-            Shop.RightString = Resources.Resources.Main002_PriceLoaded;
-            Shop.LeftString = Resources.Resources.Main004_PriceRefresh;
-        }
     }
 
     private static string GetAgeIndex(string indexTime)

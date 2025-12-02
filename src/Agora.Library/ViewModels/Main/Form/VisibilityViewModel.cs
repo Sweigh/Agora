@@ -2,13 +2,13 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace Agora.Library.ViewModels.Main.Form;
 
-public sealed partial class VisibilityViewModel(bool useBulk) : ViewModelBase
+public sealed partial class VisibilityViewModel : ViewModelBase
 {
     [ObservableProperty]
     private bool corrupted;
 
     [ObservableProperty]
-    private bool btnPoeDb = !useBulk;
+    private bool btnPoeDb = true;
 
     [ObservableProperty]
     private bool btnDust;
@@ -104,13 +104,10 @@ public sealed partial class VisibilityViewModel(bool useBulk) : ViewModelBase
     private bool ward;
 
     [ObservableProperty]
-    private bool wiki = !useBulk;
+    private bool wiki = true;
 
     [ObservableProperty]
     private bool ninja;
-
-    [ObservableProperty]
-    private bool bulkLastSearch;
 
     [ObservableProperty]
     private bool sanctumFields;

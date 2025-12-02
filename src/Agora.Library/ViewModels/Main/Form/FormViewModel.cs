@@ -12,12 +12,11 @@ using Agora.Library.Models.Parser;
 using Agora.Library.Services;
 using Agora.Library.Shared;
 using Agora.Library.ViewModels.Main.Currency;
-using Agora.Library.ViewModels.Main.Exchange;
 using Agora.Library.ViewModels.Main.Form.Panel;
 
 namespace Agora.Library.ViewModels.Main.Form;
 
-public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
+public sealed partial class FormViewModel : ViewModelBase
 {
     private static IServiceProvider _serviceProvider;
     private static bool _showMinMax;
@@ -33,13 +32,13 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
     private string itemNameColor = string.Empty;
 
     [ObservableProperty]
-    private string itemBaseType = useBulk ? Resources.Resources.Main032_cbTotalExchange : string.Empty;
+    private string itemBaseType = string.Empty;
 
     [ObservableProperty]
-    private string itemBaseTypeColor = useBulk ? Strings.Color.Moccasin : string.Empty;
+    private string itemBaseTypeColor = string.Empty;
 
     [ObservableProperty]
-    private double baseTypeFontSize = useBulk ? 16 : 12; // FontSize cannot be equal to 0
+    private double baseTypeFontSize = 12; // FontSize cannot be equal to 0
 
     [ObservableProperty]
     private string dps = string.Empty;
@@ -104,12 +103,6 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
 
     [ObservableProperty]
     private VisibilityViewModel visible;
-
-    [ObservableProperty]
-    private BulkViewModel bulk;
-
-    [ObservableProperty]
-    private ShopViewModel shop;
 
     [ObservableProperty]
     private CurrencyValuationViewModel currencyValuation;
@@ -186,15 +179,12 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
     [ObservableProperty]
     private bool isSelectionEnabled = true;
 
-    public FormViewModel(IServiceProvider serviceProvider, bool useBulk) : this(useBulk)
+    public FormViewModel(IServiceProvider serviceProvider)
     {
         _serviceProvider = serviceProvider;
         _dm = _serviceProvider.GetRequiredService<DataManagerService>();
         _showMinMax = _serviceProvider.GetRequiredService<MainViewModel>().ShowMinMax;
 
-        bulk = new(_serviceProvider);
-        shop = new(_serviceProvider);
-        
         // Initialize CurrencyValuation only if enabled in config
         try
         {
@@ -210,14 +200,13 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
             DebugLogger.WriteException("[FormViewModel] Failed to initialize CurrencyValuation", ex);
             // Continue without currency valuation feature
         }
-        
+
         panel = new(_serviceProvider);
-        visible = new(useBulk);
+        visible = new();
 
         isPoeTwo = _dm.Config.Options.GameVersion is 1;
-        
-        // Initialize tab with Exchange disabled for PoE2
-        tab = new(useBulk && !isPoeTwo);
+
+        tab = new();
 
         // Initialize ModsTab for waystone mod highlighting
         modsTab = new(_dm);
@@ -722,52 +711,6 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
         return item;
     }
 
-    internal string GetExchangeCurrencyTag(ExchangeType exchange) // get: true, pay: false
-    {
-        var exVm = exchange is ExchangeType.Get ? Bulk.Get :
-            exchange is ExchangeType.Pay ? Bulk.Pay :
-            exchange is ExchangeType.Shop ? Shop.Exchange : null;
-        if (exVm is null)
-        {
-            return string.Empty;
-        }
-
-        string category = exVm.Category.Count > 0 && exVm.CategoryIndex > -1 ?
-                exVm.Category[exVm.CategoryIndex] : string.Empty;
-        string currency = exVm.Currency.Count > 0 && exVm.CurrencyIndex > -1 ?
-            exVm.Currency[exVm.CurrencyIndex] : string.Empty;
-        string tier = exVm.Tier.Count > 0 && exVm.TierIndex > -1 ?
-            exVm.Tier[exVm.TierIndex] : string.Empty;
-
-        foreach (var resultDat in _dm.Currencies)
-        {
-            bool runLoop = true;
-
-            if (category is Strings.Maps)
-            {
-                string mapKind = tier.Replace("T", string.Empty);
-                mapKind = mapKind is Strings.Blight or Strings.Ravaged ?
-                    Strings.CurrencyTypePoe1.MapsBlighted : Strings.CurrencyTypePoe1.Maps;
-                if (resultDat.Id != mapKind)
-                {
-                    runLoop = false;
-                }
-            }
-
-            if (runLoop)
-            {
-                foreach (var entrieDat in resultDat.Entries)
-                {
-                    if (entrieDat.Text == currency)
-                    {
-                        return entrieDat.Id;
-                    }
-                }
-            }
-        }
-        return null;
-    }
-
     internal ItemData FillModList(string[] clipData)
     {
         bool isPoe2 = _dm.Config.Options.GameVersion is 1;
@@ -814,134 +757,6 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
         }
 
         return item;
-    }
-
-    internal async Task SelectExchangeCurrency(string args, string currency, string tier = null)
-    {
-        var arg = args.Split('/');
-        //bool search = false;
-        if (arg[0] is not "pay" and not "get" and not "shop")
-        {
-            return;
-        }
-        IEnumerable<(string, string, string Text)> cur;
-        if (arg.Length > 1 && arg[1] is "contains")
-        {
-            var curKeys = currency.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-
-            cur = _dm.Currencies
-                .SelectMany(result => result.Entries, (result, entrie) => new { result.Id, Entrie = entrie })
-                .Where(x => x.Entrie.Id is not Strings.sep &&
-                            curKeys.All(key =>
-                                x.Entrie.Text.ToLowerInvariant().Contain(key) ||
-                                x.Entrie.Id.ToLowerInvariant().Contain(key)))
-                .Select(x => (x.Id, x.Entrie.Id, x.Entrie.Text));
-        }
-        else
-        {
-            cur = _dm.Currencies
-                .SelectMany(result => result.Entries, (result, entrie) => new { result.Id, Entrie = entrie })
-                .Where(x => x.Entrie.Id is not Strings.sep && x.Entrie.Text == currency)
-                .Select(x => (x.Id, x.Entrie.Id, x.Entrie.Text));
-        }
-
-        if (!cur.Any())
-        {
-            return;
-        }
-
-        string curClass = cur.First().Item1;
-        string curId = cur.First().Item2;
-        string curText = cur.First().Text;
-
-        string selectedCurrency = string.Empty, selectedTier = string.Empty;
-        string selectedCategory = Strings.GetCategory(curClass, curId);
-
-        if (selectedCategory.Length is 0)
-        {
-            return;
-        }
-
-        selectedCurrency = curText;
-
-        if (selectedCategory == Resources.Resources.Main055_Divination)
-        {
-            var tmpDiv = _dm.DivTiers.FirstOrDefault(x => x.Tag == curId);
-            selectedTier = tmpDiv != null ? "T" + tmpDiv.Tier : Resources.Resources.Main016_TierNothing;
-        }
-        if (selectedCategory == Resources.Resources.Main056_Maps
-            || selectedCategory == Resources.Resources.Main179_UniqueMaps
-            || selectedCategory == Resources.Resources.Main217_BlightedMaps)
-        {
-            if (tier?.Length > 0)
-            {
-                selectedTier = "T" + tier;
-            }
-            else
-            {
-                var match = RegexUtil.DecimalNoPlusPattern().Matches(curText);
-                if (match.Count is 1)
-                {
-                    selectedTier = "T" + match[0].Value.ToString();
-                }
-            }
-        }
-        var isTier = selectedTier.Length > 0;
-
-        var bulk = arg[0] is "pay" ? Bulk.Pay
-            : arg[0] is "get" ? Bulk.Get
-            : arg[0] is "shop" ? Shop.Exchange
-            : null;
-
-        int idxCat = bulk.Category.IndexOf(selectedCategory);
-        if (idxCat > -1)
-        {
-            bulk.CategoryIndex = idxCat;
-        }
-        
-        if (isTier)
-        {
-            int idxTier = bulk.Tier.IndexOf(selectedTier);
-            if (idxTier > -1 && selectedTier.Length > 0)
-            {
-                bulk.TierIndex = idxTier;
-            }
-        }
-
-        // TO FIX, tier selection for maps/divcard not working properly
-        int watchdog = 0;
-        // 2 seconds max
-        while (bulk.Currency.Count is 0 && watchdog < 10)
-        {
-            bulk.CategoryIndex = -1;
-            await Task.Delay(100);
-            bulk.CategoryIndex = idxCat;
-            await Task.Delay(100);
-            watchdog++;
-        }
-
-        int idxCur = bulk.Currency.IndexOf(selectedCurrency);
-        if (idxCur > -1)
-        {
-            bulk.CurrencyIndex = idxCur;
-        }
-        /*
-        if (!search)
-        {
-            IsSelectionEnabled = false;
-            Command.MainCommand.SelectBulk("pay");
-        }
-        int idxCur = bulk.Currency.IndexOf(selectedCurrency);
-        if (idxCur > -1)
-        {
-            bulk.CurrencyIndex = idxCur;
-        }
-        if (!search)
-        {
-            Command.MainCommand.Change("pay");
-            IsSelectionEnabled = true;
-        }
-        */
     }
 
     internal bool UpdateModList(ItemData item)

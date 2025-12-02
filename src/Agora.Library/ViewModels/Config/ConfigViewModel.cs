@@ -353,7 +353,6 @@ public sealed partial class ConfigViewModel : ViewModelBase
         Dictionary<string, HotkeyViewModel> listKv = new()
         {
             { Strings.Feature.run, CommonKeys.PriceCheck },
-            { Strings.Feature.bulk, CommonKeys.OpenBulk },
             { Strings.Feature.config, CommonKeys.OpenConfig },
             { Strings.Feature.close, CommonKeys.CloseWindow },
             { Strings.Feature.syndicate, CommonKeys.OpenSyndicate },
