@@ -633,8 +633,8 @@ public sealed partial class MainViewModel : ViewModelBase
             Form.Tab.QuickSelected = true;
         }
 
-        // Enable and select Mods tab for PoE2 Waystones
-        if (item.Flag.Waystones)
+        // Enable and select Mods tab for PoE2 Waystones and PoE1 Maps
+        if (item.Flag.Waystones || item.Flag.Map)
         {
             Form.Tab.ModsEnable = true;
             Form.Tab.ModsSelected = true;

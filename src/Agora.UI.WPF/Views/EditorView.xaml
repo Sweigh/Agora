@@ -60,7 +60,7 @@
             <TextBlock Text="Replace rule :    equals (full mod string) / contains (only part of string in mod)" Foreground="#FFDBDCDC" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="162,120,0,0" FontFamily="Consolas" FontSize="14"/>
             <TextBlock Text="Note :            All records and entries are case sensitive !" Foreground="#FFDBDCDC" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="162,140,0,0" FontFamily="Consolas" FontSize="14"/>
 
-            <TabControl HorizontalAlignment="Left" VerticalAlignment="Top" BorderBrush="#FF333333" Margin="20,180,0,10" BorderThickness="1 1 1 1" >
+            <TabControl x:Name="MainTabControl" HorizontalAlignment="Left" VerticalAlignment="Top" BorderBrush="#FF333333" Margin="20,180,0,10" BorderThickness="1 1 1 1" SelectionChanged="MainTabControl_SelectionChanged" >
                 <TabItem Header="Mod parsing" Margin="0,1,0,-1" FontFamily="{StaticResource LithosProRegular}">
                     <TabItem.Style>
                         <Style TargetType="{x:Type TabItem}" BasedOn="{StaticResource {x:Type TabItem}}">
@@ -113,7 +113,7 @@
                         </DataGrid>
                     </Grid>
                 </TabItem>
-                <TabItem Header="PoE1 Map mods" Margin="5,1,-5,-1" FontFamily="{StaticResource LithosProRegular}" Visibility="Visible">
+                <TabItem x:Name="Poe1MapModsTab" Header="PoE1 Map mods" Margin="5,1,-5,-1" FontFamily="{StaticResource LithosProRegular}" Visibility="Visible">
                     <TabItem.Style>
                         <Style TargetType="{x:Type TabItem}" BasedOn="{StaticResource {x:Type TabItem}}">
                             <Style.Triggers>

@@ -807,8 +807,8 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
             }
         }
 
-        // Load mods into ModsTab for PoE2 Waystones
-        if (item.Flag.Waystones)
+        // Load mods into ModsTab for PoE2 Waystones and PoE1 Maps
+        if (item.Flag.Waystones || item.Flag.Map)
         {
             ModsTab.LoadMods(item, ModList, clipData);
         }
@@ -1091,11 +1091,22 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
                     };
                 }
             }
-            // PoE1 Maps use the legacy two-tier system
-            else if (item.Flag.Map &&
-                _dm.Config.DangerousMapMods.FirstOrDefault(x => x.Id.IndexOf(idStat[1], StringComparison.Ordinal) > -1) is not null)
+            // PoE1 Maps use the same three-tier system as PoE2 Waystones
+            else if (item.Flag.Map && _dm.Config.DangerousMapMods != null)
             {
-                modLine.ModKind = Strings.ModKind.DangerousMod;
+                var match = _dm.Config.DangerousMapMods
+                    .FirstOrDefault(x => x.Id?.IndexOf(idStat[1], StringComparison.Ordinal) > -1);
+
+                if (match != null)
+                {
+                    modLine.ModKind = match.Tier switch
+                    {
+                        ModHighlightTier.Good => Strings.ModKind.GoodMod,
+                        ModHighlightTier.Warning => Strings.ModKind.WarningMod,
+                        ModHighlightTier.Dangerous => Strings.ModKind.DangerousMod,
+                        _ => string.Empty
+                    };
+                }
             }
             // Non-map items use RareMod highlighting
             if (!item.Flag.Map && !item.Flag.Waystones &&

@@ -361,6 +361,64 @@ public sealed partial class EditorViewModel : ViewModelBase
     }
 
     /// <summary>
+    /// Reloads PoE1 Map mods from config to refresh tier values.
+    /// Called when the PoE1 Map Mods tab is selected.
+    /// </summary>
+    public void ReloadDangerousMapMods()
+    {
+        DangerousMods.Clear();
+        DangerousModSearchField = string.Empty;
+
+        // Build lookup of saved mods by stat ID
+        var savedMapMods = new Dictionary<string, TieredModConfig>(StringComparer.OrdinalIgnoreCase);
+        if (_dm.Config.DangerousMapMods is not null)
+        {
+            foreach (var saved in _dm.Config.DangerousMapMods)
+            {
+                if (!string.IsNullOrEmpty(saved.Id))
+                {
+                    var key = saved.Id.StartsWith("stat_", StringComparison.OrdinalIgnoreCase)
+                        ? saved.Id.Substring(5)
+                        : saved.Id;
+                    savedMapMods[key] = saved;
+                }
+            }
+        }
+
+        // Load all explicit mods from filter data and merge with saved tier preferences
+        if (_dm.Filter?.Result is not null)
+        {
+            var allMapMods = _dm.Filter.Result
+                .Where(r => r.Label?.Contains("Explicit", StringComparison.OrdinalIgnoreCase) == true)
+                .SelectMany(r => r.Entries ?? Array.Empty<FilterResultEntrie>())
+                .Where(e => !string.IsNullOrEmpty(e.ID) && !string.IsNullOrEmpty(e.Text))
+                .DistinctBy(e => e.ID)
+                .OrderBy(e => e.Text);
+
+            foreach (var mod in allMapMods)
+            {
+                var statId = mod.ID.Contains('.') ? mod.ID.Split('.')[1] : mod.ID;
+                var statIdKey = statId.StartsWith("stat_", StringComparison.OrdinalIgnoreCase)
+                    ? statId.Substring(5)
+                    : statId;
+
+                var tier = savedMapMods.TryGetValue(statIdKey, out var saved) ? saved.Tier : ModHighlightTier.None;
+
+                var vm = new EditorWaystoneModViewModel
+                {
+                    Id = statId,
+                    Text = mod.Text,
+                    Tier = tier,
+                    TierChangedCallback = AutoSaveDangerousMods
+                };
+                DangerousMods.Add(vm);
+            }
+        }
+
+        FilterDangerousMods();
+    }
+
+    /// <summary>
     /// Auto-saves dangerous map mods when a tier is changed.
     /// </summary>
     private async void AutoSaveDangerousMods()

@@ -18,12 +18,16 @@ namespace Agora.Library.ViewModels.Main.Form;
 public sealed partial class ModsTabViewModel : ViewModelBase
 {
     private readonly DataManagerService _dm;
+    private bool _isPoe1Map;
 
     [ObservableProperty]
     private AsyncObservableCollection<WaystoneModViewModel> modItems = new();
 
     [ObservableProperty]
     private bool isVisible;
+
+    [ObservableProperty]
+    private string headerText = "Waystone Mods";
 
     public ModsTabViewModel(DataManagerService dm)
     {
@@ -38,13 +42,15 @@ public sealed partial class ModsTabViewModel : ViewModelBase
     {
         ModItems.Clear();
 
-        if (!item.Flag.Waystones)
+        if (!item.Flag.Waystones && !item.Flag.Map)
         {
             IsVisible = false;
             return;
         }
 
+        _isPoe1Map = item.Flag.Map;
         IsVisible = true;
+        HeaderText = _isPoe1Map ? "Map Mods" : "Waystone Mods";
 
         // Extract all mod text from clipboard data
         var allModTexts = ExtractAllModTexts(clipData);
@@ -166,15 +172,22 @@ public sealed partial class ModsTabViewModel : ViewModelBase
     /// </summary>
     private bool IsNonModLine(string line)
     {
-        // Skip item property lines
+        // Skip item property lines (PoE2 Waystones)
         if (line.StartsWith("Waystone Tier:", StringComparison.OrdinalIgnoreCase) ||
             line.StartsWith("Revives Available:", StringComparison.OrdinalIgnoreCase) ||
-            line.StartsWith("Monster Pack Size:", StringComparison.OrdinalIgnoreCase) ||
             line.StartsWith("Magic Monsters:", StringComparison.OrdinalIgnoreCase) ||
             line.StartsWith("Rare Monsters:", StringComparison.OrdinalIgnoreCase) ||
             line.StartsWith("Waystone Drop Chance:", StringComparison.OrdinalIgnoreCase) ||
+            // PoE1 Maps
+            line.StartsWith("Map Tier:", StringComparison.OrdinalIgnoreCase) ||
+            line.StartsWith("Item Quantity:", StringComparison.OrdinalIgnoreCase) ||
+            line.StartsWith("Item Rarity:", StringComparison.OrdinalIgnoreCase) ||
+            line.StartsWith("Quality:", StringComparison.OrdinalIgnoreCase) ||
+            // Common
+            line.StartsWith("Monster Pack Size:", StringComparison.OrdinalIgnoreCase) ||
             line.StartsWith("Item Level:", StringComparison.OrdinalIgnoreCase) ||
             line.StartsWith("Can be used in a Map Device", StringComparison.OrdinalIgnoreCase) ||
+            line.StartsWith("Travel to this Map", StringComparison.OrdinalIgnoreCase) ||
             line.StartsWith("--------", StringComparison.Ordinal))
         {
             return true;
@@ -294,7 +307,8 @@ public sealed partial class ModsTabViewModel : ViewModelBase
     /// </summary>
     private ModHighlightTier GetExistingTier(string statId, string modText)
     {
-        if (_dm.Config.Poe2WaystoneMods == null)
+        var config = _isPoe1Map ? _dm.Config.DangerousMapMods : _dm.Config.Poe2WaystoneMods;
+        if (config == null)
         {
             return ModHighlightTier.None;
         }
@@ -302,7 +316,7 @@ public sealed partial class ModsTabViewModel : ViewModelBase
         // First try by stat ID
         if (!string.IsNullOrEmpty(statId))
         {
-            var existing = _dm.Config.Poe2WaystoneMods
+            var existing = config
                 .FirstOrDefault(m => m.Id?.IndexOf(statId, StringComparison.Ordinal) > -1);
 
             if (existing != null)
@@ -315,7 +329,7 @@ public sealed partial class ModsTabViewModel : ViewModelBase
         if (!string.IsNullOrEmpty(modText))
         {
             var normalizedModText = NormalizeModText(modText);
-            var existing = _dm.Config.Poe2WaystoneMods
+            var existing = config
                 .FirstOrDefault(m => m.Text != null &&
                     NormalizeModText(m.Text).Equals(normalizedModText, StringComparison.OrdinalIgnoreCase));
 
@@ -329,7 +343,7 @@ public sealed partial class ModsTabViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// Saves all waystone mods to the config file.
+    /// Saves all mods to the config file.
     /// Called immediately when a mod tier is changed.
     /// </summary>
     private async void SaveWaystoneMods()
@@ -346,7 +360,9 @@ public sealed partial class ModsTabViewModel : ViewModelBase
             .ToArray();
 
         // Merge with existing config (keep mods not in current view)
-        var existingMods = _dm.Config.Poe2WaystoneMods ?? Array.Empty<TieredModConfig>();
+        var existingMods = _isPoe1Map
+            ? _dm.Config.DangerousMapMods ?? Array.Empty<TieredModConfig>()
+            : _dm.Config.Poe2WaystoneMods ?? Array.Empty<TieredModConfig>();
         var currentIds = ModItems
             .Select(m => !string.IsNullOrEmpty(m.StatId) ? m.StatId : GenerateTextBasedId(m.ModText))
             .ToHashSet();
@@ -357,7 +373,15 @@ public sealed partial class ModsTabViewModel : ViewModelBase
             .ToList();
 
         // Combine: mods not in view + mods from current view
-        _dm.Config.Poe2WaystoneMods = modsNotInView.Concat(modsToSave).ToArray();
+        var mergedMods = modsNotInView.Concat(modsToSave).ToArray();
+        if (_isPoe1Map)
+        {
+            _dm.Config.DangerousMapMods = mergedMods;
+        }
+        else
+        {
+            _dm.Config.Poe2WaystoneMods = mergedMods;
+        }
 
         // Save to file
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
