@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Text;
 using Agora.Library.Shared.Interop;
 
 namespace Agora.Library.Services;
@@ -9,8 +12,12 @@ namespace Agora.Library.Services;
 public sealed class GameDetectionService
 {
     private const string PoeClass = "POEWindowClass";
-    private const string Poe1Caption = "Path of Exile";
-    private const string Poe2Caption = "Path of Exile 2";
+    // PoE2 title starts with "Path of Exile 2", PoE1 starts with "Path of Exile" (may include league name)
+    private const string Poe2TitlePrefix = "Path of Exile 2";
+    private const string Poe1TitlePrefix = "Path of Exile";
+
+    /// <summary>Last diagnostic message from RefreshState for debugging.</summary>
+    public string LastDiagnostic { get; private set; } = "Not initialized";
 
     /// <summary>True if PoE1 window is found.</summary>
     public bool IsPoe1Running { get; private set; }
@@ -35,21 +42,113 @@ public sealed class GameDetectionService
 
     /// <summary>
     /// Refreshes the state by checking for PoE windows.
+    /// Uses window enumeration to find windows with partial title matching.
     /// Call this before checking any properties.
     /// </summary>
     public void RefreshState()
     {
-#if Windows
-        Poe1Handle = Native.FindWindow(PoeClass, Poe1Caption);
-        Poe2Handle = Native.FindWindow(PoeClass, Poe2Caption);
-        var foreground = Native.GetForegroundWindow();
+        // Use both compile-time and runtime check for Windows
+        if (!System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(
+            System.Runtime.InteropServices.OSPlatform.Windows))
+        {
+            LastDiagnostic = "Not Windows platform";
+            return;
+        }
 
-        IsPoe1Running = Poe1Handle.ToInt64() > 0;
-        IsPoe2Running = Poe2Handle.ToInt64() > 0;
-        IsPoe1Focused = IsPoe1Running && foreground.Equals(Poe1Handle);
-        IsPoe2Focused = IsPoe2Running && foreground.Equals(Poe2Handle);
-        FocusedPoeHandle = IsPoe1Focused ? Poe1Handle : (IsPoe2Focused ? Poe2Handle : IntPtr.Zero);
+#if Windows
+        RefreshStateWindows();
+#else
+        // Fallback: try to run Windows code even if compile-time constant wasn't set
+        // This handles cases where DefineConstants might not have been set correctly
+        try
+        {
+            RefreshStateWindows();
+        }
+        catch (Exception ex)
+        {
+            LastDiagnostic = $"Windows code failed: {ex.Message}";
+        }
 #endif
+    }
+
+    private void RefreshStateWindows()
+    {
+        var diagnosticLines = new List<string>();
+        diagnosticLines.Add($"RefreshState called at {DateTime.Now:HH:mm:ss.fff}");
+
+        // Reset state
+        Poe1Handle = IntPtr.Zero;
+        Poe2Handle = IntPtr.Zero;
+        IsPoe1Running = false;
+        IsPoe2Running = false;
+        IsPoe1Focused = false;
+        IsPoe2Focused = false;
+        FocusedPoeHandle = IntPtr.Zero;
+
+        var foreground = Native.GetForegroundWindow();
+        var classNameBuffer = new StringBuilder(256);
+        var titleBuffer = new StringBuilder(256);
+        int poeWindowsFound = 0;
+
+        // Enumerate all windows to find PoE windows
+        Native.EnumWindows((hWnd, lParam) =>
+        {
+            // Get window class name
+            if (Native.GetClassName(hWnd, classNameBuffer, classNameBuffer.Capacity) > 0)
+            {
+                var className = classNameBuffer.ToString();
+                if (className == PoeClass)
+                {
+                    poeWindowsFound++;
+                    // Get window title
+                    if (Native.GetWindowText(hWnd, titleBuffer, titleBuffer.Capacity) > 0)
+                    {
+                        var title = titleBuffer.ToString();
+                        diagnosticLines.Add($"Found POE window: '{title}'");
+
+                        // Check if it's PoE2 (must check first - "Path of Exile 2" starts with "Path of Exile")
+                        if (title.StartsWith(Poe2TitlePrefix, StringComparison.OrdinalIgnoreCase))
+                        {
+                            Poe2Handle = hWnd;
+                            IsPoe2Running = true;
+                            if (foreground.Equals(hWnd))
+                            {
+                                IsPoe2Focused = true;
+                                FocusedPoeHandle = hWnd;
+                            }
+                            diagnosticLines.Add($"  -> Identified as PoE2, Focused={IsPoe2Focused}");
+                        }
+                        // Check if it's PoE1 (title starts with "Path of Exile" but NOT "Path of Exile 2")
+                        else if (title.StartsWith(Poe1TitlePrefix, StringComparison.OrdinalIgnoreCase))
+                        {
+                            Poe1Handle = hWnd;
+                            IsPoe1Running = true;
+                            if (foreground.Equals(hWnd))
+                            {
+                                IsPoe1Focused = true;
+                                FocusedPoeHandle = hWnd;
+                            }
+                            diagnosticLines.Add($"  -> Identified as PoE1, Focused={IsPoe1Focused}");
+                        }
+                        else
+                        {
+                            diagnosticLines.Add($"  -> Title didn't match PoE1 or PoE2 prefix");
+                        }
+                    }
+                    else
+                    {
+                        diagnosticLines.Add($"Found POE window but GetWindowText failed");
+                    }
+                }
+            }
+            return true; // Continue enumeration
+        }, IntPtr.Zero);
+
+        diagnosticLines.Add($"Total POE class windows found: {poeWindowsFound}");
+        diagnosticLines.Add($"Result: PoE1Running={IsPoe1Running}, PoE2Running={IsPoe2Running}");
+
+        LastDiagnostic = string.Join("\n", diagnosticLines);
+        Debug.WriteLine(LastDiagnostic);
     }
 
     /// <summary>

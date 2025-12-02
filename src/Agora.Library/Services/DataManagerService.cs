@@ -57,7 +57,15 @@ public sealed class DataManagerService
     internal FilterData FilterEn { get; private set; }
     internal ParserData Parser { get; private set; }
     internal LeagueData League { get; private set; }
+    internal LeagueData LeaguePoe1 { get; private set; }
+    internal LeagueData LeaguePoe2 { get; private set; }
     internal NinjaState NinjaState { get; private set; }
+
+    /// <summary>
+    /// Event fired when game version changes (for tooltip and UI updates).
+    /// Parameter is true for PoE2, false for PoE1.
+    /// </summary>
+    public event Action<bool> GameVersionChanged;
     
     internal IEnumerable<BaseResultData> Bases { get; private set; } = null;
     internal IEnumerable<BaseResultData> Mods { get; private set; } = null;
@@ -77,13 +85,15 @@ public sealed class DataManagerService
     public DataManagerService(IServiceProvider serviceProvider)
     {
         _serviceProvider = serviceProvider;
-        TryInit();
+        TryInit(refreshLeagues: true);  // Refresh league data from API on startup
     }
 
     /// <summary>
     /// Will initialize all data settings and shutdown application if an error is encountered.
     /// </summary>
-    internal void TryInit(IServiceProvider serviceProvider = null)
+    /// <param name="serviceProvider">Optional service provider to set</param>
+    /// <param name="refreshLeagues">If true, starts async league refresh from GGG API after init</param>
+    internal void TryInit(IServiceProvider serviceProvider = null, bool refreshLeagues = false)
     {
         if (serviceProvider is not null)
         {
@@ -95,6 +105,37 @@ public sealed class DataManagerService
             service.Show(Resources.Resources.Main118_Closing, Resources.Resources.Main187_Fatalerror, MessageStatus.Exclamation);
             _serviceProvider.GetRequiredService<INavigationService>().ShutDownAgora();
             return;
+        }
+
+        // Fire-and-forget league refresh if requested (startup refresh)
+        if (refreshLeagues)
+        {
+            _ = RefreshLeagueDataAsync();
+        }
+    }
+
+    /// <summary>
+    /// Refreshes league data from GGG API for both PoE1 and PoE2, then reloads into memory.
+    /// This runs asynchronously without blocking the caller.
+    /// </summary>
+    public async Task RefreshLeagueDataAsync()
+    {
+        try
+        {
+            int gateway = Config.Options.Gateway;
+
+            // Update both PoE1 and PoE2 leagues from API
+            // Pass service provider since DataUpdaterService may not be initialized yet during startup
+            await DataUpdaterService.LeaguesUpdateForGame(gateway, isPoe2: false, _serviceProvider);
+            await DataUpdaterService.LeaguesUpdateForGame(gateway, isPoe2: true, _serviceProvider);
+
+            // Reload league data into memory
+            InitLeague(gateway);
+        }
+        catch (Exception ex)
+        {
+            // Log error but don't fail - use cached data
+            System.Diagnostics.Debug.WriteLine($"Failed to refresh league data: {ex.Message}");
         }
     }
 
@@ -135,18 +176,101 @@ public sealed class DataManagerService
         if (Config.Options.SearchFetchBulk > 80)
             Config.Options.SearchFetchBulk = 80;
 
-        var isPoe2 = Config.Options.GameVersion is 1;
+        // Run game detection to determine active game
+        // This allows auto-switching when a game client changes
+        var detectedGameVersion = DetectActiveGameVersion();
+
+        // Update in-memory config to detected game (does NOT save to disk)
+        Config.Options.GameVersion = detectedGameVersion;
+
+        var isPoe2 = detectedGameVersion == 1;
         var gateway = Config.Options.Gateway;
         Strings.Initialize(isPoe2, gateway);
 
         return true;
     }
+
+    /// <summary>
+    /// Detects which game version should be active based on running/focused PoE windows.
+    /// Falls back to saved config if no game is detected.
+    /// </summary>
+    private int DetectActiveGameVersion()
+    {
+        try
+        {
+            // Create a local instance for detection (DI may not be fully set up yet at startup)
+            var gameDetection = new GameDetectionService();
+            gameDetection.RefreshState();
+
+            // Priority 1: If a game is focused, use that one
+            if (gameDetection.IsPoe1Focused)
+                return 0;
+            if (gameDetection.IsPoe2Focused)
+                return 1;
+
+            // Priority 2: If only one game is running, use that one
+            if (gameDetection.IsPoe1Running && !gameDetection.IsPoe2Running)
+                return 0;
+            if (gameDetection.IsPoe2Running && !gameDetection.IsPoe1Running)
+                return 1;
+
+            // Priority 3: Use saved config value (or default based on configured paths)
+            if (gameDetection.IsPoe1Running && gameDetection.IsPoe2Running)
+            {
+                // Both running - use config value
+                return Config.Options.GameVersion;
+            }
+
+            // No game running - use saved config value
+            return Config.Options.GameVersion;
+        }
+        catch
+        {
+            // If detection fails, fall back to saved config
+            return Config.Options.GameVersion;
+        }
+    }
     
     public void InitLeague(int gateway)
     {
         string langGateway = "Lang\\" + Strings.Culture[gateway] + "\\";
-        string streamLeagues = LoadConfiguration(langGateway + Strings.File.Leagues);
-        League = Json.Deserialize<LeagueData>(streamLeagues);
+
+        // Load both PoE1 and PoE2 leagues
+        string poe1LeaguesPath = langGateway + Strings.File.GetLeaguesFile(isPoe2: false);
+        string poe1Json = LoadConfiguration(poe1LeaguesPath);
+        LeaguePoe1 = Json.Deserialize<LeagueData>(poe1Json);
+
+        string poe2LeaguesPath = langGateway + Strings.File.GetLeaguesFile(isPoe2: true);
+        string poe2Json = LoadConfiguration(poe2LeaguesPath);
+        LeaguePoe2 = Json.Deserialize<LeagueData>(poe2Json);
+
+        // Set active league based on current game version
+        League = Strings.GetIsPoe2() ? LeaguePoe2 : LeaguePoe1;
+    }
+
+    /// <summary>
+    /// Switches the active league list based on game version.
+    /// Call this when game detection switches between PoE1 and PoE2.
+    /// Also updates Config.Options.League if the current league isn't valid for the new game.
+    /// </summary>
+    /// <param name="isPoe2">True for PoE2, false for PoE1</param>
+    public void SwitchActiveLeague(bool isPoe2)
+    {
+        League = isPoe2 ? LeaguePoe2 : LeaguePoe1;
+
+        // Update Config.Options.League to a valid league from the new list
+        if (League?.Result?.Length > 0)
+        {
+            var currentLeague = Config.Options.League;
+            var leagueExists = League.Result.Any(l => l.Id == currentLeague);
+            if (!leagueExists)
+            {
+                // Set to first league in the new list
+                Config.Options.League = League.Result[0].Id;
+            }
+        }
+
+        GameVersionChanged?.Invoke(isPoe2);
     }
 
     private bool InitSettings()

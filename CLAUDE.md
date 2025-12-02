@@ -46,6 +46,23 @@
 - Use `Array.Empty<T>()` instead of collection expressions for empty arrays when using source generation
 - Process and validate collection elements before creating arrays for serialization
 
+### PoE1 Item Search 400 Bad Request (Fixed)
+**Issue:** Searching ANY PoE1 item with CTRL+D gets a 400 Bad Request error from the trade API if any mod can't be found in the filter database.
+
+**Root Cause:** Two issues:
+1. In `JsonData.cs` (PoE1), the code created a fixed-size `StatsFilters[]` array upfront, then created objects BEFORE checking validity
+2. Game detection wasn't fully working - `Json.GetSerialized()` used `Config.Options.GameVersion` instead of the runtime `Strings.GetIsPoe2()` flag, so even when PoE1 was detected, PoE2 JSON was generated
+
+**Fix Applied:**
+1. Refactored `JsonData.cs` to use the same `List<StatsFilters>` pattern as `JsonDataTwo.cs` (PoE2)
+2. Fixed `Json.cs` to use `Strings.GetIsPoe2()` for runtime game detection instead of config value
+3. Fixed `HotKeyService.cs` to update `Config.Options.GameVersion` in memory when game switches (so other code paths work)
+
+**Prevention:**
+- When building arrays for API requests, always collect valid items in a List first, then convert to array
+- Use `Strings.GetIsPoe2()` for runtime game detection, `Config.Options.GameVersion` for saved user preference
+- When game auto-switching occurs, update both `Strings.IsPoe2` AND `Config.Options.GameVersion` in memory
+
 ### UI Thread Deadlock on Rapid Hotkey Presses (Fixed)
 **Issue:** Rapid CTRL+D lookups caused complete UI freeze - can't close window, can't right-click taskbar, requires killing process. No errors in event viewer.
 

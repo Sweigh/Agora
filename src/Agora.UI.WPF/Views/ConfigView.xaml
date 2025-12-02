@@ -96,12 +96,7 @@
                         <Grid Cursor="">
                             <!--<Label Visibility="Collapsed" x:Name="lbPref" Content="{ext:Localization Config009_lbPref}" BorderThickness="0" Height="27" Margin="5,8,463,335" FontWeight="Bold"/>-->
                             <TextBlock Margin="10,80,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Text="{ext:Localization Config011_lbLeague}" ToolTip="{ext:Localization Config049_lbLeagueTip}" Style="{StaticResource TextBlockTitle}"/>
-                            <ComboBox ToolTip="{ext:Localization Config159_cbGameConfigTip}" Margin="15,103,533,0" Width="32" Height="26" VerticalAlignment="Top" HorizontalContentAlignment="Left" d:SelectedIndex="0" SelectedIndex="{Binding General.GameIndex}">
-                                <i:Interaction.Triggers>
-                                    <i:EventTrigger EventName="SelectionChanged">
-                                        <i:InvokeCommandAction Command="{Binding Commands.UpdateGameVersionCommand}" CommandParameter="update"/>
-                                    </i:EventTrigger>
-                                </i:Interaction.Triggers>
+                            <ComboBox ToolTip="Auto-detected game client (read-only)" Margin="15,103,533,0" Width="32" Height="26" VerticalAlignment="Top" HorizontalContentAlignment="Left" d:SelectedIndex="0" SelectedIndex="{Binding General.GameIndex}" IsEnabled="False">
                                 <ComboBoxItem>
                                     <Image Height="22" Width="22" Source="{StaticResource Poe1}"/>
                                 </ComboBoxItem>
@@ -570,8 +565,11 @@
                             <!-- Refresh Button -->
                             <Button Content="Refresh Version Info" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10,330,0,0" Width="130" Height="24" Command="{Binding Commands.RefreshVersionInfoCommand}"/>
 
-                            <!-- Info text -->
-                            <TextBlock Text="Configure your game installation paths above to enable version tracking and data updates." Margin="10,362,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" TextWrapping="Wrap" Width="500" Foreground="{StaticResource DisabledForegroundBrush}" FontStyle="Italic"/>
+                            <!-- Game Detection Diagnostic -->
+                            <StackPanel Orientation="Horizontal" Margin="150,330,0,0" HorizontalAlignment="Left" VerticalAlignment="Top">
+                                <Button Content="Run Game Detection" Width="130" Height="24" Command="{Binding Commands.RunGameDetectionDiagnosticCommand}" ToolTip="Run game detection diagnostic to troubleshoot auto-switching issues"/>
+                                <TextBlock Text="{Binding General.GameDetectionDiagnostic}" Margin="10,4,0,0" Foreground="{StaticResource DisabledForegroundBrush}" FontFamily="Consolas" FontSize="10" MaxWidth="350" TextWrapping="Wrap"/>
+                            </StackPanel>
                         </Grid>
                     </TabItem>
                 </TabControl>

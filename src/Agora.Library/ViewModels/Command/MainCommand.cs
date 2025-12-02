@@ -47,7 +47,7 @@ public sealed partial class MainCommand : ViewModelBase
     [RelayCommand]
     private async Task OpenSearch(object commandParameter)
     {
-        string market = _vm.Form.Market[_vm.Form.MarketIndex];
+        string market = Strings.Status.GetApiValue(_vm.Form.MarketIndex);
         string league = _vm.Form.League[_vm.Form.LeagueIndex];
 
         if (_vm.Form.Tab.BulkSelected)
@@ -369,7 +369,7 @@ public sealed partial class MainCommand : ViewModelBase
     {
         _vm.Form.FetchDetailIsEnabled = false;
         _vm.Result.Detail.Total = "Fetching new results...";
-        var market = _vm.Form.Market[_vm.Form.MarketIndex];
+        var market = Strings.Status.GetApiValue(_vm.Form.MarketIndex);
         var sameUser = _vm.Form.SameUser;
         var token = _vm.TaskManager.GetPriceToken();
 

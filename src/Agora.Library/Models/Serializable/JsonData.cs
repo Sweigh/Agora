@@ -365,30 +365,18 @@ public sealed class JsonData
                 }
             }
 
-            Query.Stats = new Stats[1];
-            Query.Stats[0] = new()
-            {
-                Type = "and",
-                Filters = new StatsFilters[AgoraItem.ItemFilters.Count]
-            };
-            if (isTimeLessJewel)
-            {
-                Query.Stats[0].Type = "count";
-                Query.Stats[0].Value = new()
-                {
-                    Min = 1
-                };
-            }
+            // Use List to collect only valid filters (same pattern as JsonDataTwo)
+            var validFilters = new List<StatsFilters>();
             var highValueBase = false;
-            int idx = 0;
+
             for (int i = 0; i < AgoraItem.ItemFilters.Count; i++)
             {
-                if ((item.Flag.Rings || item.Flag.Amulets) 
+                if ((item.Flag.Rings || item.Flag.Amulets)
                     && Strings.Stat.lMagnitudeImplicits.Contains(AgoraItem.ItemFilters[i].Id))
                 {
                     highValueBase = true;
                 }
-                
+
                 string input = AgoraItem.ItemFilters[i].Text;
                 string id = AgoraItem.ItemFilters[i].Id;
                 string type = AgoraItem.ItemFilters[i].Id.Split('.')[0];
@@ -398,7 +386,7 @@ public sealed class JsonData
 
                     if (type_name.Length is 0)
                     {
-                        continue; // will create a bad request as intended (to detect new type) and not crash the app 
+                        continue; // will create a bad request as intended (to detect new type) and not crash the app
                     }
 
                     FilterResultEntrie filter = null;
@@ -428,37 +416,54 @@ public sealed class JsonData
 
                     filter ??= filterResult.Entries.FirstOrDefault(x => x.ID == id && x.Type == type); // && x.Part == null
 
-                    Query.Stats[0].Filters[idx] = new() { Value = new() };
-                    //Query.Stats[0].Filters[idx].Value.Option = 99999;
-
+                    // Only create StatsFilters object if filter is valid (prevents null entries in array)
                     if (filter is not null && filter.ID is not null && filter.ID.Trim().Length > 0)
                     {
-                        Query.Stats[0].Filters[idx].Disabled = AgoraItem.ItemFilters[i].Disabled == true;
+                        var statsFilter = new StatsFilters
+                        {
+                            Value = new MinMax(),
+                            Disabled = AgoraItem.ItemFilters[i].Disabled == true,
+                            Id = filter.ID
+                        };
 
                         if (AgoraItem.ItemFilters[i].Option != 0 && AgoraItem.ItemFilters[i].Option.IsNotEmpty())
                         {
-                            Query.Stats[0].Filters[idx].Value.Option = AgoraItem.ItemFilters[i].Option.ToString();
+                            statsFilter.Value.Option = AgoraItem.ItemFilters[i].Option.ToString();
                         }
                         else
                         {
                             if (AgoraItem.ItemFilters[i].Min.IsNotEmpty())
-                                Query.Stats[0].Filters[idx].Value.Min = AgoraItem.ItemFilters[i].Min;
+                                statsFilter.Value.Min = AgoraItem.ItemFilters[i].Min;
                             if (AgoraItem.ItemFilters[i].Max.IsNotEmpty())
-                                Query.Stats[0].Filters[idx].Value.Max = AgoraItem.ItemFilters[i].Max;
+                                statsFilter.Value.Max = AgoraItem.ItemFilters[i].Max;
                         }
-                        Query.Stats[0].Filters[idx++].Id = filter.ID;
+
+                        validFilters.Add(statsFilter);
                     }
                     else
                     {
                         errorsFilters = true;
                         AgoraItem.ItemFilters[i].IsNull = true;
-
-                        // Add anything on null to avoid errors
-                        //Query.Stats[0].Filters[idx].Disabled = true;
-                        //Query.Stats[0].Filters[idx++].Id = "error_id";
                     }
                 }
             }
+
+            // Create Stats array only with valid filters
+            Query.Stats = new Stats[1];
+            Query.Stats[0] = new()
+            {
+                Type = "and",
+                Filters = validFilters.ToArray()
+            };
+            if (isTimeLessJewel)
+            {
+                Query.Stats[0].Type = "count";
+                Query.Stats[0].Value = new()
+                {
+                    Min = 1
+                };
+            }
+
             if (highValueBase)
             {
                 if (!item.Flag.Mirrored)

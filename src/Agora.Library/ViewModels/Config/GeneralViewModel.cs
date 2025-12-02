@@ -167,4 +167,8 @@ public sealed partial class GeneralViewModel : ViewModelBase
 
     [ObservableProperty]
     private string poe2DataGeneratedAt = "Unknown";
+
+    // Game Detection Diagnostic
+    [ObservableProperty]
+    private string gameDetectionDiagnostic = "Click to run diagnostic";
 }

@@ -48,8 +48,9 @@ public sealed class HotKeyService
         gameDetection.RefreshState();
         var isPoeFocused = gameDetection.IsAnyPoeFocused();
 
-        // Handle game switching: if a different game is focused, update Strings
-        if (isPoeFocused)
+        // Handle game switching: detect based on what's RUNNING (not just focused)
+        // This allows switching even when Agora window is in foreground
+        if (gameDetection.IsAnyPoeRunning())
         {
             var dm2 = _serviceProvider.GetRequiredService<DataManagerService>();
             int detectedGame = gameDetection.DetectActiveGame(dm2.GetDefaultGameFromPaths() == 1);
@@ -58,9 +59,13 @@ public sealed class HotKeyService
 
             if (currentIsPoe2 != detectedIsPoe2)
             {
-                // Game switched! Update Strings and reinitialize data
+                // Game switched! Update Strings and Config.Options.GameVersion, then reinitialize data
+                // Note: This only updates in memory, not saved to disk - allows automatic switching
                 Strings.SetGameVersion(detectedIsPoe2);
+                dm2.Config.Options.GameVersion = detectedGame;
                 dm2.TryInit();
+                // Fire event for tooltip and UI updates after data is reinitialized
+                dm2.SwitchActiveLeague(detectedIsPoe2);
             }
         }
 

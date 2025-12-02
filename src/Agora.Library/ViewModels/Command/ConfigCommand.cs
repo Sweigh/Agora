@@ -185,8 +185,17 @@ public sealed partial class ConfigCommand : ViewModelBase
     [RelayCommand]
     private void UpdateGameVersion(object commandParameter)
     {
-        _vm.SaveConfigForm();
-        _dm.TryInit();
+        // Get the selected game version from UI (don't use auto-detection for manual changes)
+        bool isPoe2 = _vm.General.GameIndex == 1;
+
+        // Update game version directly (bypassing auto-detection)
+        Strings.SetGameVersion(isPoe2);
+        _dm.Config.Options.GameVersion = _vm.General.GameIndex;
+
+        // Switch active league list and update league name if needed
+        _dm.SwitchActiveLeague(isPoe2);
+
+        // Update UI dropdowns
         _vm.InitLeagueList();
         _vm.InitMarketList();
     }
@@ -306,5 +315,39 @@ public sealed partial class ConfigCommand : ViewModelBase
     private void RefreshVersionInfo(object commandParameter)
     {
         _vm.RefreshVersionInfo();
+    }
+
+    [RelayCommand]
+    private void RunGameDetectionDiagnostic(object commandParameter)
+    {
+        // Immediate feedback to verify command is invoked
+        _vm.General.GameDetectionDiagnostic = "Running detection...";
+
+        try
+        {
+            var gameDetection = _serviceProvider.GetRequiredService<GameDetectionService>();
+            gameDetection.RefreshState();
+
+            var lines = new System.Collections.Generic.List<string>
+            {
+                "=== GAME DETECTION DIAGNOSTIC ===",
+                $"PoE1 Running: {gameDetection.IsPoe1Running}",
+                $"PoE2 Running: {gameDetection.IsPoe2Running}",
+                $"PoE1 Focused: {gameDetection.IsPoe1Focused}",
+                $"PoE2 Focused: {gameDetection.IsPoe2Focused}",
+                $"Active Game: {(gameDetection.DetectActiveGame(_dm.GetDefaultGameFromPaths() == 1) == 0 ? "PoE1" : "PoE2")}",
+                $"Current Strings.IsPoe2: {Strings.GetIsPoe2()}",
+                $"Config.GameVersion: {_dm.Config.Options.GameVersion}",
+                "",
+                "--- Internal Detection Log ---",
+                gameDetection.LastDiagnostic
+            };
+
+            _vm.General.GameDetectionDiagnostic = string.Join("\n", lines);
+        }
+        catch (System.Exception ex)
+        {
+            _vm.General.GameDetectionDiagnostic = $"ERROR: {ex.Message}\n{ex.StackTrace}";
+        }
     }
 }

@@ -10,6 +10,7 @@ using Agora.Library.Services;
 using Agora.Library.Services.Interface;
 using Agora.Library.Shared;
 using Agora.Library.ViewModels.Command;
+using Agora.Library.ViewModels.Main;
 
 namespace Agora.Library.ViewModels.Config;
 
@@ -52,7 +53,9 @@ public sealed partial class ConfigViewModel : ViewModelBase
 
         _dm = _serviceProvider.GetRequiredService<DataManagerService>();
         ConfigBackup = _dm.LoadConfiguration(Strings.File.Config); //parentWindow
-        Config = Json.Deserialize<ConfigData>(ConfigBackup);
+        // Use current in-memory config (which has detected game version from auto-detection)
+        // ConfigBackup preserves the original saved state for "revert to default" functionality
+        Config = Json.Deserialize<ConfigData>(Json.Serialize<ConfigData>(_dm.Config));
 
         // English only - other languages removed
         General.Language = new()
@@ -166,20 +169,12 @@ public sealed partial class ConfigViewModel : ViewModelBase
     internal void InitMarketList()
     {
         General.Market.Clear();
-        bool isPoeTwo = Config.Options.GameVersion is 1;
-        
-        if (!isPoeTwo)
-        {
-            General.Market.Add(Strings.Status.Online);
-            General.Market.Add(Strings.Status.Any);
-        }
-        else
-        {
-            General.Market.Add(Strings.Status.Available);
-            General.Market.Add(Strings.Status.Online);
-            General.Market.Add(Strings.Status.Securable);
-            General.Market.Add(Strings.Status.Any);
-        }
+        // Same user-friendly options for both PoE1 and PoE2
+        // The index maps to API values via Strings.Status.GetApiValue()
+        General.Market.Add("Both");      // API: available - instant buyout OR seller online
+        General.Market.Add("In-Person"); // API: online - seller must be online
+        General.Market.Add("Instant");   // API: securable - instant buyout only
+        General.Market.Add("Any");       // API: any - all listings including offline
     }
 
     internal void SaveConfigForm()
@@ -272,13 +267,17 @@ public sealed partial class ConfigViewModel : ViewModelBase
 
         // Save rate limit settings
         RateLimit?.SaveToConfig();
-        
+
         string configToSave = Json.Serialize<ConfigData>(Config);
 
         var hk = _serviceProvider.GetRequiredService<HotKeyService>();
         hk.DisableHotkeys();
         _dm.SaveConfiguration(configToSave); // parentWindow
         hk.EnableHotkeys();
+
+        // Update taskbar tooltip with new league/game info
+        var mainVm = _serviceProvider.GetRequiredService<MainViewModel>();
+        mainVm.UpdateNotifyTooltip();
     }
 
     internal void InitShortcuts()

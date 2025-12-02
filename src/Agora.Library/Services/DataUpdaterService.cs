@@ -162,19 +162,37 @@ public sealed class DataUpdaterService
         });
     }
 
-    private static Task LeaguesUpdate(int idxLang)
+    private static async Task LeaguesUpdate(int idxLang)
     {
+        // Update leagues for both PoE1 and PoE2
+        await LeaguesUpdateForGame(idxLang, isPoe2: false);
+        await LeaguesUpdateForGame(idxLang, isPoe2: true);
+    }
+
+    /// <summary>
+    /// Updates league data for a specific game version from GGG API.
+    /// Can be called directly for startup refresh or through LeaguesUpdate for manual refresh.
+    /// </summary>
+    /// <param name="idxLang">Language/gateway index</param>
+    /// <param name="isPoe2">True for PoE2, false for PoE1</param>
+    /// <param name="serviceProvider">Optional service provider (uses static one if not provided)</param>
+    internal static Task LeaguesUpdateForGame(int idxLang, bool isPoe2, IServiceProvider serviceProvider = null)
+    {
+        // Use provided service provider or fall back to static one
+        var provider = serviceProvider ?? _serviceProvider;
+
         return Task.Run(() =>
         {
-            string urlStats = Strings.GetUpdateApi(idxLang) + "leagues";
+            string gameVersion = isPoe2 ? "PoE2" : "PoE1";
+            string urlLeagues = Strings.GetUpdateApi(idxLang, isPoe2) + "leagues";
             try
             {
                 string path = Path.GetFullPath("Data\\Lang\\");
-                if (Uri.TryCreate(Strings.GetUpdateApi(idxLang), UriKind.Absolute, out Uri res)) // res not used
+                if (Uri.TryCreate(Strings.GetUpdateApi(idxLang, isPoe2), UriKind.Absolute, out Uri res)) // res not used
                 {
                     Thread.Sleep(200);
-                    var service = _serviceProvider.GetRequiredService<NetService>();
-                    string sResult = service.SendHTTP(null, urlStats, Client.Update).Result;
+                    var service = provider.GetRequiredService<NetService>();
+                    string sResult = service.SendHTTP(null, urlLeagues, Client.Update).Result;
 
                     if (sResult.Length > 0)
                     {
@@ -195,7 +213,6 @@ public sealed class DataUpdaterService
                             {
                                 leaguesInfo.Result = [.. leagueList];
 
-
                                 if (!Directory.Exists(path))
                                 {
                                     Directory.CreateDirectory(path);
@@ -206,7 +223,10 @@ public sealed class DataUpdaterService
                                 {
                                     Directory.CreateDirectory(pathLang);
                                 }
-                                using StreamWriter writer = new(pathLang + Strings.File.Leagues, false, Encoding.UTF8);
+
+                                // Write to correct file based on game version
+                                string fileName = Strings.File.GetLeaguesFile(isPoe2);
+                                using StreamWriter writer = new(pathLang + fileName, false, Encoding.UTF8);
                                 writer.Write(Json.Serialize<LeagueData>(leaguesInfo));
                             }
                         }
@@ -215,8 +235,8 @@ public sealed class DataUpdaterService
             }
             catch (Exception ex)
             {
-                ErrorMsg += ex.InnerException is not HttpRequestException ? Strings.LF + "[Leagues Update] Exception with Json writting : " + Common.GetInnerExceptionMessages(ex) + Strings.LF
-                    : idxLang != 9 ? Strings.LF + GetPoeServer(idxLang) + " Server : Leagues Update" + Strings.LF + urlStats + " : " + Common.GetInnerExceptionMessages(ex) + Strings.LF : string.Empty;
+                ErrorMsg += ex.InnerException is not HttpRequestException ? Strings.LF + $"[{gameVersion} Leagues Update] Exception with Json writing : " + Common.GetInnerExceptionMessages(ex) + Strings.LF
+                    : idxLang != 9 ? Strings.LF + GetPoeServer(idxLang) + $" Server : {gameVersion} Leagues Update" + Strings.LF + urlLeagues + " : " + Common.GetInnerExceptionMessages(ex) + Strings.LF : string.Empty;
             }
         });
     }

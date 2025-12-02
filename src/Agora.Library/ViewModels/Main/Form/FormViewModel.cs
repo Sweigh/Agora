@@ -228,8 +228,9 @@ public sealed partial class FormViewModel(bool useBulk) : ViewModelBase
             tab.CurrencyValuationEnable = true;
         }
 
-        market = !isPoeTwo ? new() { Strings.Status.Online, Strings.Status.Any }
-            : new() { Strings.Status.Available, Strings.Status.Online, Strings.Status.Securable, Strings.Status.Any };
+        // Same user-friendly options for both PoE1 and PoE2
+        // The index maps to API values via Strings.Status.GetApiValue()
+        market = new() { "Both", "In-Person", "Instant", "Any" };
 
         // Set marketIndex from config, with bounds checking
         var configMarketIndex = _dm.Config.Options.DefaultMarketIndex;

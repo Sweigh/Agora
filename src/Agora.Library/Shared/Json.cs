@@ -35,7 +35,9 @@ internal static class Json
 
     internal static string GetSerialized(DataManagerService dm, AgoraItem AgoraItem, ItemData item, bool useSaleType, string market)
     {
-        var isPoe2 = dm.Config.Options.GameVersion is 1;
+        // Use Strings.GetIsPoe2() for runtime game detection (updated by HotKeyService when game switches)
+        // instead of Config.GameVersion which is only the saved preference
+        var isPoe2 = Strings.GetIsPoe2();
         if (isPoe2)
         {
             var jsonDataTwo = new JsonDataTwo(dm, AgoraItem, item, useSaleType, market);

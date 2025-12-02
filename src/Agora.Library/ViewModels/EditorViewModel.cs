@@ -20,7 +20,13 @@ public sealed partial class EditorViewModel : ViewModelBase
     private readonly DataManagerService _dm;
 
     [ObservableProperty]
-    private AsyncObservableCollection<ConfigMods> dangerousMods = new();
+    private AsyncObservableCollection<EditorWaystoneModViewModel> dangerousMods = new();
+
+    [ObservableProperty]
+    private AsyncObservableCollection<EditorWaystoneModViewModel> filteredDangerousMods = new();
+
+    [ObservableProperty]
+    private string dangerousModSearchField = string.Empty;
 
     [ObservableProperty]
     private AsyncObservableCollection<ConfigMods> rareMods = new();
@@ -86,7 +92,9 @@ public sealed partial class EditorViewModel : ViewModelBase
         string fileToSave = Json.Serialize<ParserData>(_dm.Parser);
         await _dm.SaveFileAsync(fileToSave, ParserLocation);
 
-        _dm.Config.DangerousMapMods = [.. DangerousMods.Where(x => x.Id.Length > 0 && x.Id.Contain("stat_"))];
+        _dm.Config.DangerousMapMods = [.. DangerousMods
+            .Where(x => !string.IsNullOrEmpty(x.Id) && x.Tier != ModHighlightTier.None)
+            .Select(x => new TieredModConfig { Id = x.Id, Text = x.Text, Tier = x.Tier })];
         _dm.Config.RareItemMods = [.. RareMods.Where(x => x.Id.Length > 0 && x.Id.Contain("stat_"))];
         _dm.Config.Poe2WaystoneMods = [.. Poe2WaystoneMods
             .Where(x => !string.IsNullOrEmpty(x.Id) && x.Tier != ModHighlightTier.None)
@@ -112,16 +120,58 @@ public sealed partial class EditorViewModel : ViewModelBase
         }
         SearchField = string.Empty;
         Filter.Clear();
-        DangerousMods.Clear();
 
-        foreach (var modOption in _dm.Config.DangerousMapMods)
+        // Load ALL map mods from filter data and merge with saved tier preferences
+        DangerousMods.Clear();
+        DangerousModSearchField = string.Empty;
+
+        // Build lookup of saved mods by stat ID
+        var savedMapMods = new Dictionary<string, TieredModConfig>(StringComparer.OrdinalIgnoreCase);
+        if (_dm.Config.DangerousMapMods is not null)
         {
-            DangerousMods.Add(new()
+            foreach (var saved in _dm.Config.DangerousMapMods)
             {
-                Id = modOption.Id,
-                Text = modOption.Text
-            });
+                if (!string.IsNullOrEmpty(saved.Id))
+                {
+                    var key = saved.Id.StartsWith("stat_", StringComparison.OrdinalIgnoreCase)
+                        ? saved.Id.Substring(5)
+                        : saved.Id;
+                    savedMapMods[key] = saved;
+                }
+            }
         }
+
+        // Load all explicit mods from filter data (same source as waystone mods)
+        if (_dm.Filter?.Result is not null)
+        {
+            var allMapMods = _dm.Filter.Result
+                .Where(r => r.Label?.Contains("Explicit", StringComparison.OrdinalIgnoreCase) == true)
+                .SelectMany(r => r.Entries ?? Array.Empty<FilterResultEntrie>())
+                .Where(e => !string.IsNullOrEmpty(e.ID) && !string.IsNullOrEmpty(e.Text))
+                .DistinctBy(e => e.ID)
+                .OrderBy(e => e.Text);
+
+            foreach (var mod in allMapMods)
+            {
+                var statId = mod.ID.Contains('.') ? mod.ID.Split('.')[1] : mod.ID;
+                var statIdKey = statId.StartsWith("stat_", StringComparison.OrdinalIgnoreCase)
+                    ? statId.Substring(5)
+                    : statId;
+
+                var tier = savedMapMods.TryGetValue(statIdKey, out var saved) ? saved.Tier : ModHighlightTier.None;
+
+                var vm = new EditorWaystoneModViewModel
+                {
+                    Id = statId,
+                    Text = mod.Text,
+                    Tier = tier,
+                    TierChangedCallback = AutoSaveDangerousMods
+                };
+                DangerousMods.Add(vm);
+            }
+        }
+
+        FilterDangerousMods();
 
         RareMods.Clear();
         foreach (var modOption in _dm.Config.RareItemMods)
@@ -285,6 +335,42 @@ public sealed partial class EditorViewModel : ViewModelBase
     partial void OnWaystoneModSearchFieldChanged(string value)
     {
         FilterWaystoneMods();
+    }
+
+    [RelayCommand]
+    private void FilterDangerousMods()
+    {
+        FilteredDangerousMods.Clear();
+        var search = DangerousModSearchField?.Trim() ?? string.Empty;
+
+        var filtered = string.IsNullOrEmpty(search)
+            ? DangerousMods
+            : DangerousMods.Where(m =>
+                m.Text?.Contains(search, StringComparison.OrdinalIgnoreCase) == true ||
+                m.Id?.Contains(search, StringComparison.OrdinalIgnoreCase) == true);
+
+        foreach (var mod in filtered)
+        {
+            FilteredDangerousMods.Add(mod);
+        }
+    }
+
+    partial void OnDangerousModSearchFieldChanged(string value)
+    {
+        FilterDangerousMods();
+    }
+
+    /// <summary>
+    /// Auto-saves dangerous map mods when a tier is changed.
+    /// </summary>
+    private async void AutoSaveDangerousMods()
+    {
+        _dm.Config.DangerousMapMods = [.. DangerousMods
+            .Where(x => !string.IsNullOrEmpty(x.Id) && x.Tier != ModHighlightTier.None)
+            .Select(x => new TieredModConfig { Id = x.Id, Text = x.Text, Tier = x.Tier })];
+
+        var configJson = Json.Serialize<ConfigData>(_dm.Config);
+        await _dm.SaveFileAsync(configJson, ConfigLocation);
     }
 
     /// <summary>

@@ -58,13 +58,36 @@ public sealed partial class MainViewModel : ViewModelBase
         _serviceProvider = serviceProvider;
         TrayCommands = new(_serviceProvider);
         Commands = new(this, _serviceProvider);
-        NotifyName = "Agora " + Common.GetFileVersion();
+
+        // Subscribe to game version changes for tooltip updates
+        var dm = _serviceProvider.GetRequiredService<DataManagerService>();
+        dm.GameVersionChanged += OnGameVersionChanged;
+
+        // Initialize tooltip with current client and league info
+        UpdateNotifyTooltip();
+
         GestureList.Add(new (Commands.WheelIncrementCommand, ModifierKey.None, MouseWheelDirection.Up));
         GestureList.Add(new (Commands.WheelIncrementTenthCommand, ModifierKey.Control, MouseWheelDirection.Up));
         GestureList.Add(new (Commands.WheelIncrementHundredthCommand, ModifierKey.Shift, MouseWheelDirection.Up));
         GestureList.Add(new (Commands.WheelDecrementCommand, ModifierKey.None, MouseWheelDirection.Down));
         GestureList.Add(new (Commands.WheelDecrementTenthCommand, ModifierKey.Control, MouseWheelDirection.Down));
         GestureList.Add(new (Commands.WheelDecrementHundredthCommand, ModifierKey.Shift, MouseWheelDirection.Down));
+    }
+
+    /// <summary>
+    /// Updates the taskbar tooltip with current client and league information.
+    /// </summary>
+    public void UpdateNotifyTooltip()
+    {
+        var dm = _serviceProvider.GetRequiredService<DataManagerService>();
+        var gameClient = Strings.GetIsPoe2() ? "PoE2" : "PoE1";
+        var currentLeague = dm.Config?.Options?.League ?? "Unknown";
+        NotifyName = $"Agora {Common.GetFileVersion()}\n{gameClient} - {currentLeague}";
+    }
+
+    private void OnGameVersionChanged(bool isPoe2)
+    {
+        UpdateNotifyTooltip();
     }
 
     //internal methods
@@ -216,7 +239,7 @@ public sealed partial class MainViewModel : ViewModelBase
             {
                 try
                 {
-                    entity[0] = new() { Json.GetSerialized(dm, AgoraItem, Item, true, Form.Market[Form.MarketIndex]) };
+                    entity[0] = new() { Json.GetSerialized(dm, AgoraItem, Item, true, Strings.Status.GetApiValue(Form.MarketIndex)) };
                 }
                 catch (Exception ex)
                 {
@@ -226,7 +249,7 @@ public sealed partial class MainViewModel : ViewModelBase
             }
 
             var priceInfo = new PricingInfo(entity, Form.League[Form.LeagueIndex]
-                , Form.Market[Form.MarketIndex], minimumStock, maxFetch, Form.SameUser, Form.Tab.BulkSelected);
+                , Strings.Status.GetApiValue(Form.MarketIndex), minimumStock, maxFetch, Form.SameUser, Form.Tab.BulkSelected);
 
             Result.UpdateWithApi(priceInfo);
         }

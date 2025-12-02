@@ -138,7 +138,14 @@ public static class Strings
     internal static bool GetIsPoe2() => IsPoe2;
 
     internal static string GetUpdateApi(int idxLang) => IsPoe2 ? _updateApi2[idxLang] : _updateApi1[idxLang];
-    
+
+    /// <summary>
+    /// Gets the update API URL for a specific game version.
+    /// </summary>
+    /// <param name="idxLang">Language/gateway index</param>
+    /// <param name="isPoe2">True for PoE2, false for PoE1</param>
+    internal static string GetUpdateApi(int idxLang, bool isPoe2) => isPoe2 ? _updateApi2[idxLang] : _updateApi1[idxLang];
+
     /// <summary>
     /// Get Poe1 or Poe2 category.
     /// </summary>
@@ -151,10 +158,23 @@ public static class Strings
     // nested class
     internal static class Status
     {
-        internal const string Available = "available"; // instant buy out & person trade
-        internal const string Online = "online"; // person trade only
-        internal const string Securable = "securable"; // instant buy out only
-        internal const string Any = "any";
+        internal const string Available = "available"; // Both: instant buy out & person trade
+        internal const string Online = "online"; // In-Person: person trade only
+        internal const string Securable = "securable"; // Instant: instant buy out only
+        internal const string Any = "any"; // Any: all listings
+
+        /// <summary>
+        /// Converts market dropdown index to API status value.
+        /// Display order: Both, In-Person, Instant, Any
+        /// </summary>
+        internal static string GetApiValue(int index) => index switch
+        {
+            0 => Available,  // Both
+            1 => Online,     // In-Person
+            2 => Securable,  // Instant
+            3 => Any,        // Any
+            _ => Available   // Default to Both
+        };
     }
 
     internal static class File
@@ -184,6 +204,7 @@ public static class Strings
         internal static string Currency { get => IsPoe2 ? _currency2 : _currency1; }
         internal static string Filters { get => IsPoe2 ? _filters2 : _filters1; }
         internal static string Leagues { get => IsPoe2 ? _leagues2 : _leagues1; }
+        internal static string GetLeaguesFile(bool isPoe2) => isPoe2 ? _leagues2 : _leagues1;
         internal static string Bases { get => IsPoe2 ? _bases2 : _bases1; }
         internal static string Mods { get => IsPoe2 ? _mods2 : _mods1; }
         internal static string Words { get => IsPoe2 ? _words2 : _words1; }

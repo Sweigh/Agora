@@ -19,7 +19,7 @@ public sealed class ConfigData
     */
     [DataMember(Name = "dangerous_map_mods")]
     [JsonPropertyName("dangerous_map_mods")]
-    public ConfigMods[] DangerousMapMods { get; set; } = null;
+    public TieredModConfig[] DangerousMapMods { get; set; } = null;
 
     [DataMember(Name = "rares_item_mods")]
     [JsonPropertyName("rares_item_mods")]
