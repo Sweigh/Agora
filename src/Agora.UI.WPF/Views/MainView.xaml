@@ -196,10 +196,14 @@
                     </Grid.ColumnDefinitions>
                     
                     <!-- Open in Browser button -->
-                    <Button Grid.Column="0" x:Name="btnSearch" Content="{ext:Localization Main098_btnSearch}" 
-                            Margin="5,0,2,0" Height="30" d:IsEnabled="True" 
-                            Command="{Binding Commands.OpenSearchCommand}" FontSize="13" 
+                    <Button Grid.Column="0" x:Name="btnSearch"
+                            Margin="5,0,2,0" Height="30" d:IsEnabled="True"
+                            Command="{Binding Commands.OpenSearchCommand}" FontSize="13"
                             ToolTip="{ext:Localization Main107_btnSearchTip}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Trade" VerticalAlignment="Center"/>
+                            <TextBlock Text=" ↗" VerticalAlignment="Center" FontSize="11"/>
+                        </StackPanel>
                         <Button.Style>
                             <Style TargetType="{x:Type Button}" BasedOn="{StaticResource {x:Type Button}}">
                                 <Setter Property="IsEnabled" Value="False"/>
