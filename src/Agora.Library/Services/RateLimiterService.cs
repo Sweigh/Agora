@@ -28,7 +28,7 @@ public sealed class RateLimiterService
     private const int DEFAULT_RETRY_DELAY = 1000; // 1 second
     private const double DEFAULT_BACKOFF_MULTIPLIER = 2.0;
     private const int DEFAULT_MAX_RETRIES = 3;
-    private const int BURST_PROTECTION_DELAY_MS = 300; // Increased minimum delay between requests
+    private const int BURST_PROTECTION_DELAY_MS = 100; // Reduced from 300ms - rate limiter tracks actual API limits
     private const double SAFETY_THRESHOLD = 0.5; // Stop at 50% usage for safety
     private const double WARNING_THRESHOLD = 0.7; // Warn at 70% usage
     
@@ -134,7 +134,10 @@ public sealed class RateLimiterService
     public async Task<(TimeSpan waitTime, Guid reservationId)> ReserveRequestSlotAsync(string endpointType, CancellationToken cancellationToken = default)
     {
         if (!IsEnabled) return (TimeSpan.Zero, Guid.Empty);
-        
+
+        // Early cancellation check - fail fast before acquiring semaphore
+        cancellationToken.ThrowIfCancellationRequested();
+
         // Serialize requests to prevent race conditions
         await _requestQueueSemaphore.WaitAsync(cancellationToken);
         try

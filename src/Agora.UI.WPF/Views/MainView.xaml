@@ -127,7 +127,7 @@
             <!-- TabControl area -->
             <Grid Grid.Row="2" Margin="13,5,12,5">
                 <!-- Body -->
-                <TabControl Width="520" Margin="0,0,0,0" VerticalAlignment="Stretch" TabStripPlacement="Top" HorizontalAlignment="Left" BorderThickness="0,0,0,0">
+                <TabControl Margin="0,0,0,0" VerticalAlignment="Stretch" TabStripPlacement="Top" HorizontalAlignment="Stretch" BorderThickness="0,0,0,0">
                     <!-- Mods Tab (for Waystones) - First when visible -->
                     <TabItem x:Name="tabItemMods" Header="Mods" IsSelected="{Binding Form.Tab.ModsSelected}" Visibility="{Binding Form.Tab.ModsEnable, Converter={StaticResource bool2VisibilityConverter}}">
                         <TabItem.Style>

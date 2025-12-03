@@ -8,6 +8,9 @@ namespace Agora.Library.ViewModels.Main;
 
 public sealed partial class ListItemViewModel : ViewModelBase
 {
+    // Set to true only when debugging tier calculations - significantly impacts performance when enabled
+    private const bool ENABLE_TIER_DEBUG = false;
+
     [ObservableProperty]
     private string content;
 
@@ -371,22 +374,25 @@ public sealed partial class ListItemViewModel : ViewModelBase
         var tiers = new List<int>();
         T1Count = 0;
         T2T3Count = 0;
-        
-        // Debug logging
-        System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Item: {SimpleItemData.Name ?? "Unknown"}");
-        System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] ExplicitModGroups count: {SimpleItemData.ExplicitModGroups?.Count ?? 0}");
-        System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] ExplicitModsWithTiers count: {SimpleItemData.ExplicitModsWithTiers?.Count ?? 0}");
-        
+
+        // Debug logging (disabled by default for performance)
+        if (ENABLE_TIER_DEBUG)
+        {
+            System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Item: {SimpleItemData.Name ?? "Unknown"}");
+            System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] ExplicitModGroups count: {SimpleItemData.ExplicitModGroups?.Count ?? 0}");
+            System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] ExplicitModsWithTiers count: {SimpleItemData.ExplicitModsWithTiers?.Count ?? 0}");
+        }
+
         // Extract tiers from ExplicitModGroups (preferred as it has grouped tier info)
         if (SimpleItemData.ExplicitModGroups?.Count > 0)
         {
             foreach (var group in SimpleItemData.ExplicitModGroups)
             {
-                System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Group tier raw: '{group.Tier}'");
+                if (ENABLE_TIER_DEBUG) System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Group tier raw: '{group.Tier}'");
                 if (!string.IsNullOrWhiteSpace(group.Tier))
                 {
                     int tierNum = ExtractTierNumber(group.Tier);
-                    System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Extracted tier number: {tierNum}");
+                    if (ENABLE_TIER_DEBUG) System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Extracted tier number: {tierNum}");
                     if (tierNum > 0)
                     {
                         tiers.Add(tierNum);
@@ -399,14 +405,14 @@ public sealed partial class ListItemViewModel : ViewModelBase
         // Fallback to ExplicitModsWithTiers if no grouped data
         else if (SimpleItemData.ExplicitModsWithTiers?.Count > 0)
         {
-            System.Diagnostics.Debug.WriteLine("[TIER DEBUG] Using fallback ExplicitModsWithTiers");
+            if (ENABLE_TIER_DEBUG) System.Diagnostics.Debug.WriteLine("[TIER DEBUG] Using fallback ExplicitModsWithTiers");
             foreach (var mod in SimpleItemData.ExplicitModsWithTiers)
             {
-                System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Mod tier raw: '{mod.Tier}'");
+                if (ENABLE_TIER_DEBUG) System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Mod tier raw: '{mod.Tier}'");
                 if (!string.IsNullOrWhiteSpace(mod.Tier))
                 {
                     int tierNum = ExtractTierNumber(mod.Tier);
-                    System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Extracted tier number: {tierNum}");
+                    if (ENABLE_TIER_DEBUG) System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Extracted tier number: {tierNum}");
                     if (tierNum > 0)
                     {
                         tiers.Add(tierNum);
@@ -416,18 +422,18 @@ public sealed partial class ListItemViewModel : ViewModelBase
                 }
             }
         }
-        
+
         // Also include desecrated mod tiers in quality calculation
         if (SimpleItemData.DesecratedModGroups?.Count > 0)
         {
-            System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] DesecratedModGroups count: {SimpleItemData.DesecratedModGroups.Count}");
+            if (ENABLE_TIER_DEBUG) System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] DesecratedModGroups count: {SimpleItemData.DesecratedModGroups.Count}");
             foreach (var group in SimpleItemData.DesecratedModGroups)
             {
-                System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Desecrated group tier raw: '{group.Tier}'");
+                if (ENABLE_TIER_DEBUG) System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Desecrated group tier raw: '{group.Tier}'");
                 if (!string.IsNullOrWhiteSpace(group.Tier))
                 {
                     int tierNum = ExtractTierNumber(group.Tier);
-                    System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Extracted desecrated tier number: {tierNum}");
+                    if (ENABLE_TIER_DEBUG) System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Extracted desecrated tier number: {tierNum}");
                     if (tierNum > 0)
                     {
                         tiers.Add(tierNum);
@@ -437,8 +443,8 @@ public sealed partial class ListItemViewModel : ViewModelBase
                 }
             }
         }
-        
-        System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Final T1Count: {T1Count}, T2T3Count: {T2T3Count}");
+
+        if (ENABLE_TIER_DEBUG) System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Final T1Count: {T1Count}, T2T3Count: {T2T3Count}");
         
         // Calculate quality score based on average tier
         if (tiers.Count > 0)
@@ -587,79 +593,82 @@ public sealed partial class ListItemViewModel : ViewModelBase
         {
             if (SimpleItemData == null)
             {
-                System.Diagnostics.Debug.WriteLine($"[TIER MATCH] No SimpleItemData available");
+                if (ENABLE_TIER_DEBUG) System.Diagnostics.Debug.WriteLine($"[TIER MATCH] No SimpleItemData available");
                 return (0, null);
             }
-            
-            System.Diagnostics.Debug.WriteLine($"[TIER MATCH] Looking for mod at index {modIndex}: '{modText}'");
-            
+
+            if (ENABLE_TIER_DEBUG) System.Diagnostics.Debug.WriteLine($"[TIER MATCH] Looking for mod at index {modIndex}: '{modText}'");
+
             // PRIMARY METHOD: Use index-based matching since both arrays come from same item
             // This is much more reliable than text matching
-            if (SimpleItemData.ExplicitModsWithTiers != null && 
-                modIndex >= 0 && 
+            if (SimpleItemData.ExplicitModsWithTiers != null &&
+                modIndex >= 0 &&
                 modIndex < SimpleItemData.ExplicitModsWithTiers.Count)
             {
                 var modWithTier = SimpleItemData.ExplicitModsWithTiers[modIndex];
                 if (modWithTier != null && !string.IsNullOrWhiteSpace(modWithTier.Tier))
                 {
                     var tierInfo = ExtractTierInfo(modWithTier.Tier);
-                    System.Diagnostics.Debug.WriteLine($"[TIER MATCH] Found by index! Tier: {modWithTier.Tier} -> tier={tierInfo.tier}, isPrefix={tierInfo.isPrefix}");
-                    System.Diagnostics.Debug.WriteLine($"[TIER MATCH] SimpleData mod text: '{modWithTier.Text}' vs ItemData mod text: '{modText}'");
+                    if (ENABLE_TIER_DEBUG)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[TIER MATCH] Found by index! Tier: {modWithTier.Tier} -> tier={tierInfo.tier}, isPrefix={tierInfo.isPrefix}");
+                        System.Diagnostics.Debug.WriteLine($"[TIER MATCH] SimpleData mod text: '{modWithTier.Text}' vs ItemData mod text: '{modText}'");
+                    }
                     return tierInfo;
                 }
             }
-            
+
             // FALLBACK 1: Check if we have explicit mods array and it matches by index
-            if (SimpleItemData.ExplicitMods != null && 
-                modIndex >= 0 && 
+            if (SimpleItemData.ExplicitMods != null &&
+                modIndex >= 0 &&
                 modIndex < SimpleItemData.ExplicitMods.Length)
             {
                 string simpleModText = SimpleItemData.ExplicitMods[modIndex];
-                System.Diagnostics.Debug.WriteLine($"[TIER MATCH] Checking SimpleItemData.ExplicitMods[{modIndex}]: '{simpleModText}'");
-            
-            // Now try to find this mod in the groups to get its tier
-            if (SimpleItemData.ExplicitModGroups?.Count > 0)
-            {
-                foreach (var group in SimpleItemData.ExplicitModGroups)
+                if (ENABLE_TIER_DEBUG) System.Diagnostics.Debug.WriteLine($"[TIER MATCH] Checking SimpleItemData.ExplicitMods[{modIndex}]: '{simpleModText}'");
+
+                // Now try to find this mod in the groups to get its tier
+                if (SimpleItemData.ExplicitModGroups?.Count > 0)
                 {
-                    if (group.ModTexts != null && group.ModTexts.Contains(simpleModText))
+                    foreach (var group in SimpleItemData.ExplicitModGroups)
                     {
-                        if (!string.IsNullOrWhiteSpace(group.Tier))
-                        {
-                            var tierInfo = ExtractTierInfo(group.Tier);
-                            System.Diagnostics.Debug.WriteLine($"[TIER MATCH] Found in group by index lookup! Tier: {group.Tier} -> tier={tierInfo.tier}, isPrefix={tierInfo.isPrefix}");
-                            return tierInfo;
-                        }
-                    }
-                }
-            }
-        }
-            
-        // FALLBACK 2: Try text matching (less reliable but worth trying)
-        if (SimpleItemData.ExplicitModGroups?.Count > 0)
-        {
-            foreach (var group in SimpleItemData.ExplicitModGroups)
-            {
-                if (group.ModTexts != null)
-                {
-                    foreach (var groupMod in group.ModTexts)
-                    {
-                        if (groupMod == modText || NormalizeModText(groupMod) == NormalizeModText(modText))
+                        if (group.ModTexts != null && group.ModTexts.Contains(simpleModText))
                         {
                             if (!string.IsNullOrWhiteSpace(group.Tier))
                             {
                                 var tierInfo = ExtractTierInfo(group.Tier);
-                                System.Diagnostics.Debug.WriteLine($"[TIER MATCH] Found by text match! Tier: {group.Tier} -> tier={tierInfo.tier}, isPrefix={tierInfo.isPrefix}");
+                                if (ENABLE_TIER_DEBUG) System.Diagnostics.Debug.WriteLine($"[TIER MATCH] Found in group by index lookup! Tier: {group.Tier} -> tier={tierInfo.tier}, isPrefix={tierInfo.isPrefix}");
                                 return tierInfo;
                             }
                         }
                     }
                 }
             }
-        }
-        
-        System.Diagnostics.Debug.WriteLine($"[TIER MATCH] No match found, returning (0, null)");
-        return (0, null);
+
+            // FALLBACK 2: Try text matching (less reliable but worth trying)
+            if (SimpleItemData.ExplicitModGroups?.Count > 0)
+            {
+                foreach (var group in SimpleItemData.ExplicitModGroups)
+                {
+                    if (group.ModTexts != null)
+                    {
+                        foreach (var groupMod in group.ModTexts)
+                        {
+                            if (groupMod == modText || NormalizeModText(groupMod) == NormalizeModText(modText))
+                            {
+                                if (!string.IsNullOrWhiteSpace(group.Tier))
+                                {
+                                    var tierInfo = ExtractTierInfo(group.Tier);
+                                    if (ENABLE_TIER_DEBUG) System.Diagnostics.Debug.WriteLine($"[TIER MATCH] Found by text match! Tier: {group.Tier} -> tier={tierInfo.tier}, isPrefix={tierInfo.isPrefix}");
+                                    return tierInfo;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (ENABLE_TIER_DEBUG) System.Diagnostics.Debug.WriteLine($"[TIER MATCH] No match found, returning (0, null)");
+            return (0, null);
         }
         catch (Exception ex)
         {

@@ -52,6 +52,16 @@ internal sealed class GetItemInfoFeature(IServiceProvider service, ConfigShortcu
             // Use fire-and-forget cancellation to prevent UI thread deadlock
             // Don't block - background tasks will handle their own cancellation
             vm.TaskManager.CancelPreviousTasksFireAndForget();
+
+            // Immediate visual feedback - clear old results before parsing new item
+            if (openMainWindow && vm.Result != null)
+            {
+                vm.Result.QuickList?.Clear();
+                vm.Result.DetailList?.Clear();
+                vm.Result.IsSearching = true;
+                vm.Result.HasSearched = false;
+            }
+
             vm.InitViewModels();
 
             string clipText = clipService.GetClipboard(true);

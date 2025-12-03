@@ -160,7 +160,7 @@ public sealed partial class ResultViewModel : ViewModelBase
                     // Add spacing between requests to ensure rate limiter can track properly
                     if (nbFetch < maxFetch)
                     {
-                        await Task.Delay(500, token); // 500ms between fetch batches with cancellation support
+                        await Task.Delay(200, token); // Reduced from 500ms - rate limiter handles throttling
                     }
                 }
             }
@@ -398,7 +398,10 @@ public sealed partial class ResultViewModel : ViewModelBase
         catch { }
         
         var fetchData = Json.DeserializeWithoutSourceGen<FetchData>(sbJson.ToString());
-        
+
+        // Early cancellation check after JSON parsing
+        token.ThrowIfCancellationRequested();
+
         // Debug: Check if any items have item data
         System.Diagnostics.Debug.WriteLine($"FetchData has {fetchData.Result.Length} results");
         string logMessage = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] FetchData has {fetchData.Result.Length} results\n";
@@ -1064,6 +1067,9 @@ public sealed partial class ResultViewModel : ViewModelBase
         // Use progressive loading for better perceived performance
         if (itemsToAdd.Count > 0)
         {
+            // Check for cancellation before updating UI
+            token.ThrowIfCancellationRequested();
+
             System.Diagnostics.Debug.WriteLine($"[ResultViewModel] Progressive loading {itemsToAdd.Count} items to QuickList");
             
             // For synchronous context, add first batch immediately for instant display

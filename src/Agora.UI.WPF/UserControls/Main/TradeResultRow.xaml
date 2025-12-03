@@ -1,114 +1,112 @@
 <UserControl x:Class="Agora.UI.WPF.UserControls.Main.TradeResultRow"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:uc="clr-namespace:Agora.UI.WPF.UserControls.Main"
              mc:Ignorable="d"
-             d:DesignHeight="60" d:DesignWidth="800">
-    <DockPanel LastChildFill="True">
-        <!-- Main Row Content - Using single Border with Grid inside, no nested Grids -->
+             HorizontalAlignment="Stretch"
+             HorizontalContentAlignment="Stretch"
+             d:DesignHeight="44" d:DesignWidth="480">
+
+    <Grid HorizontalAlignment="Stretch">
+        <!-- Main Row Content - Modern Flow Layout -->
         <Border x:Name="MainBorder"
                 Background="Transparent"
-                BorderBrush="Transparent"
-                BorderThickness="1"
-                Padding="5"
-                Cursor="Hand">
+                Padding="10,6"
+                Cursor="Hand"
+                HorizontalAlignment="Stretch">
             <Border.Style>
                 <Style TargetType="Border">
                     <Setter Property="Background" Value="Transparent"/>
-                    <Setter Property="BorderBrush" Value="Transparent"/>
                     <Style.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter Property="Background" Value="{StaticResource WindowLightBackgroundBrush}"/>
-                            <Setter Property="BorderBrush" Value="{StaticResource WindowBorderBrush}"/>
                         </Trigger>
                     </Style.Triggers>
                 </Style>
             </Border.Style>
-            
-            <Grid HorizontalAlignment="Center">
+
+            <!-- Two-column Grid: Left expands, Right auto-sizes -->
+            <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="65"/>                   <!-- Price -->
-                    <ColumnDefinition Width="180"/>                  <!-- Item Name -->
-                    <ColumnDefinition Width="95"/>                   <!-- Tiers (badge style) -->
-                    <ColumnDefinition Width="34"/>                   <!-- Actions (info only) -->
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- Price Display -->
-                <uc:PriceDisplay Grid.Column="0"
-                                PriceValue="{Binding PriceValue}"
-                                Currency="{Binding Currency}"
-                                PriceConfidence="{Binding PriceConfidence}"
-                                IsPoe2="{Binding IsPoe2}"
-                                VerticalAlignment="Center"
-                                HorizontalAlignment="Left"
-                                Margin="5,0"/>
+                <!-- LEFT: Price + Item (flows naturally) -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
 
-                <!-- Item Name and Type -->
-                <StackPanel Grid.Column="1"
-                           VerticalAlignment="Center"
-                           HorizontalAlignment="Center"
-                           Margin="5,0">
-                    <TextBlock Text="{Binding ItemData.Name}"
-                              FontSize="13"
-                              FontWeight="SemiBold"
-                              TextTrimming="CharacterEllipsis"
-                              HorizontalAlignment="Center"
-                              ToolTip="{Binding ItemData.Name}"
-                              Foreground="{Binding ItemData.FrameType, Converter={StaticResource frameTypeColorConverter}}"/>
-                    <TextBlock Text="{Binding ItemData.TypeLine}"
-                              FontSize="10"
-                              Foreground="{StaticResource DisabledForegroundBrush}"
-                              TextTrimming="CharacterEllipsis"
-                              HorizontalAlignment="Center"
-                              ToolTip="{Binding ItemData.TypeLine}"/>
+                    <!-- Price Display (no fixed width) -->
+                    <uc:PriceDisplay PriceValue="{Binding PriceValue}"
+                                    Currency="{Binding Currency}"
+                                    PriceConfidence="{Binding PriceConfidence}"
+                                    IsPoe2="{Binding IsPoe2}"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,10,0"/>
+
+                    <!-- Visual separator line -->
+                    <Border Width="1" Height="22"
+                            Background="{StaticResource WindowBorderBrush}"
+                            Margin="0,0,10,0"
+                            VerticalAlignment="Center"/>
+
+                    <!-- Item Name + Type -->
+                    <StackPanel VerticalAlignment="Center" MaxWidth="250">
+                        <TextBlock Text="{Binding ItemData.Name}"
+                                  FontSize="13"
+                                  FontWeight="SemiBold"
+                                  TextTrimming="CharacterEllipsis"
+                                  ToolTip="{Binding ItemData.Name}"
+                                  Foreground="{Binding ItemData.FrameType, Converter={StaticResource frameTypeColorConverter}}"/>
+                        <TextBlock Text="{Binding ItemData.TypeLine}"
+                                  FontSize="10"
+                                  Foreground="{StaticResource DisabledForegroundBrush}"
+                                  TextTrimming="CharacterEllipsis"
+                                  ToolTip="{Binding ItemData.TypeLine}"/>
+                    </StackPanel>
                 </StackPanel>
 
-                <!-- Tier Summary - Badge Style (only show when count > 0) -->
-                <StackPanel Grid.Column="2"
-                           Orientation="Horizontal"
-                           VerticalAlignment="Center"
-                           HorizontalAlignment="Center"
-                           Margin="2,0">
-                    <!-- T1 Badge (gold) - only visible when T1Count > 0 -->
-                    <Border Background="{StaticResource TierGoldBrush}"
-                            CornerRadius="3"
-                            Padding="4,1"
-                            Margin="0,0,3,0"
-                            Visibility="{Binding T1Count, Converter={StaticResource greaterThanZeroConverter}}">
-                        <TextBlock FontSize="9" FontWeight="Bold" Foreground="#1a1a1a">
-                            <Run Text="T1:"/><Run Text="{Binding T1Count, Mode=OneWay}"/>
-                        </TextBlock>
-                    </Border>
+                <!-- RIGHT: Tier Badges + Info Icon (auto-sized, compact) -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
 
-                    <!-- T2-3 Badge (purple) - only visible when T2T3Count > 0 -->
-                    <Border Background="{StaticResource TierPurpleBrush}"
-                            CornerRadius="3"
-                            Padding="4,1"
-                            Visibility="{Binding T2T3Count, Converter={StaticResource greaterThanZeroConverter}}">
-                        <TextBlock FontSize="9" FontWeight="Bold" Foreground="#1a1a1a">
-                            <Run Text="T2:"/><Run Text="{Binding T2T3Count, Mode=OneWay}"/>
-                        </TextBlock>
-                    </Border>
-                </StackPanel>
+                    <!-- Tier Badges -->
+                    <StackPanel Orientation="Horizontal" Margin="8,0,8,0">
+                        <!-- T1 Badge (gold) -->
+                        <Border Background="{StaticResource TierGoldBrush}"
+                                CornerRadius="3"
+                                Padding="5,2"
+                                Margin="0,0,4,0"
+                                Visibility="{Binding T1Count, Converter={StaticResource greaterThanZeroConverter}}">
+                            <TextBlock FontSize="10" FontWeight="Bold" Foreground="#1a1a1a">
+                                <Run Text="T1:"/><Run Text="{Binding T1Count, Mode=OneWay}"/>
+                            </TextBlock>
+                        </Border>
 
-                <!-- Actions Column (Details only) -->
-                <StackPanel Grid.Column="3"
-                           Orientation="Horizontal"
-                           VerticalAlignment="Center"
-                           HorizontalAlignment="Center">
-                    <!-- Info Icon for Details -->
+                        <!-- T2-3 Badge (purple) -->
+                        <Border Background="{StaticResource TierPurpleBrush}"
+                                CornerRadius="3"
+                                Padding="5,2"
+                                Visibility="{Binding T2T3Count, Converter={StaticResource greaterThanZeroConverter}}">
+                            <TextBlock FontSize="10" FontWeight="Bold" Foreground="#1a1a1a">
+                                <Run Text="T2:"/><Run Text="{Binding T2T3Count, Mode=OneWay}"/>
+                            </TextBlock>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Info icon -->
                     <Border x:Name="InfoIconBorder"
                             Width="24" Height="24"
                             Background="Transparent"
+                            CornerRadius="3"
                             Cursor="Help"
+                            VerticalAlignment="Center"
                             MouseEnter="InfoIcon_MouseEnter"
                             MouseLeave="InfoIcon_MouseLeave"
                             MouseLeftButtonUp="InfoIcon_Click">
                         <Border.Style>
                             <Style TargetType="Border">
-                                <Setter Property="Opacity" Value="0.6"/>
+                                <Setter Property="Opacity" Value="0.5"/>
                                 <Style.Triggers>
                                     <Trigger Property="IsMouseOver" Value="True">
                                         <Setter Property="Opacity" Value="1"/>
@@ -117,9 +115,10 @@
                                 </Style.Triggers>
                             </Style>
                         </Border.Style>
-                        <TextBlock Text="ℹ"
-                                   FontSize="16"
+                        <TextBlock Text="i"
+                                   FontSize="12"
                                    FontWeight="Bold"
+                                   FontFamily="Consolas"
                                    HorizontalAlignment="Center"
                                    VerticalAlignment="Center"
                                    Foreground="{StaticResource ForegroundTextBrush}"/>
@@ -127,9 +126,9 @@
                 </StackPanel>
             </Grid>
         </Border>
-        
-        <!-- Floating Item Details Popup - Simplified structure without nested Grid -->
-        <Popup x:Name="ItemDetailsPopup" 
+
+        <!-- Floating Item Details Popup -->
+        <Popup x:Name="ItemDetailsPopup"
                IsOpen="False"
                Placement="Right"
                PlacementTarget="{Binding ElementName=InfoIconBorder}"
@@ -146,8 +145,7 @@
                     MaxWidth="480"
                     Margin="0,2,0,0">
                 <StackPanel>
-                    
-                    <!-- Title Bar (only visible when clicked open) - Using DockPanel instead of Grid -->
+                    <!-- Title Bar (only visible when clicked open) -->
                     <Border x:Name="TitleBar"
                             Background="{StaticResource DarkBackgroundBrush}"
                             Height="25"
@@ -158,10 +156,9 @@
                             MouseLeftButtonUp="TitleBar_MouseLeftButtonUp"
                             MouseMove="TitleBar_MouseMove">
                         <DockPanel LastChildFill="True">
-                            <!-- Close Button -->
                             <Button x:Name="CloseButton"
                                     DockPanel.Dock="Right"
-                                    Content="✕"
+                                    Content="x"
                                     Width="20"
                                     Height="20"
                                     Margin="0,0,3,0"
@@ -194,8 +191,8 @@
                                     </Style>
                                 </Button.Style>
                             </Button>
-                            
-                            <TextBlock Text="Item Details" 
+
+                            <TextBlock Text="Item Details"
                                        VerticalAlignment="Center"
                                        HorizontalAlignment="Left"
                                        Margin="8,0,0,0"
@@ -203,11 +200,11 @@
                                        Foreground="{StaticResource ForegroundTextBrush}"/>
                         </DockPanel>
                     </Border>
-                    
+
                     <!-- Content -->
                     <uc:InlineItemCard DataContext="{Binding}"/>
                 </StackPanel>
             </Border>
         </Popup>
-    </DockPanel>
+    </Grid>
 </UserControl>
