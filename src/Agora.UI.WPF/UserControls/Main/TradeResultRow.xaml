@@ -30,9 +30,8 @@
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="65"/>                   <!-- Price -->
-                    <ColumnDefinition Width="150"/>                  <!-- Item Name -->
-                    <ColumnDefinition Width="115"/>                  <!-- Quality -->
-                    <ColumnDefinition Width="50"/>                   <!-- Tiers (badge style) -->
+                    <ColumnDefinition Width="180"/>                  <!-- Item Name -->
+                    <ColumnDefinition Width="95"/>                   <!-- Tiers (badge style) -->
                     <ColumnDefinition Width="58"/>                   <!-- Actions (combined) -->
                 </Grid.ColumnDefinitions>
 
@@ -66,15 +65,8 @@
                               ToolTip="{Binding ItemData.TypeLine}"/>
                 </StackPanel>
 
-                <!-- Quality Meter -->
-                <uc:ItemQualityMeter Grid.Column="2"
-                                    QualityScore="{Binding ItemQualityScore}"
-                                    VerticalAlignment="Center"
-                                    HorizontalAlignment="Center"
-                                    Margin="5,0"/>
-
                 <!-- Tier Summary - Badge Style (only show when count > 0) -->
-                <StackPanel Grid.Column="3"
+                <StackPanel Grid.Column="2"
                            Orientation="Horizontal"
                            VerticalAlignment="Center"
                            HorizontalAlignment="Center"
@@ -102,7 +94,7 @@
                 </StackPanel>
 
                 <!-- Actions Column (combined Visit Trade + Details) -->
-                <StackPanel Grid.Column="4"
+                <StackPanel Grid.Column="3"
                            Orientation="Horizontal"
                            VerticalAlignment="Center"
                            HorizontalAlignment="Center">

@@ -124,6 +124,64 @@
                 </StackPanel>
             </DockPanel>
             
+            <!-- Tier Summary - Show counts of high-tier mods -->
+            <Border Background="#18FFFFFF"
+                    CornerRadius="3"
+                    Padding="8,4"
+                    Margin="0,5,0,5"
+                    Visibility="{Binding HasExplicitMods, Converter={StaticResource bool2VisibilityConverter}}">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                    <TextBlock Text="Tier Summary: "
+                               FontSize="11"
+                               Foreground="{StaticResource DisabledForegroundBrush}"
+                               VerticalAlignment="Center"/>
+
+                    <!-- T1 Badge -->
+                    <Border Background="{StaticResource TierGoldBrush}"
+                            CornerRadius="3"
+                            Padding="6,2"
+                            Margin="5,0"
+                            Visibility="{Binding T1Count, Converter={StaticResource greaterThanZeroConverter}}">
+                        <TextBlock FontSize="11" FontWeight="Bold" Foreground="#1a1a1a">
+                            <Run Text="T1: "/><Run Text="{Binding T1Count, Mode=OneWay}"/>
+                        </TextBlock>
+                    </Border>
+
+                    <!-- T2-3 Badge -->
+                    <Border Background="{StaticResource TierPurpleBrush}"
+                            CornerRadius="3"
+                            Padding="6,2"
+                            Margin="5,0"
+                            Visibility="{Binding T2T3Count, Converter={StaticResource greaterThanZeroConverter}}">
+                        <TextBlock FontSize="11" FontWeight="Bold" Foreground="#1a1a1a">
+                            <Run Text="T2-3: "/><Run Text="{Binding T2T3Count, Mode=OneWay}"/>
+                        </TextBlock>
+                    </Border>
+
+                    <!-- No high-tier mods indicator -->
+                    <TextBlock Text="No high-tier mods"
+                               FontSize="11"
+                               FontStyle="Italic"
+                               Foreground="{StaticResource DisabledForegroundBrush}"
+                               VerticalAlignment="Center">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding T1Count}" Value="0"/>
+                                            <Condition Binding="{Binding T2T3Count}" Value="0"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </MultiDataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
+            </Border>
+
             <!-- Separator - only show if there are properties -->
             <Border Height="1" Background="#666666" Margin="0,2,0,3"
                     Visibility="{Binding HasProperties, Converter={StaticResource bool2VisibilityConverter}}"/>
@@ -242,39 +300,62 @@
                 <ItemsControl ItemsSource="{Binding ExplicitModsWithInfo}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Grid Margin="0,2">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                
-                                <!-- Tier Badge (now shows P1, S1, etc.) -->
-                                <uc:ModTierBadge Grid.Column="0" 
-                                                TierDisplay="{Binding TierDisplay}"
-                                                Margin="0,0,5,0"/>
-                                
-                                <!-- Mod Text -->
-                                <TextBlock Grid.Column="1" 
-                                          Text="{Binding ModText}" 
-                                          FontSize="12" 
-                                          VerticalAlignment="Center"
-                                          TextTrimming="CharacterEllipsis"
-                                          ToolTip="{Binding ModText}">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsPrefix}" Value="True">
-                                                    <Setter Property="Foreground" Value="{StaticResource PrefixBrush}"/>
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding IsPrefix}" Value="False">
-                                                    <Setter Property="Foreground" Value="{StaticResource SuffixBrush}"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                            <Setter Property="Foreground" Value="#FFFF77"/>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                            </Grid>
+                            <Border Margin="0,1" Padding="3,1" CornerRadius="2">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="Transparent"/>
+                                        <Setter Property="BorderThickness" Value="2,0,0,0"/>
+                                        <Setter Property="BorderBrush" Value="Transparent"/>
+                                        <Style.Triggers>
+                                            <!-- T1 mods get gold left border and subtle background -->
+                                            <DataTrigger Binding="{Binding Tier}" Value="1">
+                                                <Setter Property="BorderBrush" Value="{StaticResource TierGoldBrush}"/>
+                                                <Setter Property="Background" Value="#15FFD700"/>
+                                            </DataTrigger>
+                                            <!-- T2-3 mods get purple left border -->
+                                            <DataTrigger Binding="{Binding Tier}" Value="2">
+                                                <Setter Property="BorderBrush" Value="{StaticResource TierPurpleBrush}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Tier}" Value="3">
+                                                <Setter Property="BorderBrush" Value="{StaticResource TierPurpleBrush}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Tier Badge (now shows P1, S1, etc.) -->
+                                    <uc:ModTierBadge Grid.Column="0"
+                                                    TierDisplay="{Binding TierDisplay}"
+                                                    Margin="0,0,5,0"/>
+
+                                    <!-- Mod Text -->
+                                    <TextBlock Grid.Column="1"
+                                              Text="{Binding ModText}"
+                                              FontSize="12"
+                                              VerticalAlignment="Center"
+                                              TextTrimming="CharacterEllipsis"
+                                              ToolTip="{Binding ModText}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsPrefix}" Value="True">
+                                                        <Setter Property="Foreground" Value="{StaticResource PrefixBrush}"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsPrefix}" Value="False">
+                                                        <Setter Property="Foreground" Value="{StaticResource SuffixBrush}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                                <Setter Property="Foreground" Value="#FFFF77"/>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+                            </Border>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>

@@ -502,9 +502,9 @@ namespace Agora.UI.WPF.UserControls.Main
                         LogToFile($"TradeResultRow: Column {i}: Width={colDef.Width}, MinWidth={colDef.MinWidth}, MaxWidth={colDef.MaxWidth}");
                     }
                     
-                    if (mainGrid.ColumnDefinitions.Count != 5)
+                    if (mainGrid.ColumnDefinitions.Count != 4)
                     {
-                        LogToFile($"TradeResultRow: *** GRID VALIDATION FAILED *** Expected 5 columns, found {mainGrid.ColumnDefinitions.Count}");
+                        LogToFile($"TradeResultRow: *** GRID VALIDATION FAILED *** Expected 4 columns, found {mainGrid.ColumnDefinitions.Count}");
                     }
                     
                     // Log the actual children in the grid

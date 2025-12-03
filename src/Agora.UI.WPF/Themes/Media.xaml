@@ -123,7 +123,10 @@
         <GradientStop Color="{StaticResource QualityExcellentColor}" Offset="0.7"/>
         <GradientStop Color="{StaticResource QualityLegendaryColor}" Offset="0.9"/>
     </LinearGradientBrush>
-    
+
+    <!-- Alternating Row Brush (subtle white tint for dark theme) -->
+    <SolidColorBrush x:Key="AlternateRowBrush" Color="#0AFFFFFF" options:Freeze="True"/>
+
     <SolidColorBrush x:Key="AttackTagBrush" Color="{StaticResource AttackTagColor}" options:Freeze="True"/>
     <SolidColorBrush x:Key="PhysicalTagBrush" Color="{StaticResource PhysicalTagColor}" options:Freeze="True"/>
     <SolidColorBrush x:Key="CasterTagBrush" Color="{StaticResource CasterTagColor}" options:Freeze="True"/>
