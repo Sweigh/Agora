@@ -1,17 +1,19 @@
 <UserControl x:Class="Agora.UI.WPF.UserControls.Main.Quick"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:t="clr-namespace:Agora.Library.ViewModels.Main;assembly=Agora.Library"
              xmlns:vm="clr-namespace:Agora.Library.ViewModels.Main;assembly=Agora.Library"
              xmlns:ext="clr-namespace:Agora.UI.WPF.Util.Extensions"
              xmlns:uc="clr-namespace:Agora.UI.WPF.UserControls.Main"
              xmlns:local="clr-namespace:Agora.UI.WPF.UserControls.Main"
-             mc:Ignorable="d" 
+             mc:Ignorable="d"
+             HorizontalAlignment="Stretch"
+             HorizontalContentAlignment="Stretch"
              d:DesignHeight="600" d:DesignWidth="520"
              d:DataContext="{d:DesignInstance Type=t:MainViewModel}">
-    <DockPanel LastChildFill="True">
+    <DockPanel LastChildFill="True" HorizontalAlignment="Stretch">
         <StackPanel DockPanel.Dock="Top" Margin="0">
 
             <!-- Mods Section (grows as needed) -->
@@ -170,11 +172,12 @@
         </StackPanel>
 
         <!-- Trade Results List with HIGH-PERFORMANCE LAZY LOADING - fills remaining space -->
-        <Grid MinHeight="80">
+        <Grid MinHeight="80" HorizontalAlignment="Stretch">
             <!-- ListView directly in Grid - no container border, rows stretch full width -->
             <ListView x:Name="liQuickDetail"
                      ItemsSource="{Binding Path=Result.QuickList}"
                      d:ItemsSource="{d:SampleData ItemCount=100}"
+                     HorizontalAlignment="Stretch"
                      HorizontalContentAlignment="Stretch"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      ScrollViewer.VerticalScrollBarVisibility="Auto"
@@ -197,6 +200,7 @@
                 </ListView.ItemsPanel>
                 <ListView.ItemContainerStyle>
                     <Style TargetType="ListViewItem">
+                        <Setter Property="HorizontalAlignment" Value="Stretch"/>
                         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                         <Setter Property="Padding" Value="0"/>
                         <Setter Property="Margin" Value="0"/>
@@ -205,8 +209,8 @@
                         <Setter Property="Template">
                             <Setter.Value>
                                 <ControlTemplate TargetType="ListViewItem">
-                                    <Border x:Name="AlternatingBorder" Background="Transparent">
-                                        <ContentPresenter/>
+                                    <Border x:Name="AlternatingBorder" Background="Transparent" HorizontalAlignment="Stretch">
+                                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="ItemsControl.AlternationIndex" Value="1">
