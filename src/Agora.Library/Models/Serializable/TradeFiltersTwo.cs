@@ -18,4 +18,8 @@ public sealed class TradeFiltersTwo
     [JsonPropertyName("sale_type")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public OptionTxt SaleType { get; set; }
+
+    [JsonPropertyName("account")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AccountInput Account { get; set; }
 }

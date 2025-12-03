@@ -67,7 +67,7 @@ namespace Agora.UI.WPF.UserControls.Main
             {
                 _showTimer.Stop();
                 _hideTimer.Stop();
-                
+
                 if (ItemDetailsPopup.IsOpen)
                 {
                     if (_isClickedOpen)
@@ -89,12 +89,62 @@ namespace Agora.UI.WPF.UserControls.Main
                     _isClickedOpen = true;
                     ShowPopupWithAnimation();
                 }
-                
+
                 e.Handled = true;
             }
             catch (Exception ex)
             {
                 LogToFile($"TradeResultRow info icon click error: {ex.Message}");
+            }
+        }
+
+        private async void VisitTrade_Click(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+
+            try
+            {
+                if (DataContext is not Agora.Library.ViewModels.Main.ListItemViewModel vm)
+                    return;
+
+                // Try to create a single-item search for more precise results
+                try
+                {
+                    var mainVm = App.ServiceProvider?.GetService(typeof(Agora.Library.ViewModels.Main.MainViewModel)) as Agora.Library.ViewModels.Main.MainViewModel;
+                    var resultVm = mainVm?.Result;
+
+                    if (resultVm != null)
+                    {
+                        var url = await resultVm.CreateSingleItemSearchUrlAsync(vm);
+                        if (!string.IsNullOrEmpty(url))
+                        {
+                            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                            {
+                                FileName = url,
+                                UseShellExecute = true
+                            });
+                            return;
+                        }
+                    }
+                }
+                catch (Exception searchEx)
+                {
+                    LogToFile($"TradeResultRow single-item search failed, falling back: {searchEx.Message}");
+                }
+
+                // Fallback: open the original TradeUrl (shows all search results)
+                if (!string.IsNullOrEmpty(vm.TradeUrl))
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = vm.TradeUrl,
+                        UseShellExecute = true
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                LogToFile($"TradeResultRow visit trade click error: {ex.Message}");
             }
         }
 
@@ -450,9 +500,9 @@ namespace Agora.UI.WPF.UserControls.Main
                         LogToFile($"TradeResultRow: Column {i}: Width={colDef.Width}, MinWidth={colDef.MinWidth}, MaxWidth={colDef.MaxWidth}");
                     }
                     
-                    if (mainGrid.ColumnDefinitions.Count != 5)
+                    if (mainGrid.ColumnDefinitions.Count != 6)
                     {
-                        LogToFile($"TradeResultRow: *** GRID VALIDATION FAILED *** Expected 5 columns, found {mainGrid.ColumnDefinitions.Count}");
+                        LogToFile($"TradeResultRow: *** GRID VALIDATION FAILED *** Expected 6 columns, found {mainGrid.ColumnDefinitions.Count}");
                     }
                     
                     // Log the actual children in the grid

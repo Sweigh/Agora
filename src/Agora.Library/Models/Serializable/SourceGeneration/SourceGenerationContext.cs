@@ -8,6 +8,7 @@ namespace Agora.Library.Models.Serializable.SourceGeneration;
 //[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Serialization)] doesnt work
 //[JsonSerializable(typeof(object))]
 [JsonSerializable(typeof(AccountData))]
+[JsonSerializable(typeof(AccountInput))]
 [JsonSerializable(typeof(Armour))]
 [JsonSerializable(typeof(ArmourFilters))]
 [JsonSerializable(typeof(BaseData))]

@@ -33,13 +33,14 @@
                        Foreground="{StaticResource ForegroundTextBrush}"/>
 
             <!-- Trade Results Headers -->
-            <Grid Margin="5,0,5,2">
+            <Grid Margin="5,0,22,2">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="60"/>                   <!-- Price -->
-                    <ColumnDefinition Width="160"/>                  <!-- Item Name (adjusted) -->
-                    <ColumnDefinition Width="140"/>                  <!-- Quality -->
-                    <ColumnDefinition Width="80"/>                   <!-- Tiers -->
-                    <ColumnDefinition Width="50"/>                   <!-- Details (expanded) -->
+                    <ColumnDefinition Width="55"/>                   <!-- Price -->
+                    <ColumnDefinition Width="150"/>                  <!-- Item Name -->
+                    <ColumnDefinition Width="100"/>                  <!-- Quality -->
+                    <ColumnDefinition Width="65"/>                   <!-- Tiers -->
+                    <ColumnDefinition Width="28"/>                   <!-- Visit Trade (no header) -->
+                    <ColumnDefinition Width="40"/>                   <!-- Details -->
                 </Grid.ColumnDefinitions>
                 
                 <TextBlock Grid.Column="0" Text="Price" 
@@ -132,7 +133,7 @@
                            FontSize="11" FontWeight="Bold"
                            Foreground="{StaticResource TitleForegroundBrush}"
                            HorizontalAlignment="Center"/>
-                <TextBlock Grid.Column="4" Text="Details" 
+                <TextBlock Grid.Column="5" Text="Details"
                            FontSize="11" FontWeight="Bold"
                            Foreground="{StaticResource TitleForegroundBrush}"
                            HorizontalAlignment="Center"/>

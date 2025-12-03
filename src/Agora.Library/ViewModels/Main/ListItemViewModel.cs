@@ -62,7 +62,10 @@ public sealed partial class ListItemViewModel : ViewModelBase
     
     [ObservableProperty]
     private bool isPoe2;
-    
+
+    [ObservableProperty]
+    private string tradeUrl;
+
     [ObservableProperty]
     private ObservableCollection<ModInfo> explicitModsWithInfo;
     
@@ -193,6 +196,7 @@ public sealed partial class ListItemViewModel : ViewModelBase
             PriceConfidence ??= "Average";
             ListedTime ??= string.Empty;
             SellerName ??= string.Empty;
+            TradeUrl ??= string.Empty;
         }
         catch (Exception ex)
         {
@@ -204,6 +208,7 @@ public sealed partial class ListItemViewModel : ViewModelBase
             Content ??= string.Empty;
             FgColor ??= string.Empty;
             Currency ??= "chaos";
+            TradeUrl ??= string.Empty;
         }
     }
 

@@ -246,6 +246,18 @@ public sealed class DataManagerService
 
         // Set active league based on current game version
         League = Strings.GetIsPoe2() ? LeaguePoe2 : LeaguePoe1;
+
+        // Ensure Config.Options.League is valid for the active game
+        // This handles startup when detected game differs from saved config
+        if (League?.Result?.Length > 0)
+        {
+            var currentLeague = Config.Options.League;
+            var leagueExists = League.Result.Any(l => l.Id == currentLeague);
+            if (!leagueExists)
+            {
+                Config.Options.League = League.Result[0].Id;
+            }
+        }
     }
 
     /// <summary>

@@ -912,8 +912,8 @@ public sealed partial class ResultViewModel : ViewModelBase
                     }
                     
                     var listItem = new ListItemViewModel
-                    { 
-                        Content = displayContent, 
+                    {
+                        Content = displayContent,
                         FgColor = onlineStatus == Strings.Online ? Strings.Color.LimeGreen : Strings.Color.Red,
                         ItemData = info.Item,
                         SimpleItemData = simpleItemData,
@@ -922,9 +922,11 @@ public sealed partial class ResultViewModel : ViewModelBase
                         Currency = curShort,
                         ListedTime = ageIndex,
                         SellerName = account,
-                        IsPoe2 = _dm.Config.Options.GameVersion == 1 // 1 = PoE2, 0 = PoE1
+                        IsPoe2 = _dm.Config.Options.GameVersion == 1, // 1 = PoE2, 0 = PoE1
+                        // Set trade URL for Visit Trade functionality
+                        TradeUrl = BuildTradeUrl()
                     };
-                    
+
                     // Initialize item fully to prevent crashes
                     listItem.EnsureFullyInitialized();
                     
@@ -1011,8 +1013,8 @@ public sealed partial class ResultViewModel : ViewModelBase
                             }
                             
                             var groupedItem = new ListItemViewModel
-                            { 
-                                Content = displayContent, 
+                            {
+                                Content = displayContent,
                                 FgColor = onlineStatus == Strings.Online ? Strings.Color.LimeGreen : Strings.Color.Red,
                                 ItemData = info.Item,
                                 SimpleItemData = simpleItemData,
@@ -1021,7 +1023,9 @@ public sealed partial class ResultViewModel : ViewModelBase
                                 Currency = curShort,
                                 ListedTime = ageIndex,
                                 SellerName = account,
-                                IsPoe2 = _dm.Config.Options.GameVersion == 1 // 1 = PoE2, 0 = PoE1
+                                IsPoe2 = _dm.Config.Options.GameVersion == 1, // 1 = PoE2, 0 = PoE1
+                                // Set trade URL for Visit Trade functionality
+                                TradeUrl = BuildTradeUrl()
                             };
                             
                             // Initialize item fully to prevent crashes
@@ -1221,4 +1225,238 @@ public sealed partial class ResultViewModel : ViewModelBase
     {
         return @"{""id"":""jm5EqYlFX"",""complexity"":30,""result"":[],""total"":0}";
     }
+
+    private string BuildTradeUrl()
+    {
+        try
+        {
+            var searchId = Data.ResultData?.Id;
+            if (string.IsNullOrEmpty(searchId))
+                return string.Empty;
+
+            var leagueCollection = _vm.Form.League;
+            var leagueIndex = _vm.Form.LeagueIndex;
+            var league = (leagueCollection != null && leagueIndex >= 0 && leagueIndex < leagueCollection.Count)
+                ? leagueCollection[leagueIndex]
+                : string.Empty;
+
+            if (string.IsNullOrEmpty(league))
+                return string.Empty;
+
+            return Strings.TradeUrl + league + "/" + searchId;
+        }
+        catch
+        {
+            // Ignore errors - return empty string
+        }
+        return string.Empty;
+    }
+
+    /// <summary>
+    /// Creates a new trade search that uniquely identifies a specific listing.
+    /// Uses account name + item name/type + exact price to narrow results.
+    /// Returns the full trade website URL if successful, null otherwise.
+    /// </summary>
+    public async Task<string> CreateSingleItemSearchUrlAsync(ListItemViewModel item, CancellationToken token = default)
+    {
+        try
+        {
+            if (item == null)
+                return null;
+
+            var league = GetCurrentLeague();
+            if (string.IsNullOrEmpty(league))
+                return null;
+
+            // Build a minimal query targeting this specific listing
+            // Using status: securable for instant buyout instead of separate sale_type filter
+            var query = new JsonDataTwo_SingleItem
+            {
+                Query = new QueryTwo_SingleItem
+                {
+                    Status = new OptionTxt("securable"),  // instant buyout only
+                    Name = item.ItemData?.Name,
+                    Type = item.ItemData?.TypeLine ?? item.ItemData?.BaseType,
+                    Filters = new FiltersTwo_SingleItem
+                    {
+                        Trade = new TradeTwo_SingleItem
+                        {
+                            Disabled = false,
+                            Filters = new TradeFiltersTwo_SingleItem
+                            {
+                                Account = new AccountInput { Input = item.SellerName },
+                                Price = new MinMax
+                                {
+                                    Min = (double)item.PriceValue,
+                                    Max = (double)item.PriceValue,
+                                    Option = GetCurrencyOption(item.Currency)
+                                }
+                                // sale_type removed - using status: securable instead
+                            }
+                        }
+                    }
+                },
+                Sort = new Sort { Price = "asc" }
+            };
+
+            // Apply cooldown before making request
+            _serviceProvider.GetRequiredService<PoeApiService>().ApplyCooldown();
+
+            // Serialize and send to trade API
+            var json = System.Text.Json.JsonSerializer.Serialize(query, new System.Text.Json.JsonSerializerOptions
+            {
+                DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+                PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+            });
+
+            // Debug: log the JSON being sent
+            try
+            {
+                string debugPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "visit_trade_debug.log");
+                var debugMsg = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] CreateSingleItemSearchUrlAsync\n";
+                debugMsg += $"  SellerName: {item.SellerName}\n";
+                debugMsg += $"  ItemName: {item.ItemData?.Name}\n";
+                debugMsg += $"  ItemType: {item.ItemData?.TypeLine ?? item.ItemData?.BaseType}\n";
+                debugMsg += $"  Price: {item.PriceValue} {item.Currency}\n";
+                debugMsg += $"  League: {league}\n";
+                debugMsg += $"  JSON:\n{json}\n\n";
+                System.IO.File.AppendAllText(debugPath, debugMsg);
+            }
+            catch { }
+
+            var netService = _serviceProvider.GetRequiredService<NetService>();
+            var result = await netService.SendHTTP(json, Strings.TradeApi + league, Client.Trade, token);
+
+            if (string.IsNullOrEmpty(result))
+                return null;
+
+            // Parse response to get search ID
+            var resultData = Json.Deserialize<ResultData>(result);
+            if (string.IsNullOrEmpty(resultData?.Id))
+                return null;
+
+            // Return the full trade website URL
+            return Strings.TradeUrl + league + "/" + resultData.Id;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[CreateSingleItemSearchUrlAsync] Error: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Gets the currently selected league.
+    /// </summary>
+    internal string GetCurrentLeague()
+    {
+        var leagueCollection = _vm.Form.League;
+        var leagueIndex = _vm.Form.LeagueIndex;
+        return (leagueCollection != null && leagueIndex >= 0 && leagueIndex < leagueCollection.Count)
+            ? leagueCollection[leagueIndex]
+            : string.Empty;
+    }
+
+    /// <summary>
+    /// Maps currency short names to API option values.
+    /// </summary>
+    private static string GetCurrencyOption(string currency)
+    {
+        if (string.IsNullOrEmpty(currency))
+            return null;
+
+        // Map common currency abbreviations to API values
+        var lower = currency.ToLowerInvariant();
+        return lower switch
+        {
+            "c" or "chaos" or "chaos_poe2" => "chaos",
+            "ex" or "exalt" or "exalt_poe2" => "exalted",
+            "div" or "divine" or "divine_poe2" => "divine",
+            "alch" or "alchemy" => "alch",
+            "alt" or "alteration" => "alt",
+            "fuse" or "fusing" => "fuse",
+            "jew" or "jeweller" => "jeweller",
+            "chance" => "chance",
+            "chisel" => "chisel",
+            "scour" or "scouring" => "scour",
+            "blessed" => "blessed",
+            "regret" => "regret",
+            "regal" => "regal",
+            "gcp" or "gemcutter" => "gcp",
+            "chrome" or "chromatic" => "chrome",
+            "vaal" => "vaal",
+            "mirror" => "mirror",
+            _ => currency // Use as-is if no mapping found
+        };
+    }
+
+    /// <summary>
+    /// Strips the discriminator (#number) from PoE2 account names.
+    /// Example: "siren83#1109" -> "siren83"
+    /// </summary>
+    private static string StripDiscriminator(string accountName)
+    {
+        if (string.IsNullOrEmpty(accountName))
+            return accountName;
+
+        var hashIndex = accountName.IndexOf('#');
+        return hashIndex > 0 ? accountName.Substring(0, hashIndex) : accountName;
+    }
+}
+
+// Simplified query models for single-item search (no stats, minimal filters)
+internal class JsonDataTwo_SingleItem
+{
+    [System.Text.Json.Serialization.JsonPropertyName("query")]
+    public QueryTwo_SingleItem Query { get; set; }
+
+    [System.Text.Json.Serialization.JsonPropertyName("sort")]
+    public Sort Sort { get; set; }
+}
+
+internal class QueryTwo_SingleItem
+{
+    [System.Text.Json.Serialization.JsonPropertyName("status")]
+    public OptionTxt Status { get; set; }
+
+    [System.Text.Json.Serialization.JsonPropertyName("name")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string Name { get; set; }
+
+    [System.Text.Json.Serialization.JsonPropertyName("type")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string Type { get; set; }
+
+    [System.Text.Json.Serialization.JsonPropertyName("filters")]
+    public FiltersTwo_SingleItem Filters { get; set; }
+}
+
+internal class FiltersTwo_SingleItem
+{
+    [System.Text.Json.Serialization.JsonPropertyName("trade_filters")]
+    public TradeTwo_SingleItem Trade { get; set; }
+}
+
+internal class TradeTwo_SingleItem
+{
+    [System.Text.Json.Serialization.JsonPropertyName("disabled")]
+    public bool Disabled { get; set; }
+
+    [System.Text.Json.Serialization.JsonPropertyName("filters")]
+    public TradeFiltersTwo_SingleItem Filters { get; set; }
+}
+
+internal class TradeFiltersTwo_SingleItem
+{
+    [System.Text.Json.Serialization.JsonPropertyName("account")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public AccountInput Account { get; set; }
+
+    [System.Text.Json.Serialization.JsonPropertyName("price")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MinMax Price { get; set; }
+
+    [System.Text.Json.Serialization.JsonPropertyName("sale_type")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public OptionTxt SaleType { get; set; }
 }
