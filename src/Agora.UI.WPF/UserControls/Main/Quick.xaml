@@ -12,10 +12,10 @@
              d:DesignHeight="600" d:DesignWidth="520"
              d:DataContext="{d:DesignInstance Type=t:MainViewModel}">
     <DockPanel LastChildFill="True">
-        <StackPanel DockPanel.Dock="Top" Margin="4,0,-4,0">
+        <StackPanel DockPanel.Dock="Top" Margin="0">
 
             <!-- Mods Section (grows as needed) -->
-            <Border Margin="-3,0,0,0">
+            <Border Margin="0">
                 <uc:ModList/>
             </Border>
 
@@ -33,12 +33,12 @@
                        Foreground="{StaticResource ForegroundTextBrush}"/>
 
             <!-- Trade Results Headers -->
-            <Grid Margin="5,0,22,2">
+            <Grid Margin="0,0,0,2" HorizontalAlignment="Center">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="65"/>                   <!-- Price -->
                     <ColumnDefinition Width="180"/>                  <!-- Item Name -->
                     <ColumnDefinition Width="95"/>                   <!-- Tiers -->
-                    <ColumnDefinition Width="58"/>                   <!-- Actions -->
+                    <ColumnDefinition Width="34"/>                   <!-- Actions (info only) -->
                 </Grid.ColumnDefinitions>
 
                 <TextBlock Grid.Column="0" Text="Price"
@@ -112,7 +112,7 @@
                                    VerticalAlignment="Center"/>
                     </Border>
                 </StackPanel>
-                <TextBlock Grid.Column="3" Text="Actions"
+                <TextBlock Grid.Column="3" Text="Info"
                            FontSize="11" FontWeight="Bold"
                            Foreground="{StaticResource TitleForegroundBrush}"
                            HorizontalAlignment="Center"/>
@@ -120,7 +120,7 @@
         </StackPanel>
 
         <!-- Bottom Section - Dock this BEFORE the results list to ensure it stays visible -->
-        <StackPanel DockPanel.Dock="Bottom" Margin="4,0,-4,0">
+        <StackPanel DockPanel.Dock="Bottom" Margin="0">
             <!-- Bottom separator -->
             <Border BorderBrush="{DynamicResource WindowBorderBrush}" BorderThickness="1" 
                     HorizontalAlignment="Stretch" Height="1" Margin="0,5,0,2" />

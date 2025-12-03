@@ -1264,18 +1264,29 @@ public sealed partial class ResultViewModel : ViewModelBase
             if (item == null)
                 return null;
 
+            // Only unique items (FrameType 3) can be precisely searched by name.
+            // Rare/magic/normal items have random or no names that can't be searched,
+            // so we skip the single-item search and use the fallback TradeUrl.
+            var isUnique = item.ItemData?.FrameType == 3;
+            if (!isUnique)
+            {
+                // Return null to trigger fallback to TradeUrl in TradeResultRow.xaml.cs
+                return null;
+            }
+
             var league = GetCurrentLeague();
             if (string.IsNullOrEmpty(league))
                 return null;
 
             // Build a minimal query targeting this specific listing
             // Using status: securable for instant buyout instead of separate sale_type filter
+            // At this point isUnique is always true (we returned early for non-unique items)
             var query = new JsonDataTwo_SingleItem
             {
                 Query = new QueryTwo_SingleItem
                 {
                     Status = new OptionTxt("securable"),  // instant buyout only
-                    Name = item.ItemData?.Name,
+                    Name = item.ItemData?.Name,  // Unique items always have a searchable name
                     Type = item.ItemData?.TypeLine ?? item.ItemData?.BaseType,
                     Filters = new FiltersTwo_SingleItem
                     {
@@ -1317,6 +1328,7 @@ public sealed partial class ResultViewModel : ViewModelBase
                 debugMsg += $"  SellerName: {item.SellerName}\n";
                 debugMsg += $"  ItemName: {item.ItemData?.Name}\n";
                 debugMsg += $"  ItemType: {item.ItemData?.TypeLine ?? item.ItemData?.BaseType}\n";
+                debugMsg += $"  FrameType: {item.ItemData?.FrameType} (isUnique: {isUnique})\n";
                 debugMsg += $"  Price: {item.PriceValue} {item.Currency}\n";
                 debugMsg += $"  League: {league}\n";
                 debugMsg += $"  JSON:\n{json}\n\n";

@@ -12,7 +12,7 @@
                 Background="Transparent"
                 BorderBrush="Transparent"
                 BorderThickness="1"
-                Padding="5,5,22,5"
+                Padding="5"
                 Cursor="Hand">
             <Border.Style>
                 <Style TargetType="Border">
@@ -27,12 +27,12 @@
                 </Style>
             </Border.Style>
             
-            <Grid>
+            <Grid HorizontalAlignment="Center">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="65"/>                   <!-- Price -->
                     <ColumnDefinition Width="180"/>                  <!-- Item Name -->
                     <ColumnDefinition Width="95"/>                   <!-- Tiers (badge style) -->
-                    <ColumnDefinition Width="58"/>                   <!-- Actions (combined) -->
+                    <ColumnDefinition Width="34"/>                   <!-- Actions (info only) -->
                 </Grid.ColumnDefinitions>
 
                 <!-- Price Display -->
@@ -93,35 +93,11 @@
                     </Border>
                 </StackPanel>
 
-                <!-- Actions Column (combined Visit Trade + Details) -->
+                <!-- Actions Column (Details only) -->
                 <StackPanel Grid.Column="3"
                            Orientation="Horizontal"
                            VerticalAlignment="Center"
                            HorizontalAlignment="Center">
-                    <!-- Visit Trade Button -->
-                    <Border x:Name="VisitTradeBorder"
-                            Width="24" Height="24"
-                            Background="Transparent"
-                            Cursor="Hand"
-                            MouseLeftButtonUp="VisitTrade_Click"
-                            ToolTip="Open on trade website">
-                        <Border.Style>
-                            <Style TargetType="Border">
-                                <Setter Property="Opacity" Value="0.6"/>
-                                <Style.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter Property="Opacity" Value="1"/>
-                                        <Setter Property="Background" Value="{StaticResource WindowLightBackgroundBrush}"/>
-                                    </Trigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Border.Style>
-                        <TextBlock Text="🏠"
-                                   FontSize="14"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"/>
-                    </Border>
-
                     <!-- Info Icon for Details -->
                     <Border x:Name="InfoIconBorder"
                             Width="24" Height="24"

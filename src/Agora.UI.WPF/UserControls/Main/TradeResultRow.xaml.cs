@@ -99,56 +99,6 @@ namespace Agora.UI.WPF.UserControls.Main
             }
         }
 
-        private async void VisitTrade_Click(object sender, MouseButtonEventArgs e)
-        {
-            e.Handled = true;
-
-            try
-            {
-                if (DataContext is not Agora.Library.ViewModels.Main.ListItemViewModel vm)
-                    return;
-
-                // Try to create a single-item search for more precise results
-                try
-                {
-                    var mainVm = App.ServiceProvider?.GetService(typeof(Agora.Library.ViewModels.Main.MainViewModel)) as Agora.Library.ViewModels.Main.MainViewModel;
-                    var resultVm = mainVm?.Result;
-
-                    if (resultVm != null)
-                    {
-                        var url = await resultVm.CreateSingleItemSearchUrlAsync(vm);
-                        if (!string.IsNullOrEmpty(url))
-                        {
-                            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-                            {
-                                FileName = url,
-                                UseShellExecute = true
-                            });
-                            return;
-                        }
-                    }
-                }
-                catch (Exception searchEx)
-                {
-                    LogToFile($"TradeResultRow single-item search failed, falling back: {searchEx.Message}");
-                }
-
-                // Fallback: open the original TradeUrl (shows all search results)
-                if (!string.IsNullOrEmpty(vm.TradeUrl))
-                {
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-                    {
-                        FileName = vm.TradeUrl,
-                        UseShellExecute = true
-                    });
-                }
-            }
-            catch (Exception ex)
-            {
-                LogToFile($"TradeResultRow visit trade click error: {ex.Message}");
-            }
-        }
-
         private void InfoIcon_MouseEnter(object sender, MouseEventArgs e)
         {
             try
