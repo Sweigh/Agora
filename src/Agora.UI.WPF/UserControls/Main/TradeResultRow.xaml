@@ -11,17 +11,17 @@
         <Border x:Name="MainBorder"
                 Background="Transparent"
                 BorderBrush="Transparent"
-                BorderThickness="0"
+                BorderThickness="1"
                 Padding="5,5,22,5"
                 Cursor="Hand">
             <Border.Style>
                 <Style TargetType="Border">
                     <Setter Property="Background" Value="Transparent"/>
+                    <Setter Property="BorderBrush" Value="Transparent"/>
                     <Style.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter Property="Background" Value="{StaticResource WindowLightBackgroundBrush}"/>
                             <Setter Property="BorderBrush" Value="{StaticResource WindowBorderBrush}"/>
-                            <Setter Property="BorderThickness" Value="1"/>
                         </Trigger>
                     </Style.Triggers>
                 </Style>
@@ -29,16 +29,15 @@
             
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="55"/>                   <!-- Price -->
+                    <ColumnDefinition Width="65"/>                   <!-- Price -->
                     <ColumnDefinition Width="150"/>                  <!-- Item Name -->
-                    <ColumnDefinition Width="100"/>                  <!-- Quality -->
-                    <ColumnDefinition Width="65"/>                   <!-- Tiers -->
-                    <ColumnDefinition Width="28"/>                   <!-- Visit Trade -->
-                    <ColumnDefinition Width="40"/>                   <!-- Details -->
+                    <ColumnDefinition Width="115"/>                  <!-- Quality -->
+                    <ColumnDefinition Width="50"/>                   <!-- Tiers (badge style) -->
+                    <ColumnDefinition Width="58"/>                   <!-- Actions (combined) -->
                 </Grid.ColumnDefinitions>
-                
+
                 <!-- Price Display -->
-                <uc:PriceDisplay Grid.Column="0" 
+                <uc:PriceDisplay Grid.Column="0"
                                 PriceValue="{Binding PriceValue}"
                                 Currency="{Binding Currency}"
                                 PriceConfidence="{Binding PriceConfidence}"
@@ -46,134 +45,118 @@
                                 VerticalAlignment="Center"
                                 HorizontalAlignment="Left"
                                 Margin="5,0"/>
-                
+
                 <!-- Item Name and Type -->
-                <StackPanel Grid.Column="1" 
+                <StackPanel Grid.Column="1"
                            VerticalAlignment="Center"
                            HorizontalAlignment="Center"
                            Margin="5,0">
-                    <TextBlock Text="{Binding ItemData.Name}" 
-                              FontSize="13" 
+                    <TextBlock Text="{Binding ItemData.Name}"
+                              FontSize="13"
                               FontWeight="SemiBold"
                               TextTrimming="CharacterEllipsis"
                               HorizontalAlignment="Center"
-                              ToolTip="{Binding ItemData.Name}">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding ItemData.FrameType}" Value="0">
-                                        <Setter Property="Foreground" Value="#C8C8C8"/>
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding ItemData.FrameType}" Value="1">
-                                        <Setter Property="Foreground" Value="#8888FF"/>
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding ItemData.FrameType}" Value="2">
-                                        <Setter Property="Foreground" Value="#FFFF77"/>
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding ItemData.FrameType}" Value="3">
-                                        <Setter Property="Foreground" Value="#AF6025"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                    <TextBlock Text="{Binding ItemData.TypeLine}" 
+                              ToolTip="{Binding ItemData.Name}"
+                              Foreground="{Binding ItemData.FrameType, Converter={StaticResource frameTypeColorConverter}}"/>
+                    <TextBlock Text="{Binding ItemData.TypeLine}"
                               FontSize="10"
                               Foreground="{StaticResource DisabledForegroundBrush}"
                               TextTrimming="CharacterEllipsis"
                               HorizontalAlignment="Center"
                               ToolTip="{Binding ItemData.TypeLine}"/>
                 </StackPanel>
-                
+
                 <!-- Quality Meter -->
-                <uc:ItemQualityMeter Grid.Column="2" 
+                <uc:ItemQualityMeter Grid.Column="2"
                                     QualityScore="{Binding ItemQualityScore}"
                                     VerticalAlignment="Center"
                                     HorizontalAlignment="Center"
                                     Margin="5,0"/>
-                
-                <!-- Tier Summary -->
-                <StackPanel Grid.Column="3" 
+
+                <!-- Tier Summary - Badge Style (only show when count > 0) -->
+                <StackPanel Grid.Column="3"
                            Orientation="Horizontal"
                            VerticalAlignment="Center"
                            HorizontalAlignment="Center"
-                           Margin="5,0">
-                    <TextBlock Text="T1:" 
-                              FontSize="10" 
-                              Foreground="{StaticResource TierGoldBrush}"
-                              Margin="0,0,3,0"/>
-                    <TextBlock Text="{Binding T1Count}" 
-                              FontSize="10" 
-                              FontWeight="Bold"
-                              Foreground="{StaticResource TierGoldBrush}"
-                              Margin="0,0,8,0"/>
-                    
-                    <TextBlock Text="T2-3:" 
-                              FontSize="10" 
-                              Foreground="{StaticResource TierPurpleBrush}"
-                              Margin="0,0,3,0"/>
-                    <TextBlock Text="{Binding T2T3Count}" 
-                              FontSize="10" 
-                              FontWeight="Bold"
-                              Foreground="{StaticResource TierPurpleBrush}"/>
-                </StackPanel>
-                
-                <!-- Visit Trade Button -->
-                <Border Grid.Column="4"
-                        x:Name="VisitTradeBorder"
-                        Width="24" Height="24"
-                        Background="Transparent"
-                        VerticalAlignment="Center"
-                        HorizontalAlignment="Center"
-                        Cursor="Hand"
-                        MouseLeftButtonUp="VisitTrade_Click"
-                        ToolTip="Open on trade website">
-                    <Border.Style>
-                        <Style TargetType="Border">
-                            <Setter Property="Opacity" Value="0.6"/>
-                            <Style.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter Property="Opacity" Value="1"/>
-                                    <Setter Property="Background" Value="{StaticResource WindowLightBackgroundBrush}"/>
-                                </Trigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Border.Style>
-                    <TextBlock Text="🏠"
-                               FontSize="14"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"/>
-                </Border>
+                           Margin="2,0">
+                    <!-- T1 Badge (gold) - only visible when T1Count > 0 -->
+                    <Border Background="{StaticResource TierGoldBrush}"
+                            CornerRadius="3"
+                            Padding="4,1"
+                            Margin="0,0,3,0"
+                            Visibility="{Binding T1Count, Converter={StaticResource greaterThanZeroConverter}}">
+                        <TextBlock FontSize="9" FontWeight="Bold" Foreground="#1a1a1a">
+                            <Run Text="T1:"/><Run Text="{Binding T1Count, Mode=OneWay}"/>
+                        </TextBlock>
+                    </Border>
 
-                <!-- Info Icon for Details -->
-                <Border Grid.Column="5"
-                        x:Name="InfoIconBorder"
-                        Width="24" Height="24"
-                        Background="Transparent"
-                        VerticalAlignment="Center"
-                        HorizontalAlignment="Center"
-                        Cursor="Help"
-                        MouseEnter="InfoIcon_MouseEnter"
-                        MouseLeave="InfoIcon_MouseLeave"
-                        MouseLeftButtonUp="InfoIcon_Click">
-                    <Border.Style>
-                        <Style TargetType="Border">
-                            <Setter Property="Opacity" Value="0.6"/>
-                            <Style.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter Property="Opacity" Value="1"/>
-                                    <Setter Property="Background" Value="{StaticResource WindowLightBackgroundBrush}"/>
-                                </Trigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Border.Style>
-                    <TextBlock Text="ℹ"
-                               FontSize="16"
-                               FontWeight="Bold"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"
-                               Foreground="{StaticResource ForegroundTextBrush}"/>
-                </Border>
+                    <!-- T2-3 Badge (purple) - only visible when T2T3Count > 0 -->
+                    <Border Background="{StaticResource TierPurpleBrush}"
+                            CornerRadius="3"
+                            Padding="4,1"
+                            Visibility="{Binding T2T3Count, Converter={StaticResource greaterThanZeroConverter}}">
+                        <TextBlock FontSize="9" FontWeight="Bold" Foreground="#1a1a1a">
+                            <Run Text="T2:"/><Run Text="{Binding T2T3Count, Mode=OneWay}"/>
+                        </TextBlock>
+                    </Border>
+                </StackPanel>
+
+                <!-- Actions Column (combined Visit Trade + Details) -->
+                <StackPanel Grid.Column="4"
+                           Orientation="Horizontal"
+                           VerticalAlignment="Center"
+                           HorizontalAlignment="Center">
+                    <!-- Visit Trade Button -->
+                    <Border x:Name="VisitTradeBorder"
+                            Width="24" Height="24"
+                            Background="Transparent"
+                            Cursor="Hand"
+                            MouseLeftButtonUp="VisitTrade_Click"
+                            ToolTip="Open on trade website">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Opacity" Value="0.6"/>
+                                <Style.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter Property="Opacity" Value="1"/>
+                                        <Setter Property="Background" Value="{StaticResource WindowLightBackgroundBrush}"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock Text="🏠"
+                                   FontSize="14"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"/>
+                    </Border>
+
+                    <!-- Info Icon for Details -->
+                    <Border x:Name="InfoIconBorder"
+                            Width="24" Height="24"
+                            Background="Transparent"
+                            Cursor="Help"
+                            MouseEnter="InfoIcon_MouseEnter"
+                            MouseLeave="InfoIcon_MouseLeave"
+                            MouseLeftButtonUp="InfoIcon_Click">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Opacity" Value="0.6"/>
+                                <Style.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter Property="Opacity" Value="1"/>
+                                        <Setter Property="Background" Value="{StaticResource WindowLightBackgroundBrush}"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock Text="ℹ"
+                                   FontSize="16"
+                                   FontWeight="Bold"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   Foreground="{StaticResource ForegroundTextBrush}"/>
+                    </Border>
+                </StackPanel>
             </Grid>
         </Border>
         

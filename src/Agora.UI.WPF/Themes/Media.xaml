@@ -115,6 +115,14 @@
     <SolidColorBrush x:Key="QualityExcellentBrush" Color="{StaticResource QualityExcellentColor}" options:Freeze="True"/>
     <SolidColorBrush x:Key="QualityGoodBrush" Color="{StaticResource QualityGoodColor}" options:Freeze="True"/>
     <SolidColorBrush x:Key="QualityStandardBrush" Color="{StaticResource QualityStandardColor}" options:Freeze="True"/>
+
+    <!-- Item Quality Gradient Brush (frozen for performance) -->
+    <LinearGradientBrush x:Key="QualityGradientBrush" StartPoint="0,0" EndPoint="1,0" options:Freeze="True">
+        <GradientStop Color="{StaticResource QualityStandardColor}" Offset="0"/>
+        <GradientStop Color="{StaticResource QualityGoodColor}" Offset="0.5"/>
+        <GradientStop Color="{StaticResource QualityExcellentColor}" Offset="0.7"/>
+        <GradientStop Color="{StaticResource QualityLegendaryColor}" Offset="0.9"/>
+    </LinearGradientBrush>
     
     <SolidColorBrush x:Key="AttackTagBrush" Color="{StaticResource AttackTagColor}" options:Freeze="True"/>
     <SolidColorBrush x:Key="PhysicalTagBrush" Color="{StaticResource PhysicalTagColor}" options:Freeze="True"/>

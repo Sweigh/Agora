@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -466,6 +467,7 @@ namespace Agora.UI.WPF.UserControls.Main
             _allInstances.RemoveAll(wr => !wr.IsAlive);
         }
 
+        [Conditional("DEBUG")]
         private static void LogToFile(string message)
         {
             try
@@ -500,9 +502,9 @@ namespace Agora.UI.WPF.UserControls.Main
                         LogToFile($"TradeResultRow: Column {i}: Width={colDef.Width}, MinWidth={colDef.MinWidth}, MaxWidth={colDef.MaxWidth}");
                     }
                     
-                    if (mainGrid.ColumnDefinitions.Count != 6)
+                    if (mainGrid.ColumnDefinitions.Count != 5)
                     {
-                        LogToFile($"TradeResultRow: *** GRID VALIDATION FAILED *** Expected 6 columns, found {mainGrid.ColumnDefinitions.Count}");
+                        LogToFile($"TradeResultRow: *** GRID VALIDATION FAILED *** Expected 5 columns, found {mainGrid.ColumnDefinitions.Count}");
                     }
                     
                     // Log the actual children in the grid

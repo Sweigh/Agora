@@ -37,4 +37,5 @@
     <conv:GetAffixConverter x:Key="getAffixConverter"/>
     <conv:RefreshButtonEnabledConverter x:Key="refreshButtonEnabledConverter"/>
     <conv:PercentageToFractionConverter x:Key="percentageToFractionConverter"/>
+    <conv:FrameTypeColorConverter x:Key="frameTypeColorConverter"/>
 </ResourceDictionary>

@@ -43,32 +43,20 @@
             </StackPanel>
             
             <!-- Mini Progress Bar -->
-            <Border Grid.Column="1" 
-                    Height="4" 
-                    CornerRadius="2" 
+            <Border Grid.Column="1"
+                    Height="4"
+                    CornerRadius="2"
                     Background="#FF333333"
                     Margin="3,0,0,0"
-                    MaxWidth="200"
+                    MaxWidth="65"
                     VerticalAlignment="Center">
                 <Grid>
-                    <Border x:Name="ProgressFill" 
-                            HorizontalAlignment="Left" 
+                    <Border x:Name="ProgressFill"
+                            HorizontalAlignment="Left"
                             CornerRadius="3"
-                            MaxWidth="150"
-                            Width="{Binding ProgressWidth, RelativeSource={RelativeSource AncestorType=UserControl}, FallbackValue=50}">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                <LinearGradientBrush.GradientStops>
-                                    <GradientStopCollection>
-                                        <GradientStop Color="{StaticResource QualityStandardColor}" Offset="0"/>
-                                        <GradientStop Color="{StaticResource QualityGoodColor}" Offset="0.5"/>
-                                        <GradientStop Color="{StaticResource QualityExcellentColor}" Offset="0.7"/>
-                                        <GradientStop Color="{StaticResource QualityLegendaryColor}" Offset="0.9"/>
-                                    </GradientStopCollection>
-                                </LinearGradientBrush.GradientStops>
-                            </LinearGradientBrush>
-                        </Border.Background>
-                    </Border>
+                            MaxWidth="65"
+                            Background="{StaticResource QualityGradientBrush}"
+                            Width="{Binding ProgressWidth, RelativeSource={RelativeSource AncestorType=UserControl}, FallbackValue=50}"/>
                     
                     <!-- Special Badges Overlay - moved inside the progress bar's Grid -->
                     <StackPanel 

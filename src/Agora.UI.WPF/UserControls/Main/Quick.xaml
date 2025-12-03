@@ -35,19 +35,18 @@
             <!-- Trade Results Headers -->
             <Grid Margin="5,0,22,2">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="55"/>                   <!-- Price -->
+                    <ColumnDefinition Width="65"/>                   <!-- Price -->
                     <ColumnDefinition Width="150"/>                  <!-- Item Name -->
-                    <ColumnDefinition Width="100"/>                  <!-- Quality -->
-                    <ColumnDefinition Width="65"/>                   <!-- Tiers -->
-                    <ColumnDefinition Width="28"/>                   <!-- Visit Trade (no header) -->
-                    <ColumnDefinition Width="40"/>                   <!-- Details -->
+                    <ColumnDefinition Width="115"/>                  <!-- Quality -->
+                    <ColumnDefinition Width="50"/>                   <!-- Tiers -->
+                    <ColumnDefinition Width="58"/>                   <!-- Actions -->
                 </Grid.ColumnDefinitions>
-                
-                <TextBlock Grid.Column="0" Text="Price" 
+
+                <TextBlock Grid.Column="0" Text="Price"
                            FontSize="11" FontWeight="Bold"
                            Foreground="{StaticResource TitleForegroundBrush}"
                            Margin="5,0"/>
-                <TextBlock Grid.Column="1" Text="Item" 
+                <TextBlock Grid.Column="1" Text="Item"
                            FontSize="11" FontWeight="Bold"
                            Foreground="{StaticResource TitleForegroundBrush}"
                            HorizontalAlignment="Center"/>
@@ -129,11 +128,11 @@
                                    VerticalAlignment="Center"/>
                     </Border>
                 </StackPanel>
-                <TextBlock Grid.Column="3" Text="Tiers" 
+                <TextBlock Grid.Column="3" Text="Tiers"
                            FontSize="11" FontWeight="Bold"
                            Foreground="{StaticResource TitleForegroundBrush}"
                            HorizontalAlignment="Center"/>
-                <TextBlock Grid.Column="5" Text="Details"
+                <TextBlock Grid.Column="4" Text="Actions"
                            FontSize="11" FontWeight="Bold"
                            Foreground="{StaticResource TitleForegroundBrush}"
                            HorizontalAlignment="Center"/>

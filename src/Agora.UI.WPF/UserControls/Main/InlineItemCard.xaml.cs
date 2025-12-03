@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -54,6 +55,7 @@ namespace Agora.UI.WPF.UserControls.Main
             }
         }
         
+        [Conditional("DEBUG")]
         private static void LogToFile(string message)
         {
             try
@@ -61,11 +63,11 @@ namespace Agora.UI.WPF.UserControls.Main
                 var timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff");
                 var logMessage = $"[{timestamp}] {message}";
                 File.AppendAllText(DebugLogPath, logMessage + Environment.NewLine);
-                System.Diagnostics.Debug.WriteLine(logMessage);
+                Debug.WriteLine(logMessage);
             }
             catch
             {
-                System.Diagnostics.Debug.WriteLine(message);
+                Debug.WriteLine(message);
             }
         }
     }
