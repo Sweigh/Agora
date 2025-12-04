@@ -1,0 +1,121 @@
+@using Agora.Library.ViewModels.Main.Form
+@inject MainViewModel ViewModel
+@implements IDisposable
+
+@if (!string.IsNullOrEmpty(ViewModel.Form?.ItemName))
+{
+    <div class="item-header">
+        <span class="item-name" style="color: @ViewModel.Form.ItemNameColor">
+            @ViewModel.Form.ItemName
+        </span>
+        @if (!string.IsNullOrEmpty(ViewModel.Form.ItemBaseType))
+        {
+            <span class="item-type" style="color: @ViewModel.Form.ItemBaseTypeColor">
+                @ViewModel.Form.ItemBaseType
+            </span>
+        }
+    </div>
+}
+else if (ViewModel.Result?.IsLoadingItem == true)
+{
+    <div class="item-header">
+        <div class="item-header-skeleton">
+            <div class="skeleton-name shimmer"></div>
+            <div class="skeleton-type shimmer"></div>
+        </div>
+    </div>
+}
+
+@code {
+    private static readonly HashSet<string> _relevantFormProperties = new()
+    {
+        nameof(FormViewModel.ItemName),
+        nameof(FormViewModel.ItemNameColor),
+        nameof(FormViewModel.ItemBaseType),
+        nameof(FormViewModel.ItemBaseTypeColor)
+    };
+
+    private static readonly HashSet<string> _relevantResultProperties = new()
+    {
+        nameof(Agora.Library.ViewModels.Main.Result.ResultViewModel.IsLoadingItem)
+    };
+
+    private FormViewModel? _subscribedForm;
+    private Agora.Library.ViewModels.Main.Result.ResultViewModel? _subscribedResult;
+
+    protected override void OnInitialized()
+    {
+        ViewModel.PropertyChanged += OnViewModelChanged;
+        SubscribeToForm(ViewModel.Form);
+        SubscribeToResult(ViewModel.Result);
+    }
+
+    private void SubscribeToForm(FormViewModel? form)
+    {
+        if (_subscribedForm != null)
+        {
+            _subscribedForm.PropertyChanged -= OnFormChanged;
+        }
+        _subscribedForm = form;
+        if (_subscribedForm != null)
+        {
+            _subscribedForm.PropertyChanged += OnFormChanged;
+        }
+    }
+
+    private void SubscribeToResult(Agora.Library.ViewModels.Main.Result.ResultViewModel? result)
+    {
+        if (_subscribedResult != null)
+        {
+            _subscribedResult.PropertyChanged -= OnResultChanged;
+        }
+        _subscribedResult = result;
+        if (_subscribedResult != null)
+        {
+            _subscribedResult.PropertyChanged += OnResultChanged;
+        }
+    }
+
+    private void OnViewModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ViewModel.Form))
+        {
+            SubscribeToForm(ViewModel.Form);
+            InvokeAsync(StateHasChanged);
+        }
+        else if (e.PropertyName == nameof(ViewModel.Result))
+        {
+            SubscribeToResult(ViewModel.Result);
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnFormChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != null && _relevantFormProperties.Contains(e.PropertyName))
+        {
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnResultChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != null && _relevantResultProperties.Contains(e.PropertyName))
+        {
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    public void Dispose()
+    {
+        ViewModel.PropertyChanged -= OnViewModelChanged;
+        if (_subscribedForm != null)
+        {
+            _subscribedForm.PropertyChanged -= OnFormChanged;
+        }
+        if (_subscribedResult != null)
+        {
+            _subscribedResult.PropertyChanged -= OnResultChanged;
+        }
+    }
+}

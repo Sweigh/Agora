@@ -104,15 +104,6 @@ html, body {
     color: var(--poe-text-primary);
 }
 
-.window-chrome-center .item-name-display {
-    font-size: var(--font-size-sm);
-    color: var(--poe-text-secondary);
-    max-width: 200px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
 .window-chrome-right {
     display: flex;
     align-items: center;
@@ -181,7 +172,54 @@ html, body {
     overflow: hidden;
 }
 
-/* Header section */
+/* ========================================
+   ITEM HEADER (below WindowChrome)
+   ======================================== */
+.item-header {
+    padding: 8px 12px;
+    background: var(--poe-bg-panel);
+    border-bottom: 1px solid var(--poe-border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+}
+
+.item-header .item-name {
+    font-size: 16px;
+    font-weight: bold;
+    text-align: center;
+}
+
+.item-header .item-type {
+    font-size: 12px;
+    color: var(--poe-text-secondary);
+    text-align: center;
+}
+
+/* Item header skeleton loading */
+.item-header-skeleton {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+}
+
+.item-header-skeleton .skeleton-name {
+    width: 140px;
+    height: 18px;
+    background: rgba(255,255,255,0.08);
+    border-radius: 3px;
+}
+
+.item-header-skeleton .skeleton-type {
+    width: 90px;
+    height: 14px;
+    background: rgba(255,255,255,0.06);
+    border-radius: 3px;
+}
+
+/* Header section (legacy) */
 .header {
     padding: var(--spacing-md);
     background: var(--poe-bg-panel);
@@ -661,12 +699,35 @@ input:focus, select:focus {
 }
 
 .results-header {
-    text-align: center;
-    padding: var(--spacing-xs);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: var(--spacing-xs) var(--spacing-sm);
     font-size: var(--font-size-md);
     font-weight: bold;
     color: var(--poe-text-primary);
     flex-shrink: 0;
+}
+
+.results-header .market-select {
+    height: 22px;
+    font-size: 11px;
+    padding: 0 6px;
+    background: var(--poe-bg-dark);
+    border: 1px solid var(--poe-border);
+    border-radius: 3px;
+    color: var(--poe-text-primary);
+    cursor: pointer;
+    min-width: 80px;
+}
+
+.results-header .market-select:hover {
+    border-color: var(--poe-gold);
+}
+
+.results-header .market-select:focus {
+    outline: none;
+    border-color: var(--poe-gold);
 }
 
 /* Results list container - scrollable area for trade results only */

@@ -35,13 +35,9 @@
     <!-- Center: App Title -->
     <div class="window-chrome-center">
         <span class="title">Agora</span>
-        @if (!string.IsNullOrEmpty(ViewModel.Form?.ItemName))
-        {
-            <span class="item-name-display">- @ViewModel.Form.ItemName</span>
-        }
     </div>
 
-    <!-- Right: League/Market dropdowns + Controls -->
+    <!-- Right: League dropdown + Controls -->
     <div class="window-chrome-right" @onmousedown:stopPropagation="true">
         @if (ViewModel.Form?.League != null && ViewModel.Form.League.Count > 0)
         {
@@ -51,18 +47,6 @@
                 @for (int i = 0; i < ViewModel.Form.League.Count; i++)
                 {
                     <option value="@i">@ViewModel.Form.League[i]</option>
-                }
-            </select>
-        }
-
-        @if (ViewModel.Form?.Market != null && ViewModel.Form.Market.Count > 0)
-        {
-            <select class="chrome-select market"
-                    @bind="ViewModel.Form.MarketIndex"
-                    title="Select Market">
-                @for (int i = 0; i < ViewModel.Form.Market.Count; i++)
-                {
-                    <option value="@i">@ViewModel.Form.Market[i]</option>
                 }
             </select>
         }
@@ -79,11 +63,8 @@
 @code {
     private static readonly HashSet<string> _relevantFormProperties = new()
     {
-        nameof(FormViewModel.ItemName),
         nameof(FormViewModel.League),
         nameof(FormViewModel.LeagueIndex),
-        nameof(FormViewModel.Market),
-        nameof(FormViewModel.MarketIndex),
         nameof(FormViewModel.RateLimitEnabled),
         nameof(FormViewModel.SearchRateLimitUsage),
         nameof(FormViewModel.FetchRateLimitUsage),

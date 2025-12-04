@@ -1,3 +1,4 @@
+@using Agora.Library.ViewModels.Main.Form
 @inject MainViewModel ViewModel
 @implements IDisposable
 
@@ -13,6 +14,15 @@
     <!-- Trade Results Header -->
     <div class="results-header">
         <span>Trade Results</span>
+        @if (ViewModel.Form?.Market != null && ViewModel.Form.Market.Count > 0)
+        {
+            <select class="market-select" @bind="ViewModel.Form.MarketIndex" title="Select Market Type">
+                @for (int i = 0; i < ViewModel.Form.Market.Count; i++)
+                {
+                    <option value="@i">@ViewModel.Form.Market[i]</option>
+                }
+            </select>
+        }
     </div>
 
     <!-- Trade Results List -->
@@ -86,13 +96,21 @@
         nameof(Agora.Library.ViewModels.Main.Result.ResultViewModel.LoadingMessage)
     };
 
-    // Track subscribed Result for proper cleanup
+    private static readonly HashSet<string> _relevantFormProperties = new()
+    {
+        nameof(FormViewModel.Market),
+        nameof(FormViewModel.MarketIndex)
+    };
+
+    // Track subscribed ViewModels for proper cleanup
     private Agora.Library.ViewModels.Main.Result.ResultViewModel? _subscribedResult;
+    private FormViewModel? _subscribedForm;
 
     protected override void OnInitialized()
     {
         ViewModel.PropertyChanged += OnViewModelChanged;
         SubscribeToResult(ViewModel.Result);
+        SubscribeToForm(ViewModel.Form);
     }
 
     private void SubscribeToResult(Agora.Library.ViewModels.Main.Result.ResultViewModel? result)
@@ -121,11 +139,37 @@
         }
     }
 
+    private void SubscribeToForm(FormViewModel? form)
+    {
+        if (_subscribedForm != null)
+        {
+            _subscribedForm.PropertyChanged -= OnFormChanged;
+        }
+        _subscribedForm = form;
+        if (_subscribedForm != null)
+        {
+            _subscribedForm.PropertyChanged += OnFormChanged;
+        }
+    }
+
     private void OnViewModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(ViewModel.Result))
         {
             SubscribeToResult(ViewModel.Result);
+            InvokeAsync(StateHasChanged);
+        }
+        else if (e.PropertyName == nameof(ViewModel.Form))
+        {
+            SubscribeToForm(ViewModel.Form);
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnFormChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != null && _relevantFormProperties.Contains(e.PropertyName))
+        {
             InvokeAsync(StateHasChanged);
         }
     }
@@ -168,6 +212,10 @@
             {
                 _subscribedResult.QuickList.CollectionChanged -= OnCollectionChanged;
             }
+        }
+        if (_subscribedForm != null)
+        {
+            _subscribedForm.PropertyChanged -= OnFormChanged;
         }
     }
 }
