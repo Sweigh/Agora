@@ -1,8 +1,27 @@
 @using Agora.Library.ViewModels.Main.Form.Panel
 
-<span class="stat-chip @(Selected ? "selected" : "")">
-    <span class="stat-value">@Label: @Value</span>
-    <input type="checkbox" checked="@Selected" @onchange="OnCheckboxChanged"
+<span class="stat-chip @(Selected ? "selected" : "")"
+      @onclick="OnChipClick"
+      @onwheel="OnWheel"
+      @onwheel:preventDefault>
+    @if (_isEditing)
+    {
+        <input type="text" class="stat-input"
+               value="@_editValue"
+               @oninput="OnEditInput"
+               @onblur="OnEditBlur"
+               @onkeydown="OnEditKeyDown"
+               @ref="_inputRef" />
+    }
+    else
+    {
+        <span class="stat-value" @ondblclick="StartEditing" @ondblclick:stopPropagation>
+            @Label: @Value
+        </span>
+    }
+    <input type="checkbox" checked="@Selected"
+           @onchange="OnCheckboxChanged"
+           @onclick:stopPropagation
            class="stat-toggle" title="Include in search" />
 </span>
 
@@ -11,7 +30,21 @@
     [Parameter] public string Value { get; set; } = "";
     [Parameter] public bool Selected { get; set; }
     [Parameter] public EventCallback<bool> SelectedChanged { get; set; }
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
 
+    private bool _isEditing;
+    private string _editValue = "";
+    private ElementReference _inputRef;
+
+    // Click anywhere on chip to toggle selection
+    private async Task OnChipClick()
+    {
+        if (_isEditing) return; // Don't toggle while editing
+        Selected = !Selected;
+        await SelectedChanged.InvokeAsync(Selected);
+    }
+
+    // Checkbox change handler
     private async Task OnCheckboxChanged(ChangeEventArgs e)
     {
         var newValue = (bool)(e.Value ?? false);
@@ -20,5 +53,72 @@
             Selected = newValue;
             await SelectedChanged.InvokeAsync(Selected);
         }
+    }
+
+    // Scroll wheel to increment/decrement value
+    private async Task OnWheel(WheelEventArgs e)
+    {
+        if (!Selected || string.IsNullOrEmpty(Value)) return;
+
+        // Parse current value and increment/decrement
+        if (double.TryParse(Value, out var val))
+        {
+            var delta = e.DeltaY < 0 ? 1 : -1; // Scroll up = increase
+            val += delta;
+            Value = val.ToString();
+            await ValueChanged.InvokeAsync(Value);
+        }
+    }
+
+    // Double-click to start editing
+    private void StartEditing()
+    {
+        if (!Selected) return; // Only allow editing when selected
+        _isEditing = true;
+        _editValue = Value;
+        StateHasChanged();
+    }
+
+    // Handle input changes
+    private void OnEditInput(ChangeEventArgs e)
+    {
+        _editValue = e.Value?.ToString() ?? "";
+    }
+
+    // Blur - save and exit edit mode
+    private async Task OnEditBlur()
+    {
+        await SaveEdit();
+    }
+
+    // Keydown - Enter to save, Escape to cancel
+    private async Task OnEditKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await SaveEdit();
+        }
+        else if (e.Key == "Escape")
+        {
+            CancelEdit();
+        }
+    }
+
+    // Save the edited value
+    private async Task SaveEdit()
+    {
+        _isEditing = false;
+        if (_editValue != Value)
+        {
+            Value = _editValue;
+            await ValueChanged.InvokeAsync(Value);
+        }
+    }
+
+    // Cancel editing without saving
+    private void CancelEdit()
+    {
+        _isEditing = false;
+        _editValue = Value;
     }
 }

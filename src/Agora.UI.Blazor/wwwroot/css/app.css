@@ -228,6 +228,8 @@ html, body {
     border-radius: 3px;
     font-size: 11px;
     color: var(--poe-text-secondary);
+    cursor: pointer;
+    user-select: none;
 }
 
 .stat-chip.selected {
@@ -237,6 +239,17 @@ html, body {
 
 .stat-chip .stat-value {
     white-space: nowrap;
+}
+
+.stat-chip .stat-input {
+    width: 40px;
+    background: var(--poe-bg-dark);
+    border: 1px solid var(--poe-accent);
+    color: var(--poe-text);
+    font-size: 11px;
+    padding: 0 2px;
+    text-align: center;
+    border-radius: 2px;
 }
 
 .stat-chip .stat-toggle {
@@ -568,7 +581,7 @@ input:focus, select:focus {
 
 .mod-header {
     display: grid;
-    grid-template-columns: 70px 1fr 50px 90px 50px;
+    grid-template-columns: 80px 28px 1fr 120px 50px;
     gap: var(--spacing-xs);
     padding: var(--spacing-xs) 0;
     border-bottom: 1px solid var(--poe-border);
@@ -597,7 +610,7 @@ input:focus, select:focus {
 /* Mod Row */
 .mod-row {
     display: grid;
-    grid-template-columns: 70px 1fr 50px 90px 50px;
+    grid-template-columns: 80px 28px 1fr 120px 50px;
     gap: var(--spacing-xs);
     align-items: center;
     padding: var(--spacing-xs) 0;
@@ -684,6 +697,68 @@ input:focus, select:focus {
     width: 100%;
     font-size: 10px;
     padding: 2px 4px;
+}
+
+/* Mod slider styles */
+.mod-slider-container {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+}
+
+.mod-slider {
+    flex: 1;
+    height: 8px;
+    -webkit-appearance: none;
+    appearance: none;
+    background: var(--poe-border);
+    border-radius: 4px;
+    cursor: pointer;
+    margin: 4px 0;
+}
+
+.mod-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    background: var(--poe-accent);
+    border-radius: 50%;
+    cursor: grab;
+    border: 2px solid var(--poe-gold);
+    box-shadow: 0 0 4px rgba(0,0,0,0.5);
+}
+
+.mod-slider::-webkit-slider-thumb:hover {
+    background: var(--poe-gold);
+    transform: scale(1.1);
+}
+
+.mod-slider::-webkit-slider-thumb:active {
+    cursor: grabbing;
+    transform: scale(1.2);
+}
+
+.mod-slider::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    background: var(--poe-accent);
+    border-radius: 50%;
+    cursor: grab;
+    border: 2px solid var(--poe-gold);
+    box-shadow: 0 0 4px rgba(0,0,0,0.5);
+}
+
+.mod-slider::-moz-range-thumb:hover {
+    background: var(--poe-gold);
+}
+
+.slider-value {
+    font-size: 10px;
+    color: var(--poe-text-secondary);
+    min-width: 30px;
+    text-align: right;
 }
 
 /* Toggle switch */

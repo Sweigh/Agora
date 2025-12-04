@@ -16,6 +16,13 @@
         </select>
     </div>
 
+    <!-- Tier Display - Moved before Mod Text -->
+    <div class="col-tier">
+        <span class="tier-badge @GetTierClass()" title="@GetTierTooltip()">
+            @Item.Tier
+        </span>
+    </div>
+
     <!-- Mod Text -->
     <div class="col-mod">
         @if (Item.ModVisible)
@@ -32,14 +39,7 @@
         }
     </div>
 
-    <!-- Tier Display -->
-    <div class="col-tier">
-        <span class="tier-badge @GetTierClass()" title="@GetTierTooltip()">
-            @Item.Tier
-        </span>
-    </div>
-
-    <!-- Min/Max or Options -->
+    <!-- Slider, Min/Max, or Options -->
     <div class="col-minmax">
         @if (Item.OptionVisible && Item.Option != null)
         {
@@ -49,6 +49,17 @@
                     <option value="@i">@Item.Option[i]</option>
                 }
             </select>
+        }
+        else if (Item.Selected && HasNumericValue())
+        {
+            <!-- Slider with 20% variance when selected -->
+            <div class="mod-slider-container">
+                <input type="range" class="mod-slider"
+                       min="@GetSliderMin()" max="@GetSliderMax()" step="1"
+                       value="@Item.SlideValue"
+                       @oninput="OnSliderInput" />
+                <span class="slider-value">@FormatSliderValue()</span>
+            </div>
         }
         else if (ShowMinMax)
         {
@@ -126,5 +137,59 @@
     {
         if (Item?.TierTip == null) return "";
         return string.Join(" ", Item.TierTip.Select(t => t.Text));
+    }
+
+    // Check if mod has a numeric value for slider
+    private bool HasNumericValue()
+    {
+        if (Item == null) return false;
+        // Use CurrentSlide if available, otherwise try parsing Min
+        if (Item.CurrentSlide != 0) return true;
+        return double.TryParse(Item.Min, out var val) && val != 0;
+    }
+
+    // Get base value for slider calculations
+    private double GetBaseValue()
+    {
+        if (Item == null) return 0;
+        if (Item.CurrentSlide != 0) return Item.CurrentSlide;
+        if (double.TryParse(Item.Min, out var val)) return val;
+        return 0;
+    }
+
+    // Calculate slider min with 20% variance
+    private double GetSliderMin()
+    {
+        var baseVal = GetBaseValue();
+        if (baseVal == 0) return -1;
+        var variance = Math.Abs(baseVal * 0.20);
+        variance = Math.Max(variance, 1); // Minimum variance of 1
+        return Math.Round(baseVal - variance);
+    }
+
+    // Calculate slider max with 20% variance
+    private double GetSliderMax()
+    {
+        var baseVal = GetBaseValue();
+        if (baseVal == 0) return 1;
+        var variance = Math.Abs(baseVal * 0.20);
+        variance = Math.Max(variance, 1); // Minimum variance of 1
+        return Math.Round(baseVal + variance);
+    }
+
+    // Format slider value for display
+    private string FormatSliderValue()
+    {
+        if (Item == null) return "";
+        return Item.SlideValue.ToString("0");
+    }
+
+    // Handle slider input
+    private void OnSliderInput(ChangeEventArgs e)
+    {
+        if (Item != null && double.TryParse(e.Value?.ToString(), out var val))
+        {
+            Item.SlideValue = val;
+        }
     }
 }

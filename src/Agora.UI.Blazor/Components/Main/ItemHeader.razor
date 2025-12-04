@@ -24,11 +24,15 @@
         <div class="stat-chips">
             @if (_iLvl != null && !string.IsNullOrEmpty(_iLvl.Min))
             {
-                <StatChip Label="iLvl" Value="@_iLvl.Min" Selected="@_iLvl.Selected" SelectedChanged="@(v => OnStatSelectedChanged(_iLvl, v))" />
+                <StatChip Label="iLvl" Value="@_iLvl.Min" Selected="@_iLvl.Selected"
+                          SelectedChanged="@(v => OnStatSelectedChanged(_iLvl, v))"
+                          ValueChanged="@(v => OnStatValueChanged(_iLvl, v))" />
             }
             @if (_quality != null && !string.IsNullOrEmpty(_quality.Min))
             {
-                <StatChip Label="Q" Value="@(_quality.Min + "%")" Selected="@_quality.Selected" SelectedChanged="@(v => OnStatSelectedChanged(_quality, v))" />
+                <StatChip Label="Q" Value="@_quality.Min" Selected="@_quality.Selected"
+                          SelectedChanged="@(v => OnStatSelectedChanged(_quality, v))"
+                          ValueChanged="@(v => OnStatValueChanged(_quality, v))" />
             }
             @if (ViewModel.Form?.CorruptedIndex == 2)
             {
@@ -36,19 +40,27 @@
             }
             @if (_dps != null && !string.IsNullOrEmpty(_dps.Min))
             {
-                <StatChip Label="DPS" Value="@_dps.Min" Selected="@_dps.Selected" SelectedChanged="@(v => OnStatSelectedChanged(_dps, v))" />
+                <StatChip Label="DPS" Value="@_dps.Min" Selected="@_dps.Selected"
+                          SelectedChanged="@(v => OnStatSelectedChanged(_dps, v))"
+                          ValueChanged="@(v => OnStatValueChanged(_dps, v))" />
             }
             @if (_armour != null && !string.IsNullOrEmpty(_armour.Min))
             {
-                <StatChip Label="Ar" Value="@_armour.Min" Selected="@_armour.Selected" SelectedChanged="@(v => OnStatSelectedChanged(_armour, v))" />
+                <StatChip Label="Ar" Value="@_armour.Min" Selected="@_armour.Selected"
+                          SelectedChanged="@(v => OnStatSelectedChanged(_armour, v))"
+                          ValueChanged="@(v => OnStatValueChanged(_armour, v))" />
             }
             @if (_energy != null && !string.IsNullOrEmpty(_energy.Min))
             {
-                <StatChip Label="ES" Value="@_energy.Min" Selected="@_energy.Selected" SelectedChanged="@(v => OnStatSelectedChanged(_energy, v))" />
+                <StatChip Label="ES" Value="@_energy.Min" Selected="@_energy.Selected"
+                          SelectedChanged="@(v => OnStatSelectedChanged(_energy, v))"
+                          ValueChanged="@(v => OnStatValueChanged(_energy, v))" />
             }
             @if (_evasion != null && !string.IsNullOrEmpty(_evasion.Min))
             {
-                <StatChip Label="Ev" Value="@_evasion.Min" Selected="@_evasion.Selected" SelectedChanged="@(v => OnStatSelectedChanged(_evasion, v))" />
+                <StatChip Label="Ev" Value="@_evasion.Min" Selected="@_evasion.Selected"
+                          SelectedChanged="@(v => OnStatSelectedChanged(_evasion, v))"
+                          ValueChanged="@(v => OnStatValueChanged(_evasion, v))" />
             }
         </div>
     </div>
@@ -241,6 +253,15 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (stat != null)
         {
             stat.Selected = selected;
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnStatValueChanged(MinMaxViewModel? stat, string value)
+    {
+        if (stat != null)
+        {
+            stat.Min = value;
             InvokeAsync(StateHasChanged);
         }
     }
