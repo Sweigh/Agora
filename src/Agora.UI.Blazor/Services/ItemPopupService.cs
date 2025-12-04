@@ -9,6 +9,7 @@ namespace Agora.UI.Blazor.Services;
 /// <summary>
 /// Service to manage popup visibility state across components.
 /// Supports hover-to-show and click-to-pin behavior.
+/// Hover popup uses a WPF window that can extend beyond the main Agora window.
 /// When pinned, opens a separate WPF window that can be moved across the desktop.
 /// Multiple pinned windows can be open simultaneously.
 /// </summary>
@@ -18,6 +19,9 @@ public class ItemPopupService : IDisposable
     private readonly ScreenPositionService _screenPositionService;
     private const int HideDelayMs = 100;
 
+    // Hover popup window (single instance, reused)
+    private ItemHoverWindow? _hoverWindow;
+
     // Track all open pinned windows so they can be cleaned up on dispose
     private readonly List<ItemPopupWindow> _pinnedWindows = new();
 
@@ -26,7 +30,7 @@ public class ItemPopupService : IDisposable
     public ListItemViewModel? CurrentItem { get; private set; }
     public bool IsVisible { get; private set; }
 
-    // Viewport coords (for CSS popup positioning)
+    // Viewport coords (stored for pinning)
     public double PositionX { get; private set; }
     public double PositionY { get; private set; }
 
@@ -40,10 +44,11 @@ public class ItemPopupService : IDisposable
 
     /// <summary>
     /// Show the popup for the given item at the specified position.
+    /// Uses a WPF window that can extend beyond the main Agora window bounds.
     /// </summary>
     /// <param name="item">The item to display</param>
-    /// <param name="x">Viewport X coordinate for CSS positioning</param>
-    /// <param name="y">Viewport Y coordinate for CSS positioning</param>
+    /// <param name="x">Viewport X coordinate</param>
+    /// <param name="y">Viewport Y coordinate</param>
     public void ShowPopup(ListItemViewModel item, double x, double y)
     {
         CancelHideTimer();
@@ -51,7 +56,48 @@ public class ItemPopupService : IDisposable
         PositionX = x;
         PositionY = y;
         IsVisible = true;
+
+        // Show WPF hover window
+        try
+        {
+            Application.Current?.Dispatcher.Invoke(() =>
+            {
+                // Create hover window if needed
+                if (_hoverWindow == null)
+                {
+                    _hoverWindow = new ItemHoverWindow();
+                    _hoverWindow.MouseEnteredPopup += OnHoverWindowMouseEnter;
+                    _hoverWindow.MouseLeftPopup += OnHoverWindowMouseLeave;
+                }
+
+                // Update content
+                _hoverWindow.SetItem(item);
+
+                // Position using screen coordinates (handles DPI scaling)
+                var screenPos = _screenPositionService.GetScreenPosition(x, y);
+                _hoverWindow.Left = screenPos.X;
+                _hoverWindow.Top = screenPos.Y;
+
+                // Show the window
+                _hoverWindow.Show();
+            });
+        }
+        catch
+        {
+            // If window creation fails, ignore
+        }
+
         NotifyChange();
+    }
+
+    private void OnHoverWindowMouseEnter()
+    {
+        CancelHide();
+    }
+
+    private void OnHoverWindowMouseLeave()
+    {
+        RequestHide();
     }
 
     /// <summary>
@@ -68,9 +114,10 @@ public class ItemPopupService : IDisposable
         var viewportX = PositionX;
         var viewportY = PositionY;
 
-        // Hide the hover popup temporarily while pinning
+        // Hide the hover popup while pinning
         CancelHideTimer();
         IsVisible = false;
+        HideHoverWindow();
         NotifyChange();
 
         // Open a new WPF popup window at the current position
@@ -144,6 +191,7 @@ public class ItemPopupService : IDisposable
         CancelHideTimer();
         IsVisible = false;
         CurrentItem = null;
+        HideHoverWindow();
         NotifyChange();
     }
 
@@ -170,7 +218,26 @@ public class ItemPopupService : IDisposable
     {
         IsVisible = false;
         CurrentItem = null;
+        HideHoverWindow();
         NotifyChange();
+    }
+
+    /// <summary>
+    /// Hide the WPF hover window.
+    /// </summary>
+    private void HideHoverWindow()
+    {
+        try
+        {
+            Application.Current?.Dispatcher.Invoke(() =>
+            {
+                _hoverWindow?.Hide();
+            });
+        }
+        catch
+        {
+            // Ignore errors during hide
+        }
     }
 
     private void NotifyChange()
@@ -183,11 +250,21 @@ public class ItemPopupService : IDisposable
         _hideTimer.Stop();
         _hideTimer.Dispose();
 
-        // Close all pinned windows
+        // Close hover window and all pinned windows
         try
         {
             Application.Current?.Dispatcher.Invoke(() =>
             {
+                // Clean up hover window
+                if (_hoverWindow != null)
+                {
+                    _hoverWindow.MouseEnteredPopup -= OnHoverWindowMouseEnter;
+                    _hoverWindow.MouseLeftPopup -= OnHoverWindowMouseLeave;
+                    _hoverWindow.ForceClose();
+                    _hoverWindow = null;
+                }
+
+                // Clean up pinned windows
                 foreach (var window in _pinnedWindows.ToArray())
                 {
                     window.ForceClose();
