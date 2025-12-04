@@ -284,38 +284,11 @@ public sealed class JsonDataTwo
                 string input = AgoraItem.ItemFilters[i].Text;
                 string id = AgoraItem.ItemFilters[i].Id;
                 string type = AgoraItem.ItemFilters[i].Id.Split('.')[0];
-                
-                // Handle desecrated mods - they may have multiple "desecrated." prefixes
-                bool isDesecrated = false;
-                string lookupId = id;
-                if (type == "desecrated" && id.StartsWith("desecrated."))
-                {
-                    isDesecrated = true;
-                    lookupId = id.Substring("desecrated.".Length); // Remove the first "desecrated." prefix
-                    
-                    // Keep removing "desecrated." prefixes if there are multiple
-                    while (lookupId.StartsWith("desecrated."))
-                    {
-                        lookupId = lookupId.Substring("desecrated.".Length);
-                    }
-                    
-                    var parts = lookupId.Split('.');
-                    if (parts.Length > 1)
-                    {
-                        type = parts[0]; // Get the actual type (e.g., "explicit")
-                        // Remove the type prefix to get just the stat ID for lookup
-                        lookupId = string.Join(".", parts.Skip(1));
-                    }
-                    else if (parts.Length > 0)
-                    {
-                        type = parts[0];
-                    }
-                }
-                
+
                 if (input.Trim().Length > 0)
                 {
-                    // For desecrated mods, we use the actual type (e.g., "explicit") for filter lookup
-                    // but we still know it's desecrated for other purposes
+                    // Get localized affix type name (explicit, implicit, desecrated, fractured, etc.)
+                    // All affix types follow the same pattern: {type}.stat_{number}
                     string type_name = GetAffixType(type);
 
                     if (type_name.Length is 0)
@@ -340,10 +313,8 @@ public sealed class JsonDataTwo
                         id += "_to_attacks";
                     }
                     
-                    // Use the lookupId (without desecrated prefix) for finding the filter
-                    // For desecrated mods, construct the full ID by prefixing lookupId with type (e.g., "explicit.stat_xyz")
-                    var compareId = isDesecrated ? (type + "." + lookupId) : id;
-                    filter ??= filterResult?.Entries?.FirstOrDefault(x => x.ID == compareId && x.Type == type);
+                    // Find the filter entry by ID and type
+                    filter ??= filterResult?.Entries?.FirstOrDefault(x => x.ID == id && x.Type == type);
 
                     if (filter is not null && filter.ID is not null && filter.ID.Trim().Length > 0)
                     {
@@ -351,7 +322,7 @@ public sealed class JsonDataTwo
                         { 
                             Value = new MinMax(),
                             Disabled = AgoraItem.ItemFilters[i].Disabled,
-                            Id = filter.ID  // Always use the filter ID (base stat) even for desecrated mods
+                            Id = filter.ID  // Use the filter ID from the database
                         };
 
                         if (AgoraItem.ItemFilters[i].Option is not 0
@@ -368,41 +339,6 @@ public sealed class JsonDataTwo
                         }
                         
                         validFilters.Add(statsFilter);
-                    }
-                    else if (isDesecrated)
-                    {
-                        // For desecrated mods that aren't in filter data, use the base stat ID
-                        // The API doesn't recognize "desecrated." prefixed IDs
-                        var baseStatId = lookupId; // This is already the stat ID without desecrated prefix
-                        if (!string.IsNullOrEmpty(type) && type != "desecrated")
-                        {
-                            baseStatId = type + "." + lookupId; // Reconstruct as type.stat_id (e.g., explicit.stat_123)
-                        }
-                        
-                        var statsFilter = new StatsFilters 
-                        { 
-                            Value = new MinMax(),
-                            Disabled = AgoraItem.ItemFilters[i].Disabled,
-                            Id = baseStatId // Use the base stat ID without desecrated prefix
-                        };
-
-                        if (AgoraItem.ItemFilters[i].Option is not 0
-                            && AgoraItem.ItemFilters[i].Option.IsNotEmpty())
-                        {
-                            statsFilter.Value.Option = AgoraItem.ItemFilters[i].Option.ToString();
-                        }
-                        else
-                        {
-                            if (AgoraItem.ItemFilters[i].Min.IsNotEmpty())
-                                statsFilter.Value.Min = AgoraItem.ItemFilters[i].Min;
-                            if (AgoraItem.ItemFilters[i].Max.IsNotEmpty())
-                                statsFilter.Value.Max = AgoraItem.ItemFilters[i].Max;
-                        }
-                        
-                        validFilters.Add(statsFilter);
-                        // Still mark as error for UI feedback, but include in search
-                        errorsFilters = true;
-                        AgoraItem.ItemFilters[i].IsNull = true;
                     }
                     else
                     {

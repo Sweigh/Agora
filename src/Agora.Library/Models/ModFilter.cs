@@ -209,11 +209,9 @@ internal sealed record ModFilter
         }
         
         string modId = entrie.ID;
-        if (Affix?.Desecrated == true)
-        {
-            lblAffix = Resources.Resources.General158_Desecrated;
-        }
-        
+        // No label override for desecrated - show actual filter type (Explicit, Desecrated, etc.)
+        // so user can choose which affix type to search with (same pattern as fractured, rune, etc.)
+
         return new(modId, lblAffix, isCorruption, item.Flag.Unique && entrie.ID.StartWith(Strings.Words.Explicit));
     }
 
