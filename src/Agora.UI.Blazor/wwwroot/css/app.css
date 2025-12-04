@@ -74,8 +74,8 @@ html, body {
 
 /* Window chrome / title bar */
 .window-chrome {
-    display: flex;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
     align-items: center;
     height: 32px;
     background: var(--poe-bg-dark);
@@ -85,22 +85,63 @@ html, body {
     user-select: none;
 }
 
-.window-chrome .title {
+.window-chrome-left {
     display: flex;
     align-items: center;
+    -webkit-app-region: no-drag;
+}
+
+.window-chrome-center {
+    display: flex;
+    align-items: center;
+    justify-content: center;
     gap: var(--spacing-sm);
+}
+
+.window-chrome-center .title {
+    font-size: var(--font-size-sm);
+    font-weight: bold;
+    color: var(--poe-text-primary);
+}
+
+.window-chrome-center .item-name-display {
     font-size: var(--font-size-sm);
     color: var(--poe-text-secondary);
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
-.window-chrome .title img {
-    width: 16px;
-    height: 16px;
-}
-
-.window-chrome .controls {
+.window-chrome-right {
     display: flex;
+    align-items: center;
+    gap: 4px;
     -webkit-app-region: no-drag;
+}
+
+/* Chrome dropdowns */
+.window-chrome .chrome-select {
+    height: 22px;
+    font-size: 11px;
+    padding: 0 6px;
+    background: var(--poe-bg-panel);
+    border: 1px solid var(--poe-border);
+    border-radius: 3px;
+    color: var(--poe-text-primary);
+    cursor: pointer;
+}
+
+.window-chrome .chrome-select:hover {
+    border-color: var(--poe-gold);
+}
+
+.window-chrome .chrome-select.league {
+    min-width: 100px;
+}
+
+.window-chrome .chrome-select.market {
+    min-width: 50px;
 }
 
 .window-chrome .chrome-btn {
@@ -130,13 +171,6 @@ html, body {
 .window-chrome .chrome-btn.settings:hover {
     background: var(--poe-bg-hover);
     color: var(--poe-gold);
-}
-
-.window-chrome .title .item-name-display {
-    max-width: 200px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 /* Main layout */
@@ -316,71 +350,8 @@ input:focus, select:focus {
 }
 
 /* ========================================
-   HEADER - Enhanced
+   RATE LIMIT COMPACT (in window chrome)
    ======================================== */
-.header {
-    display: grid;
-    grid-template-columns: 150px 1fr 180px;
-    align-items: center;
-    height: 28px;
-    padding: 0 var(--spacing-sm);
-    background: var(--poe-bg-panel);
-    border-bottom: 1px solid var(--poe-border);
-}
-
-.header-left {
-    display: flex;
-    align-items: center;
-}
-
-.header-center {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-}
-
-.header-center .app-name {
-    font-size: 16px;
-    font-weight: bold;
-    color: var(--poe-text-primary);
-}
-
-.header-center .item-name {
-    font-size: 14px;
-    font-weight: bold;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 200px;
-}
-
-.header-center .item-type {
-    font-size: 11px;
-}
-
-.header-right {
-    display: flex;
-    gap: 4px;
-    justify-content: flex-end;
-}
-
-.header-right .select-league,
-.header-right .select-market {
-    height: 20px;
-    font-size: 10px;
-    padding: 0 4px;
-}
-
-.header-right .select-league {
-    width: 105px;
-}
-
-.header-right .select-market {
-    width: 55px;
-}
-
-/* Rate Limit Compact (in header) */
 .rate-limit-compact {
     display: flex;
     align-items: center;
@@ -433,65 +404,6 @@ input:focus, select:focus {
 .rate-limit-compact .bar-fill.caution { background: #a0a030; }
 .rate-limit-compact .bar-fill.warning { background: #cc7030; }
 .rate-limit-compact .bar-fill.critical { background: #cc3030; }
-
-/* ========================================
-   RATE LIMIT BAR - Full
-   ======================================== */
-.rate-limit-bar {
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-md);
-    padding: var(--spacing-xs) var(--spacing-md);
-    background: var(--poe-bg-dark);
-    border-top: 1px solid var(--poe-border);
-}
-
-.rate-limit-bar .rate-section {
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-xs);
-    flex: 1;
-}
-
-.rate-limit-bar .rate-label {
-    font-size: 10px;
-    font-weight: bold;
-    color: var(--poe-text-muted);
-    width: 40px;
-}
-
-.rate-limit-bar .rate-track {
-    flex: 1;
-    height: 6px;
-    background: #222;
-    border-radius: 3px;
-    overflow: hidden;
-}
-
-.rate-limit-bar .rate-fill {
-    height: 100%;
-    transition: width 0.3s ease;
-}
-
-.rate-limit-bar .rate-fill.normal { background: #30a030; }
-.rate-limit-bar .rate-fill.caution { background: #a0a030; }
-.rate-limit-bar .rate-fill.warning { background: #cc7030; }
-.rate-limit-bar .rate-fill.critical { background: #cc3030; }
-
-.rate-limit-bar .rate-value {
-    font-size: 10px;
-    color: var(--poe-text-muted);
-    width: 30px;
-    text-align: right;
-}
-
-.rate-limit-bar .rate-status.restricted {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    color: #cc7030;
-    font-size: 11px;
-}
 
 /* ========================================
    STATUS BAR - Enhanced

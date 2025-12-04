@@ -1,17 +1,72 @@
+@using Agora.Library.ViewModels.Main.Form
 @inject MainViewModel ViewModel
 @inject INavigationService Navigation
 @inject BlazorNavigationService BlazorNav
 @inject IJSRuntime JS
+@implements IDisposable
 
 <div class="window-chrome" @onmousedown="StartDrag">
-    <div class="title">
-        <span>Agora</span>
+    <!-- Left: Rate Limit Status -->
+    <div class="window-chrome-left" @onmousedown:stopPropagation="true">
+        @if (ViewModel.Form?.RateLimitEnabled == true)
+        {
+            <div class="rate-limit-compact" title="@GetRateLimitTooltip()">
+                <span class="api-label">API:</span>
+                <div class="rate-bars">
+                    <div class="rate-bar-mini">
+                        <span class="bar-label">S</span>
+                        <div class="bar-track">
+                            <div class="bar-fill @GetSearchBarClass()"
+                                 style="width: @(ViewModel.Form?.SearchRateLimitUsage ?? 0)%"></div>
+                        </div>
+                    </div>
+                    <div class="rate-bar-mini">
+                        <span class="bar-label">F</span>
+                        <div class="bar-track">
+                            <div class="bar-fill @GetFetchBarClass()"
+                                 style="width: @(ViewModel.Form?.FetchRateLimitUsage ?? 0)%"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+
+    <!-- Center: App Title -->
+    <div class="window-chrome-center">
+        <span class="title">Agora</span>
         @if (!string.IsNullOrEmpty(ViewModel.Form?.ItemName))
         {
             <span class="item-name-display">- @ViewModel.Form.ItemName</span>
         }
     </div>
-    <div class="controls" @onmousedown:stopPropagation="true">
+
+    <!-- Right: League/Market dropdowns + Controls -->
+    <div class="window-chrome-right" @onmousedown:stopPropagation="true">
+        @if (ViewModel.Form?.League != null && ViewModel.Form.League.Count > 0)
+        {
+            <select class="chrome-select league"
+                    @bind="ViewModel.Form.LeagueIndex"
+                    title="Select League">
+                @for (int i = 0; i < ViewModel.Form.League.Count; i++)
+                {
+                    <option value="@i">@ViewModel.Form.League[i]</option>
+                }
+            </select>
+        }
+
+        @if (ViewModel.Form?.Market != null && ViewModel.Form.Market.Count > 0)
+        {
+            <select class="chrome-select market"
+                    @bind="ViewModel.Form.MarketIndex"
+                    title="Select Market">
+                @for (int i = 0; i < ViewModel.Form.Market.Count; i++)
+                {
+                    <option value="@i">@ViewModel.Form.Market[i]</option>
+                }
+            </select>
+        }
+
         <button class="chrome-btn settings" @onclick="OpenSettings" title="Settings">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M19.14 12.94c.04-.31.06-.63.06-.94 0-.31-.02-.63-.06-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/>
@@ -22,6 +77,58 @@
 </div>
 
 @code {
+    private static readonly HashSet<string> _relevantFormProperties = new()
+    {
+        nameof(FormViewModel.ItemName),
+        nameof(FormViewModel.League),
+        nameof(FormViewModel.LeagueIndex),
+        nameof(FormViewModel.Market),
+        nameof(FormViewModel.MarketIndex),
+        nameof(FormViewModel.RateLimitEnabled),
+        nameof(FormViewModel.SearchRateLimitUsage),
+        nameof(FormViewModel.FetchRateLimitUsage),
+        nameof(FormViewModel.Freeze),
+        nameof(FormViewModel.RateText)
+    };
+
+    private FormViewModel? _subscribedForm;
+
+    protected override void OnInitialized()
+    {
+        ViewModel.PropertyChanged += OnViewModelChanged;
+        SubscribeToForm(ViewModel.Form);
+    }
+
+    private void SubscribeToForm(FormViewModel? form)
+    {
+        if (_subscribedForm != null)
+        {
+            _subscribedForm.PropertyChanged -= OnFormChanged;
+        }
+        _subscribedForm = form;
+        if (_subscribedForm != null)
+        {
+            _subscribedForm.PropertyChanged += OnFormChanged;
+        }
+    }
+
+    private void OnViewModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ViewModel.Form))
+        {
+            SubscribeToForm(ViewModel.Form);
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnFormChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != null && _relevantFormProperties.Contains(e.PropertyName))
+        {
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
     private async Task StartDrag(MouseEventArgs e)
     {
         if (e.Button == 0) // Left mouse button
@@ -38,5 +145,40 @@
     private void OpenSettings()
     {
         BlazorNav.ShowSettingsView();
+    }
+
+    private string GetSearchBarClass()
+    {
+        var usage = ViewModel.Form?.SearchRateLimitUsage ?? 0;
+        if (usage > 90) return "critical";
+        if (usage > 70) return "warning";
+        if (usage > 50) return "caution";
+        return "normal";
+    }
+
+    private string GetFetchBarClass()
+    {
+        var usage = ViewModel.Form?.FetchRateLimitUsage ?? 0;
+        if (usage > 90) return "critical";
+        if (usage > 70) return "warning";
+        if (usage > 50) return "caution";
+        return "normal";
+    }
+
+    private string GetRateLimitTooltip()
+    {
+        var search = ViewModel.Form?.SearchRateLimitUsage ?? 0;
+        var fetch = ViewModel.Form?.FetchRateLimitUsage ?? 0;
+        var status = ViewModel.Form?.Freeze == true ? ViewModel.Form.RateText : "Active";
+        return $"API Rate Limits\nSearch: {search:F0}%\nFetch: {fetch:F0}%\nStatus: {status}";
+    }
+
+    public void Dispose()
+    {
+        ViewModel.PropertyChanged -= OnViewModelChanged;
+        if (_subscribedForm != null)
+        {
+            _subscribedForm.PropertyChanged -= OnFormChanged;
+        }
     }
 }
