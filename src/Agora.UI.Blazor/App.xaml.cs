@@ -129,6 +129,8 @@ public partial class App : Application, IDisposable
             .AddSingleton<IHookService>(s => new SpongeWindow(s.GetRequiredService<WndProcService>().ProcessMessageAsync))
             // Main window
             .AddSingleton<MainWindow>()
+            // Editor window (transient - created on demand)
+            .AddTransient<EditorWindow>()
             // Library services (cross-platform)
             .AddLibraryServices(args);
     }

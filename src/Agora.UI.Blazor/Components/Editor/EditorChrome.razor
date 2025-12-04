@@ -1,0 +1,23 @@
+@inject IJSRuntime JS
+
+<div class="editor-chrome">
+    <div class="editor-title-bar" @onmousedown="OnTitleBarMouseDown">
+        <span class="editor-title">Agora - Mod Manager</span>
+        <div class="editor-title-buttons">
+            <button class="editor-close-btn" @onclick="CloseWindow" title="Close">×</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    private async Task OnTitleBarMouseDown()
+    {
+        await JS.InvokeVoidAsync("startWindowDrag");
+    }
+
+    private async Task CloseWindow()
+    {
+        // Close the window via JavaScript interop to WPF
+        await JS.InvokeVoidAsync("closeEditorWindow");
+    }
+}

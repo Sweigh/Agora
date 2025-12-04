@@ -275,6 +275,17 @@
                 </label>
             </div>
         </div>
+
+        <!-- Mod Management -->
+        <div class="config-section">
+            <h3>Mod Highlighting</h3>
+            <p class="config-description">Configure map/waystone mod highlighting tiers for danger warnings.</p>
+            <div class="config-row">
+                <button class="btn btn-primary" @onclick="OpenModManager" title="Open Mod Manager">
+                    Manage Mods
+                </button>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -461,6 +472,11 @@
     private void GoBack()
     {
         Navigation.NavigateToView("Quick");
+    }
+
+    private void OpenModManager()
+    {
+        Navigation.ShowEditorView();
     }
 
     public void Dispose()

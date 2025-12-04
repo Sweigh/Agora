@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Agora - Mod Manager</title>
+    <base href="/" />
+    <link href="css/poe-theme.css" rel="stylesheet" />
+    <link href="css/app.css" rel="stylesheet" />
+</head>
+<body>
+    <div id="editor-app">
+        <div class="loading-container">
+            <div class="loading-spinner"></div>
+            <p>Loading Mod Manager...</p>
+        </div>
+    </div>
+
+    <div id="blazor-error-ui">
+        An unhandled error has occurred.
+        <a href="" class="reload">Reload</a>
+        <a class="dismiss">Dismiss</a>
+    </div>
+
+    <script src="_framework/blazor.webview.js"></script>
+    <script>
+        // Window drag functionality for title bar
+        window.startWindowDrag = function() {
+            if (window.chrome && window.chrome.webview) {
+                window.chrome.webview.postMessage({ type: 'dragWindow' });
+            }
+        };
+
+        // Window close functionality
+        window.closeEditorWindow = function() {
+            if (window.chrome && window.chrome.webview) {
+                window.chrome.webview.postMessage({ type: 'closeWindow' });
+            }
+        };
+    </script>
+</body>
+</html>

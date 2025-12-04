@@ -71,7 +71,29 @@ public class BlazorNavigationService(IServiceProvider serviceProvider) : INaviga
 
     public void ShowEditorView()
     {
-        NavigateTo("Editor");
+        DelegateActionToUiThread(() =>
+        {
+            try
+            {
+                // Check if an EditorWindow is already open
+                foreach (System.Windows.Window window in Application.Current.Windows)
+                {
+                    if (window is EditorWindow existingEditor)
+                    {
+                        existingEditor.ShowAndActivate();
+                        return;
+                    }
+                }
+
+                // Create and show a new EditorWindow
+                var editorWindow = _serviceProvider.GetRequiredService<EditorWindow>();
+                editorWindow.ShowAndActivate();
+            }
+            catch (Exception)
+            {
+                // Ignore errors opening editor
+            }
+        });
     }
 
     public void ShowConfigView()

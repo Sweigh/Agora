@@ -1,0 +1,205 @@
+@using Agora.Library.ViewModels
+@using Agora.Library.Models.Enums
+@inject EditorViewModel ViewModel
+@implements IDisposable
+
+<div class="editor-panel">
+    <!-- Header -->
+    <div class="editor-header">
+        <p class="editor-description">
+            Configure map/waystone mod highlighting. Set tier to Good (green), Warning (orange), or Dangerous (red).
+            Changes are saved automatically.
+        </p>
+    </div>
+
+    <!-- Tabs -->
+    <div class="editor-tabs">
+        <button class="editor-tab @(ActiveTab == 0 ? "active" : "")" @onclick="() => SetActiveTab(0)">
+            PoE1 Map Mods
+        </button>
+        <button class="editor-tab @(ActiveTab == 1 ? "active" : "")" @onclick="() => SetActiveTab(1)">
+            PoE2 Waystone Mods
+        </button>
+    </div>
+
+    <!-- Search -->
+    <div class="editor-search">
+        <input type="text"
+               placeholder="Search mods by text or stat ID..."
+               @bind="SearchText"
+               @bind:event="oninput"
+               @bind:after="OnSearchChanged"
+               class="editor-search-input" />
+        @if (!string.IsNullOrEmpty(SearchText))
+        {
+            <button class="editor-search-clear" @onclick="ClearSearch">×</button>
+        }
+    </div>
+
+    <!-- Mod Count -->
+    <div class="editor-mod-count">
+        @if (ActiveTab == 0)
+        {
+            <span>@(ViewModel.FilteredDangerousMods?.Count ?? 0) mods</span>
+        }
+        else
+        {
+            <span>@(ViewModel.FilteredPoe2WaystoneMods?.Count ?? 0) mods</span>
+        }
+    </div>
+
+    <!-- Mod List -->
+    <div class="editor-mod-list">
+        @if (ActiveTab == 0)
+        {
+            <!-- PoE1 Map Mods -->
+            <Microsoft.AspNetCore.Components.Web.Virtualization.Virtualize Items="@_poe1ModsCached" Context="mod" ItemSize="36">
+                <ItemContent>
+                    <div class="editor-mod-row @GetRowClass(mod.Tier)">
+                        <select class="tier-dropdown @GetTierDropdownClass(mod.Tier)"
+                                @onchange="(e) => OnTierChanged(mod, e)">
+                            <option value="None" selected="@(mod.Tier == ModHighlightTier.None)">None</option>
+                            <option value="Good" selected="@(mod.Tier == ModHighlightTier.Good)">Good</option>
+                            <option value="Warning" selected="@(mod.Tier == ModHighlightTier.Warning)">Warning</option>
+                            <option value="Dangerous" selected="@(mod.Tier == ModHighlightTier.Dangerous)">Dangerous</option>
+                        </select>
+                        <span class="mod-text @GetTextClass(mod.Tier)">@mod.Text</span>
+                        <span class="mod-id">@mod.Id</span>
+                    </div>
+                </ItemContent>
+            </Microsoft.AspNetCore.Components.Web.Virtualization.Virtualize>
+        }
+        else
+        {
+            <!-- PoE2 Waystone Mods -->
+            <Microsoft.AspNetCore.Components.Web.Virtualization.Virtualize Items="@_poe2ModsCached" Context="mod" ItemSize="36">
+                <ItemContent>
+                    <div class="editor-mod-row @GetRowClass(mod.Tier)">
+                        <select class="tier-dropdown @GetTierDropdownClass(mod.Tier)"
+                                @onchange="(e) => OnTierChanged(mod, e)">
+                            <option value="None" selected="@(mod.Tier == ModHighlightTier.None)">None</option>
+                            <option value="Good" selected="@(mod.Tier == ModHighlightTier.Good)">Good</option>
+                            <option value="Warning" selected="@(mod.Tier == ModHighlightTier.Warning)">Warning</option>
+                            <option value="Dangerous" selected="@(mod.Tier == ModHighlightTier.Dangerous)">Dangerous</option>
+                        </select>
+                        <span class="mod-text @GetTextClass(mod.Tier)">@mod.Text</span>
+                        <span class="mod-id">@mod.Id</span>
+                    </div>
+                </ItemContent>
+            </Microsoft.AspNetCore.Components.Web.Virtualization.Virtualize>
+        }
+    </div>
+</div>
+
+@code {
+    private int ActiveTab { get; set; } = 0;
+    private string SearchText { get; set; } = string.Empty;
+
+    // Cached lists for virtualization
+    private List<EditorWaystoneModViewModel> _poe1ModsCached = new();
+    private List<EditorWaystoneModViewModel> _poe2ModsCached = new();
+
+    protected override void OnInitialized()
+    {
+        // Initialize the ViewModel data
+        ViewModel.InitVmCommand.Execute(null);
+
+        // Cache the collections
+        UpdateCachedCollections();
+
+        // Subscribe to property changes
+        ViewModel.PropertyChanged += OnViewModelChanged;
+    }
+
+    private void OnViewModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(EditorViewModel.FilteredDangerousMods) ||
+            e.PropertyName == nameof(EditorViewModel.FilteredPoe2WaystoneMods))
+        {
+            UpdateCachedCollections();
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void UpdateCachedCollections()
+    {
+        _poe1ModsCached = ViewModel.FilteredDangerousMods?.ToList() ?? new();
+        _poe2ModsCached = ViewModel.FilteredPoe2WaystoneMods?.ToList() ?? new();
+    }
+
+    private void SetActiveTab(int tab)
+    {
+        ActiveTab = tab;
+        SearchText = string.Empty;
+
+        // Update the search field in ViewModel
+        if (tab == 0)
+        {
+            ViewModel.DangerousModSearchField = string.Empty;
+        }
+        else
+        {
+            ViewModel.WaystoneModSearchField = string.Empty;
+        }
+
+        UpdateCachedCollections();
+    }
+
+    private void OnSearchChanged()
+    {
+        if (ActiveTab == 0)
+        {
+            ViewModel.DangerousModSearchField = SearchText;
+        }
+        else
+        {
+            ViewModel.WaystoneModSearchField = SearchText;
+        }
+
+        UpdateCachedCollections();
+    }
+
+    private void ClearSearch()
+    {
+        SearchText = string.Empty;
+        OnSearchChanged();
+    }
+
+    private void OnTierChanged(EditorWaystoneModViewModel mod, ChangeEventArgs e)
+    {
+        if (Enum.TryParse<ModHighlightTier>(e.Value?.ToString(), out var tier))
+        {
+            mod.Tier = tier;
+            // Auto-save is triggered by the TierChangedCallback in the ViewModel
+        }
+    }
+
+    private string GetRowClass(ModHighlightTier tier) => tier switch
+    {
+        ModHighlightTier.Good => "tier-good-row",
+        ModHighlightTier.Warning => "tier-warning-row",
+        ModHighlightTier.Dangerous => "tier-dangerous-row",
+        _ => ""
+    };
+
+    private string GetTextClass(ModHighlightTier tier) => tier switch
+    {
+        ModHighlightTier.Good => "text-good",
+        ModHighlightTier.Warning => "text-warning",
+        ModHighlightTier.Dangerous => "text-dangerous",
+        _ => ""
+    };
+
+    private string GetTierDropdownClass(ModHighlightTier tier) => tier switch
+    {
+        ModHighlightTier.Good => "tier-good",
+        ModHighlightTier.Warning => "tier-warning",
+        ModHighlightTier.Dangerous => "tier-dangerous",
+        _ => ""
+    };
+
+    public void Dispose()
+    {
+        ViewModel.PropertyChanged -= OnViewModelChanged;
+    }
+}

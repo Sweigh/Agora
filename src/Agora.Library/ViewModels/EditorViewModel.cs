@@ -127,6 +127,8 @@ public sealed partial class EditorViewModel : ViewModelBase
 
         // Build lookup of saved mods by stat ID
         var savedMapMods = new Dictionary<string, TieredModConfig>(StringComparer.OrdinalIgnoreCase);
+        // Also build a text-based lookup for fallback matching
+        var savedMapModsByText = new Dictionary<string, TieredModConfig>(StringComparer.OrdinalIgnoreCase);
         if (_dm.Config.DangerousMapMods is not null)
         {
             foreach (var saved in _dm.Config.DangerousMapMods)
@@ -137,6 +139,15 @@ public sealed partial class EditorViewModel : ViewModelBase
                         ? saved.Id.Substring(5)
                         : saved.Id;
                     savedMapMods[key] = saved;
+                }
+                // Also add to text lookup (normalized)
+                if (!string.IsNullOrEmpty(saved.Text))
+                {
+                    var normalizedText = NormalizeModText(saved.Text);
+                    if (!savedMapModsByText.ContainsKey(normalizedText))
+                    {
+                        savedMapModsByText[normalizedText] = saved;
+                    }
                 }
             }
         }
@@ -158,7 +169,21 @@ public sealed partial class EditorViewModel : ViewModelBase
                     ? statId.Substring(5)
                     : statId;
 
-                var tier = savedMapMods.TryGetValue(statIdKey, out var saved) ? saved.Tier : ModHighlightTier.None;
+                // Try stat ID lookup first, then fall back to text-based lookup
+                ModHighlightTier tier = ModHighlightTier.None;
+                if (savedMapMods.TryGetValue(statIdKey, out var saved))
+                {
+                    tier = saved.Tier;
+                }
+                else
+                {
+                    // Fallback: try text-based lookup
+                    var normalizedText = NormalizeModText(mod.Text);
+                    if (savedMapModsByText.TryGetValue(normalizedText, out var savedByText))
+                    {
+                        tier = savedByText.Tier;
+                    }
+                }
 
                 var vm = new EditorWaystoneModViewModel
                 {
@@ -189,6 +214,8 @@ public sealed partial class EditorViewModel : ViewModelBase
 
         // Build lookup of saved mods by stat ID
         var savedMods = new Dictionary<string, TieredModConfig>(StringComparer.OrdinalIgnoreCase);
+        // Also build a text-based lookup for fallback matching
+        var savedModsByText = new Dictionary<string, TieredModConfig>(StringComparer.OrdinalIgnoreCase);
         if (_dm.Config.Poe2WaystoneMods is not null)
         {
             foreach (var saved in _dm.Config.Poe2WaystoneMods)
@@ -200,6 +227,15 @@ public sealed partial class EditorViewModel : ViewModelBase
                         ? saved.Id.Substring(5)
                         : saved.Id;
                     savedMods[key] = saved;
+                }
+                // Also add to text lookup (normalized)
+                if (!string.IsNullOrEmpty(saved.Text))
+                {
+                    var normalizedText = NormalizeModText(saved.Text);
+                    if (!savedModsByText.ContainsKey(normalizedText))
+                    {
+                        savedModsByText[normalizedText] = saved;
+                    }
                 }
             }
         }
@@ -222,8 +258,21 @@ public sealed partial class EditorViewModel : ViewModelBase
                     ? statId.Substring(5)
                     : statId;
 
-                // Look up saved tier
-                var tier = savedMods.TryGetValue(statIdKey, out var saved) ? saved.Tier : ModHighlightTier.None;
+                // Try stat ID lookup first, then fall back to text-based lookup
+                ModHighlightTier tier = ModHighlightTier.None;
+                if (savedMods.TryGetValue(statIdKey, out var saved))
+                {
+                    tier = saved.Tier;
+                }
+                else
+                {
+                    // Fallback: try text-based lookup
+                    var normalizedText = NormalizeModText(mod.Text);
+                    if (savedModsByText.TryGetValue(normalizedText, out var savedByText))
+                    {
+                        tier = savedByText.Tier;
+                    }
+                }
 
                 var vm = new EditorWaystoneModViewModel
                 {
@@ -371,6 +420,8 @@ public sealed partial class EditorViewModel : ViewModelBase
 
         // Build lookup of saved mods by stat ID
         var savedMapMods = new Dictionary<string, TieredModConfig>(StringComparer.OrdinalIgnoreCase);
+        // Also build a text-based lookup for fallback matching
+        var savedMapModsByText = new Dictionary<string, TieredModConfig>(StringComparer.OrdinalIgnoreCase);
         if (_dm.Config.DangerousMapMods is not null)
         {
             foreach (var saved in _dm.Config.DangerousMapMods)
@@ -381,6 +432,15 @@ public sealed partial class EditorViewModel : ViewModelBase
                         ? saved.Id.Substring(5)
                         : saved.Id;
                     savedMapMods[key] = saved;
+                }
+                // Also add to text lookup (normalized)
+                if (!string.IsNullOrEmpty(saved.Text))
+                {
+                    var normalizedText = NormalizeModText(saved.Text);
+                    if (!savedMapModsByText.ContainsKey(normalizedText))
+                    {
+                        savedMapModsByText[normalizedText] = saved;
+                    }
                 }
             }
         }
@@ -402,7 +462,21 @@ public sealed partial class EditorViewModel : ViewModelBase
                     ? statId.Substring(5)
                     : statId;
 
-                var tier = savedMapMods.TryGetValue(statIdKey, out var saved) ? saved.Tier : ModHighlightTier.None;
+                // Try stat ID lookup first, then fall back to text-based lookup
+                ModHighlightTier tier = ModHighlightTier.None;
+                if (savedMapMods.TryGetValue(statIdKey, out var saved))
+                {
+                    tier = saved.Tier;
+                }
+                else
+                {
+                    // Fallback: try text-based lookup
+                    var normalizedText = NormalizeModText(mod.Text);
+                    if (savedMapModsByText.TryGetValue(normalizedText, out var savedByText))
+                    {
+                        tier = savedByText.Tier;
+                    }
+                }
 
                 var vm = new EditorWaystoneModViewModel
                 {
@@ -442,5 +516,14 @@ public sealed partial class EditorViewModel : ViewModelBase
 
         var configJson = Json.Serialize<ConfigData>(_dm.Config);
         await _dm.SaveFileAsync(configJson, ConfigLocation);
+    }
+
+    /// <summary>
+    /// Normalizes mod text for comparison by replacing numbers with #.
+    /// </summary>
+    private static string NormalizeModText(string modText)
+    {
+        // Replace numbers (including ranges like 70-79) with #
+        return RegexUtil.DecimalPattern().Replace(modText, "#");
     }
 }
