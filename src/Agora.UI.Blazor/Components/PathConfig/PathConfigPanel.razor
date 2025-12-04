@@ -1,0 +1,408 @@
+@inject DataManagerService DataManager
+@inject PathValidationService PathValidator
+@inject BlazorNavigationService Navigation
+@inject IJSRuntime JS
+
+<div class="pathconfig-container">
+    <div class="pathconfig-header">
+        <p class="pathconfig-message">
+            Please configure at least one game installation path to continue.
+        </p>
+    </div>
+
+    <div class="pathconfig-content">
+        <!-- PoE1 Path Section -->
+        <div class="path-section">
+            <div class="path-section-header">
+                <span class="path-game-title">Path of Exile</span>
+            </div>
+            <div class="path-input-row">
+                <input type="text" @bind="Poe1InstallPath" @bind:after="ValidatePaths"
+                       placeholder="C:\Path of Exile" class="path-input" />
+                <button class="btn-browse" @onclick="BrowsePoe1Path">Browse</button>
+            </div>
+            <div class="path-actions-row">
+                <button class="btn-detect" @onclick="AutoDetectPoe1">Auto-Detect</button>
+                @if (_poe1ValidationResult != null)
+                {
+                    <span class="path-status @GetPathStatusClass(_poe1ValidationResult)">
+                        @GetPathStatusIcon(_poe1ValidationResult) @GetPathStatusText(_poe1ValidationResult)
+                    </span>
+                }
+            </div>
+        </div>
+
+        <!-- PoE2 Path Section -->
+        <div class="path-section">
+            <div class="path-section-header">
+                <span class="path-game-title">Path of Exile 2</span>
+            </div>
+            <div class="path-input-row">
+                <input type="text" @bind="Poe2InstallPath" @bind:after="ValidatePaths"
+                       placeholder="C:\Path of Exile 2" class="path-input" />
+                <button class="btn-browse" @onclick="BrowsePoe2Path">Browse</button>
+            </div>
+            <div class="path-actions-row">
+                <button class="btn-detect" @onclick="AutoDetectPoe2">Auto-Detect</button>
+                @if (_poe2ValidationResult != null)
+                {
+                    <span class="path-status @GetPathStatusClass(_poe2ValidationResult)">
+                        @GetPathStatusIcon(_poe2ValidationResult) @GetPathStatusText(_poe2ValidationResult)
+                    </span>
+                }
+            </div>
+        </div>
+
+        <!-- Tips Section -->
+        <div class="path-tips">
+            <p class="tips-title">Common installation paths:</p>
+            <p class="tip-text">Steam: C:\Program Files (x86)\Steam\steamapps\common\Path of Exile[2]</p>
+            <p class="tip-text">Standalone: C:\Path of Exile[2]</p>
+        </div>
+    </div>
+
+    <div class="pathconfig-footer">
+        <button class="btn btn-secondary" @onclick="Cancel">Cancel</button>
+        <button class="btn btn-primary" @onclick="Continue" disabled="@(!CanContinue)">Continue</button>
+    </div>
+</div>
+
+<style>
+    .pathconfig-container {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        padding: 16px;
+        gap: 16px;
+    }
+
+    .pathconfig-header {
+        text-align: center;
+    }
+
+    .pathconfig-message {
+        color: var(--poe-text-secondary);
+        margin: 0;
+        font-size: 14px;
+    }
+
+    .pathconfig-content {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+    }
+
+    .path-section {
+        background: var(--poe-bg-panel);
+        border: 1px solid var(--poe-border);
+        border-radius: 6px;
+        padding: 12px;
+    }
+
+    .path-section-header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 10px;
+    }
+
+    .path-game-title {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--poe-gold);
+    }
+
+    .path-input-row {
+        display: flex;
+        gap: 8px;
+        margin-bottom: 8px;
+    }
+
+    .path-input {
+        flex: 1;
+        padding: 8px 12px;
+        background: var(--poe-bg-dark);
+        border: 1px solid var(--poe-border);
+        border-radius: 4px;
+        color: var(--poe-text-primary);
+        font-size: 13px;
+    }
+
+    .path-input:focus {
+        outline: none;
+        border-color: var(--poe-gold);
+    }
+
+    .path-actions-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+
+    .path-status {
+        font-size: 12px;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+    }
+
+    .path-status.valid {
+        color: #4caf50;
+    }
+
+    .path-status.invalid {
+        color: var(--poe-error);
+    }
+
+    .path-status.empty {
+        color: var(--poe-text-muted);
+    }
+
+    .path-tips {
+        background: rgba(255, 255, 255, 0.03);
+        border-radius: 4px;
+        padding: 10px 12px;
+    }
+
+    .tips-title {
+        font-size: 11px;
+        color: var(--poe-text-muted);
+        margin: 0 0 6px 0;
+    }
+
+    .tip-text {
+        font-size: 10px;
+        color: var(--poe-text-muted);
+        margin: 2px 0;
+        font-family: monospace;
+    }
+
+    .pathconfig-footer {
+        display: flex;
+        justify-content: flex-end;
+        gap: 10px;
+        padding-top: 8px;
+        border-top: 1px solid var(--poe-border);
+    }
+
+    .btn {
+        padding: 8px 20px;
+        border-radius: 4px;
+        font-size: 13px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+    }
+
+    .btn-primary {
+        background: var(--poe-gold);
+        border: none;
+        color: #000;
+        font-weight: 600;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+        background: #f5d799;
+    }
+
+    .btn-primary:disabled {
+        background: #666;
+        color: #999;
+        cursor: not-allowed;
+    }
+
+    .btn-secondary {
+        background: transparent;
+        border: 1px solid var(--poe-border);
+        color: var(--poe-text-secondary);
+    }
+
+    .btn-secondary:hover {
+        background: var(--poe-bg-hover);
+        color: var(--poe-text-primary);
+    }
+
+    .btn-browse {
+        padding: 8px 14px;
+        background: var(--poe-bg-panel);
+        border: 1px solid var(--poe-border);
+        color: var(--poe-text-primary);
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 12px;
+        white-space: nowrap;
+        transition: all 0.15s ease;
+    }
+
+    .btn-browse:hover {
+        background: var(--poe-bg-hover);
+        border-color: var(--poe-gold);
+    }
+
+    .btn-detect {
+        padding: 4px 10px;
+        background: transparent;
+        border: 1px solid var(--poe-border);
+        color: var(--poe-text-secondary);
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 11px;
+        transition: all 0.15s ease;
+    }
+
+    .btn-detect:hover {
+        background: var(--poe-bg-hover);
+        color: var(--poe-text-primary);
+    }
+</style>
+
+@code {
+    private string Poe1InstallPath { get; set; } = "";
+    private string Poe2InstallPath { get; set; } = "";
+    private PathValidationResult? _poe1ValidationResult;
+    private PathValidationResult? _poe2ValidationResult;
+    private bool CanContinue => (_poe1ValidationResult?.IsValid ?? false) || (_poe2ValidationResult?.IsValid ?? false);
+
+    protected override void OnInitialized()
+    {
+        // Load existing paths from config
+        var options = DataManager.Config?.Options;
+        if (options != null)
+        {
+            Poe1InstallPath = options.Poe1InstallPath ?? "";
+            Poe2InstallPath = options.Poe2InstallPath ?? "";
+        }
+
+        // Validate on load
+        ValidatePaths();
+    }
+
+    private void ValidatePaths()
+    {
+        _poe1ValidationResult = PathValidator.ValidatePoe1Path(Poe1InstallPath);
+        _poe2ValidationResult = PathValidator.ValidatePoe2Path(Poe2InstallPath);
+        StateHasChanged();
+    }
+
+    private void BrowsePoe1Path()
+    {
+        var path = Navigation.SelectFolder("Select Path of Exile Installation Directory");
+        if (!string.IsNullOrEmpty(path))
+        {
+            Poe1InstallPath = path;
+            ValidatePaths();
+        }
+    }
+
+    private void BrowsePoe2Path()
+    {
+        var path = Navigation.SelectFolder("Select Path of Exile 2 Installation Directory");
+        if (!string.IsNullOrEmpty(path))
+        {
+            Poe2InstallPath = path;
+            ValidatePaths();
+        }
+    }
+
+    private void AutoDetectPoe1()
+    {
+        var detectedPath = PathValidator.AutoDetectPoe1Path();
+        if (!string.IsNullOrEmpty(detectedPath))
+        {
+            Poe1InstallPath = detectedPath;
+            ValidatePaths();
+        }
+        else
+        {
+            _poe1ValidationResult = new PathValidationResult
+            {
+                IsValid = false,
+                Path = "",
+                ErrorType = PathValidationError.DirectoryNotFound,
+                ErrorMessage = "Could not auto-detect installation"
+            };
+            StateHasChanged();
+        }
+    }
+
+    private void AutoDetectPoe2()
+    {
+        var detectedPath = PathValidator.AutoDetectPoe2Path();
+        if (!string.IsNullOrEmpty(detectedPath))
+        {
+            Poe2InstallPath = detectedPath;
+            ValidatePaths();
+        }
+        else
+        {
+            _poe2ValidationResult = new PathValidationResult
+            {
+                IsValid = false,
+                Path = "",
+                ErrorType = PathValidationError.DirectoryNotFound,
+                ErrorMessage = "Could not auto-detect installation"
+            };
+            StateHasChanged();
+        }
+    }
+
+    private async Task Continue()
+    {
+        if (!CanContinue) return;
+
+        // Save paths to config
+        var options = DataManager.Config?.Options;
+        if (options != null)
+        {
+            options.Poe1InstallPath = Poe1InstallPath ?? "";
+            options.Poe2InstallPath = Poe2InstallPath ?? "";
+
+            // Set default game version based on what's configured
+            if (_poe2ValidationResult?.IsValid == true && _poe1ValidationResult?.IsValid != true)
+            {
+                options.GameVersion = 1; // PoE2 only
+            }
+            else
+            {
+                options.GameVersion = 0; // PoE1 or both (default to PoE1)
+            }
+
+            DataManager.SaveConfiguration();
+        }
+
+        // Close the window (success)
+        await JS.InvokeVoidAsync("closeWindow");
+    }
+
+    private async Task Cancel()
+    {
+        // Close the window (cancelled)
+        await JS.InvokeVoidAsync("cancelWindow");
+    }
+
+    private string GetPathStatusClass(PathValidationResult? result)
+    {
+        if (result == null) return "empty";
+        if (result.IsValid) return "valid";
+        if (result.ErrorType == PathValidationError.Empty) return "empty";
+        return "invalid";
+    }
+
+    private string GetPathStatusIcon(PathValidationResult? result)
+    {
+        if (result == null) return "";
+        if (result.IsValid) return "✓";
+        if (result.ErrorType == PathValidationError.Empty) return "";
+        return "✗";
+    }
+
+    private string GetPathStatusText(PathValidationResult? result)
+    {
+        if (result == null) return "";
+        if (result.IsValid) return "Valid";
+        if (result.ErrorType == PathValidationError.Empty) return "Not configured";
+        if (result.ErrorType == PathValidationError.DirectoryNotFound) return "Directory not found";
+        if (result.ErrorType == PathValidationError.ExecutableNotFound) return "Game not found in directory";
+        return result.ErrorMessage ?? "Invalid";
+    }
+}

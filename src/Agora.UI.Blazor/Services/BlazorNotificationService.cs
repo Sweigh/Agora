@@ -94,8 +94,7 @@ public class BlazorNotificationService : INotificationService, IDisposable
         try
         {
             var nav = _serviceProvider.GetRequiredService<INavigationService>();
-            nav.ShowMainView();
-            nav.ShowConfigView();
+            nav.ShowSettingsView();
         }
         catch { }
     }

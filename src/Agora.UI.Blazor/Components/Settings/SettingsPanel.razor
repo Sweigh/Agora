@@ -1,287 +1,337 @@
 @inject MainViewModel ViewModel
 @inject BlazorNavigationService Navigation
 @inject DataManagerService DataManager
+@inject PathValidationService PathValidator
+@inject MainWindow MainWindow
 @inject IJSRuntime JS
 @implements IDisposable
 
-<div class="config-content" style="flex: 1; overflow-y: auto; min-height: 0; padding: 12px;">
-    <!-- Display Settings -->
-    <div class="config-section">
-        <h3>Display</h3>
-        <div class="config-row">
-            <label>UI Scale</label>
-            <div class="slider-container">
-                <input type="range" @bind="Scale" @bind:after="SaveConfig" min="0.5" max="2.0" step="0.1" />
-                <span class="slider-value">@Scale.ToString("F1")x</span>
-            </div>
-        </div>
-        <div class="config-row">
-            <label>Window Opacity</label>
-            <div class="slider-container">
-                <input type="range" @bind="Opacity" @bind:after="SaveConfig" min="50" max="100" step="5" />
-                <span class="slider-value">@Opacity%</span>
-            </div>
-        </div>
-    </div>
+<div class="settings-layout">
+    <!-- Sidebar Navigation -->
+    <SettingsNav ActiveSection="@_activeSection" OnSectionSelected="SelectSection" />
 
-    <!-- Search Settings -->
-    <div class="config-section">
-        <h3>Search Settings</h3>
-        <div class="config-row">
-            <label>Search Fetch Limit</label>
-            <input type="number" @bind="SearchFetchDetail" @bind:after="SaveConfig" min="1" max="80" />
-        </div>
-        <div class="config-row">
-            <label>Bulk Fetch Limit</label>
-            <input type="number" @bind="SearchFetchBulk" @bind:after="SaveConfig" min="1" max="80" />
-        </div>
-        <div class="config-row">
-            <label>API Timeout (seconds)</label>
-            <input type="number" @bind="TimeoutTradeApi" @bind:after="SaveConfig" min="5" max="60" />
-        </div>
-    </div>
+    <!-- Content Area -->
+    <div class="settings-content-area">
+        @switch (_activeSection)
+        {
+            case "Display":
+                <h3 class="settings-section-title">Display</h3>
+                <div class="config-row">
+                    <label>UI Scale</label>
+                    <div class="slider-container">
+                        <input type="range" @bind="Scale" @bind:after="SaveConfig" min="0.5" max="2.0" step="0.1" />
+                        <span class="slider-value">@Scale.ToString("F1")x</span>
+                    </div>
+                </div>
+                <div class="config-row">
+                    <label>Window Opacity</label>
+                    <div class="slider-container">
+                        <input type="range" @bind="Opacity" @bind:after="SaveConfig" min="50" max="100" step="5" />
+                        <span class="slider-value">@Opacity%</span>
+                    </div>
+                </div>
+                break;
 
-    <!-- Auto-Check Settings -->
-    <div class="config-section">
-        <h3>Auto-Check Mods</h3>
-        <div class="config-row">
-            <label>Auto-check non-uniques</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="AutoCheckNonUniques" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-        <div class="config-row">
-            <label>Auto-check uniques</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="AutoCheckUniques" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-        <div class="config-row">
-            <label>Auto-check crafted mods</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="AutoCheckCrafted" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-        <div class="config-row">
-            <label>Auto-check implicits</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="AutoCheckImplicits" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-        <div class="config-row">
-            <label>Auto-check enchants</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="AutoCheckEnchants" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-        <div class="config-row">
-            <label>Auto-check corruptions</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="AutoCheckCorruptions" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-    </div>
+            case "Search":
+                <h3 class="settings-section-title">Search Settings</h3>
+                <div class="config-row">
+                    <label>Search Fetch Limit</label>
+                    <input type="number" @bind="SearchFetchDetail" @bind:after="SaveConfig" min="1" max="80" />
+                </div>
+                <div class="config-row">
+                    <label>Bulk Fetch Limit</label>
+                    <input type="number" @bind="SearchFetchBulk" @bind:after="SaveConfig" min="1" max="80" />
+                </div>
+                <div class="config-row">
+                    <label>API Timeout (seconds)</label>
+                    <input type="number" @bind="TimeoutTradeApi" @bind:after="SaveConfig" min="5" max="60" />
+                </div>
+                break;
 
-    <!-- Auto-Select Settings -->
-    <div class="config-section">
-        <h3>Auto-Select Pseudo Mods</h3>
-        <div class="config-row">
-            <label>Auto-select pseudo mods</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="AutoSelectPseudo" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-        <div class="config-row">
-            <label>Auto-select corrupted</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="AutoSelectCorrupt" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-        <div class="config-row">
-            <label>Auto-select total life</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="AutoSelectLife" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-        <div class="config-row">
-            <label>Auto-select global ES</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="AutoSelectGlobalEs" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-        <div class="config-row">
-            <label>Auto-select resistances</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="AutoSelectRes" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-        <div class="config-row">
-            <label>Auto-select AR/ES/Eva</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="AutoSelectArEsEva" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-        <div class="config-row">
-            <label>Auto-select DPS</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="AutoSelectDps" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-        <div class="config-row">
-            <label>Auto-select min tier value</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="AutoSelectMinTierValue" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-        <div class="config-row">
-            <label>Auto-select min percent value</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="AutoSelectMinPercentValue" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-    </div>
+            case "AutoCheck":
+                <h3 class="settings-section-title">Auto-Check Mods</h3>
+                <div class="config-row">
+                    <label>Auto-check non-uniques</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="AutoCheckNonUniques" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="config-row">
+                    <label>Auto-check uniques</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="AutoCheckUniques" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="config-row">
+                    <label>Auto-check crafted mods</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="AutoCheckCrafted" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="config-row">
+                    <label>Auto-check implicits</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="AutoCheckImplicits" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="config-row">
+                    <label>Auto-check enchants</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="AutoCheckEnchants" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="config-row">
+                    <label>Auto-check corruptions</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="AutoCheckCorruptions" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                break;
 
-    <!-- Rate Limit Settings -->
-    <div class="config-section">
-        <h3>Rate Limiting</h3>
-        <div class="config-row">
-            <label>Enable rate limiting</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="RateLimitEnabled" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-        <div class="config-row">
-            <label>Max requests per window</label>
-            <input type="number" @bind="RateLimitMaxRequests" @bind:after="SaveConfig" min="1" max="10" disabled="@(!RateLimitEnabled)" />
-        </div>
-        <div class="config-row">
-            <label>Window (seconds)</label>
-            <input type="number" @bind="RateLimitWindowSeconds" @bind:after="SaveConfig" min="5" max="60" disabled="@(!RateLimitEnabled)" />
-        </div>
-        <div class="config-row">
-            <label>Batch fetch requests</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="RateLimitBatchFetch" @bind:after="SaveConfig" disabled="@(!RateLimitEnabled)" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-    </div>
+            case "AutoSelect":
+                <h3 class="settings-section-title">Auto-Select Pseudo Mods</h3>
+                <div class="config-row">
+                    <label>Auto-select pseudo mods</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="AutoSelectPseudo" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="config-row">
+                    <label>Auto-select corrupted</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="AutoSelectCorrupt" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="config-row">
+                    <label>Auto-select total life</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="AutoSelectLife" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="config-row">
+                    <label>Auto-select global ES</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="AutoSelectGlobalEs" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="config-row">
+                    <label>Auto-select resistances</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="AutoSelectRes" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="config-row">
+                    <label>Auto-select AR/ES/Eva</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="AutoSelectArEsEva" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="config-row">
+                    <label>Auto-select DPS</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="AutoSelectDps" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="config-row">
+                    <label>Auto-select min tier value</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="AutoSelectMinTierValue" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="config-row">
+                    <label>Auto-select min percent value</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="AutoSelectMinPercentValue" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                break;
 
-    <!-- Behavior Settings -->
-    <div class="config-section">
-        <h3>Behavior</h3>
-        <div class="config-row">
-            <label>Auto-paste whisper</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="Autopaste" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-        <div class="config-row">
-            <label>Auto-close after whisper</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="Autoclose" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-        <div class="config-row">
-            <label>Check for updates</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="CheckUpdates" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-        <div class="config-row">
-            <label>Ctrl+Wheel for min/max</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="CtrlWheel" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-    </div>
+            case "RateLimit":
+                <h3 class="settings-section-title">Rate Limiting</h3>
+                <div class="config-row">
+                    <label>Enable rate limiting</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="RateLimitEnabled" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="config-row">
+                    <label>Max requests per window</label>
+                    <input type="number" @bind="RateLimitMaxRequests" @bind:after="SaveConfig" min="1" max="10" disabled="@(!RateLimitEnabled)" />
+                </div>
+                <div class="config-row">
+                    <label>Window (seconds)</label>
+                    <input type="number" @bind="RateLimitWindowSeconds" @bind:after="SaveConfig" min="5" max="60" disabled="@(!RateLimitEnabled)" />
+                </div>
+                <div class="config-row">
+                    <label>Batch fetch requests</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="RateLimitBatchFetch" @bind:after="SaveConfig" disabled="@(!RateLimitEnabled)" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                break;
 
-    <!-- PoE2 Scout Settings -->
-    <div class="config-section">
-        <h3>PoE2 Scout</h3>
-        <div class="config-row">
-            <label>Enable PoE2 Scout pricing</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="EnablePoe2Scout" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-        <div class="config-row">
-            <label>Refresh interval (minutes)</label>
-            <input type="number" @bind="Poe2ScoutRefreshInterval" @bind:after="SaveConfig" min="1" max="60" disabled="@(!EnablePoe2Scout)" />
-        </div>
-        <div class="config-row">
-            <label>Cache duration (minutes)</label>
-            <input type="number" @bind="Poe2ScoutCacheDuration" @bind:after="SaveConfig" min="1" max="60" disabled="@(!EnablePoe2Scout)" />
-        </div>
-    </div>
+            case "Behavior":
+                <h3 class="settings-section-title">Behavior</h3>
+                <div class="config-row">
+                    <label>Auto-paste whisper</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="Autopaste" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="config-row">
+                    <label>Auto-close after whisper</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="Autoclose" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="config-row">
+                    <label>Check for updates</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="CheckUpdates" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="config-row">
+                    <label>Ctrl+Wheel for min/max</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="CtrlWheel" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                break;
 
-    <!-- Advanced Settings -->
-    <div class="config-section">
-        <h3>Advanced</h3>
-        <div class="config-row">
-            <label>Search by base type</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="SearchByType" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-        <div class="config-row">
-            <label>Hide duplicate results</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="HideSameOccurs" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-        <div class="config-row">
-            <label>Disable startup message</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="DisableStartupMessage" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-        <div class="config-row">
-            <label>Developer mode</label>
-            <label class="toggle-switch">
-                <input type="checkbox" @bind="DevMode" @bind:after="SaveConfig" />
-                <span class="toggle-slider"></span>
-            </label>
-        </div>
-    </div>
+            case "Poe2Scout":
+                <h3 class="settings-section-title">PoE2 Scout</h3>
+                <div class="config-row">
+                    <label>Enable PoE2 Scout pricing</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="EnablePoe2Scout" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="config-row">
+                    <label>Refresh interval (minutes)</label>
+                    <input type="number" @bind="Poe2ScoutRefreshInterval" @bind:after="SaveConfig" min="1" max="60" disabled="@(!EnablePoe2Scout)" />
+                </div>
+                <div class="config-row">
+                    <label>Cache duration (minutes)</label>
+                    <input type="number" @bind="Poe2ScoutCacheDuration" @bind:after="SaveConfig" min="1" max="60" disabled="@(!EnablePoe2Scout)" />
+                </div>
+                break;
 
-    <!-- Mod Management -->
-    <div class="config-section">
-        <h3>Mod Highlighting</h3>
-        <p class="config-description">Configure map/waystone mod highlighting tiers for danger warnings.</p>
-        <div class="config-row">
-            <button class="btn btn-primary" @onclick="OpenModManager" title="Open Mod Manager">
-                Manage Mods
-            </button>
-        </div>
+            case "Advanced":
+                <h3 class="settings-section-title">Advanced</h3>
+                <div class="config-row">
+                    <label>Search by base type</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="SearchByType" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="config-row">
+                    <label>Hide duplicate results</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="HideSameOccurs" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="config-row">
+                    <label>Disable startup message</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="DisableStartupMessage" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="config-row">
+                    <label>Developer mode</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="DevMode" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                break;
+
+            case "MapMods":
+                <h3 class="settings-section-title">Map Mods</h3>
+                <p class="config-description">Configure map/waystone mod highlighting tiers for danger warnings.</p>
+                <div class="config-row">
+                    <button class="btn btn-primary" @onclick="OpenModManager" title="Open Mod Manager">
+                        Manage Mods
+                    </button>
+                </div>
+                break;
+
+            case "ClientPath":
+                <h3 class="settings-section-title">Client Path</h3>
+                <p class="config-description">Configure the installation paths for Path of Exile games. Used for reading game data files.</p>
+
+                <!-- PoE1 Path -->
+                <div class="path-input-group">
+                    <label>Path of Exile</label>
+                    <div class="path-input-row">
+                        <input type="text" @bind="Poe1InstallPath" @bind:after="ValidateAndSavePaths" placeholder="C:\Path of Exile" />
+                        <button class="btn-browse" @onclick="BrowsePoe1Path">Browse</button>
+                    </div>
+                    <div class="path-input-row" style="margin-top: 4px;">
+                        <button class="btn-detect" @onclick="AutoDetectPoe1">Auto-Detect</button>
+                        @if (_poe1ValidationResult != null)
+                        {
+                            <span class="path-status @GetPathStatusClass(_poe1ValidationResult)">
+                                @GetPathStatusText(_poe1ValidationResult)
+                            </span>
+                        }
+                    </div>
+                </div>
+
+                <!-- PoE2 Path -->
+                <div class="path-input-group">
+                    <label>Path of Exile 2</label>
+                    <div class="path-input-row">
+                        <input type="text" @bind="Poe2InstallPath" @bind:after="ValidateAndSavePaths" placeholder="C:\Path of Exile 2" />
+                        <button class="btn-browse" @onclick="BrowsePoe2Path">Browse</button>
+                    </div>
+                    <div class="path-input-row" style="margin-top: 4px;">
+                        <button class="btn-detect" @onclick="AutoDetectPoe2">Auto-Detect</button>
+                        @if (_poe2ValidationResult != null)
+                        {
+                            <span class="path-status @GetPathStatusClass(_poe2ValidationResult)">
+                                @GetPathStatusText(_poe2ValidationResult)
+                            </span>
+                        }
+                    </div>
+                </div>
+
+                <p class="config-description" style="margin-top: 16px;">
+                    Tip: Steam installations are typically located at:<br/>
+                    <code style="font-size: 10px; color: var(--poe-text-muted);">C:\Program Files (x86)\Steam\steamapps\common\Path of Exile[2]</code>
+                </p>
+                break;
+        }
     </div>
 </div>
 
 @code {
+    private string _activeSection = "Display";
+
     // Display settings
     private double Scale { get; set; }
     private double Opacity { get; set; }
@@ -332,6 +382,23 @@
     private bool HideSameOccurs { get; set; }
     private bool DisableStartupMessage { get; set; }
     private bool DevMode { get; set; }
+
+    // Client Path settings
+    private string Poe1InstallPath { get; set; } = "";
+    private string Poe2InstallPath { get; set; } = "";
+    private PathValidationResult _poe1ValidationResult;
+    private PathValidationResult _poe2ValidationResult;
+
+    private void SelectSection(string section)
+    {
+        _activeSection = section;
+
+        // Validate paths when switching to ClientPath section
+        if (section == "ClientPath")
+        {
+            ValidatePaths();
+        }
+    }
 
     protected override void OnInitialized()
     {
@@ -393,6 +460,10 @@
         HideSameOccurs = options.HideSameOccurs;
         DisableStartupMessage = options.DisableStartupMessage;
         DevMode = options.DevMode;
+
+        // Client Path settings
+        Poe1InstallPath = options.Poe1InstallPath ?? "";
+        Poe2InstallPath = options.Poe2InstallPath ?? "";
     }
 
     private void SaveConfig()
@@ -403,6 +474,10 @@
         // Display settings
         options.Scale = Math.Clamp(Scale, 0.5, 2.0);
         options.Opacity = Math.Clamp(Opacity, 50, 100);
+
+        // Apply display settings immediately to MainWindow
+        MainWindow.SetUIScale(options.Scale);
+        MainWindow.SetWindowOpacity(options.Opacity);
 
         // Search settings
         options.SearchFetchDetail = Math.Clamp(SearchFetchDetail, 1, 80);
@@ -461,9 +536,113 @@
         }
     }
 
+    private void ValidateAndSavePaths()
+    {
+        var options = DataManager.Config?.Options;
+        if (options == null) return;
+
+        // Save paths
+        options.Poe1InstallPath = Poe1InstallPath ?? "";
+        options.Poe2InstallPath = Poe2InstallPath ?? "";
+
+        // Persist to disk
+        DataManager.SaveConfiguration();
+
+        // Validate after saving
+        ValidatePaths();
+    }
+
+    private void ValidatePaths()
+    {
+        _poe1ValidationResult = PathValidator.ValidatePoe1Path(Poe1InstallPath);
+        _poe2ValidationResult = PathValidator.ValidatePoe2Path(Poe2InstallPath);
+        StateHasChanged();
+    }
+
+    private void BrowsePoe1Path()
+    {
+        var path = Navigation.SelectFolder("Select Path of Exile Installation Directory");
+        if (!string.IsNullOrEmpty(path))
+        {
+            Poe1InstallPath = path;
+            ValidateAndSavePaths();
+        }
+    }
+
+    private void BrowsePoe2Path()
+    {
+        var path = Navigation.SelectFolder("Select Path of Exile 2 Installation Directory");
+        if (!string.IsNullOrEmpty(path))
+        {
+            Poe2InstallPath = path;
+            ValidateAndSavePaths();
+        }
+    }
+
+    private void AutoDetectPoe1()
+    {
+        var detectedPath = PathValidator.AutoDetectPoe1Path();
+        if (!string.IsNullOrEmpty(detectedPath))
+        {
+            Poe1InstallPath = detectedPath;
+            ValidateAndSavePaths();
+        }
+        else
+        {
+            // Update validation to show not found
+            _poe1ValidationResult = new PathValidationResult
+            {
+                IsValid = false,
+                Path = "",
+                ErrorType = PathValidationError.DirectoryNotFound,
+                ErrorMessage = "Could not auto-detect installation"
+            };
+            StateHasChanged();
+        }
+    }
+
+    private void AutoDetectPoe2()
+    {
+        var detectedPath = PathValidator.AutoDetectPoe2Path();
+        if (!string.IsNullOrEmpty(detectedPath))
+        {
+            Poe2InstallPath = detectedPath;
+            ValidateAndSavePaths();
+        }
+        else
+        {
+            // Update validation to show not found
+            _poe2ValidationResult = new PathValidationResult
+            {
+                IsValid = false,
+                Path = "",
+                ErrorType = PathValidationError.DirectoryNotFound,
+                ErrorMessage = "Could not auto-detect installation"
+            };
+            StateHasChanged();
+        }
+    }
+
+    private string GetPathStatusClass(PathValidationResult result)
+    {
+        if (result == null) return "empty";
+        if (result.IsValid) return "valid";
+        if (result.ErrorType == PathValidationError.Empty) return "empty";
+        return "invalid";
+    }
+
+    private string GetPathStatusText(PathValidationResult result)
+    {
+        if (result == null) return "";
+        if (result.IsValid) return "Valid";
+        if (result.ErrorType == PathValidationError.Empty) return "Not configured";
+        if (result.ErrorType == PathValidationError.DirectoryNotFound) return "Directory not found";
+        if (result.ErrorType == PathValidationError.ExecutableNotFound) return "Game executable not found";
+        return result.ErrorMessage ?? "Invalid";
+    }
+
     private void OpenModManager()
     {
-        // Open mod manager (don't close settings window)
         Navigation.ShowEditorView();
     }
 

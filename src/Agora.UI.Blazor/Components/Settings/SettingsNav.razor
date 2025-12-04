@@ -1,0 +1,57 @@
+@* Sidebar navigation for Settings panel *@
+
+<div class="settings-sidebar">
+    <button class="settings-nav-item @(ActiveSection == "Display" ? "active" : "")"
+            @onclick="@(() => SelectSection("Display"))">
+        Display
+    </button>
+    <button class="settings-nav-item @(ActiveSection == "Search" ? "active" : "")"
+            @onclick="@(() => SelectSection("Search"))">
+        Search
+    </button>
+    <button class="settings-nav-item @(ActiveSection == "MapMods" ? "active" : "")"
+            @onclick="@(() => SelectSection("MapMods"))">
+        Map Mods
+    </button>
+    <button class="settings-nav-item @(ActiveSection == "AutoCheck" ? "active" : "")"
+            @onclick="@(() => SelectSection("AutoCheck"))">
+        Auto-Check
+    </button>
+    <button class="settings-nav-item @(ActiveSection == "AutoSelect" ? "active" : "")"
+            @onclick="@(() => SelectSection("AutoSelect"))">
+        Auto-Select
+    </button>
+    <button class="settings-nav-item @(ActiveSection == "RateLimit" ? "active" : "")"
+            @onclick="@(() => SelectSection("RateLimit"))">
+        Rate Limit
+    </button>
+    <button class="settings-nav-item @(ActiveSection == "Behavior" ? "active" : "")"
+            @onclick="@(() => SelectSection("Behavior"))">
+        Behavior
+    </button>
+    <button class="settings-nav-item @(ActiveSection == "Poe2Scout" ? "active" : "")"
+            @onclick="@(() => SelectSection("Poe2Scout"))">
+        PoE2 Scout
+    </button>
+    <button class="settings-nav-item @(ActiveSection == "ClientPath" ? "active" : "")"
+            @onclick="@(() => SelectSection("ClientPath"))">
+        Client Path
+    </button>
+    <button class="settings-nav-item @(ActiveSection == "Advanced" ? "active" : "")"
+            @onclick="@(() => SelectSection("Advanced"))">
+        Advanced
+    </button>
+</div>
+
+@code {
+    [Parameter]
+    public string ActiveSection { get; set; } = "Display";
+
+    [Parameter]
+    public EventCallback<string> OnSectionSelected { get; set; }
+
+    private async Task SelectSection(string section)
+    {
+        await OnSectionSelected.InvokeAsync(section);
+    }
+}

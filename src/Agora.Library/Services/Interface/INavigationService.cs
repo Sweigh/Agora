@@ -1,5 +1,6 @@
 using System;
 using Agora.Library.Models;
+using Agora.Library.Models.Enums;
 using Agora.Library.Models.Serializable;
 using Agora.Library.ViewModels;
 
@@ -12,11 +13,13 @@ public interface INavigationService
     bool IsVisibleMainView();
     void CloseMainView();
     void ShowConfigView();
+    void ShowSettingsView();
     void ShowEditorView();
     void ShowRegexView();
     void ShowPopupView(string imgName);
     void ShowStartView();
     void ShowPathConfigView();
+    bool ShowPathConfigView(PathConfigMode mode, string? message = null);
     void ShowSplashView();
     void CloseSplashView();
     void UpdateSplashStatus(string status);

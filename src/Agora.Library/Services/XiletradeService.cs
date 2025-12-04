@@ -26,33 +26,40 @@ public sealed class AgoraService
         {
             var dm = _serviceProvider.GetRequiredService<DataManagerService>();
             var nav = _serviceProvider.GetRequiredService<INavigationService>();
+            var pathValidator = _serviceProvider.GetRequiredService<PathValidationService>();
 
-            // Check if any game path is configured
-            bool hasGamePath = dm.HasAnyGamePathConfigured();
+            // Validate configured paths on disk (not just check if configured)
+            var pathStatus = pathValidator.GetStartupPathStatus(
+                dm.Config.Options.Poe1InstallPath,
+                dm.Config.Options.Poe2InstallPath);
 
-            if (!hasGamePath)
+            // Show path config if needed (first run OR invalid paths)
+            if (pathStatus.RequiresConfiguration)
             {
-                // First launch: show path configuration dialog (blocking)
-                nav.ShowPathConfigView();
+                var mode = pathStatus.HasAnyPath
+                    ? PathConfigMode.InvalidPath
+                    : PathConfigMode.FirstRun;
+
+                // Show path configuration dialog (blocking)
+                nav.ShowPathConfigView(mode);
 
                 // After dialog closes, reinitialize config with new paths
                 dm.TryInit();
 
-                // Show splash for data update after path config
-                hasGamePath = dm.HasAnyGamePathConfigured();
-                if (hasGamePath)
-                {
-                    nav.ShowSplashView();
-                }
+                // Re-validate after dialog
+                pathStatus = pathValidator.GetStartupPathStatus(
+                    dm.Config.Options.Poe1InstallPath,
+                    dm.Config.Options.Poe2InstallPath);
             }
-            else
+
+            // Show splash for data update if we have valid paths
+            if (pathStatus.HasAnyValidPath)
             {
-                // Show splash screen while loading (non-blocking)
                 nav.ShowSplashView();
             }
 
             // Auto-update game data during splash screen (parallel if both configured)
-            if (hasGamePath)
+            if (pathStatus.HasAnyValidPath)
             {
                 UpdateGameDataDuringSplash(dm, nav);
             }
@@ -88,7 +95,7 @@ public sealed class AgoraService
             }
 
             // Close splash screen if it was shown
-            if (hasGamePath)
+            if (pathStatus.HasAnyValidPath)
             {
                 nav.CloseSplashView();
             }

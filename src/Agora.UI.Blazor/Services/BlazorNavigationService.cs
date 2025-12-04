@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Threading;
+using Agora.Library.Models.Enums;
 using Agora.Library.Models.Serializable;
 using Agora.Library.Services;
 using Agora.Library.Services.Interface;
@@ -148,7 +149,33 @@ public class BlazorNavigationService(IServiceProvider serviceProvider) : INaviga
 
     public void ShowPathConfigView()
     {
-        NavigateTo("PathConfig");
+        ShowPathConfigView(PathConfigMode.FirstRun);
+    }
+
+    /// <summary>
+    /// Shows the path configuration dialog as a blocking modal.
+    /// </summary>
+    /// <param name="mode">The mode determining dialog behavior.</param>
+    /// <param name="message">Optional message to display.</param>
+    /// <returns>True if user configured paths and clicked Continue, false if cancelled.</returns>
+    public bool ShowPathConfigView(PathConfigMode mode, string? message = null)
+    {
+        bool result = false;
+
+        Application.Current.Dispatcher.Invoke(() =>
+        {
+            try
+            {
+                var pathConfigWindow = new PathConfigWindow(mode, message);
+                result = pathConfigWindow.ShowDialog() ?? false;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Error showing path config: {ex}");
+            }
+        });
+
+        return result;
     }
 
     private void NavigateTo(string viewName)

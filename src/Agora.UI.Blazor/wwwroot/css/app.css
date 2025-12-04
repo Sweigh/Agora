@@ -111,6 +111,19 @@ html, body {
     -webkit-app-region: no-drag;
 }
 
+/* Settings window specific chrome (2-element layout) */
+.window-chrome .title {
+    grid-column: 1;
+}
+
+.window-chrome .controls {
+    grid-column: 3;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    -webkit-app-region: no-drag;
+}
+
 /* Chrome dropdowns */
 .window-chrome .chrome-select {
     height: 22px;
@@ -2302,4 +2315,154 @@ input:focus, select:focus {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* ========================================
+   SETTINGS SIDEBAR NAVIGATION
+   ======================================== */
+.settings-layout {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+    min-height: 0;
+}
+
+.settings-sidebar {
+    width: 110px;
+    flex-shrink: 0;
+    background: var(--poe-bg-dark);
+    border-right: 1px solid var(--poe-border);
+    overflow-y: auto;
+    padding: var(--spacing-xs) 0;
+}
+
+.settings-nav-item {
+    display: block;
+    width: 100%;
+    padding: var(--spacing-sm) var(--spacing-sm);
+    text-align: left;
+    font-size: var(--font-size-sm);
+    color: var(--poe-text-secondary);
+    background: transparent;
+    border: none;
+    border-left: 3px solid transparent;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.settings-nav-item:hover {
+    background: var(--poe-bg-hover);
+    color: var(--poe-text-primary);
+}
+
+.settings-nav-item.active {
+    background: var(--poe-bg-panel);
+    color: var(--poe-gold);
+    border-left-color: var(--poe-gold);
+}
+
+.settings-content-area {
+    flex: 1;
+    overflow-y: auto;
+    padding: var(--spacing-md);
+    min-height: 0;
+    min-width: 0;
+}
+
+.settings-section-title {
+    font-size: var(--font-size-md);
+    color: var(--poe-gold);
+    margin: 0 0 var(--spacing-md) 0;
+    padding-bottom: var(--spacing-xs);
+    border-bottom: 1px solid var(--poe-border);
+}
+
+/* Path configuration section */
+.path-input-group {
+    margin-bottom: var(--spacing-md);
+}
+
+.path-input-group label {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-sm);
+    color: var(--poe-text-secondary);
+    margin-bottom: var(--spacing-xs);
+}
+
+.path-input-row {
+    display: flex;
+    gap: var(--spacing-sm);
+}
+
+.path-input-row input[type="text"] {
+    flex: 1;
+    min-width: 0;
+    padding: var(--spacing-xs) var(--spacing-sm);
+    background: var(--poe-bg-dark);
+    border: 1px solid var(--poe-border);
+    color: var(--poe-text-primary);
+    border-radius: var(--radius-sm);
+    font-size: var(--font-size-sm);
+}
+
+.path-input-row input[type="text"]:focus {
+    outline: none;
+    border-color: var(--poe-gold);
+}
+
+.path-status {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-xs);
+    margin-top: var(--spacing-xs);
+    font-size: var(--font-size-xs);
+}
+
+.path-status.valid {
+    color: #4caf50;
+}
+
+.path-status.invalid {
+    color: var(--poe-error);
+}
+
+.path-status.empty {
+    color: var(--poe-text-muted);
+}
+
+.btn-browse {
+    padding: var(--spacing-xs) var(--spacing-sm);
+    background: var(--poe-bg-panel);
+    border: 1px solid var(--poe-border);
+    color: var(--poe-text-primary);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    font-size: var(--font-size-sm);
+    white-space: nowrap;
+    transition: all var(--transition-fast);
+}
+
+.btn-browse:hover {
+    background: var(--poe-bg-hover);
+    border-color: var(--poe-gold);
+}
+
+.btn-detect {
+    padding: var(--spacing-xs) var(--spacing-sm);
+    background: transparent;
+    border: 1px solid var(--poe-border);
+    color: var(--poe-text-secondary);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    font-size: var(--font-size-xs);
+    transition: all var(--transition-fast);
+}
+
+.btn-detect:hover {
+    background: var(--poe-bg-hover);
+    color: var(--poe-text-primary);
 }

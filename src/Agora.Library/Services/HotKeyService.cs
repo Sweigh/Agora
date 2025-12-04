@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Globalization;
+using Agora.Library.Models.Enums;
 using Agora.Library.Services.Interface;
 using Agora.Library.Shared;
 using Agora.Library.Shared.Interop;
@@ -22,6 +23,7 @@ public sealed class HotKeyService
     private static bool _capturingMouse = false;
     private static bool _configViewOpened = false;
     private static string _chatKey = string.Empty;
+    private static bool _pathPromptShownThisSession = false;
 
     internal int ShiftHotkeyId { get { return SHIFTHOTKEYID; } }
 
@@ -56,6 +58,40 @@ public sealed class HotKeyService
             int detectedGame = gameDetection.DetectActiveGame(dm2.GetDefaultGameFromPaths() == 1);
             bool currentIsPoe2 = Strings.GetIsPoe2();
             bool detectedIsPoe2 = detectedGame == 1;
+
+            // Check if detected game has a valid path configured (only prompt once per session)
+            if (!_pathPromptShownThisSession)
+            {
+                var pathValidator = _serviceProvider.GetRequiredService<PathValidationService>();
+                bool needsPathConfig = false;
+
+                if (detectedIsPoe2 && !dm2.HasPoe2PathConfigured())
+                {
+                    // PoE2 is running but no valid path configured
+                    var validation = pathValidator.ValidatePoe2Path(dm2.Config.Options.Poe2InstallPath);
+                    needsPathConfig = !validation.IsValid;
+                }
+                else if (!detectedIsPoe2 && !dm2.HasPoe1PathConfigured())
+                {
+                    // PoE1 is running but no valid path configured
+                    var validation = pathValidator.ValidatePoe1Path(dm2.Config.Options.Poe1InstallPath);
+                    needsPathConfig = !validation.IsValid;
+                }
+
+                if (needsPathConfig)
+                {
+                    _pathPromptShownThisSession = true;
+                    var nav = _serviceProvider.GetRequiredService<INavigationService>();
+                    string gameName = detectedIsPoe2 ? "Path of Exile 2" : "Path of Exile";
+
+                    // Show path config dialog (non-blocking to avoid interrupting game)
+                    nav.ShowPathConfigView(PathConfigMode.GameDetected,
+                        $"{gameName} detected but installation path not configured.");
+
+                    // Reinitialize after dialog closes
+                    dm2.TryInit();
+                }
+            }
 
             if (currentIsPoe2 != detectedIsPoe2)
             {
