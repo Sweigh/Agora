@@ -16,6 +16,8 @@ internal sealed class AgoraItem
     internal bool ExaltOnly { get; set; }
     internal bool ChaosOnly { get; set; }
     internal bool ByType { get; set; }
+    internal bool ItemTypeSelected { get; set; } = true; // Include item type (category) in search
+    internal bool RaritySelected { get; set; } // Include rarity in search (default: false)
     internal bool SocketColors { get; set; }
     internal bool ChkSocket { get; set; }
     internal bool ChkLink { get; set; }

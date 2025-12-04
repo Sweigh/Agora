@@ -359,13 +359,11 @@ public sealed partial class ModLineViewModel : ViewModelBase
 
         AffixIndex = -1;
         var isPoe2 = _dm.Config.Options.GameVersion is 1;
-        if (!isPoe2)
+        // Pseudo option enabled for both PoE1 and PoE2 - allows searching for total stat value across all mods
+        var idSplit = Affix[0]?.ID.Split('.');
+        if (idSplit?.Length is 2 && Strings.Stat.dicPseudo.TryGetValue(idSplit[1], out string value)) // Gestion des pseudo
         {
-            var idSplit = Affix[0]?.ID.Split('.');
-            if (idSplit?.Length is 2 && Strings.Stat.dicPseudo.TryGetValue(idSplit[1], out string value)) // Gestion des pseudo
-            {
-                Affix.Add(new("pseudo." + value, Resources.Resources.General014_Pseudo, false, false));
-            }
+            Affix.Add(new("pseudo." + value, Resources.Resources.General014_Pseudo, false, false));
         }
 
         void SelectAffixIndex(string affixKind)
@@ -379,7 +377,7 @@ public sealed partial class ModLineViewModel : ViewModelBase
             }
         }
 
-        if (_dm.Config.Options.AutoSelectPseudo && !isPoe2)
+        if (_dm.Config.Options.AutoSelectPseudo)
         {
             SelectAffixIndex(Resources.Resources.General014_Pseudo);
         }

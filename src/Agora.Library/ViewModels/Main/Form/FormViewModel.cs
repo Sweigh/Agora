@@ -59,6 +59,12 @@ public sealed partial class FormViewModel : ViewModelBase
     private bool byBase;
 
     [ObservableProperty]
+    private bool itemTypeSelected = true; // Include item type in search by default
+
+    [ObservableProperty]
+    private bool raritySelected; // Don't filter by rarity by default (more flexible search)
+
+    [ObservableProperty]
     private bool allCheck;
 
     [ObservableProperty]
@@ -340,6 +346,8 @@ public sealed partial class FormViewModel : ViewModelBase
             SynthesisBlight = Panel.SynthesisBlight,
             BlightRavaged = Panel.BlighRavaged,
             ByType = ByBase != true,
+            ItemTypeSelected = ItemTypeSelected,
+            RaritySelected = RaritySelected,
 
             RewardType = Panel.Reward.Tip.Length > 0 ? Panel.Reward.Tip : null,
             Reward = Panel.Reward.Text.Length > 0 ? Panel.Reward.Text : null,
@@ -719,6 +727,9 @@ public sealed partial class FormViewModel : ViewModelBase
         bool isPoe2 = _dm.Config.Options.GameVersion is 1;
         var item = new ItemData(_dm, clipData);
 
+        // Collect all mods in a temp list first
+        var tempMods = new List<ModLineViewModel>();
+
         if (!item.Flag.ShowDetail || item.Flag.Gems || item.Flag.SanctumResearch || item.Flag.TrialCoins
             || item.Flag.AllflameEmber || item.Flag.Corpses || item.Flag.UncutGem)
         {
@@ -745,13 +756,20 @@ public sealed partial class FormViewModel : ViewModelBase
                 var flaskHeaderMods = (item.Flag.Flask || (item.Flag.Charm && isPoe2)) && i is 1;
                 if (lSubMods.Any() && !flaskHeaderMods)
                 {
-                    foreach (var submod in lSubMods)
-                    {
-                        ModList.Add(submod);
-                    }
+                    tempMods.AddRange(lSubMods);
                 }
             }
         }
+
+        // Apply selection logic BEFORE adding to observable collection
+        // This ensures UI binds to the correct initial state
+        foreach (var mod in tempMods)
+        {
+            ApplyModSelection(mod, item);
+        }
+
+        // Add all mods at once (single UI notification via AddRange)
+        ModList.AddRange(tempMods);
 
         // Load mods into ModsTab for PoE2 Waystones and PoE1 Maps
         if (item.Flag.Waystones || item.Flag.Map)
@@ -765,120 +783,15 @@ public sealed partial class FormViewModel : ViewModelBase
     internal bool UpdateModList(ItemData item)
     {
         bool isSocketUnmodifiable = false;
-        var opt = _dm.Config.Options;
         foreach (var modLine in ModList)
         {
             var firstAffix = modLine.Affix[0];
             if (firstAffix is null) continue;
 
-            var affix = modLine.Affix[modLine.AffixIndex];
-            var affixName = modLine.Affix[modLine.AffixIndex]?.Name;
-            var filter = modLine.ItemFilter;
+            // Use shared helper for selection logic
+            ApplyModSelection(modLine, item);
 
-            string englishMod = modLine.Mod;
-            if (item.Lang is not Lang.English)
-            {
-                var enEntry = _dm.FilterEn.Result.SelectMany(result => result.Entries)
-                    .FirstOrDefault(e => e.ID == firstAffix.ID);
-                if (enEntry is not null)
-                {
-                    englishMod = enEntry.Text;
-                }
-            }
-            bool condLife = opt.AutoSelectLife && !item.IsPoe2
-                && !item.Flag.Unique && TotalStats.IsTotalStat(englishMod, Stat.Life)
-                && !englishMod.ToLowerInvariant().Contain(Strings.Words.ToStrength);
-            bool condEs = opt.AutoSelectGlobalEs && !item.IsPoe2
-                && !item.Flag.Unique && TotalStats.IsTotalStat(englishMod, Stat.Es) && !item.Flag.ArmourPiece;
-            bool condRes = opt.AutoSelectRes && !item.IsPoe2
-                && !item.Flag.Unique && TotalStats.IsTotalStat(englishMod, Stat.Resist);
-
-            bool implicitRegular = affixName == Resources.Resources.General013_Implicit;
-            bool implicitCorrupt = affixName == Resources.Resources.General017_CorruptImp;
-            bool implicitEnch = affixName == Resources.Resources.General011_Enchant;
-            bool implicitScourge = affixName == Resources.Resources.General099_Scourge;
-
-            if (implicitScourge) // Temporary
-            {
-                modLine.Selected = false;
-                modLine.ItemFilter.Disabled = true;
-            }
-
-            if (implicitRegular || implicitCorrupt || implicitEnch)
-            {
-                bool condImpAuto = opt.AutoCheckImplicits && implicitRegular;
-                bool condCorruptAuto = opt.AutoCheckCorruptions && implicitCorrupt;
-                bool condEnchAuto = opt.AutoCheckEnchants && implicitEnch;
-
-                bool specialImp = false;
-                if (affix is not null)
-                {
-                    specialImp = Strings.Stat.lSpecialImplicits.Contains(affix.ID)
-                        || ((item.Flag.Amulets || item.Flag.Rings) 
-                        && Strings.Stat.lMagnitudeImplicits.Contains(affix.ID));
-                }
-
-                if ((condImpAuto || condCorruptAuto || condEnchAuto)
-                    && !condLife && !condEs && !condRes || specialImp || IsInfluenced(filter.Id))
-                {
-                    modLine.Selected = true;
-                    modLine.ItemFilter.Disabled = false;
-                }
-                if (filter.Id is Strings.Stat.Option.MapOccupConq)
-                {
-                    item.IsConqMap = true;
-                }
-            }
-
-            if (opt.AutoCheckUniques && item.Flag.Unique || opt.AutoCheckNonUniques && !item.Flag.Unique)
-            {
-                bool isLogbookRare = IsLogbookRareMod(filter.Id);
-                bool isCrafted = filter.Id.Contain(Strings.Stat.Generic.Crafted);
-                if (modLine.AffixIndex >= 0)
-                {
-                    isCrafted = isCrafted || affixName == Resources.Resources.General012_Crafted
-                        && !opt.AutoCheckCrafted;
-                }
-                if (isCrafted || item.Flag.Logbook && !isLogbookRare)
-                {
-                    modLine.Selected = false;
-                    modLine.ItemFilter.Disabled = true;
-                }
-                else if (!item.Flag.Invitation && !item.Flag.Map && !item.Flag.Waystones
-                    && !isCrafted && !condLife && !condEs && !condRes)
-                {
-                    bool isChronicleRare = item.Flag.Chronicle && IsChronicleRoom(firstAffix.ID);
-                    bool isTabletRare = item.Flag.MirroredTablet && IsTabletRoom(firstAffix.ID);
-                    bool unselectPoe2Mod = item.IsPoe2 && ShouldUnselectPoe2Mods(item, firstAffix.ID);
-
-                    if (!implicitRegular && !implicitCorrupt && !implicitEnch && !implicitScourge && !unselectPoe2Mod
-                        && (!item.Flag.Chronicle && !item.Flag.Ultimatum && !item.Flag.MirroredTablet
-                        || isChronicleRare || isTabletRare))
-                    {
-                        modLine.Selected = true;
-                        modLine.ItemFilter.Disabled = false;
-                    }
-                    // temp: Maligaro fix until GGG add filter for shock duration
-                    if (item.Flag.Unique && item.Flag.Belts && firstAffix.ID is Strings.Stat.StunOnYou)
-                    {
-                        modLine.Selected = false;
-                    }
-                }
-            }
-
-            UpdateDangerousAndRareMods(item, modLine, affix);
-
-            if (modLine.Selected)
-            {
-                if (item.Flag.Unique)
-                {
-                    modLine.AffixCanBeEnabled = false;
-                }
-                else
-                {
-                    modLine.AffixEnable = true;
-                }
-            }
+            // Check for socket unmodifiable (separate from selection logic)
             if (!isSocketUnmodifiable)
             {
                 isSocketUnmodifiable = firstAffix.ID.Contain(Strings.Stat.SocketsUnmodifiable);
@@ -961,6 +874,126 @@ public sealed partial class FormViewModel : ViewModelBase
         || id.Contain(Strings.Stat.Lake.Tablet02) // Kalandra
         || id.Contain(Strings.Stat.Lake.Tablet03) // the Sun
         || id.Contain(Strings.Stat.Lake.Tablet04); // Angling
+
+    /// <summary>
+    /// Applies selection logic to a mod, setting Selected and ItemFilter.Disabled.
+    /// Called before adding mods to the collection to ensure UI shows correct initial state.
+    /// </summary>
+    private void ApplyModSelection(ModLineViewModel modLine, ItemData item)
+    {
+        var opt = _dm.Config.Options;
+        var firstAffix = modLine.Affix[0];
+        if (firstAffix is null) return;
+
+        var affix = modLine.Affix[modLine.AffixIndex];
+        var affixName = modLine.Affix[modLine.AffixIndex]?.Name;
+        var filter = modLine.ItemFilter;
+
+        string englishMod = modLine.Mod;
+        if (item.Lang is not Lang.English)
+        {
+            var enEntry = _dm.FilterEn.Result.SelectMany(result => result.Entries)
+                .FirstOrDefault(e => e.ID == firstAffix.ID);
+            if (enEntry is not null)
+            {
+                englishMod = enEntry.Text;
+            }
+        }
+        bool condLife = opt.AutoSelectLife && !item.IsPoe2
+            && !item.Flag.Unique && TotalStats.IsTotalStat(englishMod, Stat.Life)
+            && !englishMod.ToLowerInvariant().Contain(Strings.Words.ToStrength);
+        bool condEs = opt.AutoSelectGlobalEs && !item.IsPoe2
+            && !item.Flag.Unique && TotalStats.IsTotalStat(englishMod, Stat.Es) && !item.Flag.ArmourPiece;
+        bool condRes = opt.AutoSelectRes && !item.IsPoe2
+            && !item.Flag.Unique && TotalStats.IsTotalStat(englishMod, Stat.Resist);
+
+        bool implicitRegular = affixName == Resources.Resources.General013_Implicit;
+        bool implicitCorrupt = affixName == Resources.Resources.General017_CorruptImp;
+        bool implicitEnch = affixName == Resources.Resources.General011_Enchant;
+        bool implicitScourge = affixName == Resources.Resources.General099_Scourge;
+
+        if (implicitScourge) // Temporary
+        {
+            modLine.Selected = false;
+            modLine.ItemFilter.Disabled = true;
+        }
+
+        if (implicitRegular || implicitCorrupt || implicitEnch)
+        {
+            bool condImpAuto = opt.AutoCheckImplicits && implicitRegular;
+            bool condCorruptAuto = opt.AutoCheckCorruptions && implicitCorrupt;
+            bool condEnchAuto = opt.AutoCheckEnchants && implicitEnch;
+
+            bool specialImp = false;
+            if (affix is not null)
+            {
+                specialImp = Strings.Stat.lSpecialImplicits.Contains(affix.ID)
+                    || ((item.Flag.Amulets || item.Flag.Rings)
+                    && Strings.Stat.lMagnitudeImplicits.Contains(affix.ID));
+            }
+
+            if ((condImpAuto || condCorruptAuto || condEnchAuto)
+                && !condLife && !condEs && !condRes || specialImp || IsInfluenced(filter.Id))
+            {
+                modLine.Selected = true;
+                modLine.ItemFilter.Disabled = false;
+            }
+            if (filter.Id is Strings.Stat.Option.MapOccupConq)
+            {
+                item.IsConqMap = true;
+            }
+        }
+
+        if (opt.AutoCheckUniques && item.Flag.Unique || opt.AutoCheckNonUniques && !item.Flag.Unique)
+        {
+            bool isLogbookRare = IsLogbookRareMod(filter.Id);
+            bool isCrafted = filter.Id.Contain(Strings.Stat.Generic.Crafted);
+            if (modLine.AffixIndex >= 0)
+            {
+                isCrafted = isCrafted || affixName == Resources.Resources.General012_Crafted
+                    && !opt.AutoCheckCrafted;
+            }
+            if (isCrafted || item.Flag.Logbook && !isLogbookRare)
+            {
+                modLine.Selected = false;
+                modLine.ItemFilter.Disabled = true;
+            }
+            else if (!item.Flag.Invitation && !item.Flag.Map && !item.Flag.Waystones
+                && !isCrafted && !condLife && !condEs && !condRes)
+            {
+                bool isChronicleRare = item.Flag.Chronicle && IsChronicleRoom(firstAffix.ID);
+                bool isTabletRare = item.Flag.MirroredTablet && IsTabletRoom(firstAffix.ID);
+                bool unselectPoe2Mod = item.IsPoe2 && ShouldUnselectPoe2Mods(item, firstAffix.ID);
+
+                if (!implicitRegular && !implicitCorrupt && !implicitEnch && !implicitScourge && !unselectPoe2Mod
+                    && (!item.Flag.Chronicle && !item.Flag.Ultimatum && !item.Flag.MirroredTablet
+                    || isChronicleRare || isTabletRare))
+                {
+                    modLine.Selected = true;
+                    modLine.ItemFilter.Disabled = false;
+                }
+                // temp: Maligaro fix until GGG add filter for shock duration
+                if (item.Flag.Unique && item.Flag.Belts && firstAffix.ID is Strings.Stat.StunOnYou)
+                {
+                    modLine.Selected = false;
+                }
+            }
+        }
+
+        UpdateDangerousAndRareMods(item, modLine, affix);
+
+        if (modLine.Selected)
+        {
+            if (item.Flag.Unique)
+            {
+                modLine.AffixCanBeEnabled = false;
+            }
+            else
+            {
+                modLine.AffixEnable = true;
+            }
+        }
+    }
 
     private bool ShouldUnselectPoe2Mods(ItemData item, string id)
     {

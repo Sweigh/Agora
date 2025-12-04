@@ -222,21 +222,29 @@ public sealed class JsonDataTwo
         //Type
         Query.Filters.Type.Disabled = false;
 
-        string rarityEn = GetEnglishRarity(AgoraItem.Rarity);
-        if (rarityEn.Length > 0)
+        // Only include rarity filter if RaritySelected is true
+        if (AgoraItem.RaritySelected)
         {
-            rarityEn = rarityEn is "Any N-U" ? "nonunique"
-                : rarityEn is "Foil Unique" ? "uniquefoil"
-                : rarityEn.ToLowerInvariant();
-            if (rarityEn is not Strings.any)
+            string rarityEn = GetEnglishRarity(AgoraItem.Rarity);
+            if (rarityEn.Length > 0)
             {
-                Query.Filters.Type.Filters.Rarity = new(rarityEn);
+                rarityEn = rarityEn is "Any N-U" ? "nonunique"
+                    : rarityEn is "Foil Unique" ? "uniquefoil"
+                    : rarityEn.ToLowerInvariant();
+                if (rarityEn is not Strings.any)
+                {
+                    Query.Filters.Type.Filters.Rarity = new(rarityEn);
+                }
             }
         }
-        var category = item.Flag.GetItemCategoryApi();
-        if (category.Length > 0)
+        // Only include category filter if ItemTypeSelected is true
+        if (AgoraItem.ItemTypeSelected)
         {
-            Query.Filters.Type.Filters.Category = new(category);
+            var category = item.Flag.GetItemCategoryApi();
+            if (category.Length > 0)
+            {
+                Query.Filters.Type.Filters.Category = new(category);
+            }
         }
         if (AgoraItem.ChkQuality)
         {
@@ -328,7 +336,9 @@ public sealed class JsonDataTwo
                     }
                     
                     // Use the lookupId (without desecrated prefix) for finding the filter
-                    filter ??= filterResult?.Entries?.FirstOrDefault(x => x.ID == (isDesecrated ? lookupId : id) && x.Type == type);
+                    // For desecrated mods, construct the full ID by prefixing lookupId with type (e.g., "explicit.stat_xyz")
+                    var compareId = isDesecrated ? (type + "." + lookupId) : id;
+                    filter ??= filterResult?.Entries?.FirstOrDefault(x => x.ID == compareId && x.Type == type);
 
                     if (filter is not null && filter.ID is not null && filter.ID.Trim().Length > 0)
                     {
@@ -407,10 +417,13 @@ public sealed class JsonDataTwo
                     Filters = validFilters.ToArray()
                 };
                 
-                if (GetEnglishRarity(AgoraItem.Rarity) is not "Unique")
-                {
-                    stats = UpdateWithCountAttribute(stats);
-                }
+                // Disabled: UpdateWithCountAttribute converts single attribute mods (Str/Dex/Int)
+                // to a "count" type that searches for ANY attribute, which is not the desired behavior.
+                // Users can manually select "Pseudo" in the affix dropdown to search for total stat values.
+                // if (GetEnglishRarity(AgoraItem.Rarity) is not "Unique")
+                // {
+                //     stats = UpdateWithCountAttribute(stats);
+                // }
             }
         }
 

@@ -7,65 +7,99 @@
 @if (!string.IsNullOrEmpty(ViewModel.Form?.ItemName))
 {
     <div class="item-header">
-        <!-- Left: Item Name & Type -->
+        <!-- Left: Item Name & Type (type is toggleable) -->
         <div class="item-info">
             <span class="item-name" style="color: @ViewModel.Form.ItemNameColor">
                 @ViewModel.Form.ItemName
             </span>
             @if (!string.IsNullOrEmpty(ViewModel.Form.ItemBaseType))
             {
-                <span class="item-type" style="color: @ViewModel.Form.ItemBaseTypeColor">
+                <span class="item-type clickable @(ViewModel.Form.ItemTypeSelected ? "type-selected" : "type-unselected")"
+                      style="color: @ViewModel.Form.ItemBaseTypeColor"
+                      @onclick="ToggleItemType"
+                      title="@(ViewModel.Form.ItemTypeSelected ? "Click to exclude item type from search" : "Click to include item type in search")">
                     @ViewModel.Form.ItemBaseType
+                    <input type="checkbox" checked="@ViewModel.Form.ItemTypeSelected"
+                           @onclick:stopPropagation
+                           class="type-toggle" />
                 </span>
             }
         </div>
 
-        <!-- Right: Stat Chips -->
-        <div class="stat-chips">
-            @if (_iLvl != null && !string.IsNullOrEmpty(_iLvl.Min))
+        <!-- Right: Stat Chips (two rows) -->
+        <div class="stat-chips-container">
+            <!-- Row 1: Core item stats + Rarity dropdown -->
+            <div class="stat-chips">
+                @if (_iLvl != null && !string.IsNullOrEmpty(_iLvl.Min))
+                {
+                    <StatChip Label="iLvl" Value="@_iLvl.Min" Selected="@_iLvl.Selected"
+                              SelectedChanged="@(v => OnStatSelectedChanged(_iLvl, v))"
+                              ValueChanged="@(v => OnStatValueChanged(_iLvl, v))" />
+                }
+                @if (_quality != null && !string.IsNullOrEmpty(_quality.Min))
+                {
+                    <StatChip Label="Q" Value="@_quality.Min" Selected="@_quality.Selected"
+                              SelectedChanged="@(v => OnStatSelectedChanged(_quality, v))"
+                              ValueChanged="@(v => OnStatValueChanged(_quality, v))" />
+                }
+                @if (ViewModel.Form?.Visible?.Corrupted == true)
+                {
+                    <span class="corrupted-chip clickable @GetCorruptedClass()" @onclick="ToggleCorrupted">
+                        Corrupted
+                        <input type="checkbox" checked="@(ViewModel.Form.CorruptedIndex == 2)"
+                               @onclick:stopPropagation
+                               class="corrupted-toggle" title="@GetCorruptedTooltip()" />
+                    </span>
+                }
+                @if (ViewModel.Form?.Rarity != null)
+                {
+                    <span class="rarity-chip @(ViewModel.Form.RaritySelected ? "selected" : "")">
+                        <input type="checkbox" checked="@ViewModel.Form.RaritySelected"
+                               @onchange="@(e => OnRarityToggled((bool)(e.Value ?? false)))"
+                               class="rarity-toggle" title="Include rarity in search" />
+                        <select class="rarity-select" value="@ViewModel.Form.Rarity.Index"
+                                @onchange="OnRarityIndexChanged"
+                                disabled="@(!ViewModel.Form.RaritySelected)">
+                            @for (int i = 0; i < ViewModel.Form.Rarity.ComboBox.Count; i++)
+                            {
+                                <option value="@i">@ViewModel.Form.Rarity.ComboBox[i]</option>
+                            }
+                        </select>
+                    </span>
+                }
+            </div>
+            <!-- Row 2: Combat stats (DPS, defenses) -->
+            @if ((_dps != null && !string.IsNullOrEmpty(_dps.Min)) ||
+                 (_armour != null && !string.IsNullOrEmpty(_armour.Min)) ||
+                 (_energy != null && !string.IsNullOrEmpty(_energy.Min)) ||
+                 (_evasion != null && !string.IsNullOrEmpty(_evasion.Min)))
             {
-                <StatChip Label="iLvl" Value="@_iLvl.Min" Selected="@_iLvl.Selected"
-                          SelectedChanged="@(v => OnStatSelectedChanged(_iLvl, v))"
-                          ValueChanged="@(v => OnStatValueChanged(_iLvl, v))" />
-            }
-            @if (_quality != null && !string.IsNullOrEmpty(_quality.Min))
-            {
-                <StatChip Label="Q" Value="@_quality.Min" Selected="@_quality.Selected"
-                          SelectedChanged="@(v => OnStatSelectedChanged(_quality, v))"
-                          ValueChanged="@(v => OnStatValueChanged(_quality, v))" />
-            }
-            @if (ViewModel.Form?.Visible?.Corrupted == true)
-            {
-                <span class="corrupted-chip clickable @GetCorruptedClass()" @onclick="ToggleCorrupted">
-                    Corrupted
-                    <input type="checkbox" checked="@(ViewModel.Form.CorruptedIndex == 2)"
-                           @onclick:stopPropagation
-                           class="corrupted-toggle" title="@GetCorruptedTooltip()" />
-                </span>
-            }
-            @if (_dps != null && !string.IsNullOrEmpty(_dps.Min))
-            {
-                <StatChip Label="DPS" Value="@_dps.Min" Selected="@_dps.Selected"
-                          SelectedChanged="@(v => OnStatSelectedChanged(_dps, v))"
-                          ValueChanged="@(v => OnStatValueChanged(_dps, v))" />
-            }
-            @if (_armour != null && !string.IsNullOrEmpty(_armour.Min))
-            {
-                <StatChip Label="Ar" Value="@_armour.Min" Selected="@_armour.Selected"
-                          SelectedChanged="@(v => OnStatSelectedChanged(_armour, v))"
-                          ValueChanged="@(v => OnStatValueChanged(_armour, v))" />
-            }
-            @if (_energy != null && !string.IsNullOrEmpty(_energy.Min))
-            {
-                <StatChip Label="ES" Value="@_energy.Min" Selected="@_energy.Selected"
-                          SelectedChanged="@(v => OnStatSelectedChanged(_energy, v))"
-                          ValueChanged="@(v => OnStatValueChanged(_energy, v))" />
-            }
-            @if (_evasion != null && !string.IsNullOrEmpty(_evasion.Min))
-            {
-                <StatChip Label="Ev" Value="@_evasion.Min" Selected="@_evasion.Selected"
-                          SelectedChanged="@(v => OnStatSelectedChanged(_evasion, v))"
-                          ValueChanged="@(v => OnStatValueChanged(_evasion, v))" />
+                <div class="stat-chips">
+                    @if (_dps != null && !string.IsNullOrEmpty(_dps.Min))
+                    {
+                        <StatChip Label="DPS" Value="@_dps.Min" Selected="@_dps.Selected"
+                                  SelectedChanged="@(v => OnStatSelectedChanged(_dps, v))"
+                                  ValueChanged="@(v => OnStatValueChanged(_dps, v))" />
+                    }
+                    @if (_armour != null && !string.IsNullOrEmpty(_armour.Min))
+                    {
+                        <StatChip Label="Ar" Value="@_armour.Min" Selected="@_armour.Selected"
+                                  SelectedChanged="@(v => OnStatSelectedChanged(_armour, v))"
+                                  ValueChanged="@(v => OnStatValueChanged(_armour, v))" />
+                    }
+                    @if (_energy != null && !string.IsNullOrEmpty(_energy.Min))
+                    {
+                        <StatChip Label="ES" Value="@_energy.Min" Selected="@_energy.Selected"
+                                  SelectedChanged="@(v => OnStatSelectedChanged(_energy, v))"
+                                  ValueChanged="@(v => OnStatValueChanged(_energy, v))" />
+                    }
+                    @if (_evasion != null && !string.IsNullOrEmpty(_evasion.Min))
+                    {
+                        <StatChip Label="Ev" Value="@_evasion.Min" Selected="@_evasion.Selected"
+                                  SelectedChanged="@(v => OnStatSelectedChanged(_evasion, v))"
+                                  ValueChanged="@(v => OnStatValueChanged(_evasion, v))" />
+                    }
+                </div>
             }
         </div>
     </div>
@@ -89,7 +123,10 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         nameof(FormViewModel.ItemBaseTypeColor),
         nameof(FormViewModel.CorruptedIndex),
         nameof(FormViewModel.Visible),
-        nameof(FormViewModel.Panel)
+        nameof(FormViewModel.Panel),
+        nameof(FormViewModel.ItemTypeSelected),
+        nameof(FormViewModel.RaritySelected),
+        nameof(FormViewModel.Rarity)
     };
 
     private static readonly HashSet<string> _relevantResultProperties = new()
@@ -292,6 +329,33 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         {
             // Toggle between 2 (required) and 0 (any)
             ViewModel.Form.CorruptedIndex = ViewModel.Form.CorruptedIndex == 2 ? 0 : 2;
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void ToggleItemType()
+    {
+        if (ViewModel.Form != null)
+        {
+            ViewModel.Form.ItemTypeSelected = !ViewModel.Form.ItemTypeSelected;
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnRarityToggled(bool selected)
+    {
+        if (ViewModel.Form != null)
+        {
+            ViewModel.Form.RaritySelected = selected;
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnRarityIndexChanged(ChangeEventArgs e)
+    {
+        if (ViewModel.Form?.Rarity != null && int.TryParse(e.Value?.ToString(), out int index))
+        {
+            ViewModel.Form.Rarity.Index = index;
             InvokeAsync(StateHasChanged);
         }
     }

@@ -207,7 +207,16 @@ html, body {
     color: var(--poe-text-secondary);
 }
 
-/* Stat Chips Container */
+/* Stat Chips Container - stacks rows vertically */
+.stat-chips-container {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    align-items: flex-end;
+    flex-shrink: 0;
+}
+
+/* Individual Stat Chips Row */
 .stat-chips {
     display: flex;
     flex-wrap: wrap;
@@ -302,6 +311,79 @@ html, body {
     margin: 0;
     cursor: pointer;
     accent-color: #ff4444;
+}
+
+/* Toggleable item type text */
+.item-header .item-type.clickable {
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 4px;
+    border-radius: 3px;
+    transition: background 0.15s ease;
+}
+
+.item-header .item-type.clickable:hover {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.item-header .item-type.type-selected {
+    background: rgba(175, 96, 37, 0.15);
+    border: 1px solid rgba(175, 96, 37, 0.5);
+}
+
+.item-header .item-type.type-unselected {
+    opacity: 0.5;
+    text-decoration: line-through;
+}
+
+.item-header .type-toggle {
+    width: 11px;
+    height: 11px;
+    margin: 0;
+    cursor: pointer;
+    accent-color: var(--poe-accent);
+}
+
+/* Rarity dropdown chip */
+.rarity-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--poe-border);
+    border-radius: 3px;
+    font-size: 11px;
+}
+
+.rarity-chip.selected {
+    background: rgba(175, 96, 37, 0.2);
+    border-color: var(--poe-accent);
+}
+
+.rarity-chip .rarity-toggle {
+    width: 12px;
+    height: 12px;
+    margin: 0;
+    cursor: pointer;
+    accent-color: var(--poe-accent);
+}
+
+.rarity-chip .rarity-select {
+    background: var(--poe-bg-dark);
+    border: 1px solid var(--poe-border);
+    border-radius: 2px;
+    color: var(--poe-text);
+    font-size: 11px;
+    padding: 1px 4px;
+    cursor: pointer;
+}
+
+.rarity-chip .rarity-select:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
 }
 
 /* Item header skeleton loading */
