@@ -245,6 +245,11 @@ public sealed class JsonDataTwo
             {
                 Query.Filters.Type.Filters.Category = new(category);
             }
+            // Add specific base type name (e.g., "Knightly Mitts") to the query
+            if (!string.IsNullOrEmpty(item.TypeEn))
+            {
+                Query.Type = item.TypeEn;
+            }
         }
         if (AgoraItem.ChkQuality)
         {

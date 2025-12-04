@@ -420,14 +420,15 @@ public sealed partial class ModLineViewModel : ViewModelBase
             SelectAffixIndex(Resources.Resources.General145_Rune); // change to General132_Rune when translated by GGG.
         }
 
-        if (AffixIndex is -1)
-        {
-            SelectAffixIndex(Resources.Resources.General015_Explicit);
-        }
-
+        // Desecrated must be checked BEFORE Explicit (desecrated mods have both flags)
         if (AffixIndex is -1 && affix.Desecrated)
         {
             SelectAffixIndex(Resources.Resources.General158_Desecrated);
+        }
+
+        if (AffixIndex is -1)
+        {
+            SelectAffixIndex(Resources.Resources.General015_Explicit);
         }
 
         if (AffixIndex is -1)

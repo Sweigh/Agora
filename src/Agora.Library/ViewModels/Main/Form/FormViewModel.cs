@@ -59,7 +59,7 @@ public sealed partial class FormViewModel : ViewModelBase
     private bool byBase;
 
     [ObservableProperty]
-    private bool itemTypeSelected = true; // Include item type in search by default
+    private bool itemTypeSelected; // Don't include item type in search by default
 
     [ObservableProperty]
     private bool raritySelected; // Don't filter by rarity by default (more flexible search)

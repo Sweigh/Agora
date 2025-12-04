@@ -32,6 +32,12 @@ internal sealed record ModFilter
         var inputRegex = GetInputRegex(mod);
         foreach (var filter in _dm.Filter.Result)
         {
+            // Skip non-desecrated filters when the mod is desecrated (prevents duplicate entries)
+            if (Affix?.Desecrated == true && filter.Label != Resources.Resources.General158_Desecrated)
+            {
+                continue;
+            }
+
             var entries = GetEntrieList(mod, item, inputRegex, filter);
             if (entries.Any())
             {

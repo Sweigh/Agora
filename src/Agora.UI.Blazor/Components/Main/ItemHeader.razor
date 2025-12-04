@@ -20,6 +20,7 @@
                       title="@(ViewModel.Form.ItemTypeSelected ? "Click to exclude item type from search" : "Click to include item type in search")">
                     @ViewModel.Form.ItemBaseType
                     <input type="checkbox" checked="@ViewModel.Form.ItemTypeSelected"
+                           @onchange="OnItemTypeCheckboxChanged"
                            @onclick:stopPropagation
                            class="type-toggle" />
                 </span>
@@ -53,10 +54,8 @@
                 }
                 @if (ViewModel.Form?.Rarity != null)
                 {
-                    <span class="rarity-chip @(ViewModel.Form.RaritySelected ? "selected" : "")">
-                        <input type="checkbox" checked="@ViewModel.Form.RaritySelected"
-                               @onchange="@(e => OnRarityToggled((bool)(e.Value ?? false)))"
-                               class="rarity-toggle" title="Include rarity in search" />
+                    <span class="rarity-chip @(ViewModel.Form.RaritySelected ? "selected" : "")"
+                          @onwheel="OnRarityWheel" @onwheel:preventDefault>
                         <select class="rarity-select" value="@ViewModel.Form.Rarity.Index"
                                 @onchange="OnRarityIndexChanged"
                                 disabled="@(!ViewModel.Form.RaritySelected)">
@@ -65,6 +64,10 @@
                                 <option value="@i">@ViewModel.Form.Rarity.ComboBox[i]</option>
                             }
                         </select>
+                        <input type="checkbox" checked="@ViewModel.Form.RaritySelected"
+                               @onchange="@(e => OnRarityToggled((bool)(e.Value ?? false)))"
+                               @onclick:stopPropagation
+                               class="rarity-toggle" title="Include rarity in search" />
                     </span>
                 }
             </div>
@@ -342,6 +345,15 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         }
     }
 
+    private void OnItemTypeCheckboxChanged(ChangeEventArgs e)
+    {
+        if (ViewModel.Form != null)
+        {
+            ViewModel.Form.ItemTypeSelected = (bool)(e.Value ?? false);
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
     private void OnRarityToggled(bool selected)
     {
         if (ViewModel.Form != null)
@@ -356,6 +368,21 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (ViewModel.Form?.Rarity != null && int.TryParse(e.Value?.ToString(), out int index))
         {
             ViewModel.Form.Rarity.Index = index;
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnRarityWheel(WheelEventArgs e)
+    {
+        if (ViewModel.Form?.Rarity == null || !ViewModel.Form.RaritySelected) return;
+
+        var delta = e.DeltaY < 0 ? -1 : 1; // Scroll up = previous, down = next
+        var newIndex = ViewModel.Form.Rarity.Index + delta;
+        var maxIndex = ViewModel.Form.Rarity.ComboBox.Count - 1;
+
+        if (newIndex >= 0 && newIndex <= maxIndex)
+        {
+            ViewModel.Form.Rarity.Index = newIndex;
             InvokeAsync(StateHasChanged);
         }
     }

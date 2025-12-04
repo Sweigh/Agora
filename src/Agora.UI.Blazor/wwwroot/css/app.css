@@ -335,7 +335,6 @@ html, body {
 
 .item-header .item-type.type-unselected {
     opacity: 0.5;
-    text-decoration: line-through;
 }
 
 .item-header .type-toggle {
