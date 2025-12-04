@@ -1,0 +1,56 @@
+@inject MainViewModel ViewModel
+
+<div class="bottom-form">
+    <!-- Price Range and Result Count -->
+    <div class="info-row">
+        <span class="price-range">@ViewModel.Result?.Rate?.PriceRangeDisplay</span>
+        <span class="result-count">@ViewModel.Result?.ResultCountDisplay</span>
+    </div>
+
+    <!-- Action Buttons -->
+    <div class="action-buttons">
+        <button class="btn btn-fetch"
+                @onclick="FetchMore"
+                disabled="@(!CanFetch)"
+                title="Fetch more results from trade API">
+            <span class="btn-icon">📥</span>
+            <span>Fetch More</span>
+        </button>
+
+        <div class="refresh-btn-wrapper">
+            <button class="btn btn-refresh"
+                    @onclick="RefreshSearch"
+                    disabled="@(!CanRefresh)"
+                    title="Refresh search with selected mods">
+                <span class="btn-icon">🔄</span>
+                <span>Refresh</span>
+            </button>
+            @if (ViewModel.Form?.IsRefreshOnCooldown == true)
+            {
+                <div class="cooldown-overlay"
+                     style="width: @(ViewModel.Form.RefreshCooldownProgress)%">
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private bool CanFetch =>
+        ViewModel.Form?.Freeze != true &&
+        ViewModel.Form?.FetchDetailIsEnabled == true;
+
+    private bool CanRefresh =>
+        ViewModel.Form?.Freeze != true &&
+        ViewModel.Form?.IsRateLimitRestricted != true;
+
+    private void FetchMore()
+    {
+        ViewModel.Commands.FetchCommand?.Execute(null);
+    }
+
+    private void RefreshSearch()
+    {
+        ViewModel.Commands.RefreshSearchCommand?.Execute(null);
+    }
+}

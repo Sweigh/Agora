@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Agora</title>
+    <base href="/" />
+    <link href="css/poe-theme.css" rel="stylesheet" />
+    <link href="css/app.css" rel="stylesheet" />
+</head>
+<body>
+    <div id="app">
+        <div class="loading-container">
+            <div class="loading-spinner"></div>
+            <p>Loading Agora...</p>
+        </div>
+    </div>
+
+    <div id="blazor-error-ui">
+        An unhandled error has occurred.
+        <a href="" class="reload">Reload</a>
+        <a class="dismiss">Dismiss</a>
+    </div>
+
+    <script src="_framework/blazor.webview.js"></script>
+    <script>
+        // Window drag functionality for title bar
+        window.startWindowDrag = function() {
+            if (window.chrome && window.chrome.webview) {
+                window.chrome.webview.postMessage({ type: 'dragWindow' });
+            }
+        };
+
+        // Popup positioning interop
+        window.popupInterop = {
+            // Get the bounding rect of an element
+            getBoundingRect: function(element) {
+                if (!element) return null;
+                const rect = element.getBoundingClientRect();
+                return {
+                    x: rect.x,
+                    y: rect.y,
+                    width: rect.width,
+                    height: rect.height,
+                    right: rect.right,
+                    bottom: rect.bottom
+                };
+            },
+
+            // Calculate optimal popup position (to the right of the icon, flip left if needed)
+            calculatePosition: function(iconRect, popupWidth, popupHeight) {
+                const viewportWidth = window.innerWidth;
+                const viewportHeight = window.innerHeight;
+
+                let x = iconRect.right + 5; // 5px gap from icon
+                let y = iconRect.y - 20;    // Offset slightly above
+
+                // Flip to left if would go off right edge
+                if (x + popupWidth > viewportWidth - 10) {
+                    x = iconRect.x - popupWidth - 5;
+                }
+
+                // Clamp horizontal position
+                if (x < 10) x = 10;
+
+                // Clamp vertical position
+                if (y + popupHeight > viewportHeight - 10) {
+                    y = viewportHeight - popupHeight - 10;
+                }
+                if (y < 10) y = 10;
+
+                return { x: x, y: y };
+            },
+
+            // Get screen coordinates for pinned window positioning
+            // Converts viewport-relative coords to absolute screen coords
+            getScreenPosition: function(viewportX, viewportY) {
+                // window.screenX/screenY give the browser window's position on screen
+                // Add viewport coordinates to get absolute screen position
+                return {
+                    screenX: window.screenX + viewportX,
+                    screenY: window.screenY + viewportY
+                };
+            },
+
+            // Drag state
+            _dragState: null,
+            _dotNetRef: null,
+
+            // Start dragging the popup
+            startDrag: function(dotNetRef, startX, startY, currentX, currentY) {
+                this._dotNetRef = dotNetRef;
+                this._dragState = {
+                    startX: startX,
+                    startY: startY,
+                    offsetX: currentX,
+                    offsetY: currentY
+                };
+
+                // Add document-level listeners for smooth dragging
+                document.addEventListener('mousemove', this._onMouseMove);
+                document.addEventListener('mouseup', this._onMouseUp);
+                document.body.style.userSelect = 'none'; // Prevent text selection while dragging
+            },
+
+            // Mouse move handler (arrow function to preserve 'this')
+            _onMouseMove: function(e) {
+                const state = window.popupInterop._dragState;
+                if (!state) return;
+
+                const deltaX = e.clientX - state.startX;
+                const deltaY = e.clientY - state.startY;
+
+                let newX = state.offsetX + deltaX;
+                let newY = state.offsetY + deltaY;
+
+                // Clamp to viewport
+                if (newX < 0) newX = 0;
+                if (newY < 0) newY = 0;
+                if (newX > window.innerWidth - 100) newX = window.innerWidth - 100;
+                if (newY > window.innerHeight - 50) newY = window.innerHeight - 50;
+
+                // Update position via .NET callback
+                if (window.popupInterop._dotNetRef) {
+                    window.popupInterop._dotNetRef.invokeMethodAsync('UpdatePosition', newX, newY);
+                }
+            },
+
+            // Mouse up handler
+            _onMouseUp: function(e) {
+                window.popupInterop._dragState = null;
+                document.removeEventListener('mousemove', window.popupInterop._onMouseMove);
+                document.removeEventListener('mouseup', window.popupInterop._onMouseUp);
+                document.body.style.userSelect = ''; // Re-enable text selection
+
+                // Notify .NET that drag ended
+                if (window.popupInterop._dotNetRef) {
+                    window.popupInterop._dotNetRef.invokeMethodAsync('OnDragEnd');
+                }
+            },
+
+            // Stop dragging (cleanup)
+            stopDrag: function() {
+                this._dragState = null;
+                this._dotNetRef = null;
+                document.removeEventListener('mousemove', this._onMouseMove);
+                document.removeEventListener('mouseup', this._onMouseUp);
+                document.body.style.userSelect = '';
+            }
+        };
+    </script>
+</body>
+</html>

@@ -1,0 +1,159 @@
+/* Path of Exile Theme Variables */
+:root {
+    /* Background colors */
+    --poe-bg-dark: #0c0c0c;
+    --poe-bg-panel: #1a1a1a;
+    --poe-bg-hover: #2a2a2a;
+    --poe-bg-active: #333333;
+    --poe-bg-lighter: #252525;
+
+    /* Border colors */
+    --poe-border: #3a3a3a;
+    --poe-border-light: #4a4a4a;
+
+    /* Text colors */
+    --poe-text-primary: #c8c8c8;
+    --poe-text-secondary: #888888;
+    --poe-text-muted: #666666;
+
+    /* Item rarity colors */
+    --poe-normal: #c8c8c8;
+    --poe-magic: #8888ff;
+    --poe-rare: #ffff77;
+    --poe-unique: #af6025;
+    --poe-currency: #aa9e82;
+    --poe-gem: #1ba29b;
+    --poe-divination: #0ebaff;
+    --poe-prophecy: #b54bff;
+
+    /* Mod colors */
+    --poe-crafted: #b4b4ff;
+    --poe-enchant: #b4b4ff;
+    --poe-implicit: #9090ff;
+    --poe-fractured: #a29162;
+    --poe-corrupted: #d20000;
+    --poe-fire: #960000;
+    --poe-cold: #366492;
+    --poe-lightning: #ffd700;
+    --poe-chaos: #d02090;
+    --poe-physical: #c8c8c8;
+
+    /* UI colors */
+    --poe-gold: #f0c674;
+    --poe-highlight: #ffb000;
+    --poe-success: #4caf50;
+    --poe-warning: #ff9800;
+    --poe-error: #f44336;
+    --poe-info: #2196f3;
+
+    /* Spacing */
+    --spacing-xs: 4px;
+    --spacing-sm: 8px;
+    --spacing-md: 12px;
+    --spacing-lg: 16px;
+    --spacing-xl: 24px;
+
+    /* Typography */
+    --font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    --font-size-xs: 10px;
+    --font-size-sm: 12px;
+    --font-size-md: 14px;
+    --font-size-lg: 16px;
+    --font-size-xl: 18px;
+
+    /* Border radius */
+    --radius-sm: 4px;
+    --radius-md: 6px;
+    --radius-lg: 8px;
+
+    /* Shadows */
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 2px 4px rgba(0, 0, 0, 0.4);
+    --shadow-lg: 0 4px 8px rgba(0, 0, 0, 0.5);
+
+    /* Transitions */
+    --transition-fast: 0.1s ease;
+    --transition-normal: 0.2s ease;
+    --transition-slow: 0.3s ease;
+}
+
+/* Base styles */
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+html, body {
+    height: 100%;
+    overflow: hidden;
+}
+
+body {
+    font-family: var(--font-family);
+    font-size: var(--font-size-md);
+    color: var(--poe-text-primary);
+    background: var(--poe-bg-dark);
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+/* Item rarity classes */
+.rarity-normal { color: var(--poe-normal); }
+.rarity-magic { color: var(--poe-magic); }
+.rarity-rare { color: var(--poe-rare); }
+.rarity-unique { color: var(--poe-unique); }
+.rarity-currency { color: var(--poe-currency); }
+.rarity-gem { color: var(--poe-gem); }
+.rarity-divination { color: var(--poe-divination); }
+
+/* Mod type classes */
+.mod-implicit { color: var(--poe-implicit); }
+.mod-crafted { color: var(--poe-crafted); }
+.mod-enchant { color: var(--poe-enchant); }
+.mod-fractured { color: var(--poe-fractured); }
+.mod-corrupted { color: var(--poe-corrupted); }
+
+/* Element type classes */
+.damage-fire { color: var(--poe-fire); }
+.damage-cold { color: var(--poe-cold); }
+.damage-lightning { color: var(--poe-lightning); }
+.damage-chaos { color: var(--poe-chaos); }
+.damage-physical { color: var(--poe-physical); }
+
+/* Utility classes */
+.text-gold { color: var(--poe-gold); }
+.text-highlight { color: var(--poe-highlight); }
+.text-success { color: var(--poe-success); }
+.text-warning { color: var(--poe-warning); }
+.text-error { color: var(--poe-error); }
+.text-muted { color: var(--poe-text-muted); }
+
+.bg-panel { background: var(--poe-bg-panel); }
+.bg-hover { background: var(--poe-bg-hover); }
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+::-webkit-scrollbar-track {
+    background: var(--poe-bg-dark);
+}
+
+::-webkit-scrollbar-thumb {
+    background: var(--poe-border);
+    border-radius: var(--radius-sm);
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: var(--poe-border-light);
+}
+
+/* Selection styling */
+::selection {
+    background: var(--poe-gold);
+    color: var(--poe-bg-dark);
+}

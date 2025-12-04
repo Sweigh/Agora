@@ -1,0 +1,164 @@
+<Window x:Class="Agora.UI.Blazor.ItemPopupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Item Details"
+        Width="320" MinWidth="280" MaxWidth="450"
+        SizeToContent="Height" MaxHeight="600"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        Topmost="True"
+        ShowInTaskbar="False">
+
+    <Window.Resources>
+        <!-- Colors matching PoE theme -->
+        <SolidColorBrush x:Key="BgDark" Color="#0c0c0c"/>
+        <SolidColorBrush x:Key="BgMedium" Color="#1a1a1a"/>
+        <SolidColorBrush x:Key="BorderColor" Color="#3a3a3a"/>
+        <SolidColorBrush x:Key="GoldColor" Color="#d4af37"/>
+        <SolidColorBrush x:Key="TextPrimary" Color="#c8c8c8"/>
+        <SolidColorBrush x:Key="TextSecondary" Color="#888888"/>
+        <SolidColorBrush x:Key="TextMuted" Color="#666666"/>
+        <SolidColorBrush x:Key="CorruptedColor" Color="#d20000"/>
+        <SolidColorBrush x:Key="T1Color" Color="#ffd700"/>
+        <SolidColorBrush x:Key="T2Color" Color="#00bfff"/>
+        <SolidColorBrush x:Key="PrefixColor" Color="#8888ff"/>
+        <SolidColorBrush x:Key="SuffixColor" Color="#88ff88"/>
+        <SolidColorBrush x:Key="ImplicitColor" Color="#af6025"/>
+        <SolidColorBrush x:Key="DesecratedColor" Color="#d02090"/>
+    </Window.Resources>
+
+    <Border Background="{StaticResource BgDark}" CornerRadius="5" BorderBrush="{StaticResource GoldColor}" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="28"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- Title Bar -->
+            <Border Grid.Row="0" Background="{StaticResource BgMedium}" CornerRadius="5,5,0,0"
+                    MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <Grid>
+                    <TextBlock Text="Item Details"
+                               VerticalAlignment="Center"
+                               HorizontalAlignment="Left"
+                               Margin="10,0,0,0"
+                               Foreground="{StaticResource TextSecondary}"
+                               FontSize="11"/>
+                    <Button x:Name="CloseButton"
+                            Content="×"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            Width="28" Height="28"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Foreground="{StaticResource TextSecondary}"
+                            FontSize="16"
+                            FontWeight="Bold"
+                            Cursor="Hand"
+                            Click="CloseButton_Click">
+                        <Button.Style>
+                            <Style TargetType="Button">
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border Background="{TemplateBinding Background}" CornerRadius="0,5,0,0">
+                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter Property="Background" Value="#c42b1c"/>
+                                                    <Setter Property="Foreground" Value="White"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </Grid>
+            </Border>
+
+            <!-- Content Area -->
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          Background="{StaticResource BgDark}">
+                <StackPanel x:Name="ContentPanel" Margin="10">
+                    <!-- Seller Row -->
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" Grid.Column="0">
+                            <TextBlock Text="Seller: " Foreground="{StaticResource TextMuted}" FontSize="11"/>
+                            <TextBlock x:Name="SellerName" Foreground="{StaticResource TextSecondary}" FontSize="11"/>
+                        </StackPanel>
+                        <TextBlock x:Name="ListedTime" Grid.Column="1" Foreground="{StaticResource TextMuted}" FontSize="10"/>
+                    </Grid>
+
+                    <!-- Item Header -->
+                    <StackPanel Margin="0,0,0,8">
+                        <TextBlock x:Name="ItemName" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="ItemType" Foreground="{StaticResource TextSecondary}" FontSize="12" TextWrapping="Wrap"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <TextBlock x:Name="ItemLevel" Foreground="{StaticResource TextMuted}" FontSize="11" Margin="0,0,10,0"/>
+                            <TextBlock x:Name="Corrupted" Foreground="{StaticResource CorruptedColor}" FontSize="11" FontWeight="Bold"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Tier Summary -->
+                    <Border x:Name="TierSummaryPanel" BorderBrush="{StaticResource BorderColor}" BorderThickness="0,1,0,0"
+                            Padding="0,8,0,8" Margin="0,0,0,4" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Tiers: " Foreground="{StaticResource TextMuted}" FontSize="11" VerticalAlignment="Center"/>
+                            <Border x:Name="T1Badge" Background="#332200" CornerRadius="3" Padding="4,2" Margin="0,0,4,0" Visibility="Collapsed">
+                                <TextBlock x:Name="T1Count" Foreground="{StaticResource T1Color}" FontSize="10" FontWeight="Bold"/>
+                            </Border>
+                            <Border x:Name="T2Badge" Background="#002233" CornerRadius="3" Padding="4,2" Visibility="Collapsed">
+                                <TextBlock x:Name="T2Count" Foreground="{StaticResource T2Color}" FontSize="10" FontWeight="Bold"/>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Properties Section -->
+                    <StackPanel x:Name="PropertiesPanel" Visibility="Collapsed">
+                        <Border BorderBrush="{StaticResource BorderColor}" BorderThickness="0,1,0,0" Padding="0,8,0,4"/>
+                        <ItemsControl x:Name="PropertiesList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding}" Foreground="{StaticResource TextSecondary}" FontSize="11" Margin="0,1"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <!-- Implicit Mods Section -->
+                    <StackPanel x:Name="ImplicitModsPanel" Visibility="Collapsed">
+                        <Border BorderBrush="{StaticResource BorderColor}" BorderThickness="0,1,0,0" Padding="0,8,0,4">
+                            <TextBlock Text="Implicit Mods" Foreground="{StaticResource ImplicitColor}" FontSize="10" FontWeight="SemiBold"/>
+                        </Border>
+                        <ItemsControl x:Name="ImplicitModsList"/>
+                    </StackPanel>
+
+                    <!-- Explicit Mods Section -->
+                    <StackPanel x:Name="ExplicitModsPanel" Visibility="Collapsed">
+                        <Border BorderBrush="{StaticResource BorderColor}" BorderThickness="0,1,0,0" Padding="0,8,0,4">
+                            <TextBlock Text="Explicit Mods" Foreground="{StaticResource TextSecondary}" FontSize="10" FontWeight="SemiBold"/>
+                        </Border>
+                        <ItemsControl x:Name="ExplicitModsList"/>
+                    </StackPanel>
+
+                    <!-- Desecrated Mods Section -->
+                    <StackPanel x:Name="DesecratedModsPanel" Visibility="Collapsed">
+                        <Border BorderBrush="{StaticResource BorderColor}" BorderThickness="0,1,0,0" Padding="0,8,0,4">
+                            <TextBlock Text="Desecrated Mods" Foreground="{StaticResource DesecratedColor}" FontSize="10" FontWeight="SemiBold"/>
+                        </Border>
+                        <ItemsControl x:Name="DesecratedModsList"/>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Border>
+</Window>

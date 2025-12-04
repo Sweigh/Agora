@@ -1,0 +1,130 @@
+@using Agora.Library.ViewModels.Main
+
+<div class="mod-row @GetModClass()">
+    <!-- Affix Selector -->
+    <div class="col-affix">
+        <select class="affix-select @GetAffixClass()"
+                @bind="Item.AffixIndex"
+                disabled="@(!Item.AffixEnable)">
+            @if (Item.Affix != null)
+            {
+                @for (int i = 0; i < Item.Affix.Count; i++)
+                {
+                    <option value="@i">@Item.Affix[i].Name</option>
+                }
+            }
+        </select>
+    </div>
+
+    <!-- Mod Text -->
+    <div class="col-mod">
+        @if (Item.ModVisible)
+        {
+            <span class="mod-text @GetModKindClass()" title="@Item.ModTooltip">
+                @Item.Mod
+            </span>
+        }
+        else if (Item.ModBisVisible)
+        {
+            <span class="mod-text @GetModKindClass()" title="@Item.ModBisTooltip">
+                @Item.ModBis
+            </span>
+        }
+    </div>
+
+    <!-- Tier Display -->
+    <div class="col-tier">
+        <span class="tier-badge @GetTierClass()" title="@GetTierTooltip()">
+            @Item.Tier
+        </span>
+    </div>
+
+    <!-- Min/Max or Options -->
+    <div class="col-minmax">
+        @if (Item.OptionVisible && Item.Option != null)
+        {
+            <select class="option-select" @bind="Item.OptionIndex">
+                @for (int i = 0; i < Item.Option.Count; i++)
+                {
+                    <option value="@i">@Item.Option[i]</option>
+                }
+            </select>
+        }
+        else if (ShowMinMax)
+        {
+            <input type="text" class="minmax-input"
+                   placeholder="min"
+                   @bind="Item.Min"
+                   disabled="@(!Item.Selected)" />
+            <input type="text" class="minmax-input"
+                   placeholder="max"
+                   @bind="Item.Max"
+                   disabled="@(!Item.Selected)" />
+        }
+    </div>
+
+    <!-- Select Toggle -->
+    <div class="col-select">
+        <label class="toggle-switch">
+            <input type="checkbox" @bind="Item.Selected" />
+            <span class="toggle-slider"></span>
+        </label>
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public ModLineViewModel? Item { get; set; }
+
+    [Parameter]
+    public bool ShowMinMax { get; set; }
+
+    private string GetModClass()
+    {
+        return Item?.Selected == true ? "selected" : "";
+    }
+
+    private string GetAffixClass()
+    {
+        if (Item?.Affix == null || Item.AffixIndex >= Item.Affix.Count) return "";
+        var affixId = Item.Affix[Item.AffixIndex]?.ID ?? "";
+
+        if (affixId.StartsWith("crafted")) return "affix-crafted";
+        if (affixId.StartsWith("fractured")) return "affix-fractured";
+        if (affixId.StartsWith("implicit")) return "affix-implicit";
+        if (affixId.StartsWith("pseudo")) return "affix-pseudo";
+        if (affixId.StartsWith("enchant")) return "affix-enchant";
+        return "";
+    }
+
+    private string GetModKindClass()
+    {
+        return Item?.ModKind switch
+        {
+            "DangerousMod" => "mod-dangerous",
+            "RareMod" => "mod-rare",
+            "GoodMod" => "mod-good",
+            "WarningMod" => "mod-warning",
+            _ => ""
+        };
+    }
+
+    private string GetTierClass()
+    {
+        return Item?.TierKind switch
+        {
+            "P" => "tier-prefix",
+            "S" => "tier-suffix",
+            "I" => "tier-implicit",
+            "R" => "tier-crafted",
+            "U" => "tier-unique",
+            _ => ""
+        };
+    }
+
+    private string GetTierTooltip()
+    {
+        if (Item?.TierTip == null) return "";
+        return string.Join(" ", Item.TierTip.Select(t => t.Text));
+    }
+}

@@ -1,0 +1,117 @@
+@using Agora.Library.ViewModels.Main
+@inject MainViewModel ViewModel
+@implements IDisposable
+
+<div class="mod-list">
+    @if (ViewModel.Form?.ModList != null && ViewModel.Form.ModList.Count > 0)
+    {
+        <!-- Header Row -->
+        <div class="mod-header">
+            <span class="col-affix"></span>
+            <span class="col-mod"></span>
+            <span class="col-tier"></span>
+            <div class="col-minmax">
+                <button class="btn-toggle @(ViewModel.ShowMinMax ? "active" : "")"
+                        @onclick="ToggleMinMax"
+                        title="Show min/max inputs">
+                    Min/Max
+                </button>
+            </div>
+            <div class="col-select">
+                <button class="btn-toggle @(ViewModel.Form.AllCheck ? "active" : "")"
+                        @onclick="ToggleAllMods"
+                        title="Select/Deselect all mods">
+                    All
+                </button>
+            </div>
+        </div>
+
+        <!-- Mod Rows -->
+        @foreach (var mod in ViewModel.Form.ModList)
+        {
+            <ModRow Item="@mod" ShowMinMax="@ViewModel.ShowMinMax" />
+        }
+    }
+</div>
+
+@code {
+    // Keep track of subscribed Form to properly unsubscribe
+    private Agora.Library.ViewModels.Main.Form.FormViewModel? _subscribedForm;
+
+    protected override void OnInitialized()
+    {
+        ViewModel.PropertyChanged += OnViewModelChanged;
+        SubscribeToForm(ViewModel.Form);
+    }
+
+    private void SubscribeToForm(Agora.Library.ViewModels.Main.Form.FormViewModel? form)
+    {
+        // Unsubscribe from old form if any
+        if (_subscribedForm?.ModList != null)
+        {
+            _subscribedForm.ModList.CollectionChanged -= OnModListChanged;
+            _subscribedForm.PropertyChanged -= OnFormChanged;
+        }
+
+        _subscribedForm = form;
+
+        // Subscribe to new form
+        if (_subscribedForm != null)
+        {
+            if (_subscribedForm.ModList != null)
+            {
+                _subscribedForm.ModList.CollectionChanged += OnModListChanged;
+            }
+            _subscribedForm.PropertyChanged += OnFormChanged;
+        }
+    }
+
+    private void OnModListChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnFormChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        // Re-render when AllCheck changes (for the "All" button state)
+        if (e.PropertyName == nameof(Agora.Library.ViewModels.Main.Form.FormViewModel.AllCheck))
+        {
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnViewModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ViewModel.ShowMinMax))
+        {
+            InvokeAsync(StateHasChanged);
+        }
+        else if (e.PropertyName == nameof(ViewModel.Form))
+        {
+            // Re-subscribe to the new Form object
+            SubscribeToForm(ViewModel.Form);
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void ToggleMinMax()
+    {
+        ViewModel.Commands.ShowMinMaxModsCommand?.Execute(null);
+    }
+
+    private void ToggleAllMods()
+    {
+        ViewModel.Commands.CheckAllModsCommand?.Execute(null);
+    }
+
+    public void Dispose()
+    {
+        // Unsubscribe from form
+        if (_subscribedForm?.ModList != null)
+        {
+            _subscribedForm.ModList.CollectionChanged -= OnModListChanged;
+            _subscribedForm.PropertyChanged -= OnFormChanged;
+        }
+        ViewModel.PropertyChanged -= OnViewModelChanged;
+    }
+}

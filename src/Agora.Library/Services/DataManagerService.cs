@@ -52,7 +52,7 @@ public sealed class DataManagerService
         }
     }
 
-    internal ConfigData Config { get; private set; }
+    public ConfigData Config { get; private set; }
     internal FilterData Filter { get; private set; }
     internal FilterData FilterEn { get; private set; }
     internal ParserData Parser { get; private set; }
@@ -539,6 +539,15 @@ public sealed class DataManagerService
             messageService.Show(ex.Message, "Error: file cannot be saved", MessageStatus.Exclamation);
             return false;
         }
+    }
+
+    /// <summary>
+    /// Saves the current Config to disk.
+    /// </summary>
+    public bool SaveConfiguration()
+    {
+        var configToSave = Json.Serialize<ConfigData>(Config);
+        return SaveConfiguration(configToSave);
     }
 
     internal bool SaveConfiguration(string configToSave)

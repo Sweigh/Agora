@@ -1,0 +1,72 @@
+@using Agora.UI.Blazor.Services
+@using Agora.UI.Blazor.Components.Main
+@using Agora.Library.ViewModels.Main
+@inject ItemPopupService PopupService
+@implements IDisposable
+
+<div class="popup-app">
+    @if (PopupService.CurrentItem != null)
+    {
+        <InlineItemCard Item="@PopupService.CurrentItem" />
+    }
+    else
+    {
+        <div class="no-item">
+            <span>No item selected</span>
+        </div>
+    }
+</div>
+
+<style>
+    .popup-app {
+        background: #0c0c0c;
+        padding: 8px;
+    }
+
+    .no-item {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        height: 100px;
+        color: #666;
+        font-size: 12px;
+    }
+</style>
+
+@code {
+    protected override void OnInitialized()
+    {
+        try
+        {
+            PopupService.OnChange += HandleStateChange;
+        }
+        catch
+        {
+            // Ignore initialization errors
+        }
+    }
+
+    private void HandleStateChange()
+    {
+        try
+        {
+            InvokeAsync(StateHasChanged);
+        }
+        catch
+        {
+            // Ignore state change errors during disposal
+        }
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            PopupService.OnChange -= HandleStateChange;
+        }
+        catch
+        {
+            // Ignore disposal errors
+        }
+    }
+}

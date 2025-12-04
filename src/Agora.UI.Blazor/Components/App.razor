@@ -1,0 +1,38 @@
+@inject MainViewModel ViewModel
+@inject BlazorNavigationService Navigation
+@implements IDisposable
+
+<div class="app-container">
+    <WindowChrome />
+    @switch (Navigation.CurrentView)
+    {
+        case "Quick":
+            <MainLayout />
+            break;
+        case "Config":
+            <ConfigPanel />
+            break;
+        default:
+            <MainLayout />
+            break;
+    }
+</div>
+
+@code {
+    protected override void OnInitialized()
+    {
+        // Only subscribe to navigation changes - child components handle their own ViewModel subscriptions
+        // This prevents redundant re-renders that cascade down the component tree
+        Navigation.OnNavigationChanged += OnNavigationChanged;
+    }
+
+    private void OnNavigationChanged(string view)
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        Navigation.OnNavigationChanged -= OnNavigationChanged;
+    }
+}

@@ -92,6 +92,33 @@
 - Keep `SynchronizationContext.Send()` in AsyncObservableCollection for proper ordering
 - `Dispatcher.Invoke()` is safe from background threads as long as UI thread isn't blocked
 
+### Pinned Popup Window Positioning (Fixed)
+**Issue:** Pinned item detail popups appeared at wrong positions:
+1. First pin after moving Agora window used STALE coordinates (previous window location)
+2. Popup position offset grew proportionally with distance from screen origin (0,0)
+
+**Root Causes:**
+1. **Stale JavaScript Coordinates:** WebView2 caches `window.screenX/screenY` values. They don't update immediately when the WPF window moves. First JS call after moving reads stale values.
+2. **DPI Scaling Mismatch:** WPF's `PointToScreen()` returns DEVICE PIXELS, but `Window.Left/Top` expects LOGICAL PIXELS (DIUs). At 150% DPI, device pixels = logical × 1.5. Without conversion, position error grows with distance from (0,0).
+
+**Fix Applied:**
+1. **ScreenPositionService:** Created new service (`Services/ScreenPositionService.cs`) that:
+   - Uses WPF's `PointToScreen()` instead of JavaScript (always fresh coordinates)
+   - Converts device pixels → logical pixels via `PresentationSource.CompositionTarget.TransformFromDevice`
+2. **Service Registration:** Registered in `App.xaml.cs`, initialized in `MainWindow.xaml.cs`
+3. **ItemPopupService:** Uses `ScreenPositionService.GetScreenPosition()` when pinning popups
+
+**Key Files:**
+- `Services/ScreenPositionService.cs` - Core coordinate conversion with DPI handling
+- `Services/ItemPopupService.cs` - Uses ScreenPositionService in `PinPopup()`
+- `MainWindow.xaml.cs` - Initializes ScreenPositionService with MainWindow reference
+
+**Prevention:**
+- NEVER use JavaScript's `window.screenX/screenY` for positioning WPF windows (WebView2 caches these)
+- NEVER assign `PointToScreen()` results directly to `Window.Left/Top` without DPI conversion
+- Always use `TransformFromDevice` when converting screen coordinates to WPF logical coordinates
+- See detailed comments in `ScreenPositionService.cs` for full explanation
+
 ## Known Limitations
 
 ### PoE1 and PoE2 Now Use Same Dat Extension

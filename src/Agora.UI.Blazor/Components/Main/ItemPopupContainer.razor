@@ -1,0 +1,60 @@
+@using Agora.UI.Blazor.Services
+@inject ItemPopupService PopupService
+@implements IDisposable
+
+@* Popup overlay - shows for hover state (pinned windows are separate WPF windows) *@
+@if (PopupService.IsVisible && PopupService.CurrentItem != null)
+{
+    <div class="item-popup-overlay @(_animationClass)"
+         style="left: @(_currentX)px; top: @(_currentY)px;"
+         @onmouseenter="OnPopupMouseEnter"
+         @onmouseleave="OnPopupMouseLeave"
+         @onclick:stopPropagation="true">
+
+        <InlineItemCard Item="@PopupService.CurrentItem" />
+    </div>
+}
+
+@code {
+    private string _animationClass = "fade-in";
+
+    // Position tracking
+    private double _currentX;
+    private double _currentY;
+
+    protected override void OnInitialized()
+    {
+        PopupService.OnChange += HandleStateChange;
+    }
+
+    private void HandleStateChange()
+    {
+        // Set animation class based on visibility
+        _animationClass = PopupService.IsVisible ? "fade-in" : "fade-out";
+
+        // Sync position from service when popup is shown
+        if (PopupService.IsVisible)
+        {
+            _currentX = PopupService.PositionX;
+            _currentY = PopupService.PositionY;
+        }
+
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnPopupMouseEnter()
+    {
+        // Cancel any pending hide when mouse enters popup
+        PopupService.CancelHide();
+    }
+
+    private void OnPopupMouseLeave()
+    {
+        PopupService.RequestHide();
+    }
+
+    public void Dispose()
+    {
+        PopupService.OnChange -= HandleStateChange;
+    }
+}

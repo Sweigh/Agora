@@ -140,14 +140,29 @@ public sealed partial class MainViewModel : ViewModelBase
                 var infoDesc = new InfoDescription(itemText);
                 if (!infoDesc.IsPoeItem)
                 {
+                    // Not a valid PoE item - clear loading state
+                    if (Result != null)
+                    {
+                        Result.IsLoadingItem = false;
+                        Result.LoadingMessage = string.Empty;
+                    }
                     return;
                 }
                 ClipboardText = itemText;
                 await UpdateMainViewModel(infoDesc.Item);
                 token.ThrowIfCancellationRequested();
+
+                // Transition from "loading item" to "searching" state
+                if (Result != null)
+                {
+                    Result.IsLoadingItem = false;
+                    Result.LoadingMessage = string.Empty;
+                    Result.IsSearching = true;
+                }
+
                 if (openWindow)
                 {
-                    _serviceProvider.GetRequiredService<INavigationService>().ShowMainView();
+                    // Window is already shown by GetItemInfoFeature - just start the search
 
                     // For waystones with Mods tab selected, defer the trade search
                     // until user navigates to the Search tab
@@ -155,6 +170,11 @@ public sealed partial class MainViewModel : ViewModelBase
                     {
                         Form.Tab.SearchDeferred = true;
                         Form.Tab.OnDeferredSearchRequested = () => UpdatePrices(minimumStock: 0);
+                        // For deferred searches, clear the searching flag
+                        if (Result != null)
+                        {
+                            Result.IsSearching = false;
+                        }
                     }
                     else
                     {
@@ -164,10 +184,22 @@ public sealed partial class MainViewModel : ViewModelBase
             }
             catch (OperationCanceledException)
             {
-                //not used
+                // Clear loading state on cancellation
+                if (Result != null)
+                {
+                    Result.IsLoadingItem = false;
+                    Result.LoadingMessage = string.Empty;
+                }
             }
             catch (Exception ex)
             {
+                // Clear loading state on error
+                if (Result != null)
+                {
+                    Result.IsLoadingItem = false;
+                    Result.LoadingMessage = string.Empty;
+                    Result.IsSearching = false;
+                }
                 var service = _serviceProvider.GetRequiredService<IMessageAdapterService>();
                 service.Show(string.Format("{0} Exception raised : {1}\r\n\r\n{2}\r\n\r\n", ex.Source, ex.Message, ex.StackTrace), "Item parsing error : method UpdateMainViewModel", MessageStatus.Error);
             }
@@ -205,6 +237,14 @@ public sealed partial class MainViewModel : ViewModelBase
 
             if (entity[0] is null)
             {
+                // Guard against null Item - can happen if parsing failed or was cancelled
+                if (Item is null)
+                {
+                    var service = _serviceProvider.GetRequiredService<IMessageAdapterService>();
+                    service.Show("No item data available. Please hover over an item in Path of Exile and press CTRL+D first.", "No Item Data", MessageStatus.Warning);
+                    return;
+                }
+
                 try
                 {
                     entity[0] = new() { Json.GetSerialized(dm, AgoraItem, Item, true, Strings.Status.GetApiValue(Form.MarketIndex)) };

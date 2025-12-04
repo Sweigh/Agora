@@ -1,0 +1,173 @@
+@inject MainViewModel ViewModel
+@implements IDisposable
+
+<div class="quick-panel">
+    <!-- Mods Section -->
+    <div class="mods-section">
+        <ModList />
+    </div>
+
+    <!-- Separator -->
+    <div class="section-separator"></div>
+
+    <!-- Trade Results Header -->
+    <div class="results-header">
+        <span>Trade Results</span>
+    </div>
+
+    <!-- Trade Results List -->
+    <div class="results-list">
+        @if (ViewModel.Result?.IsLoadingItem == true)
+        {
+            <!-- Skeleton Loading UI - shown immediately on CTRL+D -->
+            <div class="skeleton-loading">
+                @for (int i = 0; i < 5; i++)
+                {
+                    <div class="skeleton-row">
+                        <div class="skeleton-price shimmer"></div>
+                        <div class="skeleton-content">
+                            <div class="skeleton-line shimmer" style="width: 70%"></div>
+                            <div class="skeleton-line shimmer" style="width: 45%"></div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+        else if (ViewModel.Result?.IsSearching == true && (ViewModel.Result?.QuickList?.Count ?? 0) == 0)
+        {
+            <!-- Loading Overlay - searching API -->
+            <div class="status-overlay">
+                <div class="loading-spinner">
+                    <div class="spinner-ring"></div>
+                    <div class="spinner-arc"></div>
+                </div>
+                <span class="loading-text">Searching...</span>
+            </div>
+        }
+        else if ((ViewModel.Result?.QuickList?.Count ?? 0) == 0 && ViewModel.Result?.HasSearched == true)
+        {
+            <!-- No Results -->
+            <div class="status-overlay">
+                <div class="no-results">
+                    <span class="no-results-title">No results found</span>
+                    <span class="no-results-hint">Adjust your search filters and try again</span>
+                </div>
+            </div>
+        }
+        else if (ViewModel.Result?.QuickList != null && ViewModel.Result.QuickList.Count > 0)
+        {
+            <!-- Virtualized Results List -->
+            <Virtualize Items="@_cachedQuickList" Context="item" OverscanCount="3">
+                <TradeResultRow @key="@item.GetHashCode()" Item="@item" />
+            </Virtualize>
+        }
+    </div>
+
+    <!-- Separator -->
+    <div class="section-separator"></div>
+
+    <!-- Bottom Form -->
+    <BottomForm />
+
+    <!-- Item Details Popup Container (renders at panel level for proper z-index) -->
+    <ItemPopupContainer />
+</div>
+
+@code {
+    // Cached list to avoid ToList() allocation on every render
+    private List<Agora.Library.ViewModels.Main.ListItemViewModel> _cachedQuickList = new();
+
+    // Properties that should trigger re-render
+    private static readonly HashSet<string> _relevantResultProperties = new()
+    {
+        nameof(Agora.Library.ViewModels.Main.Result.ResultViewModel.IsSearching),
+        nameof(Agora.Library.ViewModels.Main.Result.ResultViewModel.HasSearched),
+        nameof(Agora.Library.ViewModels.Main.Result.ResultViewModel.IsLoadingItem),
+        nameof(Agora.Library.ViewModels.Main.Result.ResultViewModel.LoadingMessage)
+    };
+
+    // Track subscribed Result for proper cleanup
+    private Agora.Library.ViewModels.Main.Result.ResultViewModel? _subscribedResult;
+
+    protected override void OnInitialized()
+    {
+        ViewModel.PropertyChanged += OnViewModelChanged;
+        SubscribeToResult(ViewModel.Result);
+    }
+
+    private void SubscribeToResult(Agora.Library.ViewModels.Main.Result.ResultViewModel? result)
+    {
+        // Unsubscribe from old result
+        if (_subscribedResult != null)
+        {
+            _subscribedResult.PropertyChanged -= OnResultChanged;
+            if (_subscribedResult.QuickList != null)
+            {
+                _subscribedResult.QuickList.CollectionChanged -= OnCollectionChanged;
+            }
+        }
+
+        _subscribedResult = result;
+
+        // Subscribe to new result
+        if (_subscribedResult != null)
+        {
+            _subscribedResult.PropertyChanged += OnResultChanged;
+            if (_subscribedResult.QuickList != null)
+            {
+                _subscribedResult.QuickList.CollectionChanged += OnCollectionChanged;
+            }
+            UpdateCachedList();
+        }
+    }
+
+    private void OnViewModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ViewModel.Result))
+        {
+            SubscribeToResult(ViewModel.Result);
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnResultChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        // Only re-render for relevant property changes
+        if (e.PropertyName != null && _relevantResultProperties.Contains(e.PropertyName))
+        {
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        // Update cached list when collection changes
+        UpdateCachedList();
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void UpdateCachedList()
+    {
+        if (_subscribedResult?.QuickList != null)
+        {
+            _cachedQuickList = _subscribedResult.QuickList.ToList();
+        }
+        else
+        {
+            _cachedQuickList.Clear();
+        }
+    }
+
+    public void Dispose()
+    {
+        ViewModel.PropertyChanged -= OnViewModelChanged;
+        if (_subscribedResult != null)
+        {
+            _subscribedResult.PropertyChanged -= OnResultChanged;
+            if (_subscribedResult.QuickList != null)
+            {
+                _subscribedResult.QuickList.CollectionChanged -= OnCollectionChanged;
+            }
+        }
+    }
+}

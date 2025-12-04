@@ -52,6 +52,19 @@ public sealed partial class ResultViewModel : ViewModelBase
 
     [ObservableProperty]
     private bool hasSearched = false;
+
+    /// <summary>
+    /// True while fetching item from clipboard and parsing - before API search begins.
+    /// Used to show skeleton loading UI immediately when window opens.
+    /// </summary>
+    [ObservableProperty]
+    private bool isLoadingItem = false;
+
+    /// <summary>
+    /// Loading phase message for user feedback during initial load.
+    /// </summary>
+    [ObservableProperty]
+    private string loadingMessage = string.Empty;
     
     // Result count display property - compact format
     public string ResultCountDisplay => 
@@ -1064,27 +1077,23 @@ public sealed partial class ResultViewModel : ViewModelBase
             cur.Total++;
         }
         
-        // Use progressive loading for better perceived performance
+        // Use batch loading with AddRange for better performance
+        // AddRange fires a single CollectionChanged notification instead of one per item
         if (itemsToAdd.Count > 0)
         {
             // Check for cancellation before updating UI
             token.ThrowIfCancellationRequested();
 
-            System.Diagnostics.Debug.WriteLine($"[ResultViewModel] Progressive loading {itemsToAdd.Count} items to QuickList");
-            
-            // For synchronous context, add first batch immediately for instant display
+            System.Diagnostics.Debug.WriteLine($"[ResultViewModel] Batch loading {itemsToAdd.Count} items to QuickList");
+
+            // Add first batch immediately for instant display (single notification)
             const int INITIAL_BATCH_SIZE = 20;
             var firstBatch = itemsToAdd.Take(INITIAL_BATCH_SIZE).ToList();
-            
-            lock (QuickList)
-            {
-                foreach (var item in firstBatch)
-                {
-                    QuickList.Add(item);
-                }
-            }
+
+            // Use AddRange for single notification instead of multiple Add calls
+            QuickList.AddRange(firstBatch);
             OnPropertyChanged(nameof(ResultCountDisplay));
-            
+
             // Add remaining items in background if there are more
             if (itemsToAdd.Count > INITIAL_BATCH_SIZE)
             {
@@ -1100,13 +1109,8 @@ public sealed partial class ResultViewModel : ViewModelBase
                             if (batch.Any())
                             {
                                 await Task.Delay(50); // Small delay to prevent UI overload
-                                lock (QuickList)
-                                {
-                                    foreach (var item in batch)
-                                    {
-                                        QuickList.Add(item);
-                                    }
-                                }
+                                // Use AddRange for single notification per batch
+                                QuickList.AddRange(batch);
                                 OnPropertyChanged(nameof(ResultCountDisplay));
                             }
                         }

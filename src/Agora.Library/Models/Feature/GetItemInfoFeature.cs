@@ -16,6 +16,15 @@ internal sealed class GetItemInfoFeature(IServiceProvider service, ConfigShortcu
     {
         var vm = ServiceProvider.GetRequiredService<MainViewModel>();
         var poeApi = ServiceProvider.GetRequiredService<PoeApiService>();
+        var dm = ServiceProvider.GetRequiredService<DataManagerService>();
+
+        // Determine window behavior early
+        bool openWikiOnly = Shortcut.Fonction is Strings.Feature.wiki;
+        bool openNinjaOnly = Shortcut.Fonction is Strings.Feature.ninja;
+        bool openCoeOnly = Shortcut.Fonction is Strings.Feature.coe;
+        bool openMainWindow = !openWikiOnly && !openNinjaOnly && !openCoeOnly;
+
+        // Handle cooldown - just show existing window if on cooldown
         if (poeApi.IsCooldownEnabled)
         {
             if (Shortcut.Fonction is Strings.Feature.run)
@@ -24,45 +33,32 @@ internal sealed class GetItemInfoFeature(IServiceProvider service, ConfigShortcu
             }
             return;
         }
+
+        vm.StopWatch.Restart();
+
+        // === PHASE 1: CLIPBOARD OPERATIONS ===
+        // MUST happen BEFORE showing window so PoE retains focus to receive the copy command
         var inputService = ServiceProvider.GetRequiredService<ISendInputService>();
-        var dm = ServiceProvider.GetRequiredService<DataManagerService>();
         var isEnglish = dm.Config.Options.Language is 0;
-        if (isEnglish)
-        {
-            inputService.CopyItemDetailAdvanced();
-        }
-        else
-        {
-            inputService.CopyItemDetail();
-        }
 
         try
         {
+            // Send key to copy item from PoE (SendKeys.SendWait blocks here)
+            // This must happen while PoE has focus
+            if (isEnglish)
+            {
+                inputService.CopyItemDetailAdvanced();
+            }
+            else
+            {
+                inputService.CopyItemDetail();
+            }
+
             var clipService = ServiceProvider.GetRequiredService<ClipboardService>();
             if (!clipService.ContainsAnyTextData())
             {
                 return;
             }
-            bool openWikiOnly = Shortcut.Fonction is Strings.Feature.wiki;
-            bool openNinjaOnly = Shortcut.Fonction is Strings.Feature.ninja;
-            bool openCoeOnly = Shortcut.Fonction is Strings.Feature.coe;
-            bool openMainWindow = !openWikiOnly && !openNinjaOnly && !openCoeOnly;
-
-            vm.StopWatch.Restart();
-            // Use fire-and-forget cancellation to prevent UI thread deadlock
-            // Don't block - background tasks will handle their own cancellation
-            vm.TaskManager.CancelPreviousTasksFireAndForget();
-
-            // Immediate visual feedback - clear old results before parsing new item
-            if (openMainWindow && vm.Result != null)
-            {
-                vm.Result.QuickList?.Clear();
-                vm.Result.DetailList?.Clear();
-                vm.Result.IsSearching = true;
-                vm.Result.HasSearched = false;
-            }
-
-            vm.InitViewModels();
 
             string clipText = clipService.GetClipboard(true);
             if (!isEnglish) // Handle item name/type in non-english, not translated anymore in advanced desc.
@@ -76,11 +72,46 @@ internal sealed class GetItemInfoFeature(IServiceProvider service, ConfigShortcu
                     clipText = string.Concat(clipText.AsSpan(0, firstIdx), clipTextAdvanced.AsSpan(secondIdx, clipTextAdvanced.Length - secondIdx));
                 }
             }
+
+            // === PHASE 2: IMMEDIATE VISUAL FEEDBACK ===
+            // Now show window with skeleton loading state - clipboard is already captured
+            if (openMainWindow)
+            {
+                // Fire-and-forget cancel previous tasks (non-blocking)
+                vm.TaskManager.CancelPreviousTasksFireAndForget();
+
+                // Initialize fresh ViewModels
+                vm.InitViewModels();
+
+                // Set initial loading state BEFORE showing window
+                if (vm.Result != null)
+                {
+                    vm.Result.IsLoadingItem = true;
+                    vm.Result.LoadingMessage = "Parsing item...";
+                    vm.Result.IsSearching = false;
+                    vm.Result.HasSearched = false;
+                }
+
+                // SHOW WINDOW with skeleton UI
+                ServiceProvider.GetRequiredService<INavigationService>().ShowMainView();
+            }
+
+            // === PHASE 3: BACKGROUND PROCESSING ===
             if (clipText is not null && clipText.Length > 0)
             {
                 vm.RunMainUpdaterTask(clipText, openMainWindow);
             }
+            else
+            {
+                // No valid clip text - clear loading state
+                if (vm.Result != null)
+                {
+                    vm.Result.IsLoadingItem = false;
+                    vm.Result.LoadingMessage = string.Empty;
+                }
+            }
 
+            // Handle wiki/ninja/coe shortcuts
             if (openWikiOnly)
             {
                 var poeWiki = new PoeWiki(dm, vm.Item);
@@ -98,13 +129,23 @@ internal sealed class GetItemInfoFeature(IServiceProvider service, ConfigShortcu
         }
         catch (COMException ex) // for now : do not re-throw exception
         {
-            if (ex.Message.Contain("0x800401D0")) // CLIPBRD_E_CANT_OPEN 
+            if (ex.Message.Contain("0x800401D0")) // CLIPBRD_E_CANT_OPEN
             {
+                if (vm.Result != null)
+                {
+                    vm.Result.IsLoadingItem = false;
+                    vm.Result.LoadingMessage = "Clipboard busy";
+                }
                 return;
             }
         }
         catch (Exception) // do not re-throw exception
         {
+            if (vm.Result != null)
+            {
+                vm.Result.IsLoadingItem = false;
+                vm.Result.LoadingMessage = string.Empty;
+            }
         }
     }
 }

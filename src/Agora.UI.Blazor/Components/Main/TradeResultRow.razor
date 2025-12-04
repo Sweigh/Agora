@@ -1,0 +1,211 @@
+@using Agora.Library.ViewModels.Main
+@using Agora.Library.Services
+@using Agora.Library.Services.Interface
+@using Agora.UI.Blazor.Services
+@using Microsoft.JSInterop
+@inject IServiceProvider ServiceProvider
+@inject ItemPopupService PopupService
+@inject IJSRuntime JSRuntime
+
+<div class="result-row @GetRowClass()" @onclick="OnRowClick">
+    <!-- Price Column -->
+    <div class="price-col">
+        <span class="price @GetPriceClass()">@FormatPrice()</span>
+        @if (!string.IsNullOrEmpty(GetCurrencyAbbrev()))
+        {
+            <span class="currency">@GetCurrencyAbbrev()</span>
+        }
+    </div>
+
+    <!-- Separator -->
+    <div class="separator"></div>
+
+    <!-- Item Info Column -->
+    <div class="item-col">
+        <span class="item-name" style="color: @GetFrameTypeColor()" title="@Item?.ItemData?.Name">
+            @(Item?.ItemData?.Name ?? "Unknown Item")
+        </span>
+        <span class="item-type" title="@Item?.ItemData?.TypeLine">
+            @Item?.ItemData?.TypeLine
+        </span>
+    </div>
+
+    <!-- Tier Badges -->
+    <div class="tier-col">
+        @if (Item?.T1Count > 0)
+        {
+            <span class="tier-badge tier-t1" title="Tier 1 mods">T1:@Item.T1Count</span>
+        }
+        @if (Item?.T2T3Count > 0)
+        {
+            <span class="tier-badge tier-t2" title="Tier 2-3 mods">T2:@Item.T2T3Count</span>
+        }
+    </div>
+
+    <!-- Actions Column -->
+    <div class="actions-col">
+        <button class="btn-info"
+                @ref="_infoButtonRef"
+                @onclick="OnInfoClick"
+                @onclick:stopPropagation="true"
+                @onmouseenter="OnInfoMouseEnter"
+                @onmouseleave="OnInfoMouseLeave"
+                title="View item details">
+            i
+        </button>
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public ListItemViewModel? Item { get; set; }
+
+    private ElementReference _infoButtonRef;
+    private const int PopupWidth = 320;
+    private const int PopupHeight = 400;
+
+    private string FormatPrice()
+    {
+        if (Item?.PriceValue == 0) return "N/A";
+
+        var price = Item.PriceValue;
+        if (price >= 1000)
+            return $"{price / 1000:F1}k";
+        if (price >= 100)
+            return price.ToString("F0");
+        if (price >= 10)
+            return price.ToString("F1");
+        return price.ToString("F2");
+    }
+
+    private string GetCurrencyAbbrev()
+    {
+        if (string.IsNullOrEmpty(Item?.Currency)) return "c";
+
+        return Item.Currency.ToLowerInvariant() switch
+        {
+            "chaos" => "c",
+            "divine" => "div",
+            "exalted" => "ex",
+            "mirror" => "mir",
+            "vaal" => "vaal",
+            "regal" => "reg",
+            "alchemy" => "alch",
+            "fusing" => "fus",
+            "jeweller" => "jew",
+            "chromatic" => "chr",
+            "alteration" => "alt",
+            "chance" => "ch",
+            "scouring" => "scour",
+            "blessed" => "bles",
+            "regret" => "regr",
+            "gemcutter" => "gcp",
+            "chisel" => "chis",
+            _ => Item.Currency.Length > 4 ? Item.Currency[..4] : Item.Currency
+        };
+    }
+
+    private string GetPriceClass()
+    {
+        return Item?.PriceConfidence?.ToLowerInvariant() switch
+        {
+            "good" => "price-good",
+            "high" => "price-high",
+            "average" => "price-average",
+            _ => ""
+        };
+    }
+
+    private string GetRowClass()
+    {
+        return Item?.IsExpanded == true ? "expanded" : "";
+    }
+
+    private string GetFrameTypeColor()
+    {
+        // PoE frame type colors
+        return Item?.ItemData?.FrameType switch
+        {
+            0 => "#c8c8c8",  // Normal (white)
+            1 => "#8888ff",  // Magic (blue)
+            2 => "#ffff77",  // Rare (yellow)
+            3 => "#af6025",  // Unique (orange/brown)
+            4 => "#1ba29b",  // Gem (teal)
+            5 => "#aa9e82",  // Currency
+            6 => "#aa9e82",  // Divination Card
+            7 => "#d02090",  // Quest Item
+            8 => "#aa9e82",  // Prophecy
+            9 => "#8b4513",  // Foil/Relic
+            _ => "#c8c8c8"
+        };
+    }
+
+    private void OnRowClick()
+    {
+        // Open trade URL in browser if available
+        if (!string.IsNullOrEmpty(Item?.TradeUrl))
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = Item.TradeUrl,
+                    UseShellExecute = true
+                });
+            }
+            catch { }
+        }
+    }
+
+    private async Task OnInfoMouseEnter()
+    {
+        // Always show popup on hover
+        await ShowPopupAtButton();
+    }
+
+    private void OnInfoMouseLeave()
+    {
+        // Request hide with grace period (unless pinned)
+        PopupService.RequestHide();
+    }
+
+    private async Task OnInfoClick()
+    {
+        // Ensure popup is showing for this item, then pin it
+        if (!PopupService.IsShowingItem(Item))
+        {
+            await ShowPopupAtButton();
+        }
+
+        // Pin the popup - screen coordinates are calculated by the service using WPF's PointToScreen
+        PopupService.PinPopup();
+    }
+
+    private async Task ShowPopupAtButton()
+    {
+        if (Item == null) return;
+
+        try
+        {
+            // Get viewport coordinates for CSS popup positioning
+            var rect = await JSRuntime.InvokeAsync<BoundingRect>("popupInterop.getBoundingRect", _infoButtonRef);
+            if (rect != null)
+            {
+                var pos = await JSRuntime.InvokeAsync<PopupPosition>("popupInterop.calculatePosition", rect, PopupWidth, PopupHeight);
+                if (pos != null)
+                {
+                    PopupService.ShowPopup(Item, pos.X, pos.Y);
+                }
+            }
+        }
+        catch
+        {
+            // Fallback: show popup without positioning
+            PopupService.ShowPopup(Item, 100, 100);
+        }
+    }
+
+    // JS Interop types
+    private record BoundingRect(double X, double Y, double Width, double Height, double Right, double Bottom);
+    private record PopupPosition(double X, double Y);
+}

@@ -1,0 +1,11 @@
+@* MainLayout is a pure container - child components handle their own ViewModel subscriptions *@
+@* This prevents redundant re-renders that would cascade down the component tree *@
+
+<div class="main-layout">
+    <Header />
+    <div class="content">
+        <QuickPanel />
+    </div>
+    <RateLimitBar />
+    <StatusBar />
+</div>
