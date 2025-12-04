@@ -361,22 +361,25 @@ public sealed partial class FormViewModel : ViewModelBase
             FacetorExpMax = Panel.FacetorMax.ToDoubleEmptyField(),
         };
 
-        // add item filters
+        // add item filters - only include selected mods
         if (ModList.Count > 0)
         {
             int modLimit = 1;
             foreach (var mod in ModList)
             {
+                // Skip unselected mods entirely - don't include them in search
+                if (!mod.Selected) continue;
+
                 var itemFilter = new ItemFilter();
                 if (mod.Affix.Count > 0)
                 {
-                    double minValue = mod.PreferMinMax ? mod.Min.ToDoubleEmptyField() 
+                    double minValue = mod.PreferMinMax ? mod.Min.ToDoubleEmptyField()
                         : !mod.IsSlideReversed ? mod.SlideValue : mod.Max.ToDoubleEmptyField();
-                    double maxValue = mod.PreferMinMax ? mod.Max.ToDoubleEmptyField() 
+                    double maxValue = mod.PreferMinMax ? mod.Max.ToDoubleEmptyField()
                         : mod.IsSlideReversed ? mod.SlideValue : mod.Max.ToDoubleEmptyField();
 
                     itemFilter.Text = mod.Mod.Trim();
-                    itemFilter.Disabled = mod.Selected != true;
+                    itemFilter.Disabled = false; // Always false since we skip unselected
                     itemFilter.Min = minValue;
                     itemFilter.Max = maxValue;
 

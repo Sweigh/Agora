@@ -34,12 +34,13 @@
                           SelectedChanged="@(v => OnStatSelectedChanged(_quality, v))"
                           ValueChanged="@(v => OnStatValueChanged(_quality, v))" />
             }
-            @if (ViewModel.Form?.CorruptedIndex == 2)
+            @if (ViewModel.Form?.Visible?.Corrupted == true)
             {
-                <span class="corrupted-chip clickable" @onclick="ToggleCorrupted">
+                <span class="corrupted-chip clickable @GetCorruptedClass()" @onclick="ToggleCorrupted">
                     Corrupted
-                    <input type="checkbox" checked="true" @onclick:stopPropagation
-                           class="corrupted-toggle" title="Uncheck to remove from search" />
+                    <input type="checkbox" checked="@(ViewModel.Form.CorruptedIndex == 2)"
+                           @onclick:stopPropagation
+                           class="corrupted-toggle" title="@GetCorruptedTooltip()" />
                 </span>
             }
             @if (_dps != null && !string.IsNullOrEmpty(_dps.Min))
@@ -87,6 +88,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         nameof(FormViewModel.ItemBaseType),
         nameof(FormViewModel.ItemBaseTypeColor),
         nameof(FormViewModel.CorruptedIndex),
+        nameof(FormViewModel.Visible),
         nameof(FormViewModel.Panel)
     };
 
@@ -270,12 +272,26 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         }
     }
 
+    private string GetCorruptedClass()
+    {
+        return ViewModel.Form?.CorruptedIndex == 2 ? "active" : "inactive";
+    }
+
+    private string GetCorruptedTooltip()
+    {
+        return ViewModel.Form?.CorruptedIndex switch
+        {
+            2 => "Corrupted required - click to remove requirement",
+            _ => "Click to require corrupted"
+        };
+    }
+
     private void ToggleCorrupted()
     {
         if (ViewModel.Form != null)
         {
-            // Toggle: 2 (Yes/Corrupted) -> 0 (Any, removes corrupted requirement from search)
-            ViewModel.Form.CorruptedIndex = 0;
+            // Toggle between 2 (required) and 0 (any)
+            ViewModel.Form.CorruptedIndex = ViewModel.Form.CorruptedIndex == 2 ? 0 : 2;
             InvokeAsync(StateHasChanged);
         }
     }

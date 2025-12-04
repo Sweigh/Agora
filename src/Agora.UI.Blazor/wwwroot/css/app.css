@@ -282,6 +282,20 @@ html, body {
     background: rgba(170, 0, 0, 0.3);
 }
 
+.corrupted-chip.inactive {
+    opacity: 0.6;
+    background: rgba(100, 100, 100, 0.2);
+    border-color: #666;
+    color: #999;
+}
+
+.corrupted-chip.inactive:hover {
+    opacity: 0.8;
+    background: rgba(170, 0, 0, 0.15);
+    border-color: #aa0000;
+    color: #ff4444;
+}
+
 .corrupted-chip .corrupted-toggle {
     width: 12px;
     height: 12px;
