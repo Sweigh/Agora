@@ -42,6 +42,7 @@ public class ItemPopupService : IDisposable
         _hideTimer.Elapsed += OnHideTimerElapsed;
     }
 
+
     /// <summary>
     /// Show the popup for the given item at the specified position.
     /// Uses a WPF window that can extend beyond the main Agora window bounds.
@@ -73,13 +74,18 @@ public class ItemPopupService : IDisposable
                 // Update content
                 _hoverWindow.SetItem(item);
 
-                // Position using screen coordinates (handles DPI scaling)
+                // Get screen coordinates (handles DPI scaling)
+                // JS returns: x = right of button, y = bottom of button
                 var screenPos = _screenPositionService.GetScreenPosition(x, y);
-                _hoverWindow.Left = screenPos.X;
-                _hoverWindow.Top = screenPos.Y;
 
-                // Show the window
+                // Show window first to get actual dimensions
                 _hoverWindow.Show();
+
+                // Position so bottom-left of popup aligns with cursor (right of button, popup above)
+                _hoverWindow.Left = screenPos.X;
+                _hoverWindow.Top = screenPos.Y - _hoverWindow.ActualHeight;
+
+                _hoverWindow.FadeIn();
             });
         }
         catch
@@ -145,8 +151,13 @@ public class ItemPopupService : IDisposable
                 // The service also handles DPI scaling (PointToScreen returns device pixels, Window.Left/Top need logical pixels).
                 // See ScreenPositionService.cs and CLAUDE.md "Pinned Popup Window Positioning" for full details.
                 var screenPos = _screenPositionService.GetScreenPosition(viewportX, viewportY);
+
+                // Show window first to get actual dimensions
+                pinnedWindow.Show();
+
+                // Position so bottom-left of popup aligns with cursor (right of button, popup above)
                 pinnedWindow.Left = screenPos.X;
-                pinnedWindow.Top = screenPos.Y;
+                pinnedWindow.Top = screenPos.Y - pinnedWindow.ActualHeight;
 
                 // Track the window for cleanup
                 _pinnedWindows.Add(pinnedWindow);
@@ -223,7 +234,7 @@ public class ItemPopupService : IDisposable
     }
 
     /// <summary>
-    /// Hide the WPF hover window.
+    /// Hide the WPF hover window with fade-out animation.
     /// </summary>
     private void HideHoverWindow()
     {
@@ -231,7 +242,16 @@ public class ItemPopupService : IDisposable
         {
             Application.Current?.Dispatcher.Invoke(() =>
             {
-                _hoverWindow?.Hide();
+                if (_hoverWindow != null && _hoverWindow.IsVisible)
+                {
+                    _hoverWindow.FadeOut(() =>
+                    {
+                        Application.Current?.Dispatcher.Invoke(() =>
+                        {
+                            _hoverWindow?.Hide();
+                        });
+                    });
+                }
             });
         }
         catch

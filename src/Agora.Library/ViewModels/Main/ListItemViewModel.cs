@@ -395,9 +395,15 @@ public sealed partial class ListItemViewModel : ViewModelBase
                     if (ENABLE_TIER_DEBUG) System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Extracted tier number: {tierNum}");
                     if (tierNum > 0)
                     {
-                        tiers.Add(tierNum);
-                        if (tierNum == 1) T1Count++;
-                        else if (tierNum <= 3) T2T3Count++;
+                        // Count each mod text within the group (a group can contain multiple mods with the same tier)
+                        int modCount = group.ModTexts?.Count(t => !string.IsNullOrWhiteSpace(t)) ?? 1;
+                        if (ENABLE_TIER_DEBUG) System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Mod count in group: {modCount}");
+                        for (int i = 0; i < modCount; i++)
+                        {
+                            tiers.Add(tierNum);
+                            if (tierNum == 1) T1Count++;
+                            else if (tierNum <= 3) T2T3Count++;
+                        }
                     }
                 }
             }
@@ -436,9 +442,15 @@ public sealed partial class ListItemViewModel : ViewModelBase
                     if (ENABLE_TIER_DEBUG) System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Extracted desecrated tier number: {tierNum}");
                     if (tierNum > 0)
                     {
-                        tiers.Add(tierNum);
-                        if (tierNum == 1) T1Count++;
-                        else if (tierNum <= 3) T2T3Count++;
+                        // Count each mod text within the group (a group can contain multiple mods with the same tier)
+                        int modCount = group.ModTexts?.Count(t => !string.IsNullOrWhiteSpace(t)) ?? 1;
+                        if (ENABLE_TIER_DEBUG) System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Desecrated mod count in group: {modCount}");
+                        for (int i = 0; i < modCount; i++)
+                        {
+                            tiers.Add(tierNum);
+                            if (tierNum == 1) T1Count++;
+                            else if (tierNum <= 3) T2T3Count++;
+                        }
                     }
                 }
             }

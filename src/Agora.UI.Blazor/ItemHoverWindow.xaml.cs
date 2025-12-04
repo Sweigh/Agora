@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using Agora.Library.ViewModels.Main;
 
 namespace Agora.UI.Blazor;
@@ -305,6 +306,28 @@ public partial class ItemHoverWindow : Window
     {
         // Notify service to request hide
         MouseLeftPopup?.Invoke();
+    }
+
+    /// <summary>
+    /// Fade in the window with a quick animation.
+    /// </summary>
+    public void FadeIn()
+    {
+        this.Opacity = 0;
+        var fadeIn = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(100));
+        fadeIn.EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+        this.BeginAnimation(OpacityProperty, fadeIn);
+    }
+
+    /// <summary>
+    /// Fade out the window with a quick animation, then execute callback.
+    /// </summary>
+    public void FadeOut(Action onComplete)
+    {
+        var fadeOut = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(100));
+        fadeOut.EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn };
+        fadeOut.Completed += (s, e) => onComplete();
+        this.BeginAnimation(OpacityProperty, fadeOut);
     }
 
     /// <summary>

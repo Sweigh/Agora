@@ -47,27 +47,13 @@
                 };
             },
 
-            // Calculate optimal popup position (to the right of the icon, flip left if needed)
+            // Calculate popup position - always to the right of the icon
+            // WPF popup window is not constrained by viewport, so no flip/clamp needed
             calculatePosition: function(iconRect, popupWidth, popupHeight) {
-                const viewportWidth = window.innerWidth;
-                const viewportHeight = window.innerHeight;
-
-                let x = iconRect.right + 5; // 5px gap from icon
-                let y = iconRect.y - 20;    // Offset slightly above
-
-                // Flip to left if would go off right edge
-                if (x + popupWidth > viewportWidth - 10) {
-                    x = iconRect.x - popupWidth - 5;
-                }
-
-                // Clamp horizontal position
-                if (x < 10) x = 10;
-
-                // Clamp vertical position
-                if (y + popupHeight > viewportHeight - 10) {
-                    y = viewportHeight - popupHeight - 10;
-                }
-                if (y < 10) y = 10;
+                // Position to the right of the icon with small gap
+                let x = iconRect.right + 10;
+                // Return icon's bottom Y - service will position popup's bottom there
+                let y = iconRect.bottom;
 
                 return { x: x, y: y };
             },
