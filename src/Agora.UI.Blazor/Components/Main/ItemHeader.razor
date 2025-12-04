@@ -36,7 +36,11 @@
             }
             @if (ViewModel.Form?.CorruptedIndex == 2)
             {
-                <span class="corrupted-chip">Corrupted</span>
+                <span class="corrupted-chip clickable" @onclick="ToggleCorrupted">
+                    Corrupted
+                    <input type="checkbox" checked="true" @onclick:stopPropagation
+                           class="corrupted-toggle" title="Uncheck to remove from search" />
+                </span>
             }
             @if (_dps != null && !string.IsNullOrEmpty(_dps.Min))
             {
@@ -262,6 +266,16 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (stat != null)
         {
             stat.Min = value;
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void ToggleCorrupted()
+    {
+        if (ViewModel.Form != null)
+        {
+            // Toggle: 2 (Yes/Corrupted) -> 0 (Any, removes corrupted requirement from search)
+            ViewModel.Form.CorruptedIndex = 0;
             InvokeAsync(StateHasChanged);
         }
     }

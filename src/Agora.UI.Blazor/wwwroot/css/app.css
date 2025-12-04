@@ -260,7 +260,7 @@ html, body {
     accent-color: var(--poe-accent);
 }
 
-/* Corrupted indicator (no checkbox) */
+/* Corrupted indicator */
 .corrupted-chip {
     padding: 2px 6px;
     background: rgba(170, 0, 0, 0.2);
@@ -269,6 +269,25 @@ html, body {
     font-size: 11px;
     font-weight: bold;
     color: #ff4444;
+}
+
+.corrupted-chip.clickable {
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.corrupted-chip.clickable:hover {
+    background: rgba(170, 0, 0, 0.3);
+}
+
+.corrupted-chip .corrupted-toggle {
+    width: 12px;
+    height: 12px;
+    margin: 0;
+    cursor: pointer;
+    accent-color: #ff4444;
 }
 
 /* Item header skeleton loading */
@@ -581,7 +600,7 @@ input:focus, select:focus {
 
 .mod-header {
     display: grid;
-    grid-template-columns: 80px 28px 1fr 120px 50px;
+    grid-template-columns: 80px 20px 1fr 100px;
     gap: var(--spacing-xs);
     padding: var(--spacing-xs) 0;
     border-bottom: 1px solid var(--poe-border);
@@ -607,10 +626,16 @@ input:focus, select:focus {
     border-color: var(--poe-gold);
 }
 
+.mod-header .header-controls {
+    display: flex;
+    justify-content: flex-end;
+    gap: 4px;
+}
+
 /* Mod Row */
 .mod-row {
     display: grid;
-    grid-template-columns: 80px 28px 1fr 120px 50px;
+    grid-template-columns: 80px 20px 1fr 100px;
     gap: var(--spacing-xs);
     align-items: center;
     padding: var(--spacing-xs) 0;
@@ -648,9 +673,14 @@ input:focus, select:focus {
     font-size: var(--font-size-sm);
     font-weight: 600;
     color: var(--poe-text-primary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
+    overflow-wrap: break-word;
+    word-wrap: break-word;
+    line-height: 1.3;
+}
+
+.col-mod {
+    min-width: 0; /* Allow flex shrinking */
 }
 
 .mod-text.mod-dangerous { color: #ff4444; }
@@ -699,7 +729,78 @@ input:focus, select:focus {
     padding: 2px 4px;
 }
 
-/* Mod slider styles */
+/* Unified control column (replaces col-minmax + col-select) */
+.col-control {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+}
+
+/* Slider-toggle unified control */
+.slider-toggle {
+    position: relative;
+    width: 100%;
+    height: 24px;
+    display: flex;
+    align-items: center;
+}
+
+.mod-slider {
+    width: 100%;
+    height: 6px;
+    -webkit-appearance: none;
+    appearance: none;
+    background: linear-gradient(to right, var(--poe-accent) 0%, var(--poe-border) 100%);
+    border-radius: 3px;
+    cursor: pointer;
+}
+
+.mod-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 32px;
+    height: 18px;
+    background: var(--poe-accent);
+    border-radius: 9px;
+    cursor: pointer;
+    border: 1px solid var(--poe-gold);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.4);
+}
+
+.mod-slider::-webkit-slider-thumb:hover {
+    background: var(--poe-gold);
+}
+
+.mod-slider::-webkit-slider-thumb:active {
+    transform: scale(1.05);
+}
+
+.mod-slider::-moz-range-thumb {
+    width: 32px;
+    height: 18px;
+    background: var(--poe-accent);
+    border-radius: 9px;
+    cursor: pointer;
+    border: 1px solid var(--poe-gold);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.4);
+}
+
+.mod-slider::-moz-range-thumb:hover {
+    background: var(--poe-gold);
+}
+
+/* Slider value overlay - positioned on thumb */
+.slider-thumb-value {
+    position: absolute;
+    pointer-events: none;
+    font-size: 10px;
+    font-weight: bold;
+    color: white;
+    text-shadow: 0 1px 1px rgba(0,0,0,0.5);
+    white-space: nowrap;
+}
+
+/* Legacy slider container (for min/max inputs mode) */
 .mod-slider-container {
     display: flex;
     align-items: center;
@@ -707,58 +808,34 @@ input:focus, select:focus {
     width: 100%;
 }
 
-.mod-slider {
-    flex: 1;
-    height: 8px;
-    -webkit-appearance: none;
-    appearance: none;
-    background: var(--poe-border);
-    border-radius: 4px;
-    cursor: pointer;
-    margin: 4px 0;
-}
-
-.mod-slider::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 16px;
-    height: 16px;
-    background: var(--poe-accent);
-    border-radius: 50%;
-    cursor: grab;
-    border: 2px solid var(--poe-gold);
-    box-shadow: 0 0 4px rgba(0,0,0,0.5);
-}
-
-.mod-slider::-webkit-slider-thumb:hover {
-    background: var(--poe-gold);
-    transform: scale(1.1);
-}
-
-.mod-slider::-webkit-slider-thumb:active {
-    cursor: grabbing;
-    transform: scale(1.2);
-}
-
-.mod-slider::-moz-range-thumb {
-    width: 16px;
-    height: 16px;
-    background: var(--poe-accent);
-    border-radius: 50%;
-    cursor: grab;
-    border: 2px solid var(--poe-gold);
-    box-shadow: 0 0 4px rgba(0,0,0,0.5);
-}
-
-.mod-slider::-moz-range-thumb:hover {
-    background: var(--poe-gold);
-}
-
 .slider-value {
     font-size: 10px;
     color: var(--poe-text-secondary);
     min-width: 30px;
     text-align: right;
+}
+
+/* Disable button next to slider */
+.toggle-disable-btn {
+    width: 18px;
+    height: 18px;
+    margin-left: 4px;
+    padding: 0;
+    background: rgba(255,68,68,0.2);
+    border: 1px solid rgba(255,68,68,0.4);
+    border-radius: 50%;
+    color: #ff6666;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+    flex-shrink: 0;
+}
+
+.toggle-disable-btn:hover {
+    background: rgba(255,68,68,0.4);
+    border-color: #ff4444;
+    color: white;
 }
 
 /* Toggle switch */

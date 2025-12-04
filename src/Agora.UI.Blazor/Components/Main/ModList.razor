@@ -10,14 +10,7 @@
             <span class="col-affix"></span>
             <span class="col-tier"></span>
             <span class="col-mod"></span>
-            <div class="col-minmax">
-                <button class="btn-toggle @(ViewModel.ShowMinMax ? "active" : "")"
-                        @onclick="ToggleMinMax"
-                        title="Show min/max inputs">
-                    Min/Max
-                </button>
-            </div>
-            <div class="col-select">
+            <div class="col-control header-controls">
                 <button class="btn-toggle @(ViewModel.Form.AllCheck ? "active" : "")"
                         @onclick="ToggleAllMods"
                         title="Select/Deselect all mods">
@@ -101,6 +94,11 @@
 
     private void ToggleAllMods()
     {
+        if (ViewModel.Form != null)
+        {
+            // Toggle the AllCheck state first, then apply to all mods
+            ViewModel.Form.AllCheck = !ViewModel.Form.AllCheck;
+        }
         ViewModel.Commands.CheckAllModsCommand?.Execute(null);
     }
 

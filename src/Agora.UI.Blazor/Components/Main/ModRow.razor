@@ -39,8 +39,8 @@
         }
     </div>
 
-    <!-- Slider, Min/Max, or Options -->
-    <div class="col-minmax">
+    <!-- Unified Control: Slider (when enabled with range) or Toggle -->
+    <div class="col-control">
         @if (Item.OptionVisible && Item.Option != null)
         {
             <select class="option-select" @bind="Item.OptionIndex">
@@ -52,34 +52,24 @@
         }
         else if (Item.Selected && HasNumericValue())
         {
-            <!-- Slider with 20% variance when selected -->
-            <div class="mod-slider-container">
+            <!-- Slider with value on thumb - click thumb area to disable -->
+            <div class="slider-toggle">
                 <input type="range" class="mod-slider"
-                       min="@GetSliderMin()" max="@GetSliderMax()" step="1"
+                       min="@GetSliderMin()" max="@GetSliderMax()" step="@GetSliderStep()"
                        value="@Item.SlideValue"
+                       style="@GetSliderFill()"
                        @oninput="OnSliderInput" />
-                <span class="slider-value">@FormatSliderValue()</span>
+                <span class="slider-thumb-value" style="@GetThumbPosition()">@FormatSliderValue()</span>
             </div>
+            <button class="toggle-disable-btn" @onclick="ToggleSelected" title="Click to disable mod">×</button>
         }
-        else if (ShowMinMax)
+        else
         {
-            <input type="text" class="minmax-input"
-                   placeholder="min"
-                   @bind="Item.Min"
-                   disabled="@(!Item.Selected)" />
-            <input type="text" class="minmax-input"
-                   placeholder="max"
-                   @bind="Item.Max"
-                   disabled="@(!Item.Selected)" />
+            <label class="toggle-switch">
+                <input type="checkbox" checked="@Item.Selected" @onchange="OnToggleChange" />
+                <span class="toggle-slider"></span>
+            </label>
         }
-    </div>
-
-    <!-- Select Toggle -->
-    <div class="col-select">
-        <label class="toggle-switch">
-            <input type="checkbox" @bind="Item.Selected" />
-            <span class="toggle-slider"></span>
-        </label>
     </div>
 </div>
 
@@ -157,31 +147,64 @@
         return 0;
     }
 
-    // Calculate slider min with 20% variance
+    // Calculate slider min with 20% variance (preserves decimals)
     private double GetSliderMin()
     {
         var baseVal = GetBaseValue();
         if (baseVal == 0) return -1;
         var variance = Math.Abs(baseVal * 0.20);
-        variance = Math.Max(variance, 1); // Minimum variance of 1
-        return Math.Round(baseVal - variance);
+        variance = Math.Max(variance, GetStepValue()); // Min variance = step size
+        return baseVal - variance;
     }
 
-    // Calculate slider max with 20% variance
+    // Calculate slider max with 20% variance (preserves decimals)
     private double GetSliderMax()
     {
         var baseVal = GetBaseValue();
         if (baseVal == 0) return 1;
         var variance = Math.Abs(baseVal * 0.20);
-        variance = Math.Max(variance, 1); // Minimum variance of 1
-        return Math.Round(baseVal + variance);
+        variance = Math.Max(variance, GetStepValue()); // Min variance = step size
+        return baseVal + variance;
     }
 
-    // Format slider value for display
+    // Get dynamic step based on value precision
+    private string GetSliderStep()
+    {
+        var baseVal = GetBaseValue();
+        if (baseVal == 0) return "1";
+
+        // Detect decimal places in the base value
+        var strVal = baseVal.ToString("G");
+        var decimalIndex = strVal.IndexOf('.');
+        if (decimalIndex < 0) return "1"; // Integer value
+
+        var decimals = strVal.Length - decimalIndex - 1;
+        return decimals switch
+        {
+            1 => "0.1",
+            2 => "0.01",
+            _ => "1"
+        };
+    }
+
+    // Get step as numeric value
+    private double GetStepValue()
+    {
+        var step = GetSliderStep();
+        return double.Parse(step);
+    }
+
+    // Format slider value for display (handles decimals)
     private string FormatSliderValue()
     {
         if (Item == null) return "";
-        return Item.SlideValue.ToString("0");
+        var step = GetSliderStep();
+        return step switch
+        {
+            "0.1" => Item.SlideValue.ToString("0.0"),
+            "0.01" => Item.SlideValue.ToString("0.00"),
+            _ => Item.SlideValue.ToString("0")
+        };
     }
 
     // Handle slider input
@@ -191,5 +214,72 @@
         {
             Item.SlideValue = val;
         }
+    }
+
+    // Toggle mod selected state (for disable button)
+    private void ToggleSelected()
+    {
+        if (Item != null)
+        {
+            var wasSelected = Item.Selected;
+            Item.Selected = !Item.Selected;
+
+            // Initialize slider value when enabling
+            if (!wasSelected && Item.Selected && HasNumericValue())
+            {
+                Item.SlideValue = GetBaseValue();
+            }
+        }
+    }
+
+    // Handle checkbox toggle change
+    private void OnToggleChange(ChangeEventArgs e)
+    {
+        if (Item != null)
+        {
+            var newValue = (bool)(e.Value ?? false);
+            var wasSelected = Item.Selected;
+            Item.Selected = newValue;
+
+            // Initialize slider value when enabling
+            if (!wasSelected && newValue && HasNumericValue())
+            {
+                Item.SlideValue = GetBaseValue();
+            }
+        }
+    }
+
+    // Calculate position for slider thumb value overlay
+    // Thumb is 32px wide, track constrains thumb center to travel within bounds
+    private string GetThumbPosition()
+    {
+        if (Item == null) return "";
+        var min = GetSliderMin();
+        var max = GetSliderMax();
+        var val = Item.SlideValue;
+
+        if (max == min) return "left: 50%; top: 50%; transform: translate(-50%, -50%);";
+
+        var percent = (val - min) / (max - min);
+
+        // The thumb (32px) doesn't travel full track width - it's constrained by half-width on each end
+        // Thumb center travels from 16px to (trackWidth - 16px)
+        // Formula: left = 16px + percent * (trackWidth - 32px)
+        // Using calc: left = 16px + percent * (100% - 32px)
+        return $"left: calc(16px + {percent * 100}% - {percent * 32}px); top: 50%; transform: translate(-50%, -50%);";
+    }
+
+    // Generate dynamic fill gradient for slider track
+    private string GetSliderFill()
+    {
+        if (Item == null) return "";
+        var min = GetSliderMin();
+        var max = GetSliderMax();
+        var val = Item.SlideValue;
+
+        if (max == min) return "";
+
+        var percent = (val - min) / (max - min) * 100;
+        return $"background: linear-gradient(to right, var(--poe-accent) 0%, var(--poe-accent) {percent:F0}%, var(--poe-border) {percent:F0}%, var(--poe-border) 100%);";
     }
 }
