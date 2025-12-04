@@ -1569,3 +1569,143 @@ input:focus, select:focus {
     background: rgba(255,255,255,0.06);
     border-radius: 3px;
 }
+
+/* ========================================
+   MODS TAB - Map/Waystone Highlighting
+   ======================================== */
+.mods-tab {
+    display: flex;
+    flex-direction: column;
+    padding: var(--spacing-sm);
+    background: var(--poe-bg-panel);
+    border-bottom: 1px solid var(--poe-border);
+}
+
+.mods-tab-header {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-bottom: var(--spacing-sm);
+}
+
+.mods-tab-title {
+    font-size: var(--font-size-md);
+    font-weight: bold;
+    color: var(--poe-text-primary);
+}
+
+.mods-tab-help {
+    font-size: 11px;
+    color: var(--poe-text-muted);
+    margin-top: 3px;
+}
+
+.mods-tab-separator {
+    height: 1px;
+    background: var(--poe-border);
+    margin-bottom: var(--spacing-sm);
+}
+
+.mods-tab-list {
+    display: flex;
+    flex-direction: column;
+    max-height: 200px;
+    overflow-y: auto;
+}
+
+.mods-tab-empty {
+    text-align: center;
+    color: var(--poe-text-muted);
+    padding: var(--spacing-md);
+    font-style: italic;
+}
+
+/* Waystone Mod Row */
+.waystone-mod-row {
+    display: grid;
+    grid-template-columns: 20px 1fr;
+    gap: var(--spacing-xs);
+    padding: 4px 6px;
+    margin: 1px 0;
+    border-radius: 3px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: all var(--transition-fast);
+}
+
+.waystone-mod-row:hover {
+    background: rgba(255,255,255,0.08);
+    border-color: var(--poe-border);
+}
+
+/* Tier Icon Styles */
+.waystone-mod-row .tier-icon {
+    font-size: 12px;
+    font-weight: bold;
+    text-align: center;
+    line-height: 1.4;
+}
+
+.waystone-mod-row .tier-icon.tier-none {
+    color: transparent;
+}
+
+.waystone-mod-row .tier-icon.tier-good {
+    color: limegreen;
+}
+
+.waystone-mod-row .tier-icon.tier-warning {
+    color: orange;
+}
+
+.waystone-mod-row .tier-icon.tier-dangerous {
+    color: #ff4444;
+}
+
+/* Mod Text Styles */
+.waystone-mod-row .mod-text {
+    font-size: var(--font-size-sm);
+    color: var(--poe-text-primary);
+    line-height: 1.4;
+    word-wrap: break-word;
+}
+
+.waystone-mod-row .mod-text.text-good {
+    color: limegreen;
+    font-weight: 600;
+}
+
+.waystone-mod-row .mod-text.text-warning {
+    color: orange;
+    font-weight: 600;
+}
+
+.waystone-mod-row .mod-text.text-dangerous {
+    color: #ff4444;
+    font-weight: 600;
+}
+
+/* Row Background Highlights */
+.waystone-mod-row.tier-good-row {
+    background: rgba(50, 205, 50, 0.08);
+}
+
+.waystone-mod-row.tier-warning-row {
+    background: rgba(255, 165, 0, 0.08);
+}
+
+.waystone-mod-row.tier-dangerous-row {
+    background: rgba(255, 68, 68, 0.08);
+}
+
+.waystone-mod-row.tier-good-row:hover {
+    background: rgba(50, 205, 50, 0.15);
+}
+
+.waystone-mod-row.tier-warning-row:hover {
+    background: rgba(255, 165, 0, 0.15);
+}
+
+.waystone-mod-row.tier-dangerous-row:hover {
+    background: rgba(255, 68, 68, 0.15);
+}
