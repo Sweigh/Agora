@@ -1,0 +1,24 @@
+@using Agora.Library.ViewModels.Main.Form.Panel
+
+<span class="stat-chip @(Selected ? "selected" : "")">
+    <span class="stat-value">@Label: @Value</span>
+    <input type="checkbox" checked="@Selected" @onchange="OnCheckboxChanged"
+           class="stat-toggle" title="Include in search" />
+</span>
+
+@code {
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public bool Selected { get; set; }
+    [Parameter] public EventCallback<bool> SelectedChanged { get; set; }
+
+    private async Task OnCheckboxChanged(ChangeEventArgs e)
+    {
+        var newValue = (bool)(e.Value ?? false);
+        if (newValue != Selected)
+        {
+            Selected = newValue;
+            await SelectedChanged.InvokeAsync(Selected);
+        }
+    }
+}

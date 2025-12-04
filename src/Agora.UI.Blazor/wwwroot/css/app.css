@@ -176,25 +176,86 @@ html, body {
    ITEM HEADER (below WindowChrome)
    ======================================== */
 .item-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
     padding: 8px 12px;
     background: var(--poe-bg-panel);
     border-bottom: 1px solid var(--poe-border);
+    gap: 12px;
+}
+
+.item-header .item-info {
     display: flex;
     flex-direction: column;
-    align-items: center;
+    align-items: flex-start;
+    min-width: 0; /* Allow text truncation */
     gap: 2px;
 }
 
 .item-header .item-name {
     font-size: 16px;
     font-weight: bold;
-    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
 }
 
 .item-header .item-type {
     font-size: 12px;
     color: var(--poe-text-secondary);
-    text-align: center;
+}
+
+/* Stat Chips Container */
+.stat-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: flex-end;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+/* Individual Stat Chip */
+.stat-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--poe-border);
+    border-radius: 3px;
+    font-size: 11px;
+    color: var(--poe-text-secondary);
+}
+
+.stat-chip.selected {
+    background: rgba(175, 96, 37, 0.2);
+    border-color: var(--poe-accent);
+}
+
+.stat-chip .stat-value {
+    white-space: nowrap;
+}
+
+.stat-chip .stat-toggle {
+    width: 12px;
+    height: 12px;
+    margin: 0;
+    cursor: pointer;
+    accent-color: var(--poe-accent);
+}
+
+/* Corrupted indicator (no checkbox) */
+.corrupted-chip {
+    padding: 2px 6px;
+    background: rgba(170, 0, 0, 0.2);
+    border: 1px solid #aa0000;
+    border-radius: 3px;
+    font-size: 11px;
+    font-weight: bold;
+    color: #ff4444;
 }
 
 /* Item header skeleton loading */

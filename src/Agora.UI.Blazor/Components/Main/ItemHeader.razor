@@ -1,19 +1,56 @@
 @using Agora.Library.ViewModels.Main.Form
+@using Agora.Library.ViewModels.Main.Form.Panel
+@using Agora.Library.Models.Enums
 @inject MainViewModel ViewModel
 @implements IDisposable
 
 @if (!string.IsNullOrEmpty(ViewModel.Form?.ItemName))
 {
     <div class="item-header">
-        <span class="item-name" style="color: @ViewModel.Form.ItemNameColor">
-            @ViewModel.Form.ItemName
-        </span>
-        @if (!string.IsNullOrEmpty(ViewModel.Form.ItemBaseType))
-        {
-            <span class="item-type" style="color: @ViewModel.Form.ItemBaseTypeColor">
-                @ViewModel.Form.ItemBaseType
+        <!-- Left: Item Name & Type -->
+        <div class="item-info">
+            <span class="item-name" style="color: @ViewModel.Form.ItemNameColor">
+                @ViewModel.Form.ItemName
             </span>
-        }
+            @if (!string.IsNullOrEmpty(ViewModel.Form.ItemBaseType))
+            {
+                <span class="item-type" style="color: @ViewModel.Form.ItemBaseTypeColor">
+                    @ViewModel.Form.ItemBaseType
+                </span>
+            }
+        </div>
+
+        <!-- Right: Stat Chips -->
+        <div class="stat-chips">
+            @if (_iLvl != null && !string.IsNullOrEmpty(_iLvl.Min))
+            {
+                <StatChip Label="iLvl" Value="@_iLvl.Min" Selected="@_iLvl.Selected" SelectedChanged="@(v => OnStatSelectedChanged(_iLvl, v))" />
+            }
+            @if (_quality != null && !string.IsNullOrEmpty(_quality.Min))
+            {
+                <StatChip Label="Q" Value="@(_quality.Min + "%")" Selected="@_quality.Selected" SelectedChanged="@(v => OnStatSelectedChanged(_quality, v))" />
+            }
+            @if (ViewModel.Form?.CorruptedIndex == 2)
+            {
+                <span class="corrupted-chip">Corrupted</span>
+            }
+            @if (_dps != null && !string.IsNullOrEmpty(_dps.Min))
+            {
+                <StatChip Label="DPS" Value="@_dps.Min" Selected="@_dps.Selected" SelectedChanged="@(v => OnStatSelectedChanged(_dps, v))" />
+            }
+            @if (_armour != null && !string.IsNullOrEmpty(_armour.Min))
+            {
+                <StatChip Label="Ar" Value="@_armour.Min" Selected="@_armour.Selected" SelectedChanged="@(v => OnStatSelectedChanged(_armour, v))" />
+            }
+            @if (_energy != null && !string.IsNullOrEmpty(_energy.Min))
+            {
+                <StatChip Label="ES" Value="@_energy.Min" Selected="@_energy.Selected" SelectedChanged="@(v => OnStatSelectedChanged(_energy, v))" />
+            }
+            @if (_evasion != null && !string.IsNullOrEmpty(_evasion.Min))
+            {
+                <StatChip Label="Ev" Value="@_evasion.Min" Selected="@_evasion.Selected" SelectedChanged="@(v => OnStatSelectedChanged(_evasion, v))" />
+            }
+        </div>
     </div>
 }
 else if (ViewModel.Result?.IsLoadingItem == true)
@@ -32,7 +69,9 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         nameof(FormViewModel.ItemName),
         nameof(FormViewModel.ItemNameColor),
         nameof(FormViewModel.ItemBaseType),
-        nameof(FormViewModel.ItemBaseTypeColor)
+        nameof(FormViewModel.ItemBaseTypeColor),
+        nameof(FormViewModel.CorruptedIndex),
+        nameof(FormViewModel.Panel)
     };
 
     private static readonly HashSet<string> _relevantResultProperties = new()
@@ -42,6 +81,16 @@ else if (ViewModel.Result?.IsLoadingItem == true)
 
     private FormViewModel? _subscribedForm;
     private Agora.Library.ViewModels.Main.Result.ResultViewModel? _subscribedResult;
+    private PanelViewModel? _subscribedPanel;
+    private RowViewModel? _subscribedRow;
+
+    // Cached stat references
+    private MinMaxViewModel? _iLvl;
+    private MinMaxViewModel? _quality;
+    private MinMaxViewModel? _dps;
+    private MinMaxViewModel? _armour;
+    private MinMaxViewModel? _energy;
+    private MinMaxViewModel? _evasion;
 
     protected override void OnInitialized()
     {
@@ -60,7 +109,47 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (_subscribedForm != null)
         {
             _subscribedForm.PropertyChanged += OnFormChanged;
+            SubscribeToPanel(_subscribedForm.Panel);
         }
+    }
+
+    private void SubscribeToPanel(PanelViewModel? panel)
+    {
+        if (_subscribedPanel != null)
+        {
+            _subscribedPanel.PropertyChanged -= OnPanelChanged;
+        }
+        _subscribedPanel = panel;
+        if (_subscribedPanel != null)
+        {
+            _subscribedPanel.PropertyChanged += OnPanelChanged;
+            SubscribeToRow(_subscribedPanel.Row);
+        }
+    }
+
+    private void SubscribeToRow(RowViewModel? row)
+    {
+        // Unsubscribe from old row collections
+        if (_subscribedRow != null)
+        {
+            _subscribedRow.FirstRow.CollectionChanged -= OnRowCollectionChanged;
+            _subscribedRow.SecondRow.CollectionChanged -= OnRowCollectionChanged;
+            _subscribedRow.ThirdRow.CollectionChanged -= OnRowCollectionChanged;
+            _subscribedRow.FourthRow.CollectionChanged -= OnRowCollectionChanged;
+        }
+
+        _subscribedRow = row;
+
+        // Subscribe to new row collections
+        if (_subscribedRow != null)
+        {
+            _subscribedRow.FirstRow.CollectionChanged += OnRowCollectionChanged;
+            _subscribedRow.SecondRow.CollectionChanged += OnRowCollectionChanged;
+            _subscribedRow.ThirdRow.CollectionChanged += OnRowCollectionChanged;
+            _subscribedRow.FourthRow.CollectionChanged += OnRowCollectionChanged;
+        }
+
+        UpdateCachedStats();
     }
 
     private void SubscribeToResult(Agora.Library.ViewModels.Main.Result.ResultViewModel? result)
@@ -92,10 +181,30 @@ else if (ViewModel.Result?.IsLoadingItem == true)
 
     private void OnFormChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != null && _relevantFormProperties.Contains(e.PropertyName))
+        if (e.PropertyName == nameof(FormViewModel.Panel))
+        {
+            SubscribeToPanel(_subscribedForm?.Panel);
+            InvokeAsync(StateHasChanged);
+        }
+        else if (e.PropertyName != null && _relevantFormProperties.Contains(e.PropertyName))
         {
             InvokeAsync(StateHasChanged);
         }
+    }
+
+    private void OnPanelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(PanelViewModel.Row))
+        {
+            SubscribeToRow(_subscribedPanel?.Row);
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnRowCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        UpdateCachedStats();
+        InvokeAsync(StateHasChanged);
     }
 
     private void OnResultChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -106,12 +215,53 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         }
     }
 
+    private MinMaxViewModel? FindStat(StatPanel id)
+    {
+        var row = _subscribedRow;
+        if (row == null) return null;
+
+        return row.FirstRow.FirstOrDefault(x => x.Id == id)
+            ?? row.SecondRow.FirstOrDefault(x => x.Id == id)
+            ?? row.ThirdRow.FirstOrDefault(x => x.Id == id)
+            ?? row.FourthRow.FirstOrDefault(x => x.Id == id);
+    }
+
+    private void UpdateCachedStats()
+    {
+        _iLvl = FindStat(StatPanel.CommonItemLevel);
+        _quality = FindStat(StatPanel.CommonQuality);
+        _dps = FindStat(StatPanel.DamageTotal);
+        _armour = FindStat(StatPanel.DefenseArmour);
+        _energy = FindStat(StatPanel.DefenseEnergy);
+        _evasion = FindStat(StatPanel.DefenseEvasion);
+    }
+
+    private void OnStatSelectedChanged(MinMaxViewModel? stat, bool selected)
+    {
+        if (stat != null)
+        {
+            stat.Selected = selected;
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
     public void Dispose()
     {
         ViewModel.PropertyChanged -= OnViewModelChanged;
         if (_subscribedForm != null)
         {
             _subscribedForm.PropertyChanged -= OnFormChanged;
+        }
+        if (_subscribedPanel != null)
+        {
+            _subscribedPanel.PropertyChanged -= OnPanelChanged;
+        }
+        if (_subscribedRow != null)
+        {
+            _subscribedRow.FirstRow.CollectionChanged -= OnRowCollectionChanged;
+            _subscribedRow.SecondRow.CollectionChanged -= OnRowCollectionChanged;
+            _subscribedRow.ThirdRow.CollectionChanged -= OnRowCollectionChanged;
+            _subscribedRow.FourthRow.CollectionChanged -= OnRowCollectionChanged;
         }
         if (_subscribedResult != null)
         {
