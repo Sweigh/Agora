@@ -130,12 +130,13 @@
     }
 
     // Check if mod has a numeric value for slider
+    // 99999 is ModFilter.EMPTYFIELD sentinel value meaning "no value"
     private bool HasNumericValue()
     {
         if (Item == null) return false;
         // Use CurrentSlide if available, otherwise try parsing Min
-        if (Item.CurrentSlide != 0) return true;
-        return double.TryParse(Item.Min, out var val) && val != 0;
+        if (Item.CurrentSlide != 0 && Item.CurrentSlide != 99999) return true;
+        return double.TryParse(Item.Min, out var val) && val != 0 && val != 99999;
     }
 
     // Get base value for slider calculations
@@ -147,24 +148,42 @@
         return 0;
     }
 
-    // Calculate slider min with 20% variance (preserves decimals)
+    // Calculate slider min using tier min with 20% variance
     private double GetSliderMin()
     {
-        var baseVal = GetBaseValue();
-        if (baseVal == 0) return -1;
-        var variance = Math.Abs(baseVal * 0.20);
+        if (Item == null) return 0;
+
+        // Use TierMin if available (not EMPTYFIELD), otherwise fall back to current value
+        var tierMin = Item.TierMin;
+        if (tierMin == 0 || tierMin == 99999)
+        {
+            // Fall back to current value if no tier range
+            tierMin = GetBaseValue();
+        }
+
+        if (tierMin == 0) return -1;
+        var variance = Math.Abs(tierMin * 0.20);
         variance = Math.Max(variance, GetStepValue()); // Min variance = step size
-        return baseVal - variance;
+        return tierMin - variance;
     }
 
-    // Calculate slider max with 20% variance (preserves decimals)
+    // Calculate slider max using tier max with 20% variance
     private double GetSliderMax()
     {
-        var baseVal = GetBaseValue();
-        if (baseVal == 0) return 1;
-        var variance = Math.Abs(baseVal * 0.20);
+        if (Item == null) return 0;
+
+        // Use TierMax if available (not EMPTYFIELD), otherwise fall back to current value
+        var tierMax = Item.TierMax;
+        if (tierMax == 0 || tierMax == 99999)
+        {
+            // Fall back to current value if no tier range
+            tierMax = GetBaseValue();
+        }
+
+        if (tierMax == 0) return 1;
+        var variance = Math.Abs(tierMax * 0.20);
         variance = Math.Max(variance, GetStepValue()); // Min variance = step size
-        return baseVal + variance;
+        return tierMax + variance;
     }
 
     // Get dynamic step based on value precision

@@ -266,15 +266,14 @@ public sealed partial class ResultViewModel : ViewModelBase
                     Detail.LeftString += unpriced + " " + Resources.Resources.Main026_ResultsUnpriced;
                 }
             }
-            if (Data.StatDetail.Begin < Data.StatDetail.ResultCount)
-            {
-                _vm.Form.FetchDetailIsEnabled = true;
-            }
         }
         else
         {
             Detail.LeftString = string.Empty;
         }
+
+        // Enable "Fetch More" button if there are more results available to fetch
+        _vm.Form.FetchDetailIsEnabled = Data.StatDetail.Begin < Data.StatDetail.ResultCount;
 
         Detail.Total = Data.ResultData is null ? "ERROR : Can not retreive data from official website !" : string.Empty;
         

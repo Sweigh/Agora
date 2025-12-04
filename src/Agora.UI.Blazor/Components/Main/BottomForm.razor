@@ -1,4 +1,6 @@
 @inject MainViewModel ViewModel
+@using Agora.Library.ViewModels.Main.Form
+@implements IDisposable
 
 <div class="bottom-form">
     <!-- Price Range and Result Count -->
@@ -36,6 +38,17 @@
 </div>
 
 @code {
+    private static readonly HashSet<string> _relevantFormProperties = new()
+    {
+        nameof(FormViewModel.FetchDetailIsEnabled),
+        nameof(FormViewModel.Freeze),
+        nameof(FormViewModel.IsRateLimitRestricted),
+        nameof(FormViewModel.IsRefreshOnCooldown),
+        nameof(FormViewModel.RefreshCooldownProgress)
+    };
+
+    private FormViewModel? _subscribedForm;
+
     private bool CanFetch =>
         ViewModel.Form?.Freeze != true &&
         ViewModel.Form?.FetchDetailIsEnabled == true;
@@ -43,6 +56,42 @@
     private bool CanRefresh =>
         ViewModel.Form?.Freeze != true &&
         ViewModel.Form?.IsRateLimitRestricted != true;
+
+    protected override void OnInitialized()
+    {
+        ViewModel.PropertyChanged += OnViewModelChanged;
+        SubscribeToForm(ViewModel.Form);
+    }
+
+    private void SubscribeToForm(FormViewModel? form)
+    {
+        if (_subscribedForm != null)
+        {
+            _subscribedForm.PropertyChanged -= OnFormChanged;
+        }
+        _subscribedForm = form;
+        if (_subscribedForm != null)
+        {
+            _subscribedForm.PropertyChanged += OnFormChanged;
+        }
+    }
+
+    private void OnViewModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ViewModel.Form))
+        {
+            SubscribeToForm(ViewModel.Form);
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnFormChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != null && _relevantFormProperties.Contains(e.PropertyName))
+        {
+            InvokeAsync(StateHasChanged);
+        }
+    }
 
     private void FetchMore()
     {
@@ -52,5 +101,14 @@
     private void RefreshSearch()
     {
         ViewModel.Commands.RefreshSearchCommand?.Execute(null);
+    }
+
+    public void Dispose()
+    {
+        ViewModel.PropertyChanged -= OnViewModelChanged;
+        if (_subscribedForm != null)
+        {
+            _subscribedForm.PropertyChanged -= OnFormChanged;
+        }
     }
 }

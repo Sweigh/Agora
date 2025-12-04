@@ -209,4 +209,18 @@ public sealed class ConfigOption
     [DataMember(Name = "poe2_install_path")]
     [JsonPropertyName("poe2_install_path")]
     public string Poe2InstallPath { get; set; } = "";
+
+    /// <summary>
+    /// Saved main window X position (null = use default)
+    /// </summary>
+    [DataMember(Name = "window_left")]
+    [JsonPropertyName("window_left")]
+    public double? WindowLeft { get; set; }
+
+    /// <summary>
+    /// Saved main window Y position (null = use default)
+    /// </summary>
+    [DataMember(Name = "window_top")]
+    [JsonPropertyName("window_top")]
+    public double? WindowTop { get; set; }
 }

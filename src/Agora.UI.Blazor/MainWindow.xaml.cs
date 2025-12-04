@@ -2,6 +2,8 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Threading;
+using Agora.Library.Services;
 using Agora.UI.Blazor.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Web.WebView2.Core;
@@ -23,6 +25,9 @@ public partial class MainWindow : Window
     private const uint WM_NCLBUTTONDOWN = 0xA1;
     private const uint HT_CAPTION = 0x2;
 
+    private readonly DataManagerService? _dataManager;
+    private DispatcherTimer? _savePositionTimer;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -30,12 +35,75 @@ public partial class MainWindow : Window
         // Set up services for BlazorWebView
         BlazorWebView.Services = App.ServiceProvider;
 
+        // Get DataManagerService for config persistence
+        _dataManager = App.ServiceProvider.GetService<DataManagerService>();
+
         // Set MainWindow reference for screen position calculations
         var screenPositionService = App.ServiceProvider.GetService<ScreenPositionService>();
         screenPositionService?.SetMainWindow(this);
 
         // Subscribe to WebView2 initialization to set up message handler
         BlazorWebView.BlazorWebViewInitialized += BlazorWebView_Initialized;
+
+        // Subscribe to window events for position persistence
+        Loaded += MainWindow_Loaded;
+        LocationChanged += MainWindow_LocationChanged;
+    }
+
+    private void MainWindow_Loaded(object sender, RoutedEventArgs e)
+    {
+        RestoreWindowPosition();
+    }
+
+    private void RestoreWindowPosition()
+    {
+        var config = _dataManager?.Config?.Options;
+        if (config?.WindowLeft.HasValue == true && config?.WindowTop.HasValue == true)
+        {
+            double left = config.WindowLeft.Value;
+            double top = config.WindowTop.Value;
+
+            if (IsPositionOnScreen(left, top))
+            {
+                SetPosition(left, top);
+            }
+        }
+    }
+
+    private bool IsPositionOnScreen(double left, double top)
+    {
+        // Check if position is within virtual screen bounds (covers all monitors)
+        return left >= SystemParameters.VirtualScreenLeft &&
+               top >= SystemParameters.VirtualScreenTop &&
+               left < SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - 50 &&
+               top < SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - 50;
+    }
+
+    private void MainWindow_LocationChanged(object? sender, EventArgs e)
+    {
+        // Debounce: restart timer on each move, only save after window stops moving
+        _savePositionTimer?.Stop();
+        _savePositionTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(500)
+        };
+        _savePositionTimer.Tick += (s, args) =>
+        {
+            _savePositionTimer.Stop();
+            SaveWindowPosition();
+        };
+        _savePositionTimer.Start();
+    }
+
+    private void SaveWindowPosition()
+    {
+        var config = _dataManager?.Config?.Options;
+        if (config != null)
+        {
+            config.WindowLeft = Left;
+            config.WindowTop = Top;
+            _dataManager?.SaveConfiguration();
+        }
     }
 
     private void BlazorWebView_Initialized(object? sender, Microsoft.AspNetCore.Components.WebView.BlazorWebViewInitializedEventArgs e)

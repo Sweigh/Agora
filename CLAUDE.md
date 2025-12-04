@@ -1,6 +1,18 @@
 - always publish new builds to "C:\Users\user\projects\New folder\Agora\publish"
 - Document the known bug so we can avoid replicating it in the future.
 
+## UI Architecture
+
+**Active Development: `Agora.UI.Blazor`** (WPF + Blazor WebView2)
+- This is the current UI implementation being actively developed
+- Uses WPF window hosting Blazor components via WebView2
+- All new features and bug fixes go here
+
+**Legacy: `Agora.UI` (Avalonia)**
+- No longer being developed
+- Remaining functionality is being migrated to the Blazor UI
+- Keep as reference until migration is complete
+
 ## Fixed Issues
 
 ### API Rate Limit Lockup (Fixed)
