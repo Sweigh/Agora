@@ -96,6 +96,36 @@ public class BlazorNavigationService(IServiceProvider serviceProvider) : INaviga
         });
     }
 
+    public void ShowSettingsView()
+    {
+        DelegateActionToUiThread(() =>
+        {
+            try
+            {
+                // Check if a SettingsWindow is already open
+                foreach (System.Windows.Window window in Application.Current.Windows)
+                {
+                    if (window is SettingsWindow existingSettings)
+                    {
+                        existingSettings.Activate();
+                        return;
+                    }
+                }
+
+                // Create and show a new SettingsWindow
+                var settingsWindow = _serviceProvider.GetRequiredService<SettingsWindow>();
+                settingsWindow.Show();
+                settingsWindow.Activate();
+            }
+            catch (Exception ex)
+            {
+                // Log the error to help diagnose issues
+                System.Diagnostics.Debug.WriteLine($"Error opening settings: {ex}");
+                MessageBox.Show($"Error opening settings: {ex.Message}\n\n{ex.StackTrace}", "Settings Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        });
+    }
+
     public void ShowConfigView()
     {
         NavigateTo("Config");

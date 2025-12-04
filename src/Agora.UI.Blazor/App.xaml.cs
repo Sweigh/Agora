@@ -29,6 +29,78 @@ public partial class App : Application, IDisposable
     [STAThread]
     protected override void OnStartup(StartupEventArgs e)
     {
+        // Set up early exception handlers FIRST - before anything else
+        SetupEarlyExceptionHandlers();
+
+        try
+        {
+            StartupCore(e);
+        }
+        catch (Exception ex)
+        {
+            LogStartupException(ex);
+            Environment.Exit(1);
+        }
+    }
+
+    private void SetupEarlyExceptionHandlers()
+    {
+        // Ensure log file path is set early
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var agoraDir = Path.Combine(appData, "Agora");
+        Directory.CreateDirectory(agoraDir);
+        _logFilePath = Path.Combine(agoraDir, "agora_crash.log");
+
+        // Catch unhandled exceptions from all threads
+        AppDomain.CurrentDomain.UnhandledException += (sender, args) =>
+        {
+            var ex = args.ExceptionObject as Exception;
+            LogStartupException(ex ?? new Exception($"Non-exception object thrown: {args.ExceptionObject}"));
+        };
+
+        // Catch unobserved task exceptions
+        TaskScheduler.UnobservedTaskException += (sender, args) =>
+        {
+            LogStartupException(args.Exception);
+            args.SetObserved();
+        };
+    }
+
+    private static void LogStartupException(Exception ex)
+    {
+        try
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine($"========== STARTUP EXCEPTION AT {DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} ==========");
+            sb.AppendLine($"Exception Type: {ex?.GetType().FullName ?? "null"}");
+            sb.AppendLine($"Message: {ex?.Message ?? "null"}");
+            sb.AppendLine($"Source: {ex?.Source ?? "null"}");
+            sb.AppendLine($"Stack Trace:\r\n{ex?.StackTrace ?? "null"}");
+
+            var innerEx = ex?.InnerException;
+            int level = 1;
+            while (innerEx != null)
+            {
+                sb.AppendLine($"\r\n--- Inner Exception {level} ---");
+                sb.AppendLine($"Type: {innerEx.GetType().FullName}");
+                sb.AppendLine($"Message: {innerEx.Message}");
+                sb.AppendLine($"Stack Trace:\r\n{innerEx.StackTrace}");
+                innerEx = innerEx.InnerException;
+                level++;
+            }
+
+            sb.AppendLine("========== END STARTUP EXCEPTION ==========\r\n");
+
+            if (!string.IsNullOrEmpty(_logFilePath))
+            {
+                File.AppendAllText(_logFilePath, sb.ToString());
+            }
+        }
+        catch { }
+    }
+
+    private void StartupCore(StartupEventArgs e)
+    {
         // Get the protocol URL passed as an argument, if any
         string urlArg = e.Args.Length > 0 ? e.Args[0] : null;
 
@@ -131,6 +203,8 @@ public partial class App : Application, IDisposable
             .AddSingleton<MainWindow>()
             // Editor window (transient - created on demand)
             .AddTransient<EditorWindow>()
+            // Settings window (transient - created on demand)
+            .AddTransient<SettingsWindow>()
             // Library services (cross-platform)
             .AddLibraryServices(args);
     }

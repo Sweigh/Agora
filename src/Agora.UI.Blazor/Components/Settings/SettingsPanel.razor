@@ -1,0 +1,474 @@
+@inject MainViewModel ViewModel
+@inject BlazorNavigationService Navigation
+@inject DataManagerService DataManager
+@inject IJSRuntime JS
+@implements IDisposable
+
+<div class="config-content" style="flex: 1; overflow-y: auto; min-height: 0; padding: 12px;">
+    <!-- Display Settings -->
+    <div class="config-section">
+        <h3>Display</h3>
+        <div class="config-row">
+            <label>UI Scale</label>
+            <div class="slider-container">
+                <input type="range" @bind="Scale" @bind:after="SaveConfig" min="0.5" max="2.0" step="0.1" />
+                <span class="slider-value">@Scale.ToString("F1")x</span>
+            </div>
+        </div>
+        <div class="config-row">
+            <label>Window Opacity</label>
+            <div class="slider-container">
+                <input type="range" @bind="Opacity" @bind:after="SaveConfig" min="50" max="100" step="5" />
+                <span class="slider-value">@Opacity%</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Search Settings -->
+    <div class="config-section">
+        <h3>Search Settings</h3>
+        <div class="config-row">
+            <label>Search Fetch Limit</label>
+            <input type="number" @bind="SearchFetchDetail" @bind:after="SaveConfig" min="1" max="80" />
+        </div>
+        <div class="config-row">
+            <label>Bulk Fetch Limit</label>
+            <input type="number" @bind="SearchFetchBulk" @bind:after="SaveConfig" min="1" max="80" />
+        </div>
+        <div class="config-row">
+            <label>API Timeout (seconds)</label>
+            <input type="number" @bind="TimeoutTradeApi" @bind:after="SaveConfig" min="5" max="60" />
+        </div>
+    </div>
+
+    <!-- Auto-Check Settings -->
+    <div class="config-section">
+        <h3>Auto-Check Mods</h3>
+        <div class="config-row">
+            <label>Auto-check non-uniques</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="AutoCheckNonUniques" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+        <div class="config-row">
+            <label>Auto-check uniques</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="AutoCheckUniques" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+        <div class="config-row">
+            <label>Auto-check crafted mods</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="AutoCheckCrafted" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+        <div class="config-row">
+            <label>Auto-check implicits</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="AutoCheckImplicits" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+        <div class="config-row">
+            <label>Auto-check enchants</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="AutoCheckEnchants" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+        <div class="config-row">
+            <label>Auto-check corruptions</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="AutoCheckCorruptions" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+    </div>
+
+    <!-- Auto-Select Settings -->
+    <div class="config-section">
+        <h3>Auto-Select Pseudo Mods</h3>
+        <div class="config-row">
+            <label>Auto-select pseudo mods</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="AutoSelectPseudo" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+        <div class="config-row">
+            <label>Auto-select corrupted</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="AutoSelectCorrupt" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+        <div class="config-row">
+            <label>Auto-select total life</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="AutoSelectLife" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+        <div class="config-row">
+            <label>Auto-select global ES</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="AutoSelectGlobalEs" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+        <div class="config-row">
+            <label>Auto-select resistances</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="AutoSelectRes" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+        <div class="config-row">
+            <label>Auto-select AR/ES/Eva</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="AutoSelectArEsEva" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+        <div class="config-row">
+            <label>Auto-select DPS</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="AutoSelectDps" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+        <div class="config-row">
+            <label>Auto-select min tier value</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="AutoSelectMinTierValue" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+        <div class="config-row">
+            <label>Auto-select min percent value</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="AutoSelectMinPercentValue" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+    </div>
+
+    <!-- Rate Limit Settings -->
+    <div class="config-section">
+        <h3>Rate Limiting</h3>
+        <div class="config-row">
+            <label>Enable rate limiting</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="RateLimitEnabled" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+        <div class="config-row">
+            <label>Max requests per window</label>
+            <input type="number" @bind="RateLimitMaxRequests" @bind:after="SaveConfig" min="1" max="10" disabled="@(!RateLimitEnabled)" />
+        </div>
+        <div class="config-row">
+            <label>Window (seconds)</label>
+            <input type="number" @bind="RateLimitWindowSeconds" @bind:after="SaveConfig" min="5" max="60" disabled="@(!RateLimitEnabled)" />
+        </div>
+        <div class="config-row">
+            <label>Batch fetch requests</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="RateLimitBatchFetch" @bind:after="SaveConfig" disabled="@(!RateLimitEnabled)" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+    </div>
+
+    <!-- Behavior Settings -->
+    <div class="config-section">
+        <h3>Behavior</h3>
+        <div class="config-row">
+            <label>Auto-paste whisper</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="Autopaste" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+        <div class="config-row">
+            <label>Auto-close after whisper</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="Autoclose" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+        <div class="config-row">
+            <label>Check for updates</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="CheckUpdates" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+        <div class="config-row">
+            <label>Ctrl+Wheel for min/max</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="CtrlWheel" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+    </div>
+
+    <!-- PoE2 Scout Settings -->
+    <div class="config-section">
+        <h3>PoE2 Scout</h3>
+        <div class="config-row">
+            <label>Enable PoE2 Scout pricing</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="EnablePoe2Scout" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+        <div class="config-row">
+            <label>Refresh interval (minutes)</label>
+            <input type="number" @bind="Poe2ScoutRefreshInterval" @bind:after="SaveConfig" min="1" max="60" disabled="@(!EnablePoe2Scout)" />
+        </div>
+        <div class="config-row">
+            <label>Cache duration (minutes)</label>
+            <input type="number" @bind="Poe2ScoutCacheDuration" @bind:after="SaveConfig" min="1" max="60" disabled="@(!EnablePoe2Scout)" />
+        </div>
+    </div>
+
+    <!-- Advanced Settings -->
+    <div class="config-section">
+        <h3>Advanced</h3>
+        <div class="config-row">
+            <label>Search by base type</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="SearchByType" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+        <div class="config-row">
+            <label>Hide duplicate results</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="HideSameOccurs" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+        <div class="config-row">
+            <label>Disable startup message</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="DisableStartupMessage" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+        <div class="config-row">
+            <label>Developer mode</label>
+            <label class="toggle-switch">
+                <input type="checkbox" @bind="DevMode" @bind:after="SaveConfig" />
+                <span class="toggle-slider"></span>
+            </label>
+        </div>
+    </div>
+
+    <!-- Mod Management -->
+    <div class="config-section">
+        <h3>Mod Highlighting</h3>
+        <p class="config-description">Configure map/waystone mod highlighting tiers for danger warnings.</p>
+        <div class="config-row">
+            <button class="btn btn-primary" @onclick="OpenModManager" title="Open Mod Manager">
+                Manage Mods
+            </button>
+        </div>
+    </div>
+</div>
+
+@code {
+    // Display settings
+    private double Scale { get; set; }
+    private double Opacity { get; set; }
+
+    // Search settings
+    private int SearchFetchDetail { get; set; }
+    private int SearchFetchBulk { get; set; }
+    private int TimeoutTradeApi { get; set; }
+
+    // Auto-check settings
+    private bool AutoCheckNonUniques { get; set; }
+    private bool AutoCheckUniques { get; set; }
+    private bool AutoCheckCrafted { get; set; }
+    private bool AutoCheckImplicits { get; set; }
+    private bool AutoCheckEnchants { get; set; }
+    private bool AutoCheckCorruptions { get; set; }
+
+    // Auto-select settings
+    private bool AutoSelectPseudo { get; set; }
+    private bool AutoSelectCorrupt { get; set; }
+    private bool AutoSelectLife { get; set; }
+    private bool AutoSelectGlobalEs { get; set; }
+    private bool AutoSelectRes { get; set; }
+    private bool AutoSelectArEsEva { get; set; }
+    private bool AutoSelectDps { get; set; }
+    private bool AutoSelectMinTierValue { get; set; }
+    private bool AutoSelectMinPercentValue { get; set; }
+
+    // Rate limit settings
+    private bool RateLimitEnabled { get; set; }
+    private int RateLimitMaxRequests { get; set; }
+    private int RateLimitWindowSeconds { get; set; }
+    private bool RateLimitBatchFetch { get; set; }
+
+    // Behavior settings
+    private bool Autopaste { get; set; }
+    private bool Autoclose { get; set; }
+    private bool CheckUpdates { get; set; }
+    private bool CtrlWheel { get; set; }
+
+    // PoE2 Scout settings
+    private bool EnablePoe2Scout { get; set; }
+    private int Poe2ScoutRefreshInterval { get; set; }
+    private int Poe2ScoutCacheDuration { get; set; }
+
+    // Advanced settings
+    private bool SearchByType { get; set; }
+    private bool HideSameOccurs { get; set; }
+    private bool DisableStartupMessage { get; set; }
+    private bool DevMode { get; set; }
+
+    protected override void OnInitialized()
+    {
+        LoadConfig();
+    }
+
+    private void LoadConfig()
+    {
+        var options = DataManager.Config?.Options;
+        if (options == null) return;
+
+        // Display settings
+        Scale = options.Scale;
+        Opacity = options.Opacity;
+
+        // Search settings
+        SearchFetchDetail = options.SearchFetchDetail;
+        SearchFetchBulk = options.SearchFetchBulk;
+        TimeoutTradeApi = options.TimeoutTradeApi;
+
+        // Auto-check settings
+        AutoCheckNonUniques = options.AutoCheckNonUniques;
+        AutoCheckUniques = options.AutoCheckUniques;
+        AutoCheckCrafted = options.AutoCheckCrafted;
+        AutoCheckImplicits = options.AutoCheckImplicits;
+        AutoCheckEnchants = options.AutoCheckEnchants;
+        AutoCheckCorruptions = options.AutoCheckCorruptions;
+
+        // Auto-select settings
+        AutoSelectPseudo = options.AutoSelectPseudo;
+        AutoSelectCorrupt = options.AutoSelectCorrupt;
+        AutoSelectLife = options.AutoSelectLife;
+        AutoSelectGlobalEs = options.AutoSelectGlobalEs;
+        AutoSelectRes = options.AutoSelectRes;
+        AutoSelectArEsEva = options.AutoSelectArEsEva;
+        AutoSelectDps = options.AutoSelectDps;
+        AutoSelectMinTierValue = options.AutoSelectMinTierValue;
+        AutoSelectMinPercentValue = options.AutoSelectMinPercentValue;
+
+        // Rate limit settings
+        RateLimitEnabled = options.RateLimitEnabled;
+        RateLimitMaxRequests = options.RateLimitMaxRequests;
+        RateLimitWindowSeconds = options.RateLimitWindowSeconds;
+        RateLimitBatchFetch = options.RateLimitBatchFetch;
+
+        // Behavior settings
+        Autopaste = options.Autopaste;
+        Autoclose = options.Autoclose;
+        CheckUpdates = options.CheckUpdates;
+        CtrlWheel = options.CtrlWheel;
+
+        // PoE2 Scout settings
+        EnablePoe2Scout = options.EnablePoe2Scout;
+        Poe2ScoutRefreshInterval = options.Poe2ScoutRefreshInterval;
+        Poe2ScoutCacheDuration = options.Poe2ScoutCacheDuration;
+
+        // Advanced settings
+        SearchByType = options.SearchByType;
+        HideSameOccurs = options.HideSameOccurs;
+        DisableStartupMessage = options.DisableStartupMessage;
+        DevMode = options.DevMode;
+    }
+
+    private void SaveConfig()
+    {
+        var options = DataManager.Config?.Options;
+        if (options == null) return;
+
+        // Display settings
+        options.Scale = Math.Clamp(Scale, 0.5, 2.0);
+        options.Opacity = Math.Clamp(Opacity, 50, 100);
+
+        // Search settings
+        options.SearchFetchDetail = Math.Clamp(SearchFetchDetail, 1, 80);
+        options.SearchFetchBulk = Math.Clamp(SearchFetchBulk, 1, 80);
+        options.TimeoutTradeApi = Math.Clamp(TimeoutTradeApi, 5, 60);
+
+        // Auto-check settings
+        options.AutoCheckNonUniques = AutoCheckNonUniques;
+        options.AutoCheckUniques = AutoCheckUniques;
+        options.AutoCheckCrafted = AutoCheckCrafted;
+        options.AutoCheckImplicits = AutoCheckImplicits;
+        options.AutoCheckEnchants = AutoCheckEnchants;
+        options.AutoCheckCorruptions = AutoCheckCorruptions;
+
+        // Auto-select settings
+        options.AutoSelectPseudo = AutoSelectPseudo;
+        options.AutoSelectCorrupt = AutoSelectCorrupt;
+        options.AutoSelectLife = AutoSelectLife;
+        options.AutoSelectGlobalEs = AutoSelectGlobalEs;
+        options.AutoSelectRes = AutoSelectRes;
+        options.AutoSelectArEsEva = AutoSelectArEsEva;
+        options.AutoSelectDps = AutoSelectDps;
+        options.AutoSelectMinTierValue = AutoSelectMinTierValue;
+        options.AutoSelectMinPercentValue = AutoSelectMinPercentValue;
+
+        // Rate limit settings
+        options.RateLimitEnabled = RateLimitEnabled;
+        options.RateLimitMaxRequests = Math.Clamp(RateLimitMaxRequests, 1, 10);
+        options.RateLimitWindowSeconds = Math.Clamp(RateLimitWindowSeconds, 5, 60);
+        options.RateLimitBatchFetch = RateLimitBatchFetch;
+
+        // Behavior settings
+        options.Autopaste = Autopaste;
+        options.Autoclose = Autoclose;
+        options.CheckUpdates = CheckUpdates;
+        options.CtrlWheel = CtrlWheel;
+
+        // PoE2 Scout settings
+        options.EnablePoe2Scout = EnablePoe2Scout;
+        options.Poe2ScoutRefreshInterval = Math.Clamp(Poe2ScoutRefreshInterval, 1, 60);
+        options.Poe2ScoutCacheDuration = Math.Clamp(Poe2ScoutCacheDuration, 1, 60);
+
+        // Advanced settings
+        options.SearchByType = SearchByType;
+        options.HideSameOccurs = HideSameOccurs;
+        options.DisableStartupMessage = DisableStartupMessage;
+        options.DevMode = DevMode;
+
+        // Persist to disk
+        DataManager.SaveConfiguration();
+
+        // Update form's rate limit enabled flag
+        if (ViewModel.Form != null)
+        {
+            ViewModel.Form.RateLimitEnabled = RateLimitEnabled;
+        }
+    }
+
+    private void OpenModManager()
+    {
+        // Open mod manager (don't close settings window)
+        Navigation.ShowEditorView();
+    }
+
+    public void Dispose()
+    {
+        // Cleanup if needed
+    }
+}

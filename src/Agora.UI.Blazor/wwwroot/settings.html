@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Agora Settings</title>
+    <base href="/" />
+    <link href="css/poe-theme.css" rel="stylesheet" />
+    <link href="css/app.css" rel="stylesheet" />
+</head>
+<body>
+    <div id="app">Loading...</div>
+
+    <script src="_framework/blazor.webview.js" autostart="false"></script>
+    <script>
+        // Window control functions for Settings window
+        window.closeWindow = function() {
+            window.chrome.webview.postMessage('close');
+        };
+
+        window.startWindowDrag = function() {
+            window.chrome.webview.postMessage('startDrag');
+        };
+
+        Blazor.start();
+    </script>
+</body>
+</html>

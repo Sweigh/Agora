@@ -3,7 +3,7 @@
 <div class="editor-chrome">
     <div class="editor-title-bar" @onmousedown="OnTitleBarMouseDown">
         <span class="editor-title">Agora - Mod Manager</span>
-        <div class="editor-title-buttons">
+        <div class="editor-title-buttons" @onmousedown:stopPropagation="true">
             <button class="editor-close-btn" @onclick="CloseWindow" title="Close">×</button>
         </div>
     </div>

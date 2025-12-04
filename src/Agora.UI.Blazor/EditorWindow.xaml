@@ -9,7 +9,7 @@
         AllowsTransparency="True"
         Background="Transparent"
         ResizeMode="CanResize"
-        Topmost="False"
+        Topmost="True"
         ShowInTaskbar="True"
         WindowStartupLocation="CenterScreen">
 
