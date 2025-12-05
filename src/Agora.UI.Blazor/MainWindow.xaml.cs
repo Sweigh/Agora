@@ -2,7 +2,6 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
-using System.Windows.Media;
 using System.Windows.Threading;
 using Agora.Library.Services;
 using Agora.UI.Blazor.Services;
@@ -54,17 +53,6 @@ public partial class MainWindow : Window
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         RestoreWindowPosition();
-        ApplyDisplaySettings();
-    }
-
-    private void ApplyDisplaySettings()
-    {
-        var config = _dataManager?.Config?.Options;
-        if (config != null)
-        {
-            SetWindowOpacity(config.Opacity);
-            SetUIScale(config.Scale);
-        }
     }
 
     private void RestoreWindowPosition()
@@ -174,28 +162,21 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Set window opacity (50-100 maps to 0.5-1.0)
+    /// Set window opacity - currently disabled as all approaches break input.
+    /// Kept as no-op to avoid crashes from Settings panel calls.
     /// </summary>
     public void SetWindowOpacity(double opacityPercent)
     {
-        // Clamp to valid range
-        opacityPercent = Math.Clamp(opacityPercent, 50.0, 100.0);
-        Opacity = opacityPercent / 100.0;
+        // Disabled - opacity changes not supported currently
     }
 
     /// <summary>
-    /// Set UI scale using a layout transform on the content
+    /// Set UI scale - currently disabled as all approaches break input.
+    /// Kept as no-op to avoid crashes from Settings panel calls.
     /// </summary>
     public void SetUIScale(double scale)
     {
-        // Clamp to valid range
-        scale = Math.Clamp(scale, 0.5, 2.0);
-
-        // Apply scale transform to the BlazorWebView content
-        BlazorWebView.LayoutTransform = new ScaleTransform(scale, scale);
-
-        // Adjust window size based on scale (base size is 460x600)
-        Width = 460 * scale;
-        Height = 600 * scale;
+        // Disabled - content scaling breaks BlazorWebView input
+        // See CLAUDE.md for details on why ZoomFactor, LayoutTransform, and CSS transforms all fail
     }
 }

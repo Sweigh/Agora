@@ -104,6 +104,47 @@
 - Keep `SynchronizationContext.Send()` in AsyncObservableCollection for proper ordering
 - `Dispatcher.Invoke()` is safe from background threads as long as UI thread isn't blocked
 
+### BlazorWebView Content Scaling NOT Supported (Limitation Documented)
+**Issue:** ALL UI content scaling approaches completely break window interactivity - can't click buttons, drag window, or interact with any UI elements.
+
+**Approaches Tested (ALL FAILED):**
+1. **WebView2.ZoomFactor** - Breaks hit-testing. Clicks go to wrong coordinates (mouse position not transformed with visuals)
+2. **WPF LayoutTransform on BlazorWebView** - Completely breaks WebView2's internal input routing. Nothing is clickable.
+3. **CSS `transform: scale()` with size compensation** - The `#app { overflow: hidden }` clips the clickable area to the pre-transform DOM size. At scale 2.0, only 50% of the window (460x600 pixels) is interactive even though it visually appears full size.
+
+**Root Cause Analysis:**
+- WebView2.ZoomFactor: Doesn't adjust mouse coordinate translation between WPF and WebView2
+- LayoutTransform: Disrupts the input pipeline between WPF input events and WebView2's internal handling
+- CSS Transform: The `overflow: hidden` creates a clipping region that is NOT transformed by CSS transforms. The clipping region stays at the original DOM element size, while only the visual rendering is scaled.
+
+**Current Solution:**
+Only resize the window - do NOT attempt any content scaling:
+```csharp
+// In MainWindow.xaml.cs
+public void SetUIScale(double scale)
+{
+    scale = Math.Clamp(scale, 0.5, 2.0);
+    Dispatcher.BeginInvoke(() =>
+    {
+        // Only resize window - do NOT attempt to scale content
+        Width = 460 * scale;
+        Height = 600 * scale;
+    });
+}
+```
+Content stays at native size. The scale setting effectively becomes a window size setting.
+
+**Key Files:**
+- `MainWindow.xaml.cs` - `SetUIScale()` only resizes window
+- `wwwroot/index.html` - `setUIScale` JS function is intentionally empty with comments explaining why
+
+**Prevention:**
+- NEVER use `WebView2.ZoomFactor` for UI scaling
+- NEVER use WPF `LayoutTransform` or `RenderTransform` on BlazorWebView
+- NEVER use CSS transform for scaling when parent has `overflow: hidden`
+- Content scaling in BlazorWebView is fundamentally broken - only window resizing works
+- Future investigation: CSS `zoom` property or root font-size scaling might work but untested
+
 ### Pinned Popup Window Positioning (Fixed)
 **Issue:** Pinned item detail popups appeared at wrong positions:
 1. First pin after moving Agora window used STALE coordinates (previous window location)

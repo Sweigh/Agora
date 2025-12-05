@@ -52,32 +52,33 @@
                                class="corrupted-toggle" title="@GetCorruptedTooltip()" />
                     </span>
                 }
-                @if (ViewModel.Form?.Rarity != null)
-                {
-                    <span class="rarity-chip @(ViewModel.Form.RaritySelected ? "selected" : "")"
-                          @onwheel="OnRarityWheel" @onwheel:preventDefault>
-                        <select class="rarity-select" value="@ViewModel.Form.Rarity.Index"
-                                @onchange="OnRarityIndexChanged"
-                                disabled="@(!ViewModel.Form.RaritySelected)">
-                            @for (int i = 0; i < ViewModel.Form.Rarity.ComboBox.Count; i++)
-                            {
-                                <option value="@i">@ViewModel.Form.Rarity.ComboBox[i]</option>
-                            }
-                        </select>
-                        <input type="checkbox" checked="@ViewModel.Form.RaritySelected"
-                               @onchange="@(e => OnRarityToggled((bool)(e.Value ?? false)))"
-                               @onclick:stopPropagation
-                               class="rarity-toggle" title="Include rarity in search" />
-                    </span>
-                }
             </div>
-            <!-- Row 2: Combat stats (DPS, defenses) -->
-            @if ((_dps != null && !string.IsNullOrEmpty(_dps.Min)) ||
+            <!-- Row 2: Rarity + Combat stats (DPS, defenses) -->
+            @if (ViewModel.Form?.Rarity != null ||
+                 (_dps != null && !string.IsNullOrEmpty(_dps.Min)) ||
                  (_armour != null && !string.IsNullOrEmpty(_armour.Min)) ||
                  (_energy != null && !string.IsNullOrEmpty(_energy.Min)) ||
                  (_evasion != null && !string.IsNullOrEmpty(_evasion.Min)))
             {
                 <div class="stat-chips">
+                    @if (ViewModel.Form?.Rarity != null)
+                    {
+                        <span class="rarity-chip @(ViewModel.Form.RaritySelected ? "selected" : "")"
+                              @onwheel="OnRarityWheel" @onwheel:preventDefault>
+                            <select class="rarity-select" value="@ViewModel.Form.Rarity.Index"
+                                    @onchange="OnRarityIndexChanged"
+                                    disabled="@(!ViewModel.Form.RaritySelected)">
+                                @for (int i = 0; i < ViewModel.Form.Rarity.ComboBox.Count; i++)
+                                {
+                                    <option value="@i">@ViewModel.Form.Rarity.ComboBox[i]</option>
+                                }
+                            </select>
+                            <input type="checkbox" checked="@ViewModel.Form.RaritySelected"
+                                   @onchange="@(e => OnRarityToggled((bool)(e.Value ?? false)))"
+                                   @onclick:stopPropagation
+                                   class="rarity-toggle" title="Include rarity in search" />
+                        </span>
+                    }
                     @if (_dps != null && !string.IsNullOrEmpty(_dps.Min))
                     {
                         <StatChip Label="DPS" Value="@_dps.Min" Selected="@_dps.Selected"

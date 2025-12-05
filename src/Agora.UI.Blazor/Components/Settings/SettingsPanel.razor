@@ -3,7 +3,6 @@
 @inject DataManagerService DataManager
 @inject PathValidationService PathValidator
 @inject MainWindow MainWindow
-@inject IJSRuntime JS
 @implements IDisposable
 
 <div class="settings-layout">
@@ -26,7 +25,7 @@
                 <div class="config-row">
                     <label>Window Opacity</label>
                     <div class="slider-container">
-                        <input type="range" @bind="Opacity" @bind:after="SaveConfig" min="50" max="100" step="5" />
+                        <input type="range" @bind="Opacity" @bind:after="SaveConfig" min="0" max="100" step="5" />
                         <span class="slider-value">@Opacity%</span>
                     </div>
                 </div>
@@ -473,9 +472,11 @@
 
         // Display settings
         options.Scale = Math.Clamp(Scale, 0.5, 2.0);
-        options.Opacity = Math.Clamp(Opacity, 50, 100);
+        options.Opacity = Math.Clamp(Opacity, 0, 100);
 
-        // Apply display settings immediately to MainWindow
+        // Apply display settings immediately via WPF
+        // UI Scale only resizes window (content scaling is NOT supported in BlazorWebView)
+        // Opacity changes background transparency (not window opacity)
         MainWindow.SetUIScale(options.Scale);
         MainWindow.SetWindowOpacity(options.Opacity);
 
