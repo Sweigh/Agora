@@ -195,7 +195,7 @@ public sealed partial class ResultViewModel : ViewModelBase
                 return new(ex, abort: true);
             }
             bool abort = ex.Message.ToLowerInvariant().Contain("thread");
-            if (abort || ex.InnerException is ThreadAbortException or HttpRequestException or TimeoutException)
+            if (abort || ex is HttpRequestException || ex.InnerException is ThreadAbortException or HttpRequestException or TimeoutException)
             {
                 return new(ex, abort);
             }
@@ -352,7 +352,7 @@ public sealed partial class ResultViewModel : ViewModelBase
                     result = new(ex, abort: true);
                     return;
                 }
-                if (ex.InnerException is HttpRequestException or TimeoutException)
+                if (ex is HttpRequestException || ex.InnerException is HttpRequestException or TimeoutException)
                 {
                     result = new(ex, false);
                     return;

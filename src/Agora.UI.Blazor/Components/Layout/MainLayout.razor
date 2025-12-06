@@ -1,11 +1,15 @@
 @* MainLayout is a pure container - child components handle their own ViewModel subscriptions *@
 @* This prevents redundant re-renders that would cascade down the component tree *@
+@inject Agora.Library.ViewModels.Main.MainViewModel ViewModel
 
 <div class="main-layout">
     <ItemHeader />
     <ModsTab />
-    <div class="content">
-        <QuickPanel />
-    </div>
-    <StatusBar />
+    @if (!ViewModel.IsMapCheckMode)
+    {
+        <div class="content">
+            <QuickPanel />
+        </div>
+        <StatusBar />
+    }
 </div>

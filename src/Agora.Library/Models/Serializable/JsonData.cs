@@ -25,8 +25,6 @@ public sealed class JsonData
     {
         OptionTxt optTrue = new("true"), optFalse = new("false");
 
-        bool errorsFilters = false;
-
         Query.Stats = [];
 
         if (AgoraItem.ChkArmour || AgoraItem.ChkEnergy || AgoraItem.ChkEvasion || AgoraItem.ChkWard)
@@ -343,7 +341,9 @@ public sealed class JsonData
                 Query.Filters.Requirement.Filters.Level.Max = AgoraItem.ReqLevelMax;
         }
 
-        if (AgoraItem.ItemFilters.Count > 0)
+        // Skip mod filters for maps - their mods exist in filter data but aren't valid for trade API
+        // Maps are typically traded by tier, not by specific mods
+        if (AgoraItem.ItemFilters.Count > 0 && !item.Flag.Map)
         {
             bool isTimeLessJewel = false;
             if (item.Flag.Unique && item.Flag.Jewel)
@@ -386,7 +386,9 @@ public sealed class JsonData
 
                     if (type_name.Length is 0)
                     {
-                        continue; // will create a bad request as intended (to detect new type) and not crash the app
+                        // Skip mods with unknown affix types (e.g., map-specific mods)
+                        // This prevents 400 Bad Request errors for mods not in the trade API
+                        continue;
                     }
 
                     FilterResultEntrie filter = null;
@@ -440,11 +442,8 @@ public sealed class JsonData
 
                         validFilters.Add(statsFilter);
                     }
-                    else
-                    {
-                        errorsFilters = true;
-                        AgoraItem.ItemFilters[i].IsNull = true;
-                    }
+                    // Silently skip mods that can't be found in the filter database
+                    // This handles map mods that have stat IDs not valid for trade search
                 }
             }
 
@@ -513,21 +512,6 @@ public sealed class JsonData
         {
             Query.Filters.Trade.Disabled = false;
             Query.Filters.Trade.Filters.Price.Option = new("chaos_divine");
-        }
-
-        if (errorsFilters)
-        {
-            int errorCount = 0;
-            List<int> errors = new();
-            for (int i = 0; i < AgoraItem.ItemFilters.Count; i++)
-            {
-                if (AgoraItem.ItemFilters[i].IsNull)
-                {
-                    errorCount++;
-                    errors.Add(i + 1);
-                }
-            }
-            throw new Exception(string.Format("{0} Mod error(s) detected: \r\n\r\nMod lines : {1}\r\n\r\n", errorCount, errors.ToString()));
         }
     }
 

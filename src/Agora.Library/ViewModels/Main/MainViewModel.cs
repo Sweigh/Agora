@@ -41,6 +41,9 @@ public sealed partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     private double viewScale;
 
+    [ObservableProperty]
+    private bool isMapCheckMode;
+
     internal string ClipboardText { get; private set; } = string.Empty;
     public List<MouseGestureCom> GestureList { get; private set; } = new();
 
@@ -95,6 +98,7 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         var dm = _serviceProvider.GetRequiredService<DataManagerService>();
         ViewScale = dm.Config.Options.Scale;
+        IsMapCheckMode = false;
 
         Form = new(_serviceProvider);
         Result = new(_serviceProvider);
@@ -138,7 +142,7 @@ public sealed partial class MainViewModel : ViewModelBase
         });
     }
 
-    internal void RunMainUpdaterTask(string itemText, bool openWindow)
+    internal void RunMainUpdaterTask(string itemText, bool openWindow, bool mapCheckOnly = false)
     {
         var token = TaskManager.GetMainUpdaterToken(initCts: true);
         TaskManager.MainUpdaterTask = Task.Run(async () =>
@@ -154,21 +158,39 @@ public sealed partial class MainViewModel : ViewModelBase
                         Result.IsLoadingItem = false;
                         Result.LoadingMessage = string.Empty;
                     }
+                    // For mapcheck mode, close the window since it's not a valid item
+                    if (mapCheckOnly)
+                    {
+                        _serviceProvider.GetRequiredService<INavigationService>().CloseMainView();
+                    }
                     return;
                 }
                 ClipboardText = itemText;
                 await UpdateMainViewModel(infoDesc.Item);
                 token.ThrowIfCancellationRequested();
 
+                // For mapcheck mode, only proceed if item is a map/waystone
+                if (mapCheckOnly && !Item.Flag.Waystones && !Item.Flag.Map)
+                {
+                    // Not a map/waystone - close window and return
+                    if (Result != null)
+                    {
+                        Result.IsLoadingItem = false;
+                        Result.LoadingMessage = string.Empty;
+                    }
+                    _serviceProvider.GetRequiredService<INavigationService>().CloseMainView();
+                    return;
+                }
+
                 // Transition from "loading item" to "searching" state
                 if (Result != null)
                 {
                     Result.IsLoadingItem = false;
                     Result.LoadingMessage = string.Empty;
-                    Result.IsSearching = true;
+                    Result.IsSearching = !mapCheckOnly; // Don't show searching state for mapcheck mode
                 }
 
-                if (openWindow)
+                if (openWindow && !mapCheckOnly)
                 {
                     // Window is already shown by GetItemInfoFeature - just start the search
 
@@ -189,6 +211,7 @@ public sealed partial class MainViewModel : ViewModelBase
                         UpdatePrices(minimumStock: 0);
                     }
                 }
+                // For mapcheck mode, no search is performed - just show the mods
             }
             catch (OperationCanceledException)
             {
@@ -630,12 +653,24 @@ public sealed partial class MainViewModel : ViewModelBase
             Form.Tab.QuickSelected = true;
         }
 
-        // Enable and select Mods tab for PoE2 Waystones and PoE1 Maps
+        // Enable Mods tab for PoE2 Waystones and PoE1 Maps
         if (item.Flag.Waystones || item.Flag.Map)
         {
             Form.Tab.ModsEnable = true;
-            Form.Tab.ModsSelected = true;
-            Form.Tab.QuickSelected = false;
+            if (IsMapCheckMode)
+            {
+                // Mapcheck mode: Show only mods highlight section
+                Form.Tab.ModsSelected = true;
+                Form.Tab.QuickSelected = false;
+                Form.ModsTab.IsVisible = true;
+            }
+            else
+            {
+                // Pricecheck mode: Quick tab default, hide mods highlight section
+                Form.Tab.ModsSelected = false;
+                Form.Tab.QuickSelected = true;
+                Form.ModsTab.IsVisible = false; // Hide waystone mods highlight for trade search view
+            }
         }
         else
         {

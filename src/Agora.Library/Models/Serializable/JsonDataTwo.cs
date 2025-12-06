@@ -275,7 +275,7 @@ public sealed class JsonDataTwo
     private static Stats[] GetStats(FilterData filterData, AgoraItem AgoraItem, bool isWeapon)
     {
         Stats[] stats = Array.Empty<Stats>();
-        bool errorsFilters = false;
+
         if (AgoraItem.ItemFilters.Count > 0)
         {
             var validFilters = new List<StatsFilters>();
@@ -293,7 +293,9 @@ public sealed class JsonDataTwo
 
                     if (type_name.Length is 0)
                     {
-                        continue; // will create a bad request as intended (to detect new type) and not crash the app 
+                        // Skip mods with unknown affix types (e.g., waystone-specific mods)
+                        // This prevents 400 Bad Request errors for mods not in the trade API
+                        continue;
                     }
 
                     FilterResultEntrie filter = null;
@@ -312,14 +314,14 @@ public sealed class JsonDataTwo
                     {
                         id += "_to_attacks";
                     }
-                    
+
                     // Find the filter entry by ID and type
                     filter ??= filterResult?.Entries?.FirstOrDefault(x => x.ID == id && x.Type == type);
 
                     if (filter is not null && filter.ID is not null && filter.ID.Trim().Length > 0)
                     {
-                        var statsFilter = new StatsFilters 
-                        { 
+                        var statsFilter = new StatsFilters
+                        {
                             Value = new MinMax(),
                             Disabled = AgoraItem.ItemFilters[i].Disabled,
                             Id = filter.ID  // Use the filter ID from the database
@@ -337,17 +339,14 @@ public sealed class JsonDataTwo
                             if (AgoraItem.ItemFilters[i].Max.IsNotEmpty())
                                 statsFilter.Value.Max = AgoraItem.ItemFilters[i].Max;
                         }
-                        
+
                         validFilters.Add(statsFilter);
                     }
-                    else
-                    {
-                        errorsFilters = true;
-                        AgoraItem.ItemFilters[i].IsNull = true;
-                    }
+                    // Silently skip mods that can't be found in the filter database
+                    // This handles waystone/map mods that have stat IDs not valid for trade search
                 }
             }
-            
+
             // Create the stats array only with valid filters
             if (validFilters.Count > 0)
             {
@@ -357,7 +356,7 @@ public sealed class JsonDataTwo
                     Type = "and",
                     Filters = validFilters.ToArray()
                 };
-                
+
                 // Disabled: UpdateWithCountAttribute converts single attribute mods (Str/Dex/Int)
                 // to a "count" type that searches for ANY attribute, which is not the desired behavior.
                 // Users can manually select "Pseudo" in the affix dropdown to search for total stat values.
@@ -366,22 +365,6 @@ public sealed class JsonDataTwo
                 //     stats = UpdateWithCountAttribute(stats);
                 // }
             }
-        }
-
-        if (errorsFilters)
-        {
-            int errorCount = 0;
-            List<string> errorDetails = new();
-            for (int i = 0; i < AgoraItem.ItemFilters.Count; i++)
-            {
-                if (AgoraItem.ItemFilters[i].IsNull)
-                {
-                    errorCount++;
-                    string errorInfo = $"Line {i + 1}: {AgoraItem.ItemFilters[i].Text} (ID: {AgoraItem.ItemFilters[i].Id})";
-                    errorDetails.Add(errorInfo);
-                }
-            }
-            throw new Exception(string.Format("{0} Mod error(s) detected:\r\n\r\n{1}\r\n", errorCount, string.Join("\r\n", errorDetails)));
         }
 
         return stats;

@@ -215,6 +215,48 @@ Content stays at native size. The scale setting effectively becomes a window siz
 - Reserve `ShowAndActivate()` for user-initiated actions (like clicking a button to open a window)
 - Never call `Activate()` on windows shown via hotkeys
 
+### Map/Waystone Trade Search 400 Bad Request (Fixed)
+**Issue:** Pressing CTRL+D on a map or waystone resulted in a 400 Bad Request error from the trade API.
+
+**Root Cause:** Map and waystone mods have stat IDs that exist in the game's filter data but are NOT accepted by the trade API for searches. This is a GGG data inconsistency - the filter database includes waystone/map mods for display purposes, but the trade API rejects them when included in search requests.
+
+**Why Initial Fix Was Incomplete:**
+The first attempt just skipped mods that couldn't be found in the filter database. However, waystone mods ARE found in the database (they exist there for tooltip display), so they passed validation but still caused 400 errors when sent to the trade API.
+
+**Fix Applied:**
+1. **JsonDataTwo.cs (PoE2):** Added `skipModFilters` parameter to `GetStats()`. For waystones, skip ALL mod filters entirely.
+2. **JsonData.cs (PoE1):** Added condition `&& !item.Flag.Map` to skip mod filter processing for maps.
+
+**Key Changes:**
+```csharp
+// JsonDataTwo.cs - Skip mod filters for waystones/maps entirely
+Query.Stats = GetStats(dm.Filter, AgoraItem, item.Flag.Weapon, item.Flag.Waystones || item.Flag.Map);
+
+private static Stats[] GetStats(..., bool skipModFilters = false)
+{
+    if (skipModFilters)
+    {
+        return Array.Empty<Stats>();  // No mod filters for waystones/maps
+    }
+    // ... normal processing
+}
+
+// JsonData.cs - Skip mod filter block for maps
+if (AgoraItem.ItemFilters.Count > 0 && !item.Flag.Map)
+{
+    // mod filter processing...
+}
+```
+
+**Key Files:**
+- `Models/Serializable/JsonDataTwo.cs` - `GetStats()` method with skipModFilters parameter
+- `Models/Serializable/JsonData.cs` - Conditional skip for maps in filter processing
+
+**Prevention:**
+- Waystone/map mods exist in filter data for display but are NOT valid for trade API searches
+- Always skip mod filters entirely for waystones and maps - they're traded by tier, not by mods
+- Don't assume that existence in filter database means the mod is valid for trade searches
+
 ## Known Limitations
 
 ### PoE1 and PoE2 Now Use Same Dat Extension

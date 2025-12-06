@@ -22,6 +22,7 @@ internal sealed class GetItemInfoFeature(IServiceProvider service, ConfigShortcu
         bool openWikiOnly = Shortcut.Fonction is Strings.Feature.wiki;
         bool openNinjaOnly = Shortcut.Fonction is Strings.Feature.ninja;
         bool openCoeOnly = Shortcut.Fonction is Strings.Feature.coe;
+        bool mapCheckOnly = Shortcut.Fonction is Strings.Feature.mapcheck;
         bool openMainWindow = !openWikiOnly && !openNinjaOnly && !openCoeOnly;
 
         // Handle cooldown - just show existing window if on cooldown
@@ -79,6 +80,7 @@ internal sealed class GetItemInfoFeature(IServiceProvider service, ConfigShortcu
 
             // Initialize fresh ViewModels - needed for all modes (wiki/ninja/coe need Item parsed)
             vm.InitViewModels();
+            vm.IsMapCheckMode = mapCheckOnly;
 
             if (openMainWindow)
             {
@@ -98,7 +100,7 @@ internal sealed class GetItemInfoFeature(IServiceProvider service, ConfigShortcu
             // === PHASE 3: BACKGROUND PROCESSING ===
             if (clipText is not null && clipText.Length > 0)
             {
-                vm.RunMainUpdaterTask(clipText, openMainWindow);
+                vm.RunMainUpdaterTask(clipText, openMainWindow, mapCheckOnly);
             }
             else
             {

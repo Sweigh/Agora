@@ -48,7 +48,7 @@ internal sealed class FeatureProvider
         // POE is launched and got the focus or in dev mode
         if (poeFocused || dm.Config.Options.DevMode)
         {
-            if (fonction is Strings.Feature.run or Strings.Feature.wiki or Strings.Feature.ninja or Strings.Feature.coe)
+            if (fonction is Strings.Feature.run or Strings.Feature.wiki or Strings.Feature.ninja or Strings.Feature.coe or Strings.Feature.mapcheck)
             {
                 return new GetItemInfoFeature(service, shortcut);
             }

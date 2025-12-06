@@ -249,6 +249,7 @@ public static class Strings
         internal const string chatkey = "chatkey";
         internal const string regex = "regex";
         internal const string coe = "coe";
+        internal const string mapcheck = "mapcheck";
     }
 
     internal static class BulkStrings

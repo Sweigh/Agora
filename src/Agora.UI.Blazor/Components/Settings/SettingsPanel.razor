@@ -1,3 +1,4 @@
+@using System.Linq
 @inject MainViewModel ViewModel
 @inject BlazorNavigationService Navigation
 @inject DataManagerService DataManager
@@ -56,6 +57,10 @@
                     <HotkeyInput Label="Price Check" Tooltip="Display the price finder window when you click on an item in game."
                                  @bind-Hotkey="_hkPriceCheck" @bind-IsEnabled="_hkPriceCheckEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkPriceCheck)"
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
+                    <HotkeyInput Label="Map Mod Check" Tooltip="Display map/waystone mod highlighting only (no trade search)."
+                                 @bind-Hotkey="_hkMapCheck" @bind-IsEnabled="_hkMapCheckEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkMapCheck)"
                                  OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="Settings Window" Tooltip="Display Agora settings window."
                                  @bind-Hotkey="_hkOpenConfig" @bind-IsEnabled="_hkOpenConfigEnabled"
@@ -525,6 +530,8 @@
     // Hotkey settings - Common
     private string _hkPriceCheck = "";
     private bool _hkPriceCheckEnabled;
+    private string _hkMapCheck = "";
+    private bool _hkMapCheckEnabled;
     private string _hkOpenConfig = "";
     private bool _hkOpenConfigEnabled;
     private string _hkCloseWindow = "";
@@ -867,6 +874,7 @@
             switch (shortcut.Fonction)
             {
                 case "run": _hkPriceCheck = hotkeyStr; _hkPriceCheckEnabled = shortcut.Enable; break;
+                case "mapcheck": _hkMapCheck = hotkeyStr; _hkMapCheckEnabled = shortcut.Enable; break;
                 case "config": _hkOpenConfig = hotkeyStr; _hkOpenConfigEnabled = shortcut.Enable; break;
                 case "close": _hkCloseWindow = hotkeyStr; _hkCloseWindowEnabled = shortcut.Enable; break;
                 case "syndicate": _hkSyndicate = hotkeyStr; _hkSyndicateEnabled = shortcut.Enable; break;
@@ -904,11 +912,27 @@
         var shortcuts = DataManager.Config?.Shortcuts;
         if (shortcuts == null) return;
 
+        // Check if mapcheck shortcut exists, if not create it
+        if (!shortcuts.Any(s => s.Fonction == "mapcheck"))
+        {
+            var newShortcuts = shortcuts.ToList();
+            newShortcuts.Add(new Agora.Library.Models.Serializable.ConfigShortcut
+            {
+                Enable = _hkMapCheckEnabled,
+                Modifier = GetModCode(_hkMapCheck),
+                Keycode = GetKeyCode(_hkMapCheck),
+                Fonction = "mapcheck"
+            });
+            DataManager.Config.Shortcuts = newShortcuts.ToArray();
+            shortcuts = DataManager.Config.Shortcuts;
+        }
+
         foreach (var shortcut in shortcuts)
         {
             switch (shortcut.Fonction)
             {
                 case "run": UpdateShortcut(shortcut, _hkPriceCheck, _hkPriceCheckEnabled); break;
+                case "mapcheck": UpdateShortcut(shortcut, _hkMapCheck, _hkMapCheckEnabled); break;
                 case "config": UpdateShortcut(shortcut, _hkOpenConfig, _hkOpenConfigEnabled); break;
                 case "close": UpdateShortcut(shortcut, _hkCloseWindow, _hkCloseWindowEnabled); break;
                 case "syndicate": UpdateShortcut(shortcut, _hkSyndicate, _hkSyndicateEnabled); break;
@@ -1017,7 +1041,7 @@
 
         var allHotkeys = new[]
         {
-            _hkPriceCheck, _hkOpenConfig, _hkCloseWindow, _hkSyndicate, _hkIncursion,
+            _hkPriceCheck, _hkMapCheck, _hkOpenConfig, _hkCloseWindow, _hkSyndicate, _hkIncursion,
             _hkTcpLogout, _hkWiki, _hkNinja, _hkPoeLab, _hkPoeDb, _hkCoe, _hkRegex,
             _hkCustom1, _hkCustom2, _hkHideout, _hkExitChar, _hkPasteWhisper,
             _hkInviteLast, _hkTradeLast, _hkWhoisLast, _hkTradeChan, _hkGlobalChan,
