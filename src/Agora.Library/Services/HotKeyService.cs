@@ -141,11 +141,6 @@ public sealed class HotKeyService
         {
             RemoveRegisterHotKey(false);
         }
-
-        if (dm.Config.Options.Autopaste)
-        {
-            _serviceProvider.GetRequiredService<ClipboardService>().SendWhisperMessage(null);
-        }
     });
     /*
     internal static void Initialize(IServiceProvider serviceProvider)

@@ -95,15 +95,14 @@ public sealed class DataUpdaterService
                 dm.TryInit();
                 cfgVm?.InitLeagueList();
             }
-            var title = isNoError ? "Agora : " + (aborted ? Resources.Resources.Main193_DownloadKo : Resources.Resources.Main192_DownloadOk)
-            : "Agora : " + Resources.Resources.Main193_DownloadKo;
-            var msg = isNoError ? aborted ? Resources.Resources.Main191_FiltersKo : Resources.Resources.Main190_FiltersOk
-            : cult + Resources.Resources.Main191_FiltersKo + Strings.LF + ErrorMsg;
-            var type = isNoError ? aborted ? Notify.Ko : Notify.Ok : Notify.Ko;
+            // Notification removed - consolidated into AgoraService.SendDataUpdateNotification()
+            // Log result for debugging
+            DebugLogger.WriteLine($"[DataUpdater] Update completed: success={isNoError}, aborted={aborted}");
+            if (!isNoError)
+            {
+                DebugLogger.WriteLine($"[DataUpdater] Errors: {ErrorMsg}");
+            }
             ErrorMsg = string.Empty;
-
-            var action = new Action(() => { _serviceProvider.GetRequiredService<INotificationService>().Send(title, msg, type); });
-            _serviceProvider.GetRequiredService<INavigationService>().DelegateActionToUiThread(action);
         });
     }
 

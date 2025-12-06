@@ -134,15 +134,15 @@ public partial class App : Application, IDisposable
         // Subscribe to global exception handler
         Current.DispatcherUnhandledException += AppDispatcherUnhandledException;
 
-        // Starts Agora application.
-        ServiceProvider.GetRequiredService<AgoraService>();
-
-        // Initialize taskbar icon now that app is ready
+        // Initialize taskbar icon BEFORE AgoraService so startup notifications work
         var notificationService = ServiceProvider.GetRequiredService<INotificationService>();
         if (notificationService is BlazorNotificationService blazorNotification)
         {
             blazorNotification.Initialize();
         }
+
+        // Starts Agora application.
+        ServiceProvider.GetRequiredService<AgoraService>();
 
         base.OnStartup(e);
     }

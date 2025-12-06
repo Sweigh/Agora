@@ -259,7 +259,7 @@ public sealed partial class FormViewModel : ViewModelBase
         var configMarketIndex = _dm.Config.Options.DefaultMarketIndex;
         marketIndex = configMarketIndex >= 0 && configMarketIndex < market.Count ? configMarketIndex : 0;
 
-        autoClose = _dm.Config.Options.Autoclose;
+        autoClose = false; // Autoclose functionality removed
         sameUser = _dm.Config.Options.HideSameOccurs;
         opacity = _dm.Config.Options.Opacity;
         leagueIndex = _dm.GetDefaultLeagueIndex();

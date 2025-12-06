@@ -1,9 +1,14 @@
 @using System.Linq
+@using Agora.Library.Models.Enums
+@using Agora.Library.Services
+@using Microsoft.Extensions.DependencyInjection
 @inject MainViewModel ViewModel
 @inject BlazorNavigationService Navigation
 @inject DataManagerService DataManager
 @inject PathValidationService PathValidator
 @inject MainWindow MainWindow
+@inject INotificationService NotificationService
+@inject IServiceProvider ServiceProvider
 @implements IDisposable
 
 <div class="settings-layout">
@@ -184,6 +189,14 @@
                                  IsInConflict="@IsHotkeyConflicted(_hkPartyLeave)"
                                  OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                 </div>
+
+                <div class="config-row" style="margin-top: 1rem;">
+                    <label>Ctrl+Wheel for min/max</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" @bind="CtrlWheel" @bind:after="SaveConfig" />
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
                 break;
 
             case "AutoCheck":
@@ -325,22 +338,8 @@
                 </div>
                 break;
 
-            case "Behavior":
-                <h3 class="settings-section-title">Behavior</h3>
-                <div class="config-row">
-                    <label>Auto-paste whisper</label>
-                    <label class="toggle-switch">
-                        <input type="checkbox" @bind="Autopaste" @bind:after="SaveConfig" />
-                        <span class="toggle-slider"></span>
-                    </label>
-                </div>
-                <div class="config-row">
-                    <label>Auto-close after whisper</label>
-                    <label class="toggle-switch">
-                        <input type="checkbox" @bind="Autoclose" @bind:after="SaveConfig" />
-                        <span class="toggle-slider"></span>
-                    </label>
-                </div>
+            case "Startup":
+                <h3 class="settings-section-title">Startup</h3>
                 <div class="config-row">
                     <label>Check for updates</label>
                     <label class="toggle-switch">
@@ -349,11 +348,29 @@
                     </label>
                 </div>
                 <div class="config-row">
-                    <label>Ctrl+Wheel for min/max</label>
+                    <label>Update filters on startup</label>
                     <label class="toggle-switch">
-                        <input type="checkbox" @bind="CtrlWheel" @bind:after="SaveConfig" />
+                        <input type="checkbox" @bind="CheckFilters" @bind:after="SaveConfig" />
                         <span class="toggle-slider"></span>
                     </label>
+                </div>
+                <div class="config-row">
+                    <label>
+                        Refresh API Data
+                        <span class="help-icon" title="Downloads latest data from GGG servers:&#10;• Leagues (current league list)&#10;• Filters (mod search database)&#10;• Currency (currency item list)">?</span>
+                    </label>
+                    <button class="btn btn-primary" @onclick="RefreshFilterData" disabled="@_isRefreshingFilters">
+                        @(_isRefreshingFilters ? "Refreshing..." : "Refresh Now")
+                    </button>
+                </div>
+                <div class="config-row">
+                    <label>
+                        Refresh Game Data
+                        <span class="help-icon" title="Regenerates item database from game files:&#10;• Bases (all base item types)&#10;• Mods (item modifiers)&#10;• Words (translation strings)&#10;&#10;Note: Close the game before refreshing.">?</span>
+                    </label>
+                    <button class="btn btn-primary" @onclick="RefreshGameData" disabled="@_isRefreshingGameData">
+                        @(_isRefreshingGameData ? "Refreshing..." : "Refresh Now")
+                    </button>
                 </div>
                 break;
 
@@ -504,11 +521,12 @@
     private int RateLimitWindowSeconds { get; set; }
     private bool RateLimitBatchFetch { get; set; }
 
-    // Behavior settings
-    private bool Autopaste { get; set; }
-    private bool Autoclose { get; set; }
+    // Startup settings
     private bool CheckUpdates { get; set; }
+    private bool CheckFilters { get; set; }
     private bool CtrlWheel { get; set; }
+    private bool _isRefreshingFilters;
+    private bool _isRefreshingGameData;
 
     // PoE2 Scout settings
     private bool EnablePoe2Scout { get; set; }
@@ -657,10 +675,9 @@
         RateLimitWindowSeconds = options.RateLimitWindowSeconds;
         RateLimitBatchFetch = options.RateLimitBatchFetch;
 
-        // Behavior settings
-        Autopaste = options.Autopaste;
-        Autoclose = options.Autoclose;
+        // Startup settings
         CheckUpdates = options.CheckUpdates;
+        CheckFilters = options.CheckFilters;
         CtrlWheel = options.CtrlWheel;
 
         // PoE2 Scout settings
@@ -724,10 +741,9 @@
         options.RateLimitWindowSeconds = Math.Clamp(RateLimitWindowSeconds, 5, 60);
         options.RateLimitBatchFetch = RateLimitBatchFetch;
 
-        // Behavior settings
-        options.Autopaste = Autopaste;
-        options.Autoclose = Autoclose;
+        // Startup settings
         options.CheckUpdates = CheckUpdates;
+        options.CheckFilters = CheckFilters;
         options.CtrlWheel = CtrlWheel;
 
         // PoE2 Scout settings
@@ -749,6 +765,148 @@
         {
             ViewModel.Form.RateLimitEnabled = RateLimitEnabled;
         }
+    }
+
+    private async Task RefreshFilterData()
+    {
+        _isRefreshingFilters = true;
+        StateHasChanged();
+
+        try
+        {
+            await DataManager.RefreshApiDataAsync();
+            NotificationService.Send("Agora", "API data refreshed (Leagues, Filters, Currency)", Notify.Ok);
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Send("Agora", "Failed to refresh API data: " + ex.Message, Notify.Ko);
+        }
+        finally
+        {
+            _isRefreshingFilters = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task RefreshGameData()
+    {
+        _isRefreshingGameData = true;
+        StateHasChanged();
+
+        try
+        {
+            var versionService = ServiceProvider.GetRequiredService<DataVersionService>();
+            var results = new List<string>();
+            var errors = new List<string>();
+
+            // Check which games are configured via their install paths
+            var options = DataManager.Config?.Options;
+            bool hasPoe1 = !string.IsNullOrWhiteSpace(options?.Poe1InstallPath);
+            bool hasPoe2 = !string.IsNullOrWhiteSpace(options?.Poe2InstallPath);
+
+            if (!hasPoe1 && !hasPoe2)
+            {
+                NotificationService.Send("Agora", "No game paths configured", Notify.Error);
+                return;
+            }
+
+            // Update configured games in parallel
+            var tasks = new List<Task<(bool Success, string Message, string Label)>>();
+
+            if (hasPoe1)
+            {
+                tasks.Add(Task.Run(async () =>
+                {
+                    var result = await versionService.UpdateDataAsync(isPoe2: false);
+                    return (result.Success, GetUserFriendlyErrorMessage(result.Message, "PoE1"), "PoE1");
+                }));
+            }
+
+            if (hasPoe2)
+            {
+                tasks.Add(Task.Run(async () =>
+                {
+                    var result = await versionService.UpdateDataAsync(isPoe2: true);
+                    return (result.Success, GetUserFriendlyErrorMessage(result.Message, "PoE2"), "PoE2");
+                }));
+            }
+
+            var taskResults = await Task.WhenAll(tasks);
+
+            foreach (var (success, message, label) in taskResults)
+            {
+                if (success)
+                    results.Add(label);
+                else
+                    errors.Add($"{label}: {message}");
+            }
+
+            // Show result notification (restart may be needed to pick up new data)
+            if (errors.Count == 0)
+            {
+                NotificationService.Send("Agora", $"Game data updated: {string.Join(", ", results)}\nRestart Agora to apply changes", Notify.Ok);
+            }
+            else if (results.Count > 0)
+            {
+                NotificationService.Send("Agora", $"Updated: {string.Join(", ", results)}\nFailed: {string.Join("; ", errors)}", Notify.Error);
+            }
+            else
+            {
+                NotificationService.Send("Agora", $"Failed: {string.Join("; ", errors)}", Notify.Ko);
+            }
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Send("Agora", GetUserFriendlyErrorMessage(ex.Message, ""), Notify.Ko);
+        }
+        finally
+        {
+            _isRefreshingGameData = false;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>
+    /// Converts technical error messages into user-friendly messages.
+    /// </summary>
+    private string GetUserFriendlyErrorMessage(string message, string gameLabel)
+    {
+        if (string.IsNullOrEmpty(message))
+            return "Unknown error";
+
+        // Check for file lock / access denied errors (game is running)
+        if (message.Contains("being used by another process", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("access denied", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("cannot access", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("is in use", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("locked", StringComparison.OrdinalIgnoreCase))
+        {
+            var game = string.IsNullOrEmpty(gameLabel) ? "the game" : gameLabel;
+            return $"Close {game} first (files are locked)";
+        }
+
+        // Check for file not found errors
+        if (message.Contains("not found", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("does not exist", StringComparison.OrdinalIgnoreCase))
+        {
+            return message; // Keep original - these are already clear
+        }
+
+        // Check for Agora.Json.exe not found
+        if (message.Contains("Agora.Json.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Data generator not found. Reinstall may be required.";
+        }
+
+        // Check for generator failure
+        if (message.Contains("Generator failed", StringComparison.OrdinalIgnoreCase))
+        {
+            // The generator likely failed due to file access issues
+            return $"Generator failed. Try closing {(string.IsNullOrEmpty(gameLabel) ? "the game" : gameLabel)}";
+        }
+
+        // Return original message if no pattern matched
+        return message;
     }
 
     private void ValidateAndSavePaths()

@@ -31,7 +31,7 @@ public class BlazorNotificationService : INotificationService, IDisposable
 
     // Notification manager for toast notifications (appears on top)
     private static readonly NotificationManager _notificationManager = new();
-    private const int ToastDisplaySeconds = 3;
+    private const int ToastDisplaySeconds = 5;
 
     private TaskbarIcon? _taskbarIcon;
     private readonly IServiceProvider _serviceProvider;
