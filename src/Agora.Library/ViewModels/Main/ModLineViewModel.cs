@@ -350,6 +350,78 @@ public sealed partial class ModLineViewModel : ViewModelBase
         CurrentSlide = Current.ToDoubleEmptyField();
     }
 
+    /// <summary>
+    /// Constructor for mods not found in the trade API filter database.
+    /// These mods are displayed but cannot be searched.
+    /// </summary>
+    internal ModLineViewModel(DataManagerService dm, ItemData item, string modText, AffixFlag affix, ModDescription modDesc)
+    {
+        _dm = dm;
+
+        // Create empty affix list - this mod cannot be searched
+        Affix = new AsyncObservableCollection<AffixFilterEntrie>();
+
+        // Create a placeholder ItemFilter that marks this mod as non-searchable
+        ItemFilter = new()
+        {
+            Id = string.Empty, // No filter ID - cannot search
+            Text = modText,
+            Option = ModFilter.EMPTYFIELD,
+            Max = ModFilter.EMPTYFIELD,
+            Min = ModFilter.EMPTYFIELD,
+            Disabled = true
+        };
+
+        // Display the mod text
+        Mod = modText.Replace(Strings.LF, " ");
+        ModTooltip = modText + "\n\n(Not searchable - mod not in trade API database)";
+        ModVisible = true;
+
+        // This mod cannot be selected for searching
+        AffixEnable = false;
+        AffixCanBeEnabled = false;
+        Selected = false;
+
+        // Show tags if available
+        if (modDesc.Tags.Length > 0)
+        {
+            var tags = modDesc.Tags.Split(',', StringSplitOptions.TrimEntries);
+            foreach (string t in tags)
+            {
+                TagTip.Add(new(t));
+            }
+            TagVisible = true;
+        }
+
+        // Set tier display based on mod description
+        bool isImp = modDesc.Kind == Resources.Resources.General073_ModifierImplicit;
+        bool isCor = modDesc.Kind == Resources.Resources.General074_ModifierCorrupt;
+        bool isPre = modDesc.Kind == Resources.Resources.General075_ModifierPrefix;
+        bool isPreCraft = modDesc.Kind == Resources.Resources.General076_ModifierPrefixCraft;
+        bool isSuf = modDesc.Kind == Resources.Resources.General077_ModifierSuffix;
+        bool isSufCraft = modDesc.Kind == Resources.Resources.General078_ModifierSuffixCraft;
+        bool isUnique = modDesc.Kind == Resources.Resources.General079_ModifierUnique;
+
+        string prefixLetter = (isPreCraft || isSufCraft) && modDesc.Tier > -1 ? Strings.TierKind.EnchantAndCraft
+            : isImp || isCor ? Strings.TierKind.Implicit
+            : isPre || isPreCraft ? Strings.TierKind.Prefix
+            : isSuf || isSufCraft ? Strings.TierKind.Suffix
+            : isUnique ? Strings.TierKind.Unique
+            : string.Empty;
+        TierKind = prefixLetter;
+
+        if (prefixLetter.Length > 0)
+        {
+            Tier = prefixLetter + (modDesc.Tier > -1 ? modDesc.Tier : string.Empty);
+        }
+
+        // No min/max values since this mod cannot be searched
+        Min = string.Empty;
+        Max = string.Empty;
+        Current = string.Empty;
+        PreferMinMax = false;
+    }
+
     private void SelectAffix(AffixFlag affix, ItemFlag item)
     {
         if (Affix.Count <= 0)

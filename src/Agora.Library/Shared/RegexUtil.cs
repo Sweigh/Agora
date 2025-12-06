@@ -68,4 +68,9 @@ internal static partial class RegexUtil
 
     [GeneratedRegex("a^")]
     internal static partial Regex GenerateEmptyMatch();
+
+    // Matches waystone base types like "Waystone (Tier 8)" or "Waystone (Tier 15)"
+    // Used to extract base type from magic waystone names like "Populated Waystone (Tier 8) of the Hexwarded"
+    [GeneratedRegex(@"Waystone \(Tier \d+\)")]
+    internal static partial Regex WaystoneBaseTypePattern();
 }

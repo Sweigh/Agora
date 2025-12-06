@@ -216,46 +216,86 @@ Content stays at native size. The scale setting effectively becomes a window siz
 - Never call `Activate()` on windows shown via hotkeys
 
 ### Map/Waystone Trade Search 400 Bad Request (Fixed)
-**Issue:** Pressing CTRL+D on a map or waystone resulted in a 400 Bad Request error from the trade API.
+**Issue:** Pressing CTRL+D on a map or waystone resulted in a 400 Bad Request error from the trade API. Additionally, some waystone mods (like "Players are periodically Cursed with Temporal Chains") weren't displayed at all.
 
-**Root Cause:** Map and waystone mods have stat IDs that exist in the game's filter data but are NOT accepted by the trade API for searches. This is a GGG data inconsistency - the filter database includes waystone/map mods for display purposes, but the trade API rejects them when included in search requests.
-
-**Why Initial Fix Was Incomplete:**
-The first attempt just skipped mods that couldn't be found in the filter database. However, waystone mods ARE found in the database (they exist there for tooltip display), so they passed validation but still caused 400 errors when sent to the trade API.
+**Root Cause (Multiple Issues):**
+1. **Exception handling bug:** In `ResultViewModel.cs`, the code checked `ex.InnerException is HttpRequestException` but not `ex is HttpRequestException` directly. When the 400 error was thrown directly by NetService, it wasn't caught properly.
+2. **Some mods not in filter database:** GGG's trade API filter database (`FiltersTwo.json`) doesn't include all waystone mods. These mods were silently dropped instead of being displayed.
 
 **Fix Applied:**
-1. **JsonDataTwo.cs (PoE2):** Added `skipModFilters` parameter to `GetStats()`. For waystones, skip ALL mod filters entirely.
-2. **JsonData.cs (PoE1):** Added condition `&& !item.Flag.Map` to skip mod filter processing for maps.
+1. **HttpRequestException handling (ResultViewModel.cs):** Added `ex is HttpRequestException ||` to catch blocks in `FetchWithApiAsync` (line 198) and `RunPriceTask` (line 355).
+2. **Display unfetched mods (FormViewModel.cs):** Changed `GetModsFromData()` to create display-only `ModLineViewModel` entries for mods not found in the filter database, instead of skipping them.
+3. **New constructor (ModLineViewModel.cs):** Added constructor for unfetched mods that displays the mod text but marks it as non-searchable (`AffixCanBeEnabled = false`).
+4. **Guard clause (FormViewModel.cs):** Updated `ApplyModSelection()` to skip unfetched mods early (they have empty `Affix` collection).
 
 **Key Changes:**
 ```csharp
-// JsonDataTwo.cs - Skip mod filters for waystones/maps entirely
-Query.Stats = GetStats(dm.Filter, AgoraItem, item.Flag.Weapon, item.Flag.Waystones || item.Flag.Map);
-
-private static Stats[] GetStats(..., bool skipModFilters = false)
+// FormViewModel.cs - Don't skip unfetched mods, display them instead
+ModLineViewModel mod;
+if (!modFilter.IsFetched)
 {
-    if (skipModFilters)
-    {
-        return Array.Empty<Stats>();  // No mod filters for waystones/maps
-    }
-    // ... normal processing
+    // Mod not in trade API database - create a display-only entry
+    mod = new ModLineViewModel(_dm, item, affix.ParsedData, affix, modDesc);
+}
+else
+{
+    mod = new ModLineViewModel(_dm, item, modFilter, affix, modDesc, _showMinMax);
 }
 
-// JsonData.cs - Skip mod filter block for maps
-if (AgoraItem.ItemFilters.Count > 0 && !item.Flag.Map)
+// ModLineViewModel.cs - New constructor for unfetched mods
+internal ModLineViewModel(DataManagerService dm, ItemData item, string modText,
+    AffixFlag affix, ModDescription modDesc)
 {
-    // mod filter processing...
+    // Display mod but mark as non-searchable
+    AffixEnable = false;
+    AffixCanBeEnabled = false;
+    ModTooltip = modText + "\n\n(Not searchable - mod not in trade API database)";
+    // ...
 }
 ```
 
 **Key Files:**
-- `Models/Serializable/JsonDataTwo.cs` - `GetStats()` method with skipModFilters parameter
-- `Models/Serializable/JsonData.cs` - Conditional skip for maps in filter processing
+- `ViewModels/Main/Result/ResultViewModel.cs` - Fixed HttpRequestException handling
+- `ViewModels/Main/Form/FormViewModel.cs` - Display unfetched mods, guard in `ApplyModSelection()`
+- `ViewModels/Main/ModLineViewModel.cs` - New constructor for unfetched mods
+
+**Behavior:**
+- Mods in filter database: Displayed and searchable (checkbox enabled)
+- Mods NOT in filter database: Displayed with tooltip "(Not searchable - mod not in trade API database)", checkbox disabled
+- Dangerous mod highlighting only works for mods in filter database (enhancement for text-based matching could be added later)
 
 **Prevention:**
-- Waystone/map mods exist in filter data for display but are NOT valid for trade API searches
-- Always skip mod filters entirely for waystones and maps - they're traded by tier, not by mods
-- Don't assume that existence in filter database means the mod is valid for trade searches
+- Never skip mods just because they're not in filter database - display them as non-searchable
+- Always check both `ex is HttpRequestException` and `ex.InnerException is HttpRequestException`
+- The filter database is incomplete - don't assume all mods will be found
+
+### Waystone "Unscalable Value" Mod Matching (Fixed)
+**Issue:** Waystone mods like "Players are periodically Cursed with Temporal Chains" weren't matching the filter database even though they existed, causing them to show as non-searchable.
+
+**Root Cause:** The clipboard text includes a suffix like `— Unscalable Value` (with em-dash U+2014) but the `ParseUnscalableValue` method in ItemModifier.cs was looking for the wrong character - `'�'` (U+FFFD replacement character) instead of `'—'` (U+2014 em-dash).
+
+Example:
+- Clipboard: `Players are periodically Cursed with Temporal Chains — Unscalable Value`
+- Database: `Players are periodically Cursed with Temporal Chains`
+- The suffix wasn't being stripped, so the regex match failed.
+
+**Fix Applied:**
+Changed the separator character in `ItemModifier.ParseUnscalableValue()` from `'�'` to `'—'`:
+```csharp
+// Before (broken):
+int separatorIndex = data.IndexOf('�');
+
+// After (fixed):
+int separatorIndex = data.IndexOf('—');
+```
+
+**Key File:**
+- `Models/Parser/ItemModifier.cs` - Fixed `ParseUnscalableValue()` method (line 164)
+
+**Prevention:**
+- When dealing with special characters from game clipboard text, verify the actual Unicode codepoint
+- Em-dash (—) is U+2014, not to be confused with hyphen (-) U+002D or replacement character (�) U+FFFD
+- Debug logging in ModFilter.cs helps identify text mismatches: `[ModFilter] Input: '...'`
 
 ## Known Limitations
 

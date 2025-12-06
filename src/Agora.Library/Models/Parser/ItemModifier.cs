@@ -160,7 +160,8 @@ internal sealed record ItemModifier
 
     private string ParseUnscalableValue(ReadOnlySpan<char> data)
     {
-        int separatorIndex = data.IndexOf('�');
+        // Look for em-dash (U+2014) which separates mod text from "Unscalable Value" suffix
+        int separatorIndex = data.IndexOf('—');
         if (separatorIndex is not -1)
         {
             var before = data[..separatorIndex].Trim();

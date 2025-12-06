@@ -785,6 +785,9 @@ public sealed partial class FormViewModel : ViewModelBase
         bool isSocketUnmodifiable = false;
         foreach (var modLine in ModList)
         {
+            // Skip mods that don't have any affix data (unfetched mods not in filter database)
+            if (modLine.Affix.Count == 0) continue;
+
             var firstAffix = modLine.Affix[0];
             if (firstAffix is null) continue;
 
@@ -881,6 +884,12 @@ public sealed partial class FormViewModel : ViewModelBase
     /// </summary>
     private void ApplyModSelection(ModLineViewModel modLine, ItemData item)
     {
+        // Skip mods not in filter database - they cannot be selected for searching
+        if (modLine.Affix.Count == 0 || !modLine.AffixCanBeEnabled)
+        {
+            return;
+        }
+
         var opt = _dm.Config.Options;
         var firstAffix = modLine.Affix[0];
         if (firstAffix is null) return;
@@ -1035,21 +1044,27 @@ public sealed partial class FormViewModel : ViewModelBase
                 RegexUtil.DecimalPattern().Replace(data[j + 1], "#") : string.Empty;
             var modifier = new ItemModifier(_dm, item, affix.ParsedData, modDesc.Name, nextMod);
             var modFilter = new ModFilter(_dm, modifier, item, affix);
+
+            ModLineViewModel mod;
             if (!modFilter.IsFetched)
             {
-                continue;
+                // Mod not in trade API database - create a display-only entry
+                mod = new ModLineViewModel(_dm, item, affix.ParsedData, affix, modDesc);
             }
-
-            var mod = new ModLineViewModel(_dm, item, modFilter, affix, modDesc, _showMinMax);
-
-            if (!item.Flag.Unique && !item.Flag.Jewel)
+            else
             {
-                item.Stats.Fill(_dm.FilterEn, modFilter, item, mod.Current);
+                mod = new ModLineViewModel(_dm, item, modFilter, affix, modDesc, _showMinMax);
+
+                // Only process stats for mods found in the filter database
+                if (!item.Flag.Unique && !item.Flag.Jewel)
+                {
+                    item.Stats.Fill(_dm.FilterEn, modFilter, item, mod.Current);
+                }
+
+                UpdateModValue(item, mod);
+
+                item.UpdateTotalIncPhys(modFilter, mod.ItemFilter.Min);
             }
-
-            UpdateModValue(item, mod);
-
-            item.UpdateTotalIncPhys(modFilter, mod.ItemFilter.Min);
 
             lMods.Add(mod);
         }

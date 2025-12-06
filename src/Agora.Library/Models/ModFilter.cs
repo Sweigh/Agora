@@ -30,6 +30,9 @@ internal sealed record ModFilter
         Affix = affix;
 
         var inputRegex = GetInputRegex(mod);
+        Services.DebugLogger.WriteLine($"[ModFilter] Input: '{mod.Parsed}'");
+        Services.DebugLogger.WriteLine($"[ModFilter] Regex pattern: '{inputRegex}'");
+        Services.DebugLogger.WriteLine($"[ModFilter] Searching {_dm.Filter.Result.Length} filter categories...");
         foreach (var filter in _dm.Filter.Result)
         {
             var entries = GetEntrieList(mod, item, inputRegex, filter);
@@ -69,11 +72,20 @@ internal sealed record ModFilter
         }
 
         IsFetched = Entrie.ID != string.Empty;
+        if (!IsFetched)
+        {
+            Services.DebugLogger.WriteLine($"[ModFilter] NO MATCH FOUND for: '{mod.Parsed}'");
+        }
     }
 
     private static IEnumerable<FilterResultEntrie> GetEntrieList(ItemModifier mod, ItemData item, Regex inputRegex, FilterResult filter)
     {
         var entries = filter.Entries.Where(x => inputRegex.IsMatch(x.Text));
+        var matchCount = entries.Count();
+        if (matchCount > 0)
+        {
+            Services.DebugLogger.WriteLine($"[ModFilter] Found {matchCount} match(es) in '{filter.Label}'");
+        }
         if (!entries.Any())
         {
             var inputSplit = mod.Parsed.Split("\\n");
@@ -81,6 +93,10 @@ internal sealed record ModFilter
             {
                 var inputRgx = new Regex("^" + inputSplit[0] + "$", RegexOptions.IgnoreCase); // not using escape ?
                 entries = filter.Entries.Where(x => inputRgx.IsMatch(x.Text));
+                if (entries.Any())
+                {
+                    Services.DebugLogger.WriteLine($"[ModFilter] Found match via multiline split in '{filter.Label}'");
+                }
             }
 
             if ((item.Flag.Rare || item.Flag.Magic)
@@ -90,6 +106,7 @@ internal sealed record ModFilter
                 if (ConfluxEntries is not null)
                 {
                     entries = ConfluxEntries;
+                    Services.DebugLogger.WriteLine($"[ModFilter] Found Conflux match in '{filter.Label}'");
                 }
             }
 
@@ -97,6 +114,10 @@ internal sealed record ModFilter
             if ((item.Flag.Unique || item.Flag.Magic) && !entries.Any())
             {
                 entries = GetMultiLineEntrieList(mod, filter);
+                if (entries.Any())
+                {
+                    Services.DebugLogger.WriteLine($"[ModFilter] Found multiline match in '{filter.Label}'");
+                }
             }
         }
 

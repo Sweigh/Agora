@@ -431,13 +431,35 @@ internal sealed class ItemData
             {
                 if (!Flag.Unidentified && Flag.Magic)
                 {
-                    var affixes = _dm.Mods.SelectMany(result => result.Name.Split('/'))
-                        .Where(name => !string.IsNullOrEmpty(name) && Type.Contain(name));
-                    if (affixes.Any())
+                    // For magic maps/waystones, preserve the full name for display
+                    // before stripping affixes from Type for searching
+                    if (Name.Length is 0)
                     {
-                        foreach (var affix in affixes)
+                        Name = Type;
+                    }
+
+                    // For waystones, use regex to extract base type directly
+                    // Magic waystone names are like "Populated Waystone (Tier 8) of the Hexwarded"
+                    // Base type is "Waystone (Tier 8)"
+                    if (Flag.Waystones)
+                    {
+                        var waystoneMatch = RegexUtil.WaystoneBaseTypePattern().Match(Type);
+                        if (waystoneMatch.Success)
                         {
-                            Type = Type.Replace(affix, string.Empty).Trim();
+                            Type = waystoneMatch.Value;
+                        }
+                    }
+                    else
+                    {
+                        // For PoE1 maps, use the affix stripping approach
+                        var affixes = _dm.Mods.SelectMany(result => result.Name.Split('/'))
+                            .Where(name => !string.IsNullOrEmpty(name) && Type.Contain(name));
+                        if (affixes.Any())
+                        {
+                            foreach (var affix in affixes)
+                            {
+                                Type = Type.Replace(affix, string.Empty).Trim();
+                            }
                         }
                     }
                 }
