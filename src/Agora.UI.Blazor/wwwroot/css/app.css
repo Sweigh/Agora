@@ -350,6 +350,50 @@ html, body {
     accent-color: var(--poe-accent);
 }
 
+/* Waystone base type with editable tier */
+.item-header .item-type-with-tier {
+    font-size: 11px;
+    padding: 1px 4px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--poe-border);
+    border-radius: 3px;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.item-header .item-type-with-tier.type-selected {
+    background: rgba(175, 96, 37, 0.15);
+    border: 1px solid rgba(175, 96, 37, 0.5);
+}
+
+.item-header .item-type-with-tier.type-unselected {
+    opacity: 0.5;
+}
+
+.item-header .base-type-text {
+    cursor: pointer;
+}
+
+.item-header .base-type-text:hover {
+    text-decoration: underline;
+}
+
+.item-header .tier-input {
+    width: 28px;
+    background: var(--poe-bg-dark);
+    border: 1px solid var(--poe-border);
+    color: var(--poe-text);
+    font-size: 11px;
+    padding: 0 2px;
+    text-align: center;
+    border-radius: 2px;
+}
+
+.item-header .tier-input.selected {
+    border-color: var(--poe-accent);
+}
+
 /* Rarity dropdown chip */
 .rarity-chip {
     display: inline-flex;
@@ -1125,25 +1169,6 @@ input:focus, select:focus {
     border-top: 1px solid var(--poe-border);
 }
 
-.bottom-form .info-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: var(--spacing-sm);
-    font-family: Consolas, monospace;
-}
-
-.bottom-form .price-range {
-    font-size: var(--font-size-md);
-    font-weight: bold;
-    color: var(--poe-text-primary);
-}
-
-.bottom-form .result-count {
-    font-size: var(--font-size-sm);
-    color: var(--poe-text-secondary);
-}
-
 .bottom-form .action-buttons {
     display: flex;
     justify-content: flex-end;
@@ -1911,8 +1936,7 @@ input:focus, select:focus {
 .mods-tab-list {
     display: flex;
     flex-direction: column;
-    max-height: 200px;
-    overflow-y: auto;
+    /* No max-height - window resizes in map check mode to fit all mods */
 }
 
 .mods-tab-empty {

@@ -1,9 +1,13 @@
-@* MainLayout is a pure container - child components handle their own ViewModel subscriptions *@
-@* This prevents redundant re-renders that would cascade down the component tree *@
+@* MainLayout subscribes to IsMapCheckMode to conditionally show/hide trade sections *@
+@* Window resize is handled directly in MainWindow.xaml.cs via PropertyChanged *@
 @inject Agora.Library.ViewModels.Main.MainViewModel ViewModel
+@implements IDisposable
 
 <div class="main-layout">
-    <ItemHeader />
+    @if (!ViewModel.IsMapCheckMode)
+    {
+        <ItemHeader />
+    }
     <ModsTab />
     @if (!ViewModel.IsMapCheckMode)
     {
@@ -13,3 +17,23 @@
         <StatusBar />
     }
 </div>
+
+@code {
+    protected override void OnInitialized()
+    {
+        ViewModel.PropertyChanged += OnViewModelChanged;
+    }
+
+    private async void OnViewModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ViewModel.IsMapCheckMode))
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    public void Dispose()
+    {
+        ViewModel.PropertyChanged -= OnViewModelChanged;
+    }
+}

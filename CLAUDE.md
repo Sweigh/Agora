@@ -297,6 +297,37 @@ int separatorIndex = data.IndexOf('—');
 - Em-dash (—) is U+2014, not to be confused with hyphen (-) U+002D or replacement character (�) U+FFFD
 - Debug logging in ModFilter.cs helps identify text mismatches: `[ModFilter] Input: '...'`
 
+### Borderless Window Resize Grip Not Working (Fixed)
+**Issue:** The 10px resize grip areas around the window edges weren't receiving mouse events, making it impossible to resize the window by dragging edges/corners.
+
+**Root Cause:** Two issues combined:
+1. **BlazorWebView captures all mouse events:** The WebView2 control fills the entire window and consumes all mouse input within its bounds, preventing WM_NCHITTEST from receiving resize drag events.
+2. **Transparent pixels don't receive mouse events:** With `AllowsTransparency="True"`, fully transparent areas in WPF don't receive any mouse events - they pass through to windows below.
+
+**Fix Applied:**
+1. **Margin on Border:** Added `Margin="10"` to the Border element to create a gap between the content and the window edge
+2. **Near-invisible Grid background:** Added `Background="#01000000"` (1/255 opacity black) to the Grid so the margin area receives mouse events
+3. **WM_NCHITTEST hook:** Already implemented to return proper hit-test codes (HTLEFT, HTRIGHT, HTTOP, HTBOTTOM, and corners)
+
+```xml
+<!-- MainWindow.xaml -->
+<Grid Background="#01000000">
+    <Border Background="#0c0c0c" CornerRadius="8" BorderBrush="#3a3a3a" BorderThickness="1" Margin="10">
+        <blazor:BlazorWebView ... />
+    </Border>
+</Grid>
+```
+
+**Key Files:**
+- `MainWindow.xaml` - Grid background and Border margin
+- `MainWindow.xaml.cs` - WM_NCHITTEST hook with GetHitTestResult()
+
+**Prevention:**
+- When creating borderless transparent windows with resize support, always add a near-invisible background to receive mouse events
+- `#01000000` (1% opacity) is visually invisible but enables hit testing
+- The resize grip area must be OUTSIDE the WebView2 control bounds (hence the margin on Border, not padding inside)
+- NEVER use `Background="Transparent"` or no background on the container if you need mouse events
+
 ## Known Limitations
 
 ### PoE1 and PoE2 Now Use Same Dat Extension

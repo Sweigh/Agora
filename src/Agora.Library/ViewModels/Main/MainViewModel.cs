@@ -678,6 +678,36 @@ public sealed partial class MainViewModel : ViewModelBase
             Form.Tab.ModsSelected = false;
         }
 
+        // Populate waystone-specific properties
+        Form.IsWaystone = item.Flag.Waystones;
+        if (item.Flag.Waystones)
+        {
+            // Extract tier from base type (e.g., "Waystone (Tier 8)" -> "8")
+            var tierMatch = RegexUtil.WaystoneTierPattern().Match(item.Type);
+            Form.WaystoneTier = tierMatch.Success ? tierMatch.Groups[1].Value : string.Empty;
+            Form.WaystoneTierSelected = true; // Auto-select tier for waystones
+
+            // Extract waystone stats from options
+            Form.MagicMonsters = RegexUtil.NumericalPattern().Replace(
+                item.Option[Resources.Resources.General160_MagicMonsters].Trim(), string.Empty);
+            Form.RareMonsters = RegexUtil.NumericalPattern().Replace(
+                item.Option[Resources.Resources.General161_RareMonsters].Trim(), string.Empty);
+            Form.WaystoneDropChance = RegexUtil.NumericalPattern().Replace(
+                item.Option[Resources.Resources.General162_WaystoneDropChance].Trim(), string.Empty);
+        }
+        else
+        {
+            // Reset waystone properties for non-waystone items
+            Form.WaystoneTier = string.Empty;
+            Form.WaystoneTierSelected = false;
+            Form.MagicMonsters = string.Empty;
+            Form.MagicMonstersSelected = false;
+            Form.RareMonsters = string.Empty;
+            Form.RareMonstersSelected = false;
+            Form.WaystoneDropChance = string.Empty;
+            Form.WaystoneDropChanceSelected = false;
+        }
+
         if (!(item.IsExchangeCurrency && !item.Flag.Tablet && !item.Flag.Waystones && !item.Flag.Map) 
             && !item.Flag.Chronicle && !item.Flag.CapturedBeast && !item.Flag.Ultimatum)
         {

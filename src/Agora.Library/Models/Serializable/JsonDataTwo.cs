@@ -31,7 +31,9 @@ public sealed class JsonDataTwo
         if (AgoraItem.ByType || item.Name.Length is 0 ||
             ! item.Flag.Unique && !item.Flag.FoilVariant)
         {
-            if ((!AgoraItem.ByType && !item.Flag.Jewel) || item.Flag.Waystones)
+            // For waystones, don't set type - let map_tier filter handle it
+            // The full type like "Waystone (Tier 12)" includes tier which conflicts with tier filter
+            if ((!AgoraItem.ByType && !item.Flag.Jewel) && !item.Flag.Waystones)
             {
                 Query.Type = item.Type;
             }

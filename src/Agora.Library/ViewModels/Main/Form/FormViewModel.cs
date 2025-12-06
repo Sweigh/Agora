@@ -185,6 +185,34 @@ public sealed partial class FormViewModel : ViewModelBase
     [ObservableProperty]
     private bool isSelectionEnabled = true;
 
+    // Waystone-specific properties
+    [ObservableProperty]
+    private bool isWaystone;
+
+    [ObservableProperty]
+    private string waystoneTier = string.Empty;
+
+    [ObservableProperty]
+    private bool waystoneTierSelected;
+
+    [ObservableProperty]
+    private string magicMonsters = string.Empty;
+
+    [ObservableProperty]
+    private bool magicMonstersSelected;
+
+    [ObservableProperty]
+    private string rareMonsters = string.Empty;
+
+    [ObservableProperty]
+    private bool rareMonstersSelected;
+
+    [ObservableProperty]
+    private string waystoneDropChance = string.Empty;
+
+    [ObservableProperty]
+    private bool waystoneDropChanceSelected;
+
     public FormViewModel(IServiceProvider serviceProvider)
     {
         _serviceProvider = serviceProvider;
@@ -413,6 +441,16 @@ public sealed partial class FormViewModel : ViewModelBase
             item.ChkLv = search.Selected;
             item.LvMin = search.ItemMin;
             item.LvMax = search.ItemMax;
+        }
+        // For waystones, use the dedicated WaystoneTier properties instead of CommonItemLevel
+        if (IsWaystone && !string.IsNullOrEmpty(WaystoneTier))
+        {
+            item.ChkLv = WaystoneTierSelected;
+            if (double.TryParse(WaystoneTier, out var tier))
+            {
+                item.LvMin = tier;
+                item.LvMax = tier; // Set both min and max to get exact tier match
+            }
         }
         search = listPanel.FirstOrDefault(x => x.Id is StatPanel.CommonQuality);
         if (search is not null)
@@ -1026,6 +1064,12 @@ public sealed partial class FormViewModel : ViewModelBase
                 continue;
             }
 
+            // Skip waystone/map property lines and descriptions that aren't actual mods
+            if (IsNonModLine(data[j], item))
+            {
+                continue;
+            }
+
             var affix = new AffixFlag(data[j]);
             if (item.UpdateOption(affix.ParsedData, lMods.Count < NB_MAX_MODS))
             {
@@ -1139,5 +1183,34 @@ public sealed partial class FormViewModel : ViewModelBase
         }
 
         return listMod;
+    }
+
+    /// <summary>
+    /// Checks if a line is a waystone/map description that shouldn't be displayed as a mod.
+    /// Note: Property lines like "Magic Monsters: X" are handled by UpdateOption() and don't need to be skipped here.
+    /// </summary>
+    private static bool IsNonModLine(string line, ItemData item)
+    {
+        if (!item.Flag.Waystones && !item.Flag.Map)
+        {
+            return false;
+        }
+
+        var trimmed = line.Trim();
+
+        // Skip "Revives Available" for waystones - this is a fixed property based on mod count, not searchable
+        if (item.Flag.Waystones && trimmed.StartsWith("Revives Available:", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        // Skip item description text for both waystones and maps
+        if (trimmed.StartsWith("Can be used in a Map Device", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("Waystones can only be used once", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return false;
     }
 }

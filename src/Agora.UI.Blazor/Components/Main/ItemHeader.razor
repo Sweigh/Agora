@@ -14,22 +14,50 @@
             </span>
         </div>
 
-        <!-- Row 2: Base Type + Core stats (iLvl, Quality, Corrupted) -->
+        <!-- Row 2: Base Type + Core stats (Tier for waystones, iLvl for others, Quality, Corrupted, Waystone stats) -->
         <div class="stat-chips">
             @if (!string.IsNullOrEmpty(ViewModel.Form.ItemBaseType))
             {
-                <span class="item-type clickable @(ViewModel.Form.ItemTypeSelected ? "type-selected" : "type-unselected")"
-                      style="color: @ViewModel.Form.ItemBaseTypeColor"
-                      @onclick="ToggleItemType"
-                      title="@(ViewModel.Form.ItemTypeSelected ? "Click to exclude item type from search" : "Click to include item type in search")">
-                    @ViewModel.Form.ItemBaseType
-                    <input type="checkbox" checked="@ViewModel.Form.ItemTypeSelected"
-                           @onchange="OnItemTypeCheckboxChanged"
-                           @onclick:stopPropagation
-                           class="type-toggle" />
-                </span>
+                @if (ViewModel.Form.IsWaystone && !string.IsNullOrEmpty(ViewModel.Form.WaystoneTier))
+                {
+                    <!-- Waystone: Show base type with adjustable tier -->
+                    <span class="item-type-with-tier @(ViewModel.Form.ItemTypeSelected ? "type-selected" : "type-unselected")"
+                          style="color: @ViewModel.Form.ItemBaseTypeColor">
+                        <span class="base-type-text clickable" @onclick="ToggleItemType"
+                              title="@(ViewModel.Form.ItemTypeSelected ? "Click to exclude item type from search" : "Click to include item type in search")">
+                            Waystone (Tier
+                        </span>
+                        <input type="text" class="tier-input @(ViewModel.Form.WaystoneTierSelected ? "selected" : "")"
+                               value="@ViewModel.Form.WaystoneTier"
+                               @onchange="OnWaystoneTierChanged"
+                               @onwheel="OnWaystoneTierWheel"
+                               @onwheel:preventDefault
+                               @onclick:stopPropagation
+                               title="Adjust tier value (scroll to change)" />
+                        <span class="base-type-text clickable" @onclick="ToggleItemType">)</span>
+                        <input type="checkbox" checked="@ViewModel.Form.WaystoneTierSelected"
+                               @onchange="OnWaystoneTierSelectedChanged"
+                               @onclick:stopPropagation
+                               class="type-toggle" title="Include tier in search" />
+                    </span>
+                }
+                else
+                {
+                    <!-- Non-waystone: Regular base type display -->
+                    <span class="item-type clickable @(ViewModel.Form.ItemTypeSelected ? "type-selected" : "type-unselected")"
+                          style="color: @ViewModel.Form.ItemBaseTypeColor"
+                          @onclick="ToggleItemType"
+                          title="@(ViewModel.Form.ItemTypeSelected ? "Click to exclude item type from search" : "Click to include item type in search")">
+                        @ViewModel.Form.ItemBaseType
+                        <input type="checkbox" checked="@ViewModel.Form.ItemTypeSelected"
+                               @onchange="OnItemTypeCheckboxChanged"
+                               @onclick:stopPropagation
+                               class="type-toggle" />
+                    </span>
+                }
             }
-            @if (_iLvl != null && !string.IsNullOrEmpty(_iLvl.Min))
+            @* Hide iLvl for waystones - tier is shown in the base type *@
+            @if (_iLvl != null && !string.IsNullOrEmpty(_iLvl.Min) && !ViewModel.Form.IsWaystone)
             {
                 <StatChip Label="iLvl" Value="@_iLvl.Min" Selected="@_iLvl.Selected"
                           SelectedChanged="@(v => OnStatSelectedChanged(_iLvl, v))"
@@ -49,6 +77,28 @@
                            @onclick:stopPropagation
                            class="corrupted-toggle" title="@GetCorruptedTooltip()" />
                 </span>
+            }
+            @* Waystone-specific stats inline with other stats *@
+            @if (ViewModel.Form.IsWaystone)
+            {
+                @if (!string.IsNullOrEmpty(ViewModel.Form.MagicMonsters))
+                {
+                    <StatChip Label="Magic" Value="@ViewModel.Form.MagicMonsters" Selected="@ViewModel.Form.MagicMonstersSelected"
+                              SelectedChanged="@OnMagicMonstersSelectedChanged"
+                              ValueChanged="@OnMagicMonstersValueChanged" />
+                }
+                @if (!string.IsNullOrEmpty(ViewModel.Form.RareMonsters))
+                {
+                    <StatChip Label="Rare" Value="@ViewModel.Form.RareMonsters" Selected="@ViewModel.Form.RareMonstersSelected"
+                              SelectedChanged="@OnRareMonstersSelectedChanged"
+                              ValueChanged="@OnRareMonstersValueChanged" />
+                }
+                @if (!string.IsNullOrEmpty(ViewModel.Form.WaystoneDropChance))
+                {
+                    <StatChip Label="Drop%" Value="@ViewModel.Form.WaystoneDropChance" Selected="@ViewModel.Form.WaystoneDropChanceSelected"
+                              SelectedChanged="@OnDropChanceSelectedChanged"
+                              ValueChanged="@OnDropChanceValueChanged" />
+                }
             }
         </div>
 
@@ -382,6 +432,92 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (newIndex >= 0 && newIndex <= maxIndex)
         {
             ViewModel.Form.Rarity.Index = newIndex;
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    // Waystone-specific event handlers
+    private void OnWaystoneTierChanged(ChangeEventArgs e)
+    {
+        if (ViewModel.Form != null)
+        {
+            ViewModel.Form.WaystoneTier = e.Value?.ToString() ?? string.Empty;
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnWaystoneTierSelectedChanged(ChangeEventArgs e)
+    {
+        if (ViewModel.Form != null)
+        {
+            ViewModel.Form.WaystoneTierSelected = (bool)(e.Value ?? false);
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnWaystoneTierWheel(WheelEventArgs e)
+    {
+        if (ViewModel.Form == null || string.IsNullOrEmpty(ViewModel.Form.WaystoneTier)) return;
+
+        if (int.TryParse(ViewModel.Form.WaystoneTier, out var tier))
+        {
+            var delta = e.DeltaY < 0 ? 1 : -1; // Scroll up = increase tier
+            tier = Math.Max(1, tier + delta); // Tier minimum is 1
+            ViewModel.Form.WaystoneTier = tier.ToString();
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnMagicMonstersSelectedChanged(bool selected)
+    {
+        if (ViewModel.Form != null)
+        {
+            ViewModel.Form.MagicMonstersSelected = selected;
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnMagicMonstersValueChanged(string value)
+    {
+        if (ViewModel.Form != null)
+        {
+            ViewModel.Form.MagicMonsters = value;
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnRareMonstersSelectedChanged(bool selected)
+    {
+        if (ViewModel.Form != null)
+        {
+            ViewModel.Form.RareMonstersSelected = selected;
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnRareMonstersValueChanged(string value)
+    {
+        if (ViewModel.Form != null)
+        {
+            ViewModel.Form.RareMonsters = value;
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnDropChanceSelectedChanged(bool selected)
+    {
+        if (ViewModel.Form != null)
+        {
+            ViewModel.Form.WaystoneDropChanceSelected = selected;
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnDropChanceValueChanged(string value)
+    {
+        if (ViewModel.Form != null)
+        {
+            ViewModel.Form.WaystoneDropChance = value;
             InvokeAsync(StateHasChanged);
         }
     }

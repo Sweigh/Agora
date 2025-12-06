@@ -36,5 +36,11 @@ public enum StatPanel
     SanctumResolve,
     SanctumMaxResolve,
     SanctumInspiration,
-    SanctumAureus
+    SanctumAureus,
+
+    // Waystone-specific stats (PoE2)
+    WaystoneTier,
+    WaystoneMagicMonsters,
+    WaystoneRareMonsters,
+    WaystoneDropChance
 }

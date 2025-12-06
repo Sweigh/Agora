@@ -73,4 +73,9 @@ internal static partial class RegexUtil
     // Used to extract base type from magic waystone names like "Populated Waystone (Tier 8) of the Hexwarded"
     [GeneratedRegex(@"Waystone \(Tier \d+\)")]
     internal static partial Regex WaystoneBaseTypePattern();
+
+    // Extracts the tier number from waystone base types - Group 1 contains the tier number
+    // Input: "Waystone (Tier 8)" -> Group 1: "8"
+    [GeneratedRegex(@"Waystone \(Tier (\d+)\)")]
+    internal static partial Regex WaystoneTierPattern();
 }

@@ -1,9 +1,11 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using Agora.Library.Services;
+using Agora.Library.ViewModels.Main;
 using Agora.UI.Blazor.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Web.WebView2.Core;
@@ -35,8 +37,25 @@ public partial class MainWindow : Window
     private const uint WM_NCLBUTTONDOWN = 0xA1;
     private const uint HT_CAPTION = 0x2;
 
+    // Win32 constants for resize hit testing
+    private const int WM_NCHITTEST = 0x0084;
+    private const int HTLEFT = 10;
+    private const int HTRIGHT = 11;
+    private const int HTTOP = 12;
+    private const int HTTOPLEFT = 13;
+    private const int HTTOPRIGHT = 14;
+    private const int HTBOTTOM = 15;
+    private const int HTBOTTOMLEFT = 16;
+    private const int HTBOTTOMRIGHT = 17;
+    private const int HTCLIENT = 1;
+
+    private const int RESIZE_BORDER = 10; // Pixels for resize grip area
+    private const double MAP_CHECK_HEIGHT = 350; // Compact height for map check mode
+
     private readonly DataManagerService? _dataManager;
+    private readonly MainViewModel? _mainViewModel;
     private DispatcherTimer? _savePositionTimer;
+    private double _originalHeight = 700; // Default height from XAML
 
     public MainWindow()
     {
@@ -48,6 +67,13 @@ public partial class MainWindow : Window
         // Get DataManagerService for config persistence
         _dataManager = App.ServiceProvider.GetService<DataManagerService>();
 
+        // Get MainViewModel to listen for map check mode changes
+        _mainViewModel = App.ServiceProvider.GetService<MainViewModel>();
+        if (_mainViewModel != null)
+        {
+            _mainViewModel.PropertyChanged += MainViewModel_PropertyChanged;
+        }
+
         // Set MainWindow reference for screen position calculations
         var screenPositionService = App.ServiceProvider.GetService<ScreenPositionService>();
         screenPositionService?.SetMainWindow(this);
@@ -58,6 +84,77 @@ public partial class MainWindow : Window
         // Subscribe to window events for position persistence
         Loaded += MainWindow_Loaded;
         LocationChanged += MainWindow_LocationChanged;
+
+        // Hook into window messages for resize support
+        SourceInitialized += MainWindow_SourceInitialized;
+    }
+
+    private void MainViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainViewModel.IsMapCheckMode))
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_mainViewModel?.IsMapCheckMode == true)
+                {
+                    // Entering map check mode - save current height and resize to compact
+                    if (Height > MAP_CHECK_HEIGHT + 50)
+                    {
+                        _originalHeight = Height;
+                    }
+                    Height = MAP_CHECK_HEIGHT;
+                }
+                else
+                {
+                    // Exiting map check mode - restore original height
+                    Height = _originalHeight;
+                }
+            });
+        }
+    }
+
+    private void MainWindow_SourceInitialized(object? sender, EventArgs e)
+    {
+        var hwndSource = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
+        hwndSource?.AddHook(WndProc);
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WM_NCHITTEST)
+        {
+            handled = true;
+            var result = GetHitTestResult(lParam);
+            return new IntPtr(result);
+        }
+        return IntPtr.Zero;
+    }
+
+    private int GetHitTestResult(IntPtr lParam)
+    {
+        // Get mouse position in screen coordinates
+        int x = (short)(lParam.ToInt32() & 0xFFFF);
+        int y = (short)((lParam.ToInt32() >> 16) & 0xFFFF);
+
+        // Convert to window coordinates
+        var point = PointFromScreen(new Point(x, y));
+
+        // Check resize borders
+        bool left = point.X < RESIZE_BORDER;
+        bool right = point.X > ActualWidth - RESIZE_BORDER;
+        bool top = point.Y < RESIZE_BORDER;
+        bool bottom = point.Y > ActualHeight - RESIZE_BORDER;
+
+        if (top && left) return HTTOPLEFT;
+        if (top && right) return HTTOPRIGHT;
+        if (bottom && left) return HTBOTTOMLEFT;
+        if (bottom && right) return HTBOTTOMRIGHT;
+        if (left) return HTLEFT;
+        if (right) return HTRIGHT;
+        if (top) return HTTOP;
+        if (bottom) return HTBOTTOM;
+
+        return HTCLIENT;
     }
 
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
@@ -135,6 +232,31 @@ public partial class MainWindow : Window
                     ReleaseCapture();
                     var hwnd = new WindowInteropHelper(this).Handle;
                     SendMessage(hwnd, WM_NCLBUTTONDOWN, (IntPtr)HT_CAPTION, IntPtr.Zero);
+                });
+            }
+            else if (message.Contains("resizeWindow"))
+            {
+                // Parse height from JSON: {"type":"resizeWindow","height":123}
+                var match = System.Text.RegularExpressions.Regex.Match(message, @"""height""\s*:\s*(\d+(?:\.\d+)?)");
+                if (match.Success && double.TryParse(match.Groups[1].Value, out double height))
+                {
+                    Dispatcher.Invoke(() =>
+                    {
+                        // Store original height before resizing (only once)
+                        if (Height > 400) // Don't store if already in compact mode
+                        {
+                            _originalHeight = Height;
+                        }
+                        // Resize to fit content, respecting min height
+                        Height = Math.Max(200, height);
+                    });
+                }
+            }
+            else if (message.Contains("restoreWindowSize"))
+            {
+                Dispatcher.Invoke(() =>
+                {
+                    Height = _originalHeight;
                 });
             }
         }

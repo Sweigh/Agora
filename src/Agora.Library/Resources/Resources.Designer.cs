@@ -3129,6 +3129,39 @@ namespace Agora.Library.Resources {
         }
 
         /// <summary>
+        ///   Magic Monsters - Waystone property.
+        /// </summary>
+        public static string General160_MagicMonsters
+        {
+            get
+            {
+                return ResourceManager.GetString("General160_MagicMonsters", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Rare Monsters - Waystone property.
+        /// </summary>
+        public static string General161_RareMonsters
+        {
+            get
+            {
+                return ResourceManager.GetString("General161_RareMonsters", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Waystone Drop Chance - Waystone property.
+        /// </summary>
+        public static string General162_WaystoneDropChance
+        {
+            get
+            {
+                return ResourceManager.GetString("General162_WaystoneDropChance", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Recherche une cha�ne localis�e semblable � Embers of the Allflame.
         /// </summary>
         public static string ItemClass_allflame {

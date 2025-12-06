@@ -95,6 +95,29 @@
             }
         };
 
+        // Window resize interop for map check mode
+        window.windowResize = {
+            // Set static compact size for map check mode (just mods, no header)
+            setMapCheckSize: function() {
+                // Static height that fits ~10 mods comfortably (350px)
+                if (window.chrome && window.chrome.webview) {
+                    window.chrome.webview.postMessage({
+                        type: 'resizeWindow',
+                        height: 350
+                    });
+                }
+            },
+
+            // Restore original window size
+            restoreSize: function() {
+                if (window.chrome && window.chrome.webview) {
+                    window.chrome.webview.postMessage({
+                        type: 'restoreWindowSize'
+                    });
+                }
+            }
+        };
+
         // Popup positioning interop
         window.popupInterop = {
             // Get the bounding rect of an element
