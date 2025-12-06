@@ -47,12 +47,13 @@
 
             // Key down handler
             _onKeyDown: function(e) {
-                e.preventDefault();
-                e.stopPropagation();
-
                 const element = e.target;
                 const dotNetRef = element._hotkeyRef;
                 if (!dotNetRef) return;
+
+                // Only block event if we're actively capturing with valid ref
+                e.preventDefault();
+                e.stopPropagation();
 
                 // Build modifier string
                 let modifiers = [];

@@ -22,6 +22,70 @@
             window.chrome.webview.postMessage('startDrag');
         };
 
+        // Hotkey capture functionality
+        window.hotkeyCapture = {
+            // Start capturing keyboard input on an element
+            startCapture: function(elementId, dotNetRef) {
+                const element = document.getElementById(elementId);
+                if (!element) return;
+
+                element._hotkeyRef = dotNetRef;
+                element.addEventListener('keydown', this._onKeyDown);
+                element.focus();
+            },
+
+            // Stop capturing
+            stopCapture: function(elementId) {
+                const element = document.getElementById(elementId);
+                if (!element) return;
+
+                element.removeEventListener('keydown', this._onKeyDown);
+                element._hotkeyRef = null;
+            },
+
+            // Key down handler
+            _onKeyDown: function(e) {
+                const element = e.target;
+                const dotNetRef = element._hotkeyRef;
+                if (!dotNetRef) return;
+
+                // Only block event if we're actively capturing with valid ref
+                e.preventDefault();
+                e.stopPropagation();
+
+                // Build modifier string
+                let modifiers = [];
+                if (e.ctrlKey) modifiers.push('Ctrl');
+                if (e.altKey) modifiers.push('Alt');
+                if (e.shiftKey) modifiers.push('Shift');
+
+                // Get the key name (excluding modifier keys themselves)
+                let key = e.key;
+                if (['Control', 'Alt', 'Shift', 'Meta'].includes(key)) {
+                    return; // Don't capture modifier keys alone
+                }
+
+                // Normalize key names
+                if (key === ' ') key = 'Space';
+                if (key.length === 1) key = key.toUpperCase();
+                if (key === 'ArrowUp') key = 'Up';
+                if (key === 'ArrowDown') key = 'Down';
+                if (key === 'ArrowLeft') key = 'Left';
+                if (key === 'ArrowRight') key = 'Right';
+
+                // Build hotkey string
+                let hotkeyStr = modifiers.length > 0
+                    ? modifiers.join('+') + '+' + key
+                    : key;
+
+                // Get virtual key code
+                let keyCode = e.keyCode || e.which;
+
+                // Call .NET callback
+                dotNetRef.invokeMethodAsync('OnHotkeyCaptured', hotkeyStr, keyCode);
+            }
+        };
+
         Blazor.start();
     </script>
 </body>

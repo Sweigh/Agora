@@ -56,61 +56,61 @@
                     <HotkeyInput Label="Price Check" Tooltip="Display the price finder window when you click on an item in game."
                                  @bind-Hotkey="_hkPriceCheck" @bind-IsEnabled="_hkPriceCheckEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkPriceCheck)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="Settings Window" Tooltip="Display Agora settings window."
                                  @bind-Hotkey="_hkOpenConfig" @bind-IsEnabled="_hkOpenConfigEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkOpenConfig)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="Close Window" Tooltip="Close the current foreground Agora window."
                                  @bind-Hotkey="_hkCloseWindow" @bind-IsEnabled="_hkCloseWindowEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkCloseWindow)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="Syndicate Board" Tooltip="Open syndicate reminder in game."
                                  @bind-Hotkey="_hkSyndicate" @bind-IsEnabled="_hkSyndicateEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkSyndicate)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="Temple Board" Tooltip="Open temple reminder in game."
                                  @bind-Hotkey="_hkIncursion" @bind-IsEnabled="_hkIncursionEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkIncursion)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="TCP Logout" Tooltip="Fast TCP disconnect (requires admin rights)."
                                  @bind-Hotkey="_hkTcpLogout" @bind-IsEnabled="_hkTcpLogoutEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkTcpLogout)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="Open Wiki" Tooltip="Open PoE Wiki search for the item."
                                  @bind-Hotkey="_hkWiki" @bind-IsEnabled="_hkWikiEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkWiki)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="Open Ninja" Tooltip="Open poe.ninja search for the item."
                                  @bind-Hotkey="_hkNinja" @bind-IsEnabled="_hkNinjaEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkNinja)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="Open PoE Lab" Tooltip="Open poelab.com for daily labyrinth layouts."
                                  @bind-Hotkey="_hkPoeLab" @bind-IsEnabled="_hkPoeLabEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkPoeLab)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="Open PoE DB" Tooltip="Open poedb.tw for crafting info."
                                  @bind-Hotkey="_hkPoeDb" @bind-IsEnabled="_hkPoeDbEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkPoeDb)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="Open CoE" Tooltip="Open Craft of Exile."
                                  @bind-Hotkey="_hkCoe" @bind-IsEnabled="_hkCoeEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkCoe)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="Regex Manager" Tooltip="Open regex manager."
                                  @bind-Hotkey="_hkRegex" @bind-IsEnabled="_hkRegexEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkRegex)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
 
                     <h4>Custom Links</h4>
                     <HotkeyInput Label="Custom Link 1" Tooltip="Open your first custom link."
                                  @bind-Hotkey="_hkCustom1" @bind-IsEnabled="_hkCustom1Enabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkCustom1)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="Custom Link 2" Tooltip="Open your second custom link."
                                  @bind-Hotkey="_hkCustom2" @bind-IsEnabled="_hkCustom2Enabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkCustom2)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
 
                     <h4>Game Actions</h4>
                     <HotkeyInput Label="Chat Key" Tooltip="The key used to open chat in game (default: Enter)."
@@ -119,65 +119,65 @@
                     <HotkeyInput Label="Go to Hideout" Tooltip="Fast travel to your hideout."
                                  @bind-Hotkey="_hkHideout" @bind-IsEnabled="_hkHideoutEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkHideout)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="Exit to Character" Tooltip="Exit to character selection."
                                  @bind-Hotkey="_hkExitChar" @bind-IsEnabled="_hkExitCharEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkExitChar)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="Paste Whisper" Tooltip="Paste whisper message from clipboard."
                                  @bind-Hotkey="_hkPasteWhisper" @bind-IsEnabled="_hkPasteWhisperEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkPasteWhisper)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
 
                     <h4>Last Whisper Actions</h4>
                     <HotkeyInput Label="Invite Last" Tooltip="Invite the last person who whispered you."
                                  @bind-Hotkey="_hkInviteLast" @bind-IsEnabled="_hkInviteLastEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkInviteLast)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="Trade Last" Tooltip="Trade with the last person who whispered you."
                                  @bind-Hotkey="_hkTradeLast" @bind-IsEnabled="_hkTradeLastEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkTradeLast)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="Whois Last" Tooltip="Check the character of the last person who whispered you."
                                  @bind-Hotkey="_hkWhoisLast" @bind-IsEnabled="_hkWhoisLastEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkWhoisLast)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
 
                     <h4>Chat Commands</h4>
                     <HotkeyInput Label="Join Trade Channel" Tooltip="Join a trade channel."
                                  @bind-Hotkey="_hkTradeChan" @bind-IsEnabled="_hkTradeChanEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkTradeChan)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="Join Global Channel" Tooltip="Join a global channel."
                                  @bind-Hotkey="_hkGlobalChan" @bind-IsEnabled="_hkGlobalChanEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkGlobalChan)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="Set AFK" Tooltip="Set your status to AFK."
                                  @bind-Hotkey="_hkAfk" @bind-IsEnabled="_hkAfkEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkAfk)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="Set Autoreply" Tooltip="Set an auto-reply message."
                                  @bind-Hotkey="_hkAutoReply" @bind-IsEnabled="_hkAutoReplyEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkAutoReply)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="Set DND" Tooltip="Set your status to Do Not Disturb."
                                  @bind-Hotkey="_hkDnd" @bind-IsEnabled="_hkDndEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkDnd)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
 
                     <h4>Party Actions</h4>
                     <HotkeyInput Label="Party Invite" Tooltip="Invite someone to your party."
                                  @bind-Hotkey="_hkPartyInvite" @bind-IsEnabled="_hkPartyInviteEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkPartyInvite)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="Party Kick" Tooltip="Kick someone from your party."
                                  @bind-Hotkey="_hkPartyKick" @bind-IsEnabled="_hkPartyKickEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkPartyKick)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                     <HotkeyInput Label="Party Leave" Tooltip="Leave your current party."
                                  @bind-Hotkey="_hkPartyLeave" @bind-IsEnabled="_hkPartyLeaveEnabled"
                                  IsInConflict="@IsHotkeyConflicted(_hkPartyLeave)"
-                                 OnHotkeyChange="OnHotkeyChanged" />
+                                 OnHotkeyChange="OnHotkeyChanged" OnIsEnabledChange="OnHotkeyEnabledChanged" />
                 </div>
                 break;
 
@@ -1032,6 +1032,12 @@
         // Auto-save hotkeys when changed
         SaveHotkeys();
         StateHasChanged(); // Refresh to update conflict indicators
+    }
+
+    private void OnHotkeyEnabledChanged(bool enabled)
+    {
+        // Auto-save hotkeys when enabled/disabled state changes
+        SaveHotkeys();
     }
 
     public void Dispose()

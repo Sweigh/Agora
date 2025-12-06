@@ -40,6 +40,7 @@
     [Parameter] public bool UseCheckBox { get; set; } = true;
     [Parameter] public bool IsInConflict { get; set; }
     [Parameter] public EventCallback<HotkeyChangeArgs> OnHotkeyChange { get; set; }
+    [Parameter] public EventCallback<bool> OnIsEnabledChange { get; set; }
 
     protected override void OnInitialized()
     {
@@ -72,10 +73,17 @@
     private async Task OnEnabledChanged()
     {
         await IsEnabledChanged.InvokeAsync(IsEnabled);
+        await OnIsEnabledChange.InvokeAsync(IsEnabled);
     }
 
     private async Task ClearHotkey()
     {
+        // Stop capture first to clean up JS event listeners
+        if (_isCapturing)
+        {
+            await StopCapture();
+        }
+
         Hotkey = string.Empty;
         await HotkeyChanged.InvokeAsync(string.Empty);
         await OnHotkeyChange.InvokeAsync(new HotkeyChangeArgs { Hotkey = string.Empty, KeyCode = 0 });
@@ -83,6 +91,16 @@
 
     public void Dispose()
     {
+        // Ensure JS cleanup happens on dispose
+        try
+        {
+            if (_isCapturing)
+            {
+                _ = JS.InvokeVoidAsync("hotkeyCapture.stopCapture", _inputId);
+            }
+        }
+        catch { }
+
         _dotNetRef?.Dispose();
     }
 
