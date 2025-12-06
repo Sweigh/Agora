@@ -22,16 +22,6 @@ public sealed class DataVersionService
     }
 
     /// <summary>
-    /// Gets the AppData path for storing generated data files.
-    /// Returns %APPDATA%\Agora\Data\
-    /// </summary>
-    private static string GetAppDataPath()
-    {
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        return Path.Combine(appData, "Agora", "Data");
-    }
-
-    /// <summary>
     /// Gets the path to a data file, checking AppData first, then falling back to app directory.
     /// </summary>
     /// <param name="isPoe2">True for PoE2, false for PoE1</param>
@@ -40,7 +30,7 @@ public sealed class DataVersionService
     private static string GetDataFilePath(bool isPoe2, string fileName)
     {
         // Check AppData first (flat structure - no Lang subfolder)
-        var appDataPath = Path.Combine(GetAppDataPath(), fileName);
+        var appDataPath = Path.Combine(DataManagerService.GetAppDataDataPath(), fileName);
         if (File.Exists(appDataPath))
         {
             return appDataPath;
@@ -261,7 +251,7 @@ public sealed class DataVersionService
             }
 
             // Output directory for generated files - use AppData for persistence across updates
-            var outputDir = GetAppDataPath();
+            var outputDir = DataManagerService.GetAppDataDataPath();
 
             // Ensure the AppData directory exists
             Directory.CreateDirectory(outputDir);
@@ -362,7 +352,7 @@ public sealed class DataVersionService
                 : ["Bases.json", "Mods.json", "Words.json", "Monsters.json", "Gems.json"];
 
             // First, try to find a file in AppData (user-generated)
-            var appDataPath = GetAppDataPath();
+            var appDataPath = DataManagerService.GetAppDataDataPath();
             foreach (var fileName in filesToTry)
             {
                 var filePath = Path.Combine(appDataPath, fileName);

@@ -108,18 +108,33 @@ public sealed class DataUpdaterService
     }
 
     // all private methods
-    private static Task FilterDataUpdates(int idxLang)
+
+    /// <summary>
+    /// Updates filter data from GGG API. Can be called directly for startup refresh.
+    /// </summary>
+    /// <param name="idxLang">Language/gateway index</param>
+    /// <param name="serviceProvider">Optional service provider (uses static one if not provided)</param>
+    internal static Task FilterDataUpdatesAsync(int idxLang, IServiceProvider serviceProvider = null)
+    {
+        var provider = serviceProvider ?? _serviceProvider;
+        return FilterDataUpdatesInternal(idxLang, provider);
+    }
+
+    private static Task FilterDataUpdates(int idxLang) => FilterDataUpdatesInternal(idxLang, _serviceProvider);
+
+    private static Task FilterDataUpdatesInternal(int idxLang, IServiceProvider provider)
     {
         return Task.Run(() =>
         {
             string urlStats = Strings.GetUpdateApi(idxLang) + "stats";
             try
             {
-                string path = Path.GetFullPath("Data\\Lang\\");
+                // Write to AppData (flat structure - no Lang subdirectories)
+                string appDataPath = DataManagerService.GetAppDataDataPath();
                 if (Uri.TryCreate(Strings.GetUpdateApi(idxLang), UriKind.Absolute, out Uri res)) // res not used
                 {
                     Thread.Sleep(200);
-                    var service = _serviceProvider.GetRequiredService<NetService>();
+                    var service = provider.GetRequiredService<NetService>();
                     string sResult = service.SendHTTP(null, urlStats, Client.Update).Result;
 
                     if (sResult.Length > 0)
@@ -139,16 +154,12 @@ public sealed class DataUpdaterService
                                 }
                             }
 
-                            if (!Directory.Exists(path))
+                            if (!Directory.Exists(appDataPath))
                             {
-                                Directory.CreateDirectory(path);
+                                Directory.CreateDirectory(appDataPath);
                             }
-                            string pathLang = path + Strings.Culture[idxLang] + "\\";
-                            if (!Directory.Exists(pathLang))
-                            {
-                                Directory.CreateDirectory(pathLang);
-                            }
-                            using StreamWriter writer = new(pathLang + Strings.File.Filters, false, Encoding.UTF8);
+                            string filePath = Path.Combine(appDataPath, Strings.File.Filters);
+                            using StreamWriter writer = new(filePath, false, Encoding.UTF8);
                             writer.Write(Json.Serialize<FilterData>(filterInfo));
                         }
                     }
@@ -187,7 +198,8 @@ public sealed class DataUpdaterService
             string urlLeagues = Strings.GetUpdateApi(idxLang, isPoe2) + "leagues";
             try
             {
-                string path = Path.GetFullPath("Data\\Lang\\");
+                // Write to AppData (flat structure - no Lang subdirectories)
+                string appDataPath = DataManagerService.GetAppDataDataPath();
                 if (Uri.TryCreate(Strings.GetUpdateApi(idxLang, isPoe2), UriKind.Absolute, out Uri res)) // res not used
                 {
                     Thread.Sleep(200);
@@ -213,20 +225,15 @@ public sealed class DataUpdaterService
                             {
                                 leaguesInfo.Result = [.. leagueList];
 
-                                if (!Directory.Exists(path))
+                                if (!Directory.Exists(appDataPath))
                                 {
-                                    Directory.CreateDirectory(path);
-                                }
-
-                                string pathLang = path + Strings.Culture[idxLang] + "\\";
-                                if (!Directory.Exists(pathLang))
-                                {
-                                    Directory.CreateDirectory(pathLang);
+                                    Directory.CreateDirectory(appDataPath);
                                 }
 
                                 // Write to correct file based on game version
                                 string fileName = Strings.File.GetLeaguesFile(isPoe2);
-                                using StreamWriter writer = new(pathLang + fileName, false, Encoding.UTF8);
+                                string filePath = Path.Combine(appDataPath, fileName);
+                                using StreamWriter writer = new(filePath, false, Encoding.UTF8);
                                 writer.Write(Json.Serialize<LeagueData>(leaguesInfo));
                             }
                         }
@@ -241,18 +248,32 @@ public sealed class DataUpdaterService
         });
     }
 
-    private static Task CurrencyUpdate(int idxLang)
+    /// <summary>
+    /// Updates currency data from GGG API. Can be called directly for startup refresh.
+    /// </summary>
+    /// <param name="idxLang">Language/gateway index</param>
+    /// <param name="serviceProvider">Optional service provider (uses static one if not provided)</param>
+    internal static Task CurrencyUpdateAsync(int idxLang, IServiceProvider serviceProvider = null)
+    {
+        var provider = serviceProvider ?? _serviceProvider;
+        return CurrencyUpdateInternal(idxLang, provider);
+    }
+
+    private static Task CurrencyUpdate(int idxLang) => CurrencyUpdateInternal(idxLang, _serviceProvider);
+
+    private static Task CurrencyUpdateInternal(int idxLang, IServiceProvider provider)
     {
         return Task.Run(() =>
         {
             string urlStats = Strings.GetUpdateApi(idxLang) + "static";
             try
             {
-                string path = Path.GetFullPath("Data\\Lang\\");
+                // Write to AppData (flat structure - no Lang subdirectories)
+                string appDataPath = DataManagerService.GetAppDataDataPath();
                 if (Uri.TryCreate(Strings.GetUpdateApi(idxLang), UriKind.Absolute, out Uri res)) // res not used
                 {
                     Thread.Sleep(200);
-                    var service = _serviceProvider.GetRequiredService<NetService>();
+                    var service = provider.GetRequiredService<NetService>();
                     string sResult = service.SendHTTP(null, urlStats, Client.Update).Result;
 
                     if (sResult.Length > 0)
@@ -260,17 +281,13 @@ public sealed class DataUpdaterService
                         CurrencyResult CurrencyInfo = Json.Deserialize<CurrencyResult>(sResult);
                         if (CurrencyInfo is not null)
                         {
-                            if (!Directory.Exists(path))
+                            if (!Directory.Exists(appDataPath))
                             {
-                                Directory.CreateDirectory(path);
+                                Directory.CreateDirectory(appDataPath);
                             }
 
-                            string pathLang = path + Strings.Culture[idxLang] + "\\";
-                            if (!Directory.Exists(pathLang))
-                            {
-                                Directory.CreateDirectory(pathLang);
-                            }
-                            using StreamWriter writer = new(pathLang + Strings.File.Currency, false, Encoding.UTF8);
+                            string filePath = Path.Combine(appDataPath, Strings.File.Currency);
+                            using StreamWriter writer = new(filePath, false, Encoding.UTF8);
                             writer.Write(Json.Serialize<CurrencyResult>(CurrencyInfo));
                         }
                     }

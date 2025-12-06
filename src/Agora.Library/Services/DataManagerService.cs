@@ -32,6 +32,30 @@ public sealed class DataManagerService
     }
 
     /// <summary>
+    /// Gets the AppData path for storing data files (filters, leagues, generated files).
+    /// Returns %APPDATA%\Agora\Data\
+    /// </summary>
+    internal static string GetAppDataDataPath()
+    {
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        return Path.Combine(appData, "Agora", "Data");
+    }
+
+    /// <summary>
+    /// Resolves the path to a data file, checking AppData first then falling back to bundled.
+    /// </summary>
+    /// <param name="fileName">The file name to resolve (e.g., "Bases.json")</param>
+    /// <param name="bundledPath">The bundled path to fall back to (e.g., "Data\Lang\en-US\")</param>
+    /// <returns>The resolved file path (AppData if exists, otherwise bundled)</returns>
+    private static string ResolveDataFilePath(string fileName, string bundledPath)
+    {
+        var appDataPath = Path.Combine(GetAppDataDataPath(), fileName);
+        if (File.Exists(appDataPath))
+            return appDataPath;
+        return Path.Combine(bundledPath, fileName);
+    }
+
+    /// <summary>
     /// Migrates config to AppData during initialization (before services are available).
     /// </summary>
     private static void MigrateConfigToAppData(string configJson, string appDataConfigPath)
@@ -153,35 +177,81 @@ public sealed class DataManagerService
             return;
         }
 
-        // Fire-and-forget league refresh if requested (startup refresh)
+        // Fire-and-forget API data refresh if requested (startup refresh)
         if (refreshLeagues)
         {
-            _ = RefreshLeagueDataAsync();
+            _ = RefreshApiDataAsync();
         }
     }
 
     /// <summary>
-    /// Refreshes league data from GGG API for both PoE1 and PoE2, then reloads into memory.
-    /// This runs asynchronously without blocking the caller.
+    /// Refreshes all API data (Leagues, Filters, Currency) from GGG servers.
+    /// Runs all updates in parallel for faster loading.
     /// </summary>
-    public async Task RefreshLeagueDataAsync()
+    public async Task RefreshApiDataAsync()
     {
         try
         {
             int gateway = Config.Options.Gateway;
 
-            // Update both PoE1 and PoE2 leagues from API
-            // Pass service provider since DataUpdaterService may not be initialized yet during startup
-            await DataUpdaterService.LeaguesUpdateForGame(gateway, isPoe2: false, _serviceProvider);
-            await DataUpdaterService.LeaguesUpdateForGame(gateway, isPoe2: true, _serviceProvider);
+            // Run all API updates in parallel for faster loading
+            var tasks = new List<Task>
+            {
+                // League updates (both games)
+                DataUpdaterService.LeaguesUpdateForGame(gateway, isPoe2: false, _serviceProvider),
+                DataUpdaterService.LeaguesUpdateForGame(gateway, isPoe2: true, _serviceProvider),
+                // Filter update
+                DataUpdaterService.FilterDataUpdatesAsync(gateway, _serviceProvider),
+                // Currency update
+                DataUpdaterService.CurrencyUpdateAsync(gateway, _serviceProvider)
+            };
 
-            // Reload league data into memory
-            InitLeague(gateway);
+            await Task.WhenAll(tasks);
+
+            // Reload all data into memory after updates complete
+            ReloadApiData(gateway);
         }
         catch (Exception ex)
         {
             // Log error but don't fail - use cached data
-            System.Diagnostics.Debug.WriteLine($"Failed to refresh league data: {ex.Message}");
+            System.Diagnostics.Debug.WriteLine($"Failed to refresh API data: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Reloads API data (Leagues, Filters, Currency) from disk into memory.
+    /// Called after API updates complete.
+    /// </summary>
+    private void ReloadApiData(int gateway)
+    {
+        try
+        {
+            string basePath = Path.GetFullPath("Data\\");
+            string lang = $"Lang\\{Strings.Culture[Config.Options.Language]}\\";
+            var filterPath = basePath + lang;
+
+            // Reload leagues
+            InitLeague(gateway);
+
+            // Reload filters
+            Filter = LoadFilter(ResolveDataFilePath(Strings.File.Filters, filterPath), Config.Options.GameVersion);
+            var englishPath = basePath + $"Lang\\{Strings.Culture[0]}\\";
+            FilterEn = LoadFilter(ResolveDataFilePath(Strings.File.Filters, englishPath), Config.Options.GameVersion);
+
+            // Reload currency
+            Currencies = LoadCurrencyResults(ResolveDataFilePath(Strings.File.Currency, filterPath));
+            CurrenciesEn = LoadCurrencyResults(ResolveDataFilePath(Strings.File.Currency, englishPath));
+
+            if (Config.Options.Gateway != Config.Options.Language)
+            {
+                var langGateway = $"Lang\\{Strings.Culture[Config.Options.Gateway]}\\";
+                var gatewayPath = basePath + langGateway;
+                CurrenciesGateway = LoadCurrencyResults(ResolveDataFilePath(Strings.File.Currency, gatewayPath));
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Failed to reload API data: {ex.Message}");
         }
     }
 
@@ -282,15 +352,19 @@ public sealed class DataManagerService
     
     public void InitLeague(int gateway)
     {
+        string basePath = Path.GetFullPath("Data\\");
         string langGateway = "Lang\\" + Strings.Culture[gateway] + "\\";
+        string bundledPath = basePath + langGateway;
 
-        // Load both PoE1 and PoE2 leagues
-        string poe1LeaguesPath = langGateway + Strings.File.GetLeaguesFile(isPoe2: false);
-        string poe1Json = LoadConfiguration(poe1LeaguesPath);
+        // Load both PoE1 and PoE2 leagues - check AppData first, fallback to bundled
+        string poe1LeaguesFile = Strings.File.GetLeaguesFile(isPoe2: false);
+        string poe1FilePath = ResolveDataFilePath(poe1LeaguesFile, bundledPath);
+        string poe1Json = File.ReadAllText(poe1FilePath);
         LeaguePoe1 = Json.Deserialize<LeagueData>(poe1Json);
 
-        string poe2LeaguesPath = langGateway + Strings.File.GetLeaguesFile(isPoe2: true);
-        string poe2Json = LoadConfiguration(poe2LeaguesPath);
+        string poe2LeaguesFile = Strings.File.GetLeaguesFile(isPoe2: true);
+        string poe2FilePath = ResolveDataFilePath(poe2LeaguesFile, bundledPath);
+        string poe2Json = File.ReadAllText(poe2FilePath);
         LeaguePoe2 = Json.Deserialize<LeagueData>(poe2Json);
 
         // Set active league based on current game version
@@ -349,16 +423,21 @@ public sealed class DataManagerService
             Thread.CurrentThread.CurrentUICulture = culture;
             TranslationViewModel.Instance.CurrentCulture = culture;
 
+            // Static files - always load from bundled (no AppData override)
             DivTiers = LoadDivTiers(basePath + Strings.File.Divination);
             DustLevel = LoadDustLevel(basePath + Strings.File.DustLevel);
 
             var filterPath = basePath + lang;
-            Bases = LoadBaseResults(filterPath + Strings.File.Bases);
-            Mods = LoadBaseResults(filterPath + Strings.File.Mods);
+
+            // Generated/downloaded files - check AppData first, fallback to bundled
+            Bases = LoadBaseResults(ResolveDataFilePath(Strings.File.Bases, filterPath));
+            Mods = LoadBaseResults(ResolveDataFilePath(Strings.File.Mods, filterPath));
+            Words = LoadWordResults(ResolveDataFilePath(Strings.File.Words, filterPath));
+            Filter = LoadFilter(ResolveDataFilePath(Strings.File.Filters, filterPath), Config.Options.GameVersion);
+            Currencies = LoadCurrencyResults(ResolveDataFilePath(Strings.File.Currency, filterPath));
+
+            // Static files - always load from bundled (no AppData override)
             Monsters = LoadBaseResults(filterPath + Strings.File.Monsters);
-            Currencies = LoadCurrencyResults(filterPath + Strings.File.Currency);
-            Filter = LoadFilter(filterPath + Strings.File.Filters, Config.Options.GameVersion);            
-            Words = LoadWordResults(filterPath + Strings.File.Words);
             Gems = LoadGemResults(filterPath + Strings.File.Gems);
             Parser = LoadParser(filterPath + Strings.File.ParsingRules);
 
@@ -368,13 +447,15 @@ public sealed class DataManagerService
             {
                 var langGateway = $"Lang\\{Strings.Culture[Config.Options.Gateway]}\\";
                 var gatewayPath = basePath + langGateway;
-                BasesGateway = LoadBaseResults(gatewayPath + Strings.File.Bases);
-                WordsGateway = LoadWordResults(gatewayPath + Strings.File.Words);
-                CurrenciesGateway = LoadCurrencyResults(gatewayPath + Strings.File.Currency);
+                // Gateway files - check AppData first, fallback to bundled
+                BasesGateway = LoadBaseResults(ResolveDataFilePath(Strings.File.Bases, gatewayPath));
+                WordsGateway = LoadWordResults(ResolveDataFilePath(Strings.File.Words, gatewayPath));
+                CurrenciesGateway = LoadCurrencyResults(ResolveDataFilePath(Strings.File.Currency, gatewayPath));
             }
             var englishPath = basePath + langEn;
-            FilterEn = LoadFilter(englishPath + Strings.File.Filters, Config.Options.GameVersion);
-            CurrenciesEn = LoadCurrencyResults(englishPath + Strings.File.Currency);
+            // English files - check AppData first, fallback to bundled
+            FilterEn = LoadFilter(ResolveDataFilePath(Strings.File.Filters, englishPath), Config.Options.GameVersion);
+            CurrenciesEn = LoadCurrencyResults(ResolveDataFilePath(Strings.File.Currency, englishPath));
         }
         catch
         {
