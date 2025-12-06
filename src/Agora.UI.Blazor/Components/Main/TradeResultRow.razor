@@ -36,9 +36,13 @@
         {
             <span class="tier-badge tier-t1" title="Tier 1 mods">T1:@Item.T1Count</span>
         }
-        @if (Item?.T2T3Count > 0)
+        @if (Item?.T2Count > 0)
         {
-            <span class="tier-badge tier-t2" title="Tier 2-3 mods">T2:@Item.T2T3Count</span>
+            <span class="tier-badge tier-t2" title="Tier 2 mods">T2:@Item.T2Count</span>
+        }
+        @if (Item?.T3Count > 0)
+        {
+            <span class="tier-badge tier-t3" title="Tier 3 mods">T3:@Item.T3Count</span>
         }
     </div>
 

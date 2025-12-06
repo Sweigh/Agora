@@ -50,9 +50,12 @@ public sealed partial class ListItemViewModel : ViewModelBase
     
     [ObservableProperty]
     private int t1Count;
-    
+
     [ObservableProperty]
-    private int t2T3Count;
+    private int t2Count;
+
+    [ObservableProperty]
+    private int t3Count;
     
     [ObservableProperty]
     private string listedTime;
@@ -373,7 +376,8 @@ public sealed partial class ListItemViewModel : ViewModelBase
         
         var tiers = new List<int>();
         T1Count = 0;
-        T2T3Count = 0;
+        T2Count = 0;
+        T3Count = 0;
 
         // Debug logging (disabled by default for performance)
         if (ENABLE_TIER_DEBUG)
@@ -402,7 +406,8 @@ public sealed partial class ListItemViewModel : ViewModelBase
                         {
                             tiers.Add(tierNum);
                             if (tierNum == 1) T1Count++;
-                            else if (tierNum <= 3) T2T3Count++;
+                            else if (tierNum == 2) T2Count++;
+                            else if (tierNum == 3) T3Count++;
                         }
                     }
                 }
@@ -423,7 +428,8 @@ public sealed partial class ListItemViewModel : ViewModelBase
                     {
                         tiers.Add(tierNum);
                         if (tierNum == 1) T1Count++;
-                        else if (tierNum <= 3) T2T3Count++;
+                        else if (tierNum == 2) T2Count++;
+                        else if (tierNum == 3) T3Count++;
                     }
                 }
             }
@@ -449,14 +455,15 @@ public sealed partial class ListItemViewModel : ViewModelBase
                         {
                             tiers.Add(tierNum);
                             if (tierNum == 1) T1Count++;
-                            else if (tierNum <= 3) T2T3Count++;
+                            else if (tierNum == 2) T2Count++;
+                            else if (tierNum == 3) T3Count++;
                         }
                     }
                 }
             }
         }
 
-        if (ENABLE_TIER_DEBUG) System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Final T1Count: {T1Count}, T2T3Count: {T2T3Count}");
+        if (ENABLE_TIER_DEBUG) System.Diagnostics.Debug.WriteLine($"[TIER DEBUG] Final T1Count: {T1Count}, T2Count: {T2Count}, T3Count: {T3Count}");
         
         // Calculate quality score based on average tier
         if (tiers.Count > 0)

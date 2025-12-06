@@ -44,11 +44,15 @@
             {
                 <span class="tier-badge tier-t1">T1: @Item.T1Count</span>
             }
-            @if (Item.T2T3Count > 0)
+            @if (Item.T2Count > 0)
             {
-                <span class="tier-badge tier-t2">T2-3: @Item.T2T3Count</span>
+                <span class="tier-badge tier-t2">T2: @Item.T2Count</span>
             }
-            @if (Item.T1Count == 0 && Item.T2T3Count == 0)
+            @if (Item.T3Count > 0)
+            {
+                <span class="tier-badge tier-t3">T3: @Item.T3Count</span>
+            }
+            @if (Item.T1Count == 0 && Item.T2Count == 0 && Item.T3Count == 0)
             {
                 <span class="tier-none">No high-tier mods</span>
             }

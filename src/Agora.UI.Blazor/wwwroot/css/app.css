@@ -1328,12 +1328,17 @@ input:focus, select:focus {
 }
 
 .result-row .tier-badge.tier-t1 {
-    background: var(--poe-gold);
+    background: #af6025;
     color: #1a1a1a;
 }
 
 .result-row .tier-badge.tier-t2 {
-    background: #9966cc;
+    background: #ffff77;
+    color: #1a1a1a;
+}
+
+.result-row .tier-badge.tier-t3 {
+    background: #8888ff;
     color: #1a1a1a;
 }
 
@@ -1579,12 +1584,17 @@ input:focus, select:focus {
 }
 
 .item-card .tier-badge.tier-t1 {
-    background: var(--poe-gold);
+    background: #af6025;
     color: #1a1a1a;
 }
 
 .item-card .tier-badge.tier-t2 {
-    background: #9966cc;
+    background: #ffff77;
+    color: #1a1a1a;
+}
+
+.item-card .tier-badge.tier-t3 {
+    background: #8888ff;
     color: #1a1a1a;
 }
 

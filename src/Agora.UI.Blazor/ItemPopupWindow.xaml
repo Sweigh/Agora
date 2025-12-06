@@ -21,8 +21,9 @@
         <SolidColorBrush x:Key="TextSecondary" Color="#888888"/>
         <SolidColorBrush x:Key="TextMuted" Color="#666666"/>
         <SolidColorBrush x:Key="CorruptedColor" Color="#d20000"/>
-        <SolidColorBrush x:Key="T1Color" Color="#ffd700"/>
-        <SolidColorBrush x:Key="T2Color" Color="#00bfff"/>
+        <SolidColorBrush x:Key="T1Color" Color="#af6025"/>
+        <SolidColorBrush x:Key="T2Color" Color="#ffff77"/>
+        <SolidColorBrush x:Key="T3Color" Color="#8888ff"/>
         <SolidColorBrush x:Key="PrefixColor" Color="#8888ff"/>
         <SolidColorBrush x:Key="SuffixColor" Color="#88ff88"/>
         <SolidColorBrush x:Key="ImplicitColor" Color="#af6025"/>
@@ -116,8 +117,11 @@
                             <Border x:Name="T1Badge" Background="#332200" CornerRadius="3" Padding="4,2" Margin="0,0,4,0" Visibility="Collapsed">
                                 <TextBlock x:Name="T1Count" Foreground="{StaticResource T1Color}" FontSize="10" FontWeight="Bold"/>
                             </Border>
-                            <Border x:Name="T2Badge" Background="#002233" CornerRadius="3" Padding="4,2" Visibility="Collapsed">
+                            <Border x:Name="T2Badge" Background="#333300" CornerRadius="3" Padding="4,2" Margin="0,0,4,0" Visibility="Collapsed">
                                 <TextBlock x:Name="T2Count" Foreground="{StaticResource T2Color}" FontSize="10" FontWeight="Bold"/>
+                            </Border>
+                            <Border x:Name="T3Badge" Background="#111133" CornerRadius="3" Padding="4,2" Visibility="Collapsed">
+                                <TextBlock x:Name="T3Count" Foreground="{StaticResource T3Color}" FontSize="10" FontWeight="Bold"/>
                             </Border>
                         </StackPanel>
                     </Border>

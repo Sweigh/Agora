@@ -32,8 +32,9 @@ public partial class ItemHoverWindow : Window
     private static readonly SolidColorBrush SuffixBrush = new(Color.FromRgb(136, 255, 136));
     private static readonly SolidColorBrush ImplicitBrush = new(Color.FromRgb(175, 96, 37));
     private static readonly SolidColorBrush DesecratedBrush = new(Color.FromRgb(208, 32, 144));
-    private static readonly SolidColorBrush T1Brush = new(Color.FromRgb(255, 215, 0));
-    private static readonly SolidColorBrush T2Brush = new(Color.FromRgb(0, 191, 255));
+    private static readonly SolidColorBrush T1Brush = new(Color.FromRgb(175, 96, 37));
+    private static readonly SolidColorBrush T2Brush = new(Color.FromRgb(255, 255, 119));
+    private static readonly SolidColorBrush T3Brush = new(Color.FromRgb(136, 136, 255));
 
     /// <summary>
     /// The item being displayed in this window.
@@ -108,14 +109,24 @@ public partial class ItemHoverWindow : Window
                 T1Badge.Visibility = Visibility.Collapsed;
             }
 
-            if (item.T2T3Count > 0)
+            if (item.T2Count > 0)
             {
                 T2Badge.Visibility = Visibility.Visible;
-                T2Count.Text = $"T2-3: {item.T2T3Count}";
+                T2Count.Text = $"T2: {item.T2Count}";
             }
             else
             {
                 T2Badge.Visibility = Visibility.Collapsed;
+            }
+
+            if (item.T3Count > 0)
+            {
+                T3Badge.Visibility = Visibility.Visible;
+                T3Count.Text = $"T3: {item.T3Count}";
+            }
+            else
+            {
+                T3Badge.Visibility = Visibility.Collapsed;
             }
         }
         else
@@ -230,9 +241,13 @@ public partial class ItemHoverWindow : Window
         {
             tierText.Foreground = T1Brush;
         }
-        else if (mod.Tier <= 3)
+        else if (mod.Tier == 2)
         {
             tierText.Foreground = T2Brush;
+        }
+        else if (mod.Tier == 3)
+        {
+            tierText.Foreground = T3Brush;
         }
         else if (mod.IsPrefix)
         {
@@ -275,12 +290,15 @@ public partial class ItemHoverWindow : Window
         Grid.SetColumn(modText, 1);
         grid.Children.Add(modText);
 
-        // Highlight background for T1/T2 mods
+        // Highlight background for T1/T2/T3 mods
         if (!isImplicit && !isDesecrated && mod.Tier >= 1 && mod.Tier <= 3)
         {
-            var bgColor = mod.Tier == 1
-                ? Color.FromArgb(30, 255, 215, 0)
-                : Color.FromArgb(20, 0, 191, 255);
+            var bgColor = mod.Tier switch
+            {
+                1 => Color.FromArgb(35, 175, 96, 37),    // Orange for T1 (Unique)
+                2 => Color.FromArgb(25, 255, 255, 119),  // Yellow for T2 (Rare)
+                _ => Color.FromArgb(20, 136, 136, 255)   // Blue for T3 (Magic)
+            };
 
             var border = new Border
             {
