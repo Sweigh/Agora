@@ -22,6 +22,16 @@ public partial class MainWindow : Window
     [DllImport("user32.dll")]
     private static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
 
+    // Win32 API for showing window without stealing focus
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+    private static readonly IntPtr HWND_TOPMOST = new(-1);
+    private const uint SWP_NOACTIVATE = 0x0010;
+    private const uint SWP_NOMOVE = 0x0002;
+    private const uint SWP_NOSIZE = 0x0001;
+    private const uint SWP_SHOWWINDOW = 0x0040;
+
     private const uint WM_NCLBUTTONDOWN = 0xA1;
     private const uint HT_CAPTION = 0x2;
 
@@ -135,13 +145,28 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Show the window and bring to foreground
+    /// Show the window and bring to foreground (use when user explicitly requests the window)
     /// </summary>
     public void ShowAndActivate()
     {
         Show();
         Activate();
         Topmost = true;
+    }
+
+    /// <summary>
+    /// Show the window without stealing focus from the currently active window.
+    /// Used during hotkey lookups so the game client keeps focus for subsequent lookups.
+    /// </summary>
+    public void ShowWithoutFocus()
+    {
+        // First make window visible (ShowActivated="False" prevents activation)
+        Show();
+        Topmost = true;
+
+        // Use Win32 API to ensure window is shown topmost without activation
+        var hwnd = new WindowInteropHelper(this).Handle;
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
 
     /// <summary>

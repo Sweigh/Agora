@@ -9,7 +9,8 @@
         Background="Transparent"
         ResizeMode="NoResize"
         Topmost="True"
-        ShowInTaskbar="False">
+        ShowInTaskbar="False"
+        ShowActivated="False">
 
     <Window.Resources>
         <!-- Colors matching PoE theme -->

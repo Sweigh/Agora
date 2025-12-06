@@ -172,6 +172,49 @@ Content stays at native size. The scale setting effectively becomes a window siz
 - Always use `TransformFromDevice` when converting screen coordinates to WPF logical coordinates
 - See detailed comments in `ScreenPositionService.cs` for full explanation
 
+### Focus Stealing on Hotkey Lookups (Fixed)
+**Issue:** Performing CTRL+D item lookups caused the Agora UI to steal focus from the game client, requiring the user to click back into the game before performing subsequent lookups.
+
+**Root Cause:** Multiple places in the code activated windows when showing them:
+1. `MainWindow.ShowAndActivate()` called `Activate()` after `Show()`
+2. `BlazorNavigationService.ShowMainView()` used `ShowAndActivate()`
+3. WPF's default behavior activates windows on `Show()` unless `ShowActivated="False"` is set
+
+**Fix Applied:**
+1. **XAML ShowActivated="False":** Added to all overlay windows:
+   - `MainWindow.xaml`
+   - `ItemHoverWindow.xaml`
+   - `ItemPopupWindow.xaml`
+2. **ShowWithoutFocus() Method:** Added to `MainWindow.xaml.cs` using Win32 API:
+   ```csharp
+   [DllImport("user32.dll")]
+   private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+   public void ShowWithoutFocus()
+   {
+       Show();
+       Topmost = true;
+       var hwnd = new WindowInteropHelper(this).Handle;
+       SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+   }
+   ```
+3. **BlazorNavigationService:** Changed `ShowMainView()` to use `ShowWithoutFocus()` instead of `ShowAndActivate()`
+4. **Duplicate Show() Fix:** Removed redundant `pinnedWindow.Show()` call in `ItemPopupService.PinPopup()`
+
+**Key Files:**
+- `MainWindow.xaml` - `ShowActivated="False"`
+- `MainWindow.xaml.cs` - `ShowWithoutFocus()` method with Win32 API
+- `ItemHoverWindow.xaml` - `ShowActivated="False"`
+- `ItemPopupWindow.xaml` - `ShowActivated="False"`
+- `Services/BlazorNavigationService.cs` - Uses `ShowWithoutFocus()` in `ShowMainView()`
+- `Services/ItemPopupService.cs` - Fixed duplicate Show() call
+
+**Prevention:**
+- Always use `ShowActivated="False"` on overlay windows that shouldn't steal focus
+- Use `ShowWithoutFocus()` for hotkey-triggered window displays
+- Reserve `ShowAndActivate()` for user-initiated actions (like clicking a button to open a window)
+- Never call `Activate()` on windows shown via hotkeys
+
 ## Known Limitations
 
 ### PoE1 and PoE2 Now Use Same Dat Extension

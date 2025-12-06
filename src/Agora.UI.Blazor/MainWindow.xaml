@@ -12,6 +12,7 @@
         ResizeMode="CanResize"
         Topmost="True"
         ShowInTaskbar="False"
+        ShowActivated="False"
         Visibility="Hidden">
 
     <Grid>

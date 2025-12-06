@@ -167,8 +167,6 @@ public class ItemPopupService : IDisposable
                 {
                     _pinnedWindows.Remove(pinnedWindow);
                 };
-
-                pinnedWindow.Show();
             });
         }
         catch

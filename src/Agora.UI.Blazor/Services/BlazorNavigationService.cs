@@ -47,7 +47,8 @@ public class BlazorNavigationService(IServiceProvider serviceProvider) : INaviga
             try
             {
                 var mainWindow = _serviceProvider.GetRequiredService<MainWindow>();
-                mainWindow.ShowAndActivate();
+                // Use ShowWithoutFocus to prevent stealing focus from game client during lookups
+                mainWindow.ShowWithoutFocus();
             }
             catch (Exception)
             {
