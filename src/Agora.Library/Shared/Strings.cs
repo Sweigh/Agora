@@ -205,6 +205,8 @@ public static class Strings
         internal static string Filters { get => IsPoe2 ? _filters2 : _filters1; }
         internal static string Leagues { get => IsPoe2 ? _leagues2 : _leagues1; }
         internal static string GetLeaguesFile(bool isPoe2) => isPoe2 ? _leagues2 : _leagues1;
+        internal static string GetFiltersFile(bool isPoe2) => isPoe2 ? _filters2 : _filters1;
+        internal static string GetCurrencyFile(bool isPoe2) => isPoe2 ? _currency2 : _currency1;
         internal static string Bases { get => IsPoe2 ? _bases2 : _bases1; }
         internal static string Mods { get => IsPoe2 ? _mods2 : _mods1; }
         internal static string Words { get => IsPoe2 ? _words2 : _words1; }

@@ -195,15 +195,18 @@ public sealed class DataManagerService
             int gateway = Config.Options.Gateway;
 
             // Run all API updates in parallel for faster loading
+            // Download data for BOTH PoE1 and PoE2 regardless of which client is running
             var tasks = new List<Task>
             {
                 // League updates (both games)
                 DataUpdaterService.LeaguesUpdateForGame(gateway, isPoe2: false, _serviceProvider),
                 DataUpdaterService.LeaguesUpdateForGame(gateway, isPoe2: true, _serviceProvider),
-                // Filter update
-                DataUpdaterService.FilterDataUpdatesAsync(gateway, _serviceProvider),
-                // Currency update
-                DataUpdaterService.CurrencyUpdateAsync(gateway, _serviceProvider)
+                // Filter updates (both games)
+                DataUpdaterService.FilterDataUpdatesAsync(gateway, isPoe2: false, _serviceProvider),
+                DataUpdaterService.FilterDataUpdatesAsync(gateway, isPoe2: true, _serviceProvider),
+                // Currency updates (both games)
+                DataUpdaterService.CurrencyUpdateAsync(gateway, isPoe2: false, _serviceProvider),
+                DataUpdaterService.CurrencyUpdateAsync(gateway, isPoe2: true, _serviceProvider)
             };
 
             await Task.WhenAll(tasks);

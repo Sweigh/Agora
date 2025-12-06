@@ -3,15 +3,9 @@
 
 ## UI Architecture
 
-**Active Development: `Agora.UI.Blazor`** (WPF + Blazor WebView2)
-- This is the current UI implementation being actively developed
+**`Agora.UI.Blazor`** (WPF + Blazor WebView2)
 - Uses WPF window hosting Blazor components via WebView2
-- All new features and bug fixes go here
-
-**Legacy: `Agora.UI` (Avalonia)**
-- No longer being developed
-- Remaining functionality is being migrated to the Blazor UI
-- Keep as reference until migration is complete
+- All UI features and bug fixes go here
 
 ## Data Storage Architecture
 

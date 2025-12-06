@@ -110,28 +110,31 @@ public sealed class DataUpdaterService
     // all private methods
 
     /// <summary>
-    /// Updates filter data from GGG API. Can be called directly for startup refresh.
+    /// Updates filter data from GGG API for a specific game version.
+    /// Can be called directly for startup refresh.
     /// </summary>
     /// <param name="idxLang">Language/gateway index</param>
+    /// <param name="isPoe2">True for PoE2, false for PoE1</param>
     /// <param name="serviceProvider">Optional service provider (uses static one if not provided)</param>
-    internal static Task FilterDataUpdatesAsync(int idxLang, IServiceProvider serviceProvider = null)
+    internal static Task FilterDataUpdatesAsync(int idxLang, bool isPoe2, IServiceProvider serviceProvider = null)
     {
         var provider = serviceProvider ?? _serviceProvider;
-        return FilterDataUpdatesInternal(idxLang, provider);
+        return FilterDataUpdatesInternal(idxLang, isPoe2, provider);
     }
 
-    private static Task FilterDataUpdates(int idxLang) => FilterDataUpdatesInternal(idxLang, _serviceProvider);
+    private static Task FilterDataUpdates(int idxLang) => FilterDataUpdatesInternal(idxLang, Strings.GetIsPoe2(), _serviceProvider);
 
-    private static Task FilterDataUpdatesInternal(int idxLang, IServiceProvider provider)
+    private static Task FilterDataUpdatesInternal(int idxLang, bool isPoe2, IServiceProvider provider)
     {
         return Task.Run(() =>
         {
-            string urlStats = Strings.GetUpdateApi(idxLang) + "stats";
+            string gameVersion = isPoe2 ? "PoE2" : "PoE1";
+            string urlStats = Strings.GetUpdateApi(idxLang, isPoe2) + "stats";
             try
             {
                 // Write to AppData (flat structure - no Lang subdirectories)
                 string appDataPath = DataManagerService.GetAppDataDataPath();
-                if (Uri.TryCreate(Strings.GetUpdateApi(idxLang), UriKind.Absolute, out Uri res)) // res not used
+                if (Uri.TryCreate(Strings.GetUpdateApi(idxLang, isPoe2), UriKind.Absolute, out Uri res)) // res not used
                 {
                     Thread.Sleep(200);
                     var service = provider.GetRequiredService<NetService>();
@@ -158,7 +161,9 @@ public sealed class DataUpdaterService
                             {
                                 Directory.CreateDirectory(appDataPath);
                             }
-                            string filePath = Path.Combine(appDataPath, Strings.File.Filters);
+                            // Write to correct file based on game version
+                            string fileName = Strings.File.GetFiltersFile(isPoe2);
+                            string filePath = Path.Combine(appDataPath, fileName);
                             using StreamWriter writer = new(filePath, false, Encoding.UTF8);
                             writer.Write(Json.Serialize<FilterData>(filterInfo));
                         }
@@ -167,8 +172,8 @@ public sealed class DataUpdaterService
             }
             catch (Exception ex)
             {
-                ErrorMsg += ex.InnerException is not HttpRequestException ? Strings.LF + "[FilterData Update] Exception with Json writting : " + Common.GetInnerExceptionMessages(ex) + Strings.LF
-                    : idxLang != 9 ? Strings.LF + GetPoeServer(idxLang) + " Server : FilterData Update" + Strings.LF + urlStats + " : " + Common.GetInnerExceptionMessages(ex) + Strings.LF : string.Empty;
+                ErrorMsg += ex.InnerException is not HttpRequestException ? Strings.LF + $"[{gameVersion} FilterData Update] Exception with Json writting : " + Common.GetInnerExceptionMessages(ex) + Strings.LF
+                    : idxLang != 9 ? Strings.LF + GetPoeServer(idxLang) + $" Server : {gameVersion} FilterData Update" + Strings.LF + urlStats + " : " + Common.GetInnerExceptionMessages(ex) + Strings.LF : string.Empty;
             }
         });
     }
@@ -249,28 +254,31 @@ public sealed class DataUpdaterService
     }
 
     /// <summary>
-    /// Updates currency data from GGG API. Can be called directly for startup refresh.
+    /// Updates currency data from GGG API for a specific game version.
+    /// Can be called directly for startup refresh.
     /// </summary>
     /// <param name="idxLang">Language/gateway index</param>
+    /// <param name="isPoe2">True for PoE2, false for PoE1</param>
     /// <param name="serviceProvider">Optional service provider (uses static one if not provided)</param>
-    internal static Task CurrencyUpdateAsync(int idxLang, IServiceProvider serviceProvider = null)
+    internal static Task CurrencyUpdateAsync(int idxLang, bool isPoe2, IServiceProvider serviceProvider = null)
     {
         var provider = serviceProvider ?? _serviceProvider;
-        return CurrencyUpdateInternal(idxLang, provider);
+        return CurrencyUpdateInternal(idxLang, isPoe2, provider);
     }
 
-    private static Task CurrencyUpdate(int idxLang) => CurrencyUpdateInternal(idxLang, _serviceProvider);
+    private static Task CurrencyUpdate(int idxLang) => CurrencyUpdateInternal(idxLang, Strings.GetIsPoe2(), _serviceProvider);
 
-    private static Task CurrencyUpdateInternal(int idxLang, IServiceProvider provider)
+    private static Task CurrencyUpdateInternal(int idxLang, bool isPoe2, IServiceProvider provider)
     {
         return Task.Run(() =>
         {
-            string urlStats = Strings.GetUpdateApi(idxLang) + "static";
+            string gameVersion = isPoe2 ? "PoE2" : "PoE1";
+            string urlStats = Strings.GetUpdateApi(idxLang, isPoe2) + "static";
             try
             {
                 // Write to AppData (flat structure - no Lang subdirectories)
                 string appDataPath = DataManagerService.GetAppDataDataPath();
-                if (Uri.TryCreate(Strings.GetUpdateApi(idxLang), UriKind.Absolute, out Uri res)) // res not used
+                if (Uri.TryCreate(Strings.GetUpdateApi(idxLang, isPoe2), UriKind.Absolute, out Uri res)) // res not used
                 {
                     Thread.Sleep(200);
                     var service = provider.GetRequiredService<NetService>();
@@ -286,7 +294,9 @@ public sealed class DataUpdaterService
                                 Directory.CreateDirectory(appDataPath);
                             }
 
-                            string filePath = Path.Combine(appDataPath, Strings.File.Currency);
+                            // Write to correct file based on game version
+                            string fileName = Strings.File.GetCurrencyFile(isPoe2);
+                            string filePath = Path.Combine(appDataPath, fileName);
                             using StreamWriter writer = new(filePath, false, Encoding.UTF8);
                             writer.Write(Json.Serialize<CurrencyResult>(CurrencyInfo));
                         }
@@ -295,8 +305,8 @@ public sealed class DataUpdaterService
             }
             catch (Exception ex)
             {
-                ErrorMsg += ex.InnerException is not HttpRequestException ? Strings.LF + "[Currency Update] Exception with Json writting : " + Common.GetInnerExceptionMessages(ex) + Strings.LF
-                    : idxLang != 9 ? Strings.LF + GetPoeServer(idxLang) + " Server : Currency Update" + Strings.LF + urlStats + " : " + Common.GetInnerExceptionMessages(ex) + Strings.LF : string.Empty;
+                ErrorMsg += ex.InnerException is not HttpRequestException ? Strings.LF + $"[{gameVersion} Currency Update] Exception with Json writting : " + Common.GetInnerExceptionMessages(ex) + Strings.LF
+                    : idxLang != 9 ? Strings.LF + GetPoeServer(idxLang) + $" Server : {gameVersion} Currency Update" + Strings.LF + urlStats + " : " + Common.GetInnerExceptionMessages(ex) + Strings.LF : string.Empty;
             }
         });
     }

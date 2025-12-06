@@ -8,7 +8,7 @@
     <UseWPF>true</UseWPF>
     <RootNamespace>Agora.UI.Blazor</RootNamespace>
     <AssemblyName>Agora</AssemblyName>
-    <ApplicationIcon>..\Agora.UI.WPF\Assets\AppIcon.ico</ApplicationIcon>
+    <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
     <!-- Self-contained publish settings -->
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
