@@ -139,7 +139,30 @@ public class BlazorNavigationService(IServiceProvider serviceProvider) : INaviga
 
     public void ShowRegexView()
     {
-        NavigateTo("Regex");
+        DelegateActionToUiThread(() =>
+        {
+            try
+            {
+                // Check if a RegexWindow is already open
+                foreach (System.Windows.Window window in Application.Current.Windows)
+                {
+                    if (window is RegexWindow existingRegex)
+                    {
+                        existingRegex.Activate();
+                        return;
+                    }
+                }
+
+                // Create and show a new RegexWindow
+                var regexWindow = _serviceProvider.GetRequiredService<RegexWindow>();
+                regexWindow.Show();
+                regexWindow.Activate();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Error opening regex manager: {ex}");
+            }
+        });
     }
 
     public void ShowPopupView(string imgName)

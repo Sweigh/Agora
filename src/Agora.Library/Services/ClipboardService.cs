@@ -156,7 +156,7 @@ public sealed class ClipboardService
         //timer.IsEnabled = true;
     }
 
-    internal void SendRegex(string message)
+    public void SendRegex(string message)
     {
         try
         {

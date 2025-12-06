@@ -205,6 +205,8 @@ public partial class App : Application, IDisposable
             .AddTransient<EditorWindow>()
             // Settings window (transient - created on demand)
             .AddTransient<SettingsWindow>()
+            // Regex Manager window (transient - created on demand)
+            .AddTransient<RegexWindow>()
             // Library services (cross-platform)
             .AddLibraryServices(args);
     }

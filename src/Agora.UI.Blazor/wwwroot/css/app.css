@@ -2589,3 +2589,166 @@ input:focus, select:focus {
     margin-bottom: var(--spacing-xs);
     padding-left: 2px;
 }
+
+/* ========================================
+   REGEX MANAGER PANEL
+   ======================================== */
+.regex-panel {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: var(--spacing-md);
+    overflow: hidden;
+}
+
+.regex-header {
+    display: grid;
+    grid-template-columns: 60px 140px 1fr 24px;
+    gap: var(--spacing-sm);
+    padding: var(--spacing-xs) var(--spacing-sm);
+    margin-bottom: var(--spacing-xs);
+    font-size: var(--font-size-xs);
+    color: var(--poe-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.header-name {
+    grid-column: 2;
+}
+
+.header-regex {
+    grid-column: 3;
+}
+
+.regex-list {
+    flex: 1;
+    overflow-y: auto;
+    margin-bottom: var(--spacing-md);
+}
+
+.regex-row {
+    display: grid;
+    grid-template-columns: 60px 140px 1fr 24px;
+    gap: var(--spacing-sm);
+    align-items: center;
+    padding: var(--spacing-xs) var(--spacing-sm);
+    margin-bottom: var(--spacing-xs);
+    background: var(--poe-bg-panel);
+    border-radius: var(--radius-sm);
+    transition: background var(--transition-fast);
+}
+
+.regex-row:hover {
+    background: var(--poe-bg-hover);
+}
+
+.regex-btn {
+    padding: 4px 8px;
+    background: var(--poe-bg-dark);
+    border: 1px solid var(--poe-border);
+    border-radius: var(--radius-sm);
+    color: var(--poe-text-secondary);
+    font-size: var(--font-size-sm);
+    cursor: pointer;
+    transition: all var(--transition-fast);
+}
+
+.regex-btn:hover {
+    background: var(--poe-bg-hover);
+    border-color: var(--poe-gold);
+    color: var(--poe-text-primary);
+}
+
+.regex-btn.copy {
+    font-weight: 600;
+}
+
+.regex-btn.copy:hover {
+    background: var(--poe-gold);
+    color: var(--poe-bg-dark);
+}
+
+.regex-btn.remove {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+}
+
+.regex-btn.remove:hover {
+    background: rgba(255, 68, 68, 0.2);
+    border-color: #ff4444;
+    color: #ff4444;
+}
+
+.regex-btn-placeholder {
+    width: 24px;
+    height: 24px;
+}
+
+.regex-name-input {
+    width: 100%;
+    padding: 4px 8px;
+    background: var(--poe-bg-dark);
+    border: 1px solid var(--poe-border);
+    border-radius: var(--radius-sm);
+    color: var(--poe-text-primary);
+    font-size: var(--font-size-sm);
+    text-align: center;
+}
+
+.regex-name-input:focus {
+    outline: none;
+    border-color: var(--poe-gold);
+}
+
+.regex-pattern-input {
+    width: 100%;
+    padding: 4px 8px;
+    background: var(--poe-bg-dark);
+    border: 1px solid var(--poe-border);
+    border-radius: var(--radius-sm);
+    color: var(--poe-text-primary);
+    font-size: var(--font-size-sm);
+    font-family: monospace;
+}
+
+.regex-pattern-input:focus {
+    outline: none;
+    border-color: var(--poe-gold);
+}
+
+.regex-actions {
+    display: flex;
+    justify-content: center;
+    gap: var(--spacing-md);
+    padding-top: var(--spacing-sm);
+    border-top: 1px solid var(--poe-border);
+}
+
+.regex-action-btn {
+    padding: var(--spacing-xs) var(--spacing-lg);
+    background: var(--poe-bg-panel);
+    border: 1px solid var(--poe-border);
+    border-radius: var(--radius-sm);
+    color: var(--poe-text-primary);
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+    min-width: 100px;
+}
+
+.regex-action-btn:hover {
+    background: var(--poe-bg-hover);
+    border-color: var(--poe-gold);
+}
+
+.regex-action-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
