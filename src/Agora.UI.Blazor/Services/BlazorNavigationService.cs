@@ -215,6 +215,8 @@ public class BlazorNavigationService(IServiceProvider serviceProvider) : INaviga
     // Splash screen handling
     private Window? _splashWindow;
     private TextBlock? _splashStatusText;
+    private System.Diagnostics.Stopwatch? _splashStatusStopwatch;
+    private const int MinSplashMessageMs = 500; // Minimum time each message stays visible
 
     public void ShowSplashView()
     {
@@ -248,15 +250,14 @@ public class BlazorNavigationService(IServiceProvider serviceProvider) : INaviga
                 // Image not found, continue without it
             }
 
-            // Create status text with shadow
+            // Create status text with white foreground
             _splashStatusText = new TextBlock
             {
                 Text = "Preparing to launch...",
-                Foreground = new SolidColorBrush(Color.FromRgb(0xCC, 0xCC, 0xCC)),
+                Foreground = new SolidColorBrush(Colors.White),
                 FontSize = 14,
                 FontFamily = new FontFamily("Segoe UI"),
                 HorizontalAlignment = HorizontalAlignment.Center,
-                Margin = new Thickness(0, 5, 0, 0),
                 Effect = new DropShadowEffect
                 {
                     BlurRadius = 5,
@@ -266,15 +267,38 @@ public class BlazorNavigationService(IServiceProvider serviceProvider) : INaviga
                 }
             };
 
+            // Wrap text in dark background with smooth gradient fade to transparent
+            var statusBorder = new Border
+            {
+                Background = new RadialGradientBrush
+                {
+                    GradientOrigin = new Point(0.5, 0.5),
+                    Center = new Point(0.5, 0.5),
+                    RadiusX = 0.5,  // Smaller radius so gradient reaches transparent before border edge
+                    RadiusY = 0.5,
+                    GradientStops = new GradientStopCollection
+                    {
+                        new GradientStop(Color.FromArgb(0xCC, 0x00, 0x00, 0x00), 0.0),   // Dark center
+                        new GradientStop(Color.FromArgb(0x99, 0x00, 0x00, 0x00), 0.3),   // Still readable
+                        new GradientStop(Color.FromArgb(0x44, 0x00, 0x00, 0x00), 0.6),   // Fading
+                        new GradientStop(Color.FromArgb(0x00, 0x00, 0x00, 0x00), 1.0)    // Fully transparent at edge
+                    }
+                },
+                Padding = new Thickness(60, 20, 60, 20),  // Larger padding so text stays in opaque center
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 10, 0, 0),
+                Child = _splashStatusText
+            };
+
             // Create layout grid
             var grid = new Grid { Margin = new Thickness(15) };
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             Grid.SetRow(splashImage, 0);
-            Grid.SetRow(_splashStatusText, 1);
+            Grid.SetRow(statusBorder, 1);
             grid.Children.Add(splashImage);
-            grid.Children.Add(_splashStatusText);
+            grid.Children.Add(statusBorder);
 
             _splashWindow = new Window
             {
@@ -306,6 +330,19 @@ public class BlazorNavigationService(IServiceProvider serviceProvider) : INaviga
 
     public void CloseSplashView()
     {
+        // Ensure final message is visible for minimum time
+        if (_splashStatusStopwatch != null)
+        {
+            var elapsed = (int)_splashStatusStopwatch.ElapsedMilliseconds;
+            var remaining = MinSplashMessageMs - elapsed;
+            if (remaining > 0)
+            {
+                WaitWithPump(remaining);
+            }
+            _splashStatusStopwatch.Stop();
+            _splashStatusStopwatch = null;
+        }
+
         DelegateActionToUiThread(() =>
         {
             _splashWindow?.Close();
@@ -316,13 +353,51 @@ public class BlazorNavigationService(IServiceProvider serviceProvider) : INaviga
 
     public void UpdateSplashStatus(string status)
     {
-        DelegateActionToUiThread(() =>
+        // Ensure minimum display time for previous message (with UI pumping so it can repaint)
+        if (_splashStatusStopwatch != null)
+        {
+            var elapsed = (int)_splashStatusStopwatch.ElapsedMilliseconds;
+            var remaining = MinSplashMessageMs - elapsed;
+            if (remaining > 0)
+            {
+                WaitWithPump(remaining);
+            }
+        }
+
+        // Update the status text and force render
+        Application.Current.Dispatcher.Invoke(() =>
         {
             if (_splashStatusText != null)
             {
                 _splashStatusText.Text = status;
             }
-        });
+        }, DispatcherPriority.Render);
+
+        // Force UI to process the update
+        Application.Current.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+
+        // Reset stopwatch for this message
+        _splashStatusStopwatch ??= new System.Diagnostics.Stopwatch();
+        _splashStatusStopwatch.Restart();
+    }
+
+    /// <summary>
+    /// Waits for specified milliseconds while keeping UI responsive (pumping messages).
+    /// </summary>
+    private void WaitWithPump(int milliseconds)
+    {
+        var frame = new DispatcherFrame();
+        var timer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(milliseconds)
+        };
+        timer.Tick += (s, e) =>
+        {
+            timer.Stop();
+            frame.Continue = false;
+        };
+        timer.Start();
+        Dispatcher.PushFrame(frame);
     }
 
     public void WaitForTaskWithPump(System.Threading.Tasks.Task task)

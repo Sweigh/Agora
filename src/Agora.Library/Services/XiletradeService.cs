@@ -57,6 +57,7 @@ public sealed class AgoraService
             if (pathStatus.HasAnyValidPath)
             {
                 nav.ShowSplashView();
+                nav.UpdateSplashStatus("Starting Agora...");
             }
 
             // Auto-update game data during splash screen (parallel if both configured)
@@ -67,12 +68,20 @@ public sealed class AgoraService
             }
 
             // MainWindow need to be instantiated
+            if (pathStatus.HasAnyValidPath)
+            {
+                nav.UpdateSplashStatus("Loading main interface...");
+            }
             nav.InstantiateMainView();
 
             // Skip StartView - no longer needed (English only, game auto-detected)
 
             if (dm.Config.Options.CheckFilters)
             {
+                if (pathStatus.HasAnyValidPath)
+                {
+                    nav.UpdateSplashStatus("Refreshing trade filters...");
+                }
                 _serviceProvider.GetRequiredService<DataUpdaterService>().Update();
             }
             if (dm.Config.Options.CheckUpdates)
@@ -81,6 +90,10 @@ public sealed class AgoraService
             }
             _ = dm.LoadNinjaStateAsync();
 
+            if (pathStatus.HasAnyValidPath)
+            {
+                nav.UpdateSplashStatus("Registering hotkeys...");
+            }
             _serviceProvider.GetRequiredService<HotKeyService>();
             _serviceProvider.GetRequiredService<ClipboardService>();
 
@@ -99,6 +112,7 @@ public sealed class AgoraService
             // Close splash screen if it was shown
             if (pathStatus.HasAnyValidPath)
             {
+                nav.UpdateSplashStatus("Ready!");
                 nav.CloseSplashView();
             }
 
@@ -208,7 +222,9 @@ public sealed class AgoraService
             // Use WaitForTaskWithPump to keep UI responsive during wait
             if (updateTasks.Count > 0)
             {
-                nav.UpdateSplashStatus("Generating item database...");
+                // Show which games are being updated
+                var gamesUpdating = string.Join(" & ", taskLabels);
+                nav.UpdateSplashStatus($"Generating {gamesUpdating} item database...");
                 nav.WaitForTaskWithPump(Task.WhenAll(updateTasks));
 
                 // Log results after completion and track success/failure
@@ -230,11 +246,12 @@ public sealed class AgoraService
             }
             else
             {
+                nav.UpdateSplashStatus("Verifying item data...");
                 DebugLogger.WriteLine("[DataUpdate] No updates needed - all data is up to date");
             }
 
             // Reinitialize data after updates
-            nav.UpdateSplashStatus("Initializing price check engine...");
+            nav.UpdateSplashStatus("Loading item databases...");
             dm.TryInit();
 
             return new DataUpdateResult(skippedGames, failedGames, successfulGames, HadException: false);
