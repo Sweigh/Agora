@@ -192,10 +192,8 @@ public sealed class HotKeyService
                 _chatKey = "{" + kc.ConvertToString(null, cultureEn, shortcut.Keycode).ToUpper() + "}";
                 continue;
             }
-            if (fonction is Strings.Feature.close && !IsAgoraWindowOpened())
-            {
-                continue;
-            }
+            // Note: "close" hotkey is always registered. CloseFeature.Launch() handles
+            // the pass-through to PoE when no Agora window is open.
             if (shortcut.Enable)
             {
                 Native.RegisterHotKey(_hookHwnd, SHIFTHOTKEYID + i, Convert.ToUInt32(shortcut.Modifier), (uint)Math.Abs(shortcut.Keycode));

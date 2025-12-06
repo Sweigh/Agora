@@ -4,6 +4,10 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Agora.Library.Models.Enums;
 using Agora.Library.Models.Serializable;
@@ -186,32 +190,94 @@ public class BlazorNavigationService(IServiceProvider serviceProvider) : INaviga
     }
 
     // Splash screen handling
-    private Window _splashWindow;
+    private Window? _splashWindow;
+    private TextBlock? _splashStatusText;
 
     public void ShowSplashView()
     {
         Application.Current.Dispatcher.Invoke(() =>
         {
+            // Create the splash image with glow effect
+            var splashImage = new Image
+            {
+                Width = 425,
+                Height = 425,
+                Stretch = Stretch.Uniform,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Effect = new DropShadowEffect
+                {
+                    BlurRadius = 20,
+                    ShadowDepth = 0,
+                    Opacity = 0.4,
+                    Color = Color.FromRgb(0x40, 0xC4, 0xFF) // Cyan glow
+                }
+            };
+
+            // Load splash image from resources
+            try
+            {
+                var uri = new Uri("pack://application:,,,/Assets/Splash.png");
+                splashImage.Source = new BitmapImage(uri);
+            }
+            catch
+            {
+                // Image not found, continue without it
+            }
+
+            // Create status text with shadow
+            _splashStatusText = new TextBlock
+            {
+                Text = "Preparing to launch...",
+                Foreground = new SolidColorBrush(Color.FromRgb(0xCC, 0xCC, 0xCC)),
+                FontSize = 14,
+                FontFamily = new FontFamily("Segoe UI"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 5, 0, 0),
+                Effect = new DropShadowEffect
+                {
+                    BlurRadius = 5,
+                    ShadowDepth = 0,
+                    Opacity = 0.8,
+                    Color = Colors.Black
+                }
+            };
+
+            // Create layout grid
+            var grid = new Grid { Margin = new Thickness(15) };
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            Grid.SetRow(splashImage, 0);
+            Grid.SetRow(_splashStatusText, 1);
+            grid.Children.Add(splashImage);
+            grid.Children.Add(_splashStatusText);
+
             _splashWindow = new Window
             {
                 WindowStyle = WindowStyle.None,
                 AllowsTransparency = true,
-                Background = System.Windows.Media.Brushes.Transparent,
-                Width = 400,
-                Height = 200,
+                Background = Brushes.Transparent,
+                SizeToContent = SizeToContent.WidthAndHeight,
                 WindowStartupLocation = WindowStartupLocation.CenterScreen,
                 Topmost = true,
-                Content = new TextBlock
-                {
-                    Text = "Loading Agora...",
-                    Foreground = System.Windows.Media.Brushes.White,
-                    FontSize = 24,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                }
+                ShowInTaskbar = false,
+                Content = grid,
+                Opacity = 0.3 // Start slightly transparent for fade-in
             };
+
             _splashWindow.Show();
             _splashWindow.UpdateLayout();
+
+            // Fade in animation
+            var fadeIn = new DoubleAnimation
+            {
+                From = 0.3,
+                To = 1,
+                Duration = TimeSpan.FromSeconds(0.4),
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+            };
+            _splashWindow.BeginAnimation(UIElement.OpacityProperty, fadeIn);
         }, DispatcherPriority.Render);
     }
 
@@ -221,6 +287,7 @@ public class BlazorNavigationService(IServiceProvider serviceProvider) : INaviga
         {
             _splashWindow?.Close();
             _splashWindow = null;
+            _splashStatusText = null;
         });
     }
 
@@ -228,9 +295,9 @@ public class BlazorNavigationService(IServiceProvider serviceProvider) : INaviga
     {
         DelegateActionToUiThread(() =>
         {
-            if (_splashWindow?.Content is TextBlock tb)
+            if (_splashStatusText != null)
             {
-                tb.Text = status;
+                _splashStatusText.Text = status;
             }
         });
     }

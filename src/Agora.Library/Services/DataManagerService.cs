@@ -52,6 +52,52 @@ public sealed class DataManagerService
         }
     }
 
+    /// <summary>
+    /// Merges missing shortcuts from DefaultConfig.json into the user's config.
+    /// This ensures users get new shortcuts added in updates (like ESC to close).
+    /// </summary>
+    private void MergeMissingShortcuts(string appPath)
+    {
+        try
+        {
+            var defaultConfigPath = appPath + Strings.File.DefaultConfig;
+            if (!File.Exists(defaultConfigPath) || Config?.Shortcuts == null)
+                return;
+
+            var defaultConfigJson = File.ReadAllText(defaultConfigPath, Encoding.UTF8);
+            var defaultConfig = Json.Deserialize<ConfigData>(defaultConfigJson);
+
+            if (defaultConfig?.Shortcuts == null || defaultConfig.Shortcuts.Length == 0)
+                return;
+
+            // Find shortcuts in DefaultConfig that don't exist in user config (by fonction name)
+            var existingFonctions = new HashSet<string>(
+                Config.Shortcuts.Select(s => s.Fonction ?? ""),
+                StringComparer.OrdinalIgnoreCase);
+
+            var missingShortcuts = defaultConfig.Shortcuts
+                .Where(s => !string.IsNullOrEmpty(s.Fonction) && !existingFonctions.Contains(s.Fonction))
+                .ToList();
+
+            if (missingShortcuts.Count > 0)
+            {
+                // Add missing shortcuts to user config
+                var updatedShortcuts = Config.Shortcuts.ToList();
+                updatedShortcuts.AddRange(missingShortcuts);
+                Config.Shortcuts = updatedShortcuts.ToArray();
+
+                // Save the updated config to persist the new shortcuts
+                var appDataConfigPath = GetAppDataConfigPath();
+                var updatedJson = Json.Serialize<ConfigData>(Config);
+                MigrateConfigToAppData(updatedJson, appDataConfigPath);
+            }
+        }
+        catch
+        {
+            // Silently fail - user can manually configure shortcuts
+        }
+    }
+
     public ConfigData Config { get; private set; }
     internal FilterData Filter { get; private set; }
     internal FilterData FilterEn { get; private set; }
@@ -170,6 +216,9 @@ public sealed class DataManagerService
         }
 
         Config = Json.Deserialize<ConfigData>(configJson);
+
+        // Merge missing shortcuts from DefaultConfig (handles upgrades with new shortcuts)
+        MergeMissingShortcuts(appPath);
 
         if (Config.Options.SearchFetchDetail > 80)
             Config.Options.SearchFetchDetail = 80;

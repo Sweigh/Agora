@@ -2,9 +2,15 @@ using Agora.Library.Models.Enums;
 using Agora.Library.Services.Interface;
 using Hardcodet.Wpf.TaskbarNotification;
 using Microsoft.Extensions.DependencyInjection;
+using Notification.Wpf;
 using System;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Shapes;
 
 namespace Agora.UI.Blazor.Services;
 
@@ -14,6 +20,19 @@ namespace Agora.UI.Blazor.Services;
 /// </summary>
 public class BlazorNotificationService : INotificationService, IDisposable
 {
+    // Win32 API to set window as topmost
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+    private static readonly IntPtr HWND_TOPMOST = new(-1);
+    private const uint SWP_NOACTIVATE = 0x0010;
+    private const uint SWP_NOMOVE = 0x0002;
+    private const uint SWP_NOSIZE = 0x0001;
+
+    // Notification manager for toast notifications (appears on top)
+    private static readonly NotificationManager _notificationManager = new();
+    private const int ToastDisplaySeconds = 3;
+
     private TaskbarIcon? _taskbarIcon;
     private readonly IServiceProvider _serviceProvider;
     private bool _initialized;
@@ -59,12 +78,16 @@ public class BlazorNotificationService : INotificationService, IDisposable
                         // Icon not found, continue without icon
                     }
 
-                    // Set up context menu
+                    // Set up context menu with topmost handling
                     var contextMenu = new ContextMenu();
                     contextMenu.Items.Add(CreateMenuItem("Settings", OpenSettings));
                     contextMenu.Items.Add(CreateMenuItem("Check for Updates", CheckUpdates));
                     contextMenu.Items.Add(new Separator());
                     contextMenu.Items.Add(CreateMenuItem("Exit", ExitApplication));
+
+                    // Ensure context menu appears above taskbar
+                    contextMenu.Opened += OnContextMenuOpened;
+
                     _taskbarIcon.ContextMenu = contextMenu;
 
                     // Double-click to show main window
@@ -87,6 +110,28 @@ public class BlazorNotificationService : INotificationService, IDisposable
         var item = new MenuItem { Header = header };
         item.Click += (s, e) => action();
         return item;
+    }
+
+    /// <summary>
+    /// Ensure the context menu popup appears above the taskbar.
+    /// </summary>
+    private void OnContextMenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ContextMenu contextMenu) return;
+
+        // Find the popup that contains the context menu
+        var popup = contextMenu.Parent as Popup;
+        if (popup?.Child is FrameworkElement element)
+        {
+            // Get the HwndSource for the popup
+            var source = PresentationSource.FromVisual(element) as HwndSource;
+            if (source?.Handle != IntPtr.Zero)
+            {
+                // Set as topmost without activating
+                SetWindowPos(source.Handle, HWND_TOPMOST, 0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
+        }
     }
 
     private void OpenSettings()
@@ -126,19 +171,40 @@ public class BlazorNotificationService : INotificationService, IDisposable
     {
         if (!_initialized) return; // Don't initialize from Send to avoid issues
 
-        var icon = type switch
-        {
-            Notify.Ok => BalloonIcon.Info,
-            Notify.Ko => BalloonIcon.Warning,
-            Notify.Error => BalloonIcon.Error,
-            _ => BalloonIcon.None
-        };
-
         Application.Current?.Dispatcher.BeginInvoke(() =>
         {
             try
             {
-                _taskbarIcon?.ShowBalloonTip(title, message, icon);
+                // Create icon based on notification type
+                var iconColor = type switch
+                {
+                    Notify.Ok => Colors.LimeGreen,
+                    Notify.Ko => Colors.Red,
+                    Notify.Error => Colors.Orange,
+                    _ => Colors.Gray
+                };
+
+                // Simple icon using Ellipse
+                var iconElement = new Ellipse
+                {
+                    Width = 16,
+                    Height = 16,
+                    Fill = new SolidColorBrush(iconColor)
+                };
+
+                var content = new NotificationContent
+                {
+                    Title = title,
+                    Message = message,
+                    RowsCount = 1,
+                    Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF252525")),
+                    Foreground = new SolidColorBrush(Colors.White),
+                    Icon = iconElement
+                };
+
+                _notificationManager.Show(content,
+                    expirationTime: TimeSpan.FromSeconds(ToastDisplaySeconds),
+                    ShowXbtn: false);
             }
             catch { }
         });
