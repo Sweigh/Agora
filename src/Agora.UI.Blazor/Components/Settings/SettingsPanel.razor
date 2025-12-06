@@ -47,6 +47,140 @@
                 </div>
                 break;
 
+            case "Hotkeys":
+                <h3 class="settings-section-title">Hotkeys</h3>
+                <p class="config-description">Configure keyboard shortcuts. Click on a hotkey field and press your desired key combination.</p>
+
+                <div class="hotkeys-section">
+                    <h4>Common Hotkeys</h4>
+                    <HotkeyInput Label="Price Check" Tooltip="Display the price finder window when you click on an item in game."
+                                 @bind-Hotkey="_hkPriceCheck" @bind-IsEnabled="_hkPriceCheckEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkPriceCheck)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="Settings Window" Tooltip="Display Agora settings window."
+                                 @bind-Hotkey="_hkOpenConfig" @bind-IsEnabled="_hkOpenConfigEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkOpenConfig)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="Close Window" Tooltip="Close the current foreground Agora window."
+                                 @bind-Hotkey="_hkCloseWindow" @bind-IsEnabled="_hkCloseWindowEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkCloseWindow)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="Syndicate Board" Tooltip="Open syndicate reminder in game."
+                                 @bind-Hotkey="_hkSyndicate" @bind-IsEnabled="_hkSyndicateEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkSyndicate)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="Temple Board" Tooltip="Open temple reminder in game."
+                                 @bind-Hotkey="_hkIncursion" @bind-IsEnabled="_hkIncursionEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkIncursion)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="TCP Logout" Tooltip="Fast TCP disconnect (requires admin rights)."
+                                 @bind-Hotkey="_hkTcpLogout" @bind-IsEnabled="_hkTcpLogoutEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkTcpLogout)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="Open Wiki" Tooltip="Open PoE Wiki search for the item."
+                                 @bind-Hotkey="_hkWiki" @bind-IsEnabled="_hkWikiEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkWiki)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="Open Ninja" Tooltip="Open poe.ninja search for the item."
+                                 @bind-Hotkey="_hkNinja" @bind-IsEnabled="_hkNinjaEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkNinja)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="Open PoE Lab" Tooltip="Open poelab.com for daily labyrinth layouts."
+                                 @bind-Hotkey="_hkPoeLab" @bind-IsEnabled="_hkPoeLabEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkPoeLab)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="Open PoE DB" Tooltip="Open poedb.tw for crafting info."
+                                 @bind-Hotkey="_hkPoeDb" @bind-IsEnabled="_hkPoeDbEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkPoeDb)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="Open CoE" Tooltip="Open Craft of Exile."
+                                 @bind-Hotkey="_hkCoe" @bind-IsEnabled="_hkCoeEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkCoe)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="Regex Manager" Tooltip="Open regex manager."
+                                 @bind-Hotkey="_hkRegex" @bind-IsEnabled="_hkRegexEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkRegex)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+
+                    <h4>Custom Links</h4>
+                    <HotkeyInput Label="Custom Link 1" Tooltip="Open your first custom link."
+                                 @bind-Hotkey="_hkCustom1" @bind-IsEnabled="_hkCustom1Enabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkCustom1)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="Custom Link 2" Tooltip="Open your second custom link."
+                                 @bind-Hotkey="_hkCustom2" @bind-IsEnabled="_hkCustom2Enabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkCustom2)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+
+                    <h4>Game Actions</h4>
+                    <HotkeyInput Label="Chat Key" Tooltip="The key used to open chat in game (default: Enter)."
+                                 @bind-Hotkey="_hkChatKey" UseCheckBox="false"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="Go to Hideout" Tooltip="Fast travel to your hideout."
+                                 @bind-Hotkey="_hkHideout" @bind-IsEnabled="_hkHideoutEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkHideout)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="Exit to Character" Tooltip="Exit to character selection."
+                                 @bind-Hotkey="_hkExitChar" @bind-IsEnabled="_hkExitCharEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkExitChar)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="Paste Whisper" Tooltip="Paste whisper message from clipboard."
+                                 @bind-Hotkey="_hkPasteWhisper" @bind-IsEnabled="_hkPasteWhisperEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkPasteWhisper)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+
+                    <h4>Last Whisper Actions</h4>
+                    <HotkeyInput Label="Invite Last" Tooltip="Invite the last person who whispered you."
+                                 @bind-Hotkey="_hkInviteLast" @bind-IsEnabled="_hkInviteLastEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkInviteLast)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="Trade Last" Tooltip="Trade with the last person who whispered you."
+                                 @bind-Hotkey="_hkTradeLast" @bind-IsEnabled="_hkTradeLastEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkTradeLast)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="Whois Last" Tooltip="Check the character of the last person who whispered you."
+                                 @bind-Hotkey="_hkWhoisLast" @bind-IsEnabled="_hkWhoisLastEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkWhoisLast)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+
+                    <h4>Chat Commands</h4>
+                    <HotkeyInput Label="Join Trade Channel" Tooltip="Join a trade channel."
+                                 @bind-Hotkey="_hkTradeChan" @bind-IsEnabled="_hkTradeChanEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkTradeChan)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="Join Global Channel" Tooltip="Join a global channel."
+                                 @bind-Hotkey="_hkGlobalChan" @bind-IsEnabled="_hkGlobalChanEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkGlobalChan)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="Set AFK" Tooltip="Set your status to AFK."
+                                 @bind-Hotkey="_hkAfk" @bind-IsEnabled="_hkAfkEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkAfk)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="Set Autoreply" Tooltip="Set an auto-reply message."
+                                 @bind-Hotkey="_hkAutoReply" @bind-IsEnabled="_hkAutoReplyEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkAutoReply)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="Set DND" Tooltip="Set your status to Do Not Disturb."
+                                 @bind-Hotkey="_hkDnd" @bind-IsEnabled="_hkDndEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkDnd)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+
+                    <h4>Party Actions</h4>
+                    <HotkeyInput Label="Party Invite" Tooltip="Invite someone to your party."
+                                 @bind-Hotkey="_hkPartyInvite" @bind-IsEnabled="_hkPartyInviteEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkPartyInvite)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="Party Kick" Tooltip="Kick someone from your party."
+                                 @bind-Hotkey="_hkPartyKick" @bind-IsEnabled="_hkPartyKickEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkPartyKick)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                    <HotkeyInput Label="Party Leave" Tooltip="Leave your current party."
+                                 @bind-Hotkey="_hkPartyLeave" @bind-IsEnabled="_hkPartyLeaveEnabled"
+                                 IsInConflict="@IsHotkeyConflicted(_hkPartyLeave)"
+                                 OnHotkeyChange="OnHotkeyChanged" />
+                </div>
+                break;
+
             case "AutoCheck":
                 <h3 class="settings-section-title">Auto-Check Mods</h3>
                 <div class="config-row">
@@ -388,6 +522,73 @@
     private PathValidationResult _poe1ValidationResult;
     private PathValidationResult _poe2ValidationResult;
 
+    // Hotkey settings - Common
+    private string _hkPriceCheck = "";
+    private bool _hkPriceCheckEnabled;
+    private string _hkOpenConfig = "";
+    private bool _hkOpenConfigEnabled;
+    private string _hkCloseWindow = "";
+    private bool _hkCloseWindowEnabled;
+    private string _hkSyndicate = "";
+    private bool _hkSyndicateEnabled;
+    private string _hkIncursion = "";
+    private bool _hkIncursionEnabled;
+    private string _hkTcpLogout = "";
+    private bool _hkTcpLogoutEnabled;
+    private string _hkWiki = "";
+    private bool _hkWikiEnabled;
+    private string _hkNinja = "";
+    private bool _hkNinjaEnabled;
+    private string _hkPoeLab = "";
+    private bool _hkPoeLabEnabled;
+    private string _hkPoeDb = "";
+    private bool _hkPoeDbEnabled;
+    private string _hkCoe = "";
+    private bool _hkCoeEnabled;
+    private string _hkRegex = "";
+    private bool _hkRegexEnabled;
+    private string _hkCustom1 = "";
+    private bool _hkCustom1Enabled;
+    private string _hkCustom2 = "";
+    private bool _hkCustom2Enabled;
+
+    // Hotkey settings - Game Actions
+    private string _hkChatKey = "";
+    private string _hkHideout = "";
+    private bool _hkHideoutEnabled;
+    private string _hkExitChar = "";
+    private bool _hkExitCharEnabled;
+    private string _hkPasteWhisper = "";
+    private bool _hkPasteWhisperEnabled;
+
+    // Hotkey settings - Last Whisper Actions
+    private string _hkInviteLast = "";
+    private bool _hkInviteLastEnabled;
+    private string _hkTradeLast = "";
+    private bool _hkTradeLastEnabled;
+    private string _hkWhoisLast = "";
+    private bool _hkWhoisLastEnabled;
+
+    // Hotkey settings - Chat Commands
+    private string _hkTradeChan = "";
+    private bool _hkTradeChanEnabled;
+    private string _hkGlobalChan = "";
+    private bool _hkGlobalChanEnabled;
+    private string _hkAfk = "";
+    private bool _hkAfkEnabled;
+    private string _hkAutoReply = "";
+    private bool _hkAutoReplyEnabled;
+    private string _hkDnd = "";
+    private bool _hkDndEnabled;
+
+    // Hotkey settings - Party Actions
+    private string _hkPartyInvite = "";
+    private bool _hkPartyInviteEnabled;
+    private string _hkPartyKick = "";
+    private bool _hkPartyKickEnabled;
+    private string _hkPartyLeave = "";
+    private bool _hkPartyLeaveEnabled;
+
     private void SelectSection(string section)
     {
         _activeSection = section;
@@ -396,6 +597,12 @@
         if (section == "ClientPath")
         {
             ValidatePaths();
+        }
+
+        // Load hotkeys when switching to Hotkeys section
+        if (section == "Hotkeys")
+        {
+            LoadHotkeys();
         }
     }
 
@@ -645,6 +852,186 @@
     private void OpenModManager()
     {
         Navigation.ShowEditorView();
+    }
+
+    // Hotkey management methods
+    private void LoadHotkeys()
+    {
+        var shortcuts = DataManager.Config?.Shortcuts;
+        if (shortcuts == null) return;
+
+        foreach (var shortcut in shortcuts)
+        {
+            var hotkeyStr = GetHotkeyString(shortcut.Modifier, shortcut.Keycode);
+
+            switch (shortcut.Fonction)
+            {
+                case "run": _hkPriceCheck = hotkeyStr; _hkPriceCheckEnabled = shortcut.Enable; break;
+                case "config": _hkOpenConfig = hotkeyStr; _hkOpenConfigEnabled = shortcut.Enable; break;
+                case "close": _hkCloseWindow = hotkeyStr; _hkCloseWindowEnabled = shortcut.Enable; break;
+                case "syndicate": _hkSyndicate = hotkeyStr; _hkSyndicateEnabled = shortcut.Enable; break;
+                case "incursion": _hkIncursion = hotkeyStr; _hkIncursionEnabled = shortcut.Enable; break;
+                case "tcp": _hkTcpLogout = hotkeyStr; _hkTcpLogoutEnabled = shortcut.Enable; break;
+                case "wiki": _hkWiki = hotkeyStr; _hkWikiEnabled = shortcut.Enable; break;
+                case "ninja": _hkNinja = hotkeyStr; _hkNinjaEnabled = shortcut.Enable; break;
+                case "lab": _hkPoeLab = hotkeyStr; _hkPoeLabEnabled = shortcut.Enable; break;
+                case "poedb": _hkPoeDb = hotkeyStr; _hkPoeDbEnabled = shortcut.Enable; break;
+                case "coe": _hkCoe = hotkeyStr; _hkCoeEnabled = shortcut.Enable; break;
+                case "regex": _hkRegex = hotkeyStr; _hkRegexEnabled = shortcut.Enable; break;
+                case "link1": _hkCustom1 = hotkeyStr; _hkCustom1Enabled = shortcut.Enable; break;
+                case "link2": _hkCustom2 = hotkeyStr; _hkCustom2Enabled = shortcut.Enable; break;
+                case "chatkey": _hkChatKey = GetKeyName(shortcut.Keycode); break;
+                case "hideout": _hkHideout = hotkeyStr; _hkHideoutEnabled = shortcut.Enable; break;
+                case "exitchar": _hkExitChar = hotkeyStr; _hkExitCharEnabled = shortcut.Enable; break;
+                case "whispertrade": _hkPasteWhisper = hotkeyStr; _hkPasteWhisperEnabled = shortcut.Enable; break;
+                case "invlast": _hkInviteLast = hotkeyStr; _hkInviteLastEnabled = shortcut.Enable; break;
+                case "tradelast": _hkTradeLast = hotkeyStr; _hkTradeLastEnabled = shortcut.Enable; break;
+                case "whoislast": _hkWhoisLast = hotkeyStr; _hkWhoisLastEnabled = shortcut.Enable; break;
+                case "tradechan": _hkTradeChan = hotkeyStr; _hkTradeChanEnabled = shortcut.Enable; break;
+                case "globalchan": _hkGlobalChan = hotkeyStr; _hkGlobalChanEnabled = shortcut.Enable; break;
+                case "afk": _hkAfk = hotkeyStr; _hkAfkEnabled = shortcut.Enable; break;
+                case "autoreply": _hkAutoReply = hotkeyStr; _hkAutoReplyEnabled = shortcut.Enable; break;
+                case "dnd": _hkDnd = hotkeyStr; _hkDndEnabled = shortcut.Enable; break;
+                case "invite": _hkPartyInvite = hotkeyStr; _hkPartyInviteEnabled = shortcut.Enable; break;
+                case "kick": _hkPartyKick = hotkeyStr; _hkPartyKickEnabled = shortcut.Enable; break;
+                case "leave": _hkPartyLeave = hotkeyStr; _hkPartyLeaveEnabled = shortcut.Enable; break;
+            }
+        }
+    }
+
+    private void SaveHotkeys()
+    {
+        var shortcuts = DataManager.Config?.Shortcuts;
+        if (shortcuts == null) return;
+
+        foreach (var shortcut in shortcuts)
+        {
+            switch (shortcut.Fonction)
+            {
+                case "run": UpdateShortcut(shortcut, _hkPriceCheck, _hkPriceCheckEnabled); break;
+                case "config": UpdateShortcut(shortcut, _hkOpenConfig, _hkOpenConfigEnabled); break;
+                case "close": UpdateShortcut(shortcut, _hkCloseWindow, _hkCloseWindowEnabled); break;
+                case "syndicate": UpdateShortcut(shortcut, _hkSyndicate, _hkSyndicateEnabled); break;
+                case "incursion": UpdateShortcut(shortcut, _hkIncursion, _hkIncursionEnabled); break;
+                case "tcp": UpdateShortcut(shortcut, _hkTcpLogout, _hkTcpLogoutEnabled); break;
+                case "wiki": UpdateShortcut(shortcut, _hkWiki, _hkWikiEnabled); break;
+                case "ninja": UpdateShortcut(shortcut, _hkNinja, _hkNinjaEnabled); break;
+                case "lab": UpdateShortcut(shortcut, _hkPoeLab, _hkPoeLabEnabled); break;
+                case "poedb": UpdateShortcut(shortcut, _hkPoeDb, _hkPoeDbEnabled); break;
+                case "coe": UpdateShortcut(shortcut, _hkCoe, _hkCoeEnabled); break;
+                case "regex": UpdateShortcut(shortcut, _hkRegex, _hkRegexEnabled); break;
+                case "link1": UpdateShortcut(shortcut, _hkCustom1, _hkCustom1Enabled); break;
+                case "link2": UpdateShortcut(shortcut, _hkCustom2, _hkCustom2Enabled); break;
+                case "chatkey": shortcut.Keycode = GetKeyCode(_hkChatKey); break;
+                case "hideout": UpdateShortcut(shortcut, _hkHideout, _hkHideoutEnabled); break;
+                case "exitchar": UpdateShortcut(shortcut, _hkExitChar, _hkExitCharEnabled); break;
+                case "whispertrade": UpdateShortcut(shortcut, _hkPasteWhisper, _hkPasteWhisperEnabled); break;
+                case "invlast": UpdateShortcut(shortcut, _hkInviteLast, _hkInviteLastEnabled); break;
+                case "tradelast": UpdateShortcut(shortcut, _hkTradeLast, _hkTradeLastEnabled); break;
+                case "whoislast": UpdateShortcut(shortcut, _hkWhoisLast, _hkWhoisLastEnabled); break;
+                case "tradechan": UpdateShortcut(shortcut, _hkTradeChan, _hkTradeChanEnabled); break;
+                case "globalchan": UpdateShortcut(shortcut, _hkGlobalChan, _hkGlobalChanEnabled); break;
+                case "afk": UpdateShortcut(shortcut, _hkAfk, _hkAfkEnabled); break;
+                case "autoreply": UpdateShortcut(shortcut, _hkAutoReply, _hkAutoReplyEnabled); break;
+                case "dnd": UpdateShortcut(shortcut, _hkDnd, _hkDndEnabled); break;
+                case "invite": UpdateShortcut(shortcut, _hkPartyInvite, _hkPartyInviteEnabled); break;
+                case "kick": UpdateShortcut(shortcut, _hkPartyKick, _hkPartyKickEnabled); break;
+                case "leave": UpdateShortcut(shortcut, _hkPartyLeave, _hkPartyLeaveEnabled); break;
+            }
+        }
+
+        DataManager.SaveConfiguration();
+    }
+
+    private void UpdateShortcut(Agora.Library.Models.Serializable.ConfigShortcut shortcut, string hotkeyStr, bool enabled)
+    {
+        shortcut.Enable = enabled;
+        shortcut.Modifier = GetModCode(hotkeyStr);
+        shortcut.Keycode = GetKeyCode(hotkeyStr);
+    }
+
+    private string GetHotkeyString(int modifier, int keycode)
+    {
+        if (keycode == 0) return "";
+        var modText = GetModText(modifier);
+        var keyName = GetKeyName(keycode);
+        return string.IsNullOrEmpty(modText) ? keyName : modText + keyName;
+    }
+
+    private string GetModText(int modifier)
+    {
+        var parts = new List<string>();
+        if ((modifier & 0x2) != 0) parts.Add("Ctrl+");
+        if ((modifier & 0x1) != 0) parts.Add("Alt+");
+        if ((modifier & 0x4) != 0) parts.Add("Shift+");
+        return string.Join("", parts);
+    }
+
+    private int GetModCode(string hotkeyStr)
+    {
+        if (string.IsNullOrEmpty(hotkeyStr)) return 0;
+        int mod = 0;
+        if (hotkeyStr.Contains("Ctrl+")) mod |= 0x2;
+        if (hotkeyStr.Contains("Alt+")) mod |= 0x1;
+        if (hotkeyStr.Contains("Shift+")) mod |= 0x4;
+        return mod;
+    }
+
+    private string GetKeyName(int keycode)
+    {
+        if (keycode == 0) return "";
+        try
+        {
+            return ((System.Windows.Forms.Keys)keycode).ToString();
+        }
+        catch
+        {
+            return keycode.ToString();
+        }
+    }
+
+    private int GetKeyCode(string hotkeyStr)
+    {
+        if (string.IsNullOrEmpty(hotkeyStr)) return 0;
+
+        // Extract the key part (after the last +)
+        var key = hotkeyStr;
+        var lastPlus = hotkeyStr.LastIndexOf('+');
+        if (lastPlus >= 0 && lastPlus < hotkeyStr.Length - 1)
+        {
+            key = hotkeyStr.Substring(lastPlus + 1);
+        }
+
+        // Try to parse as Keys enum
+        if (Enum.TryParse<System.Windows.Forms.Keys>(key, true, out var result))
+        {
+            return (int)result;
+        }
+
+        return 0;
+    }
+
+    private bool IsHotkeyConflicted(string hotkey)
+    {
+        if (string.IsNullOrEmpty(hotkey)) return false;
+
+        var allHotkeys = new[]
+        {
+            _hkPriceCheck, _hkOpenConfig, _hkCloseWindow, _hkSyndicate, _hkIncursion,
+            _hkTcpLogout, _hkWiki, _hkNinja, _hkPoeLab, _hkPoeDb, _hkCoe, _hkRegex,
+            _hkCustom1, _hkCustom2, _hkHideout, _hkExitChar, _hkPasteWhisper,
+            _hkInviteLast, _hkTradeLast, _hkWhoisLast, _hkTradeChan, _hkGlobalChan,
+            _hkAfk, _hkAutoReply, _hkDnd, _hkPartyInvite, _hkPartyKick, _hkPartyLeave
+        };
+
+        return allHotkeys.Count(h => !string.IsNullOrEmpty(h) && h == hotkey) > 1;
+    }
+
+    private void OnHotkeyChanged(HotkeyInput.HotkeyChangeArgs args)
+    {
+        // Auto-save hotkeys when changed
+        SaveHotkeys();
+        StateHasChanged(); // Refresh to update conflict indicators
     }
 
     public void Dispose()

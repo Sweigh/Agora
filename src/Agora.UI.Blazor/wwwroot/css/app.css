@@ -2476,3 +2476,116 @@ input:focus, select:focus {
     background: var(--poe-bg-hover);
     color: var(--poe-text-primary);
 }
+
+/* ========================================
+   HOTKEY SETTINGS
+   ======================================== */
+.hotkeys-section {
+    margin-bottom: var(--spacing-lg);
+}
+
+.hotkeys-section h4 {
+    font-size: var(--font-size-sm);
+    color: var(--poe-text-secondary);
+    margin: var(--spacing-md) 0 var(--spacing-sm) 0;
+    padding-bottom: var(--spacing-xs);
+    border-bottom: 1px solid var(--poe-border);
+}
+
+.hotkey-row {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-sm);
+    padding: 4px 0;
+    min-height: 32px;
+}
+
+.hotkey-row.conflict {
+    background: rgba(255, 68, 68, 0.1);
+    border-radius: var(--radius-sm);
+    padding: 4px var(--spacing-xs);
+    margin: 0 calc(-1 * var(--spacing-xs));
+}
+
+.hotkey-label {
+    flex: 1;
+    font-size: var(--font-size-sm);
+    color: var(--poe-text-secondary);
+    min-width: 120px;
+}
+
+.hotkey-input {
+    width: 110px;
+    padding: 4px 8px;
+    background: var(--poe-bg-dark);
+    border: 1px solid var(--poe-border);
+    border-radius: var(--radius-sm);
+    color: var(--poe-gold);
+    font-family: monospace;
+    font-size: var(--font-size-sm);
+    text-align: center;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+}
+
+.hotkey-input:focus {
+    outline: none;
+    border-color: var(--poe-gold);
+    background: var(--poe-bg-panel);
+}
+
+.hotkey-input:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.hotkey-input.conflict {
+    border-color: #ff4444;
+    color: #ff4444;
+}
+
+.hotkey-input::placeholder {
+    color: var(--poe-text-muted);
+    font-family: inherit;
+}
+
+.hotkey-clear {
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    background: transparent;
+    border: 1px solid var(--poe-border);
+    border-radius: var(--radius-sm);
+    color: var(--poe-text-muted);
+    font-size: 12px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all var(--transition-fast);
+}
+
+.hotkey-clear:hover {
+    background: rgba(255, 68, 68, 0.2);
+    border-color: #ff4444;
+    color: #ff4444;
+}
+
+.hotkey-clear:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+}
+
+/* Hotkey subsections */
+.hotkeys-subsection {
+    margin-bottom: var(--spacing-md);
+}
+
+.hotkeys-subsection-title {
+    font-size: var(--font-size-xs);
+    color: var(--poe-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: var(--spacing-xs);
+    padding-left: 2px;
+}

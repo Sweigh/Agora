@@ -9,6 +9,10 @@
             @onclick="@(() => SelectSection("Search"))">
         Search
     </button>
+    <button class="settings-nav-item @(ActiveSection == "Hotkeys" ? "active" : "")"
+            @onclick="@(() => SelectSection("Hotkeys"))">
+        Hotkeys
+    </button>
     <button class="settings-nav-item @(ActiveSection == "MapMods" ? "active" : "")"
             @onclick="@(() => SelectSection("MapMods"))">
         Map Mods

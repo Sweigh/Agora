@@ -2,8 +2,6 @@ using Microsoft.Extensions.DependencyInjection;
 using System;
 using Agora.Library.Models.Serializable;
 using Agora.Library.Services.Interface;
-using Agora.Library.Shared;
-using Agora.Library.Shared.Interop;
 
 namespace Agora.Library.Models.Feature;
 
@@ -11,13 +9,8 @@ internal class OpenConfigFeature(IServiceProvider service, ConfigShortcut shortc
 {
     internal override void Launch()
     {
-        nint pHwnd = Native.FindWindow(null, Strings.WindowName.Config);
-        if (pHwnd.ToInt32() > 0)
-        {
-            Native.SendMessage(pHwnd, Native.WM_CLOSE, nint.Zero, nint.Zero);
-        }
+        // Open the standalone Settings window (not the old in-app config panel)
         var service = ServiceProvider.GetRequiredService<INavigationService>();
-        service.CloseMainView();
-        service.ShowConfigView();
+        service.ShowSettingsView();
     }
 }
