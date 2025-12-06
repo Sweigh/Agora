@@ -103,11 +103,19 @@ public sealed partial class MainViewModel : ViewModelBase
 
     internal Task OpenUrlTask(string url, UrlType type)
     {
+        return OpenUrlTask(() => url, type);
+    }
+
+    internal Task OpenUrlTask(Func<string> urlGenerator, UrlType type)
+    {
         return Task.Run(() =>
         {
             try
             {
                 TaskManager.MainUpdaterTask?.Wait();
+
+                var url = urlGenerator();
+                if (string.IsNullOrEmpty(url)) return;
 
                 Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
             }

@@ -74,15 +74,14 @@ internal sealed class GetItemInfoFeature(IServiceProvider service, ConfigShortcu
             }
 
             // === PHASE 2: IMMEDIATE VISUAL FEEDBACK ===
-            // Now show window with skeleton loading state - clipboard is already captured
+            // Fire-and-forget cancel previous tasks (non-blocking)
+            vm.TaskManager.CancelPreviousTasksFireAndForget();
+
+            // Initialize fresh ViewModels - needed for all modes (wiki/ninja/coe need Item parsed)
+            vm.InitViewModels();
+
             if (openMainWindow)
             {
-                // Fire-and-forget cancel previous tasks (non-blocking)
-                vm.TaskManager.CancelPreviousTasksFireAndForget();
-
-                // Initialize fresh ViewModels
-                vm.InitViewModels();
-
                 // Set initial loading state BEFORE showing window
                 if (vm.Result != null)
                 {
@@ -111,15 +110,14 @@ internal sealed class GetItemInfoFeature(IServiceProvider service, ConfigShortcu
                 }
             }
 
-            // Handle wiki/ninja/coe shortcuts
+            // Handle wiki/ninja/coe shortcuts - use lambdas so URL is computed after item is parsed
             if (openWikiOnly)
             {
-                var poeWiki = new PoeWiki(dm, vm.Item);
-                vm.OpenUrlTask(poeWiki.Link, UrlType.PoeWiki);
+                vm.OpenUrlTask(() => new PoeWiki(dm, vm.Item).Link, UrlType.PoeWiki);
             }
             if (openNinjaOnly)
             {
-                vm.OpenUrlTask(vm.Ninja.GetFullUrl(), UrlType.Ninja);
+                vm.OpenUrlTask(() => vm.Ninja.GetFullUrl(), UrlType.Ninja);
             }
             if (openCoeOnly)
             {
