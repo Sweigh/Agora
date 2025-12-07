@@ -988,7 +988,7 @@ Do you want to overwrite the previous one ?</value>
     <value>Mirrored</value>
   </data>
   <data name="General110_FoilUnique" xml:space="preserve">
-    <value>Foil Unique</value>
+    <value>Unique (Foil)</value>
   </data>
   <data name="General111_Sanctum" xml:space="preserve">
     <value>Sanctum</value>

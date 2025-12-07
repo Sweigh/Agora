@@ -582,11 +582,17 @@ public sealed partial class MainViewModel : ViewModelBase
 
         var tier = item.UpdateMapNameAndExchangeFlag();
 
-        Form.Rarity.Item = !item.Flag.Waystones && (item.Flag.MapFragment 
+        Form.Rarity.Item = !item.Flag.Waystones && (item.Flag.MapFragment
             || item.Flag.MiscMapItems || item.IsExchangeCurrency
-            || item.Flag.Currency) ? Resources.Resources.General005_Any 
-            : item.Flag.FoilVariant ? Resources.Resources.General110_FoilUnique 
+            || item.Flag.Currency) ? Resources.Resources.General005_Any
+            : item.Flag.FoilVariant ? Resources.Resources.General110_FoilUnique
             : item.Rarity;
+
+        // Auto-select rarity for foil uniques so search includes rarity filter
+        if (item.Flag.FoilVariant)
+        {
+            Form.RaritySelected = true;
+        }
 
         Form.ItemNameColor = item.Flag.Magic ? Strings.Color.DeepSkyBlue :
             item.Flag.Rare ? Strings.Color.Gold :

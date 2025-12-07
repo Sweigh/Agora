@@ -1286,8 +1286,8 @@ Do you want to overwrite the previous one ?</comment>
     <comment>Mirrored</comment>
   </data>
   <data name="General110_FoilUnique" xml:space="preserve">
-    <value>Foil Unique</value>
-    <comment>Foil Unique</comment>
+    <value>Unique (Foil)</value>
+    <comment>Unique (Foil)</comment>
   </data>
   <data name="General111_Sanctum" xml:space="preserve">
     <value>Sanctum</value>

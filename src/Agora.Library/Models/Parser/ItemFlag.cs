@@ -267,7 +267,8 @@ public sealed record ItemFlag
             }
             if (!FoilVariant)
             {
-                FoilVariant = line.StartWith(Resources.Resources.General110_FoilUnique);
+                // Game clipboard always shows "Foil Unique" - don't use resource which is "Unique (Foil)" for display
+                FoilVariant = line.StartWith("Foil Unique");
             }
             if (!ScourgedItem)
             {

@@ -329,16 +329,6 @@
                            class="misc-toggle" />
                 </span>
             }
-            @if (ViewModel.Form?.MiscOptions?.FoilVariant == true)
-            {
-                <span class="misc-chip @(ViewModel.Form.MiscOptions.FoilVariantSelected ? "selected" : "")"
-                      @onclick="@(() => ToggleMiscOption("FoilVariant"))"
-                      title="Click to toggle Foil Variant in search">
-                    Foil
-                    <input type="checkbox" checked="@ViewModel.Form.MiscOptions.FoilVariantSelected"
-                           class="misc-toggle" />
-                </span>
-            }
             @if (ViewModel.Form?.MiscOptions?.Transfigured == true)
             {
                 <span class="misc-chip @(ViewModel.Form.MiscOptions.TransfiguredSelected ? "selected" : "")"
@@ -828,9 +818,6 @@ else if (ViewModel.Result?.IsLoadingItem == true)
                 break;
             case "Scourged":
                 ViewModel.Form.MiscOptions.ScourgedSelected = !ViewModel.Form.MiscOptions.ScourgedSelected;
-                break;
-            case "FoilVariant":
-                ViewModel.Form.MiscOptions.FoilVariantSelected = !ViewModel.Form.MiscOptions.FoilVariantSelected;
                 break;
             case "Transfigured":
                 ViewModel.Form.MiscOptions.TransfiguredSelected = !ViewModel.Form.MiscOptions.TransfiguredSelected;

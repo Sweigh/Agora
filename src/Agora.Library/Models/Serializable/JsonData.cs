@@ -643,7 +643,7 @@ public sealed class JsonData
         if (returnVal.Length > 0)
         {
             returnVal = returnVal is "Any N-U" ? "nonunique"
-                : returnVal is "Foil Unique" ? "uniquefoil"
+                : returnVal is "Unique (Foil)" ? "uniquefoil"
                 : returnVal.ToLowerInvariant();
         }
         return returnVal;

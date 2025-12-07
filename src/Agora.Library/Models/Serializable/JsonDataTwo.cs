@@ -235,7 +235,7 @@ public sealed class JsonDataTwo
             if (rarityEn.Length > 0)
             {
                 rarityEn = rarityEn is "Any N-U" ? "nonunique"
-                    : rarityEn is "Foil Unique" ? "uniquefoil"
+                    : rarityEn is "Unique (Foil)" ? "uniquefoil"
                     : rarityEn.ToLowerInvariant();
                 if (rarityEn is not Strings.any)
                 {

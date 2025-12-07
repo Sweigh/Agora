@@ -81,9 +81,10 @@ internal sealed class ItemData
     internal bool UpdateOption(string data, bool BelowMaxMods)
     {
         var splitData = data.Split(':', StringSplitOptions.TrimEntries);
-        if (splitData[0].Contain(Resources.Resources.General110_FoilUnique))
+        // Game clipboard always shows "Foil Unique" - don't use resource which is "Unique (Foil)" for display
+        if (splitData[0].Contain("Foil Unique"))
         {
-            splitData[0] = Resources.Resources.General110_FoilUnique; // Ignore Foil Variation 
+            splitData[0] = "Foil Unique"; // Ignore Foil Variation
         }
         if (splitData[0].StartWith(Resources.Resources.General035_Quality))
         {
