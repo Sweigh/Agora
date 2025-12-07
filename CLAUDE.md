@@ -503,6 +503,56 @@ private void UpdateDangerousAndRareMods(ItemData item, ModLineViewModel modLine,
 - When a feature has a dedicated UI (like the Mods tab), don't duplicate it elsewhere
 - Keep the main mod list focused on search filters, not visual highlighting
 
+### Startup Game Detection Shows Wrong Game Running (Fixed)
+**Issue:** When running PoE2 (Steam), the startup toast notification incorrectly showed "Skipped (game running): PoE1" and "Failed: PoE2" - the detection was inverted.
+
+**Root Cause:** The `IsGameRunning()` method in `XiletradeService.cs` used process names that don't work correctly for Steam versions:
+```csharp
+var processNames = isPoe2
+    ? new[] { "PathOfExile2", "PathOfExile2Steam" }  // PathOfExile2Steam doesn't exist!
+    : new[] { "PathOfExile", "PathOfExileSteam" };
+```
+
+Both PoE1 and PoE2 Steam versions use identical executable names (`PathOfExileSteam.exe`). When PoE2 Steam is running:
+- `IsGameRunning(isPoe2: false)` finds `PathOfExileSteam` → wrongly thinks PoE1 is running
+- `IsGameRunning(isPoe2: true)` looks for non-existent `PathOfExile2Steam` → wrongly thinks PoE2 is not running
+
+**Fix Applied:**
+Changed `IsGameRunning()` to use path-based detection - checks the process's executable path against configured game install directories:
+```csharp
+private bool IsGameRunning(bool isPoe2)
+{
+    var dm = _serviceProvider.GetRequiredService<DataManagerService>();
+    var targetInstallPath = isPoe2
+        ? dm.Config.Options.Poe2InstallPath
+        : dm.Config.Options.Poe1InstallPath;
+
+    // Check ALL possible process names (shared between games)
+    var processNames = new[] {
+        "PathOfExile", "PathOfExile2", "PathOfExileSteam",
+        "PathOfExile_x64Steam", "PathOfExile_x64", "PathOfExileD3D11"
+    };
+
+    foreach (var name in processNames)
+    {
+        foreach (var process in Process.GetProcessesByName(name))
+        {
+            var processDir = Path.GetDirectoryName(process.MainModule?.FileName);
+            if (string.Equals(processDir, targetInstallPath, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+    }
+    return false;
+}
+```
+
+**Key File:**
+- `Services/XiletradeService.cs` - `IsGameRunning()`
+
+**Prevention:**
+- PoE1 and PoE2 Steam versions share identical executable names - process name alone cannot distinguish them
+- Always compare process executable path to configured install directory when detecting which game is running
+
 ## Known Limitations
 
 ### PoE1 and PoE2 Now Use Same Dat Extension

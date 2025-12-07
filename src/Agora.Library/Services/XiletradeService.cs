@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -355,22 +356,53 @@ public sealed class AgoraService
     /// </summary>
     /// <param name="isPoe2">True to check for PoE2, false for PoE1</param>
     /// <returns>True if the game process is running</returns>
-    private static bool IsGameRunning(bool isPoe2)
+    private bool IsGameRunning(bool isPoe2)
     {
         try
         {
-            var processNames = isPoe2
-                ? new[] { "PathOfExile2", "PathOfExile2Steam" }
-                : new[] { "PathOfExile", "PathOfExileSteam" };
+            var dm = _serviceProvider.GetRequiredService<DataManagerService>();
+            var targetInstallPath = isPoe2
+                ? dm.Config.Options.Poe2InstallPath
+                : dm.Config.Options.Poe1InstallPath;
+
+            if (string.IsNullOrWhiteSpace(targetInstallPath))
+                return false;
+
+            // All possible process names (shared between PoE1 and PoE2 Steam versions)
+            var processNames = new[] {
+                "PathOfExile",
+                "PathOfExile2",
+                "PathOfExileSteam",
+                "PathOfExile_x64Steam",
+                "PathOfExile_x64",
+                "PathOfExileD3D11"
+            };
 
             foreach (var name in processNames)
             {
                 var processes = Process.GetProcessesByName(name);
-                if (processes.Length > 0)
+                foreach (var process in processes)
                 {
-                    // Dispose process handles
-                    foreach (var p in processes) p.Dispose();
-                    return true;
+                    try
+                    {
+                        var processPath = process.MainModule?.FileName;
+                        if (processPath != null)
+                        {
+                            var processDir = Path.GetDirectoryName(processPath);
+                            if (string.Equals(processDir, targetInstallPath, StringComparison.OrdinalIgnoreCase))
+                            {
+                                return true;
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // Access denied or process exited - continue checking others
+                    }
+                    finally
+                    {
+                        process.Dispose();
+                    }
                 }
             }
             return false;
