@@ -14,8 +14,9 @@
             </span>
         </div>
 
-        <!-- Row 2: Base Type + Core stats (Tier for waystones, iLvl for others, Quality, Corrupted, Waystone stats) -->
+        <!-- All togglable stats in single flowing container (ordered: most common → least common) -->
         <div class="stat-chips">
+            @* 1. Base Type (always present) *@
             @if (!string.IsNullOrEmpty(ViewModel.Form.ItemBaseType))
             {
                 @if (ViewModel.Form.IsWaystone && !string.IsNullOrEmpty(ViewModel.Form.WaystoneTier))
@@ -56,19 +57,44 @@
                     </span>
                 }
             }
-            @* Hide iLvl for waystones - tier is shown in the base type *@
+
+            @* 2. iLvl (very common - skip for waystones) *@
             @if (_iLvl != null && !string.IsNullOrEmpty(_iLvl.Min) && !ViewModel.Form.IsWaystone)
             {
                 <StatChip Label="iLvl" Value="@_iLvl.Min" Selected="@_iLvl.Selected"
                           SelectedChanged="@(v => OnStatSelectedChanged(_iLvl, v))"
                           ValueChanged="@(v => OnStatValueChanged(_iLvl, v))" />
             }
+
+            @* 3. Quality (common on gear/gems) *@
             @if (_quality != null && !string.IsNullOrEmpty(_quality.Min))
             {
                 <StatChip Label="Q" Value="@_quality.Min" Selected="@_quality.Selected"
                           SelectedChanged="@(v => OnStatSelectedChanged(_quality, v))"
                           ValueChanged="@(v => OnStatValueChanged(_quality, v))" />
             }
+
+            @* 4. Rarity (common) *@
+            @if (ViewModel.Form?.Rarity != null)
+            {
+                <span class="rarity-chip @(ViewModel.Form.RaritySelected ? "selected" : "")"
+                      @onwheel="OnRarityWheel" @onwheel:preventDefault>
+                    <select class="rarity-select" value="@ViewModel.Form.Rarity.Index"
+                            @onchange="OnRarityIndexChanged"
+                            disabled="@(!ViewModel.Form.RaritySelected)">
+                        @for (int i = 0; i < ViewModel.Form.Rarity.ComboBox.Count; i++)
+                        {
+                            <option value="@i">@ViewModel.Form.Rarity.ComboBox[i]</option>
+                        }
+                    </select>
+                    <input type="checkbox" checked="@ViewModel.Form.RaritySelected"
+                           @onchange="@(e => OnRarityToggled((bool)(e.Value ?? false)))"
+                           @onclick:stopPropagation
+                           class="rarity-toggle" title="Include rarity in search" />
+                </span>
+            }
+
+            @* 5. Corrupted (when corrupted) *@
             @if (ViewModel.Form?.Visible?.Corrupted == true)
             {
                 <span class="corrupted-chip clickable @GetCorruptedClass()" @onclick="ToggleCorrupted">
@@ -78,7 +104,40 @@
                            class="corrupted-toggle" title="@GetCorruptedTooltip()" />
                 </span>
             }
-            @* Waystone-specific stats inline with other stats *@
+
+            @* 6. DPS (weapons only) *@
+            @if (_dps != null && !string.IsNullOrEmpty(_dps.Min))
+            {
+                <StatChip Label="DPS" Value="@_dps.Min" Selected="@_dps.Selected"
+                          SelectedChanged="@(v => OnStatSelectedChanged(_dps, v))"
+                          ValueChanged="@(v => OnStatValueChanged(_dps, v))" />
+            }
+
+            @* 7. Armor (armor only) *@
+            @if (_armour != null && !string.IsNullOrEmpty(_armour.Min))
+            {
+                <StatChip Label="Ar" Value="@_armour.Min" Selected="@_armour.Selected"
+                          SelectedChanged="@(v => OnStatSelectedChanged(_armour, v))"
+                          ValueChanged="@(v => OnStatValueChanged(_armour, v))" />
+            }
+
+            @* 8. Energy Shield (armor only) *@
+            @if (_energy != null && !string.IsNullOrEmpty(_energy.Min))
+            {
+                <StatChip Label="ES" Value="@_energy.Min" Selected="@_energy.Selected"
+                          SelectedChanged="@(v => OnStatSelectedChanged(_energy, v))"
+                          ValueChanged="@(v => OnStatValueChanged(_energy, v))" />
+            }
+
+            @* 9. Evasion (armor only) *@
+            @if (_evasion != null && !string.IsNullOrEmpty(_evasion.Min))
+            {
+                <StatChip Label="Ev" Value="@_evasion.Min" Selected="@_evasion.Selected"
+                          SelectedChanged="@(v => OnStatSelectedChanged(_evasion, v))"
+                          ValueChanged="@(v => OnStatValueChanged(_evasion, v))" />
+            }
+
+            @* 10. Waystone stats (waystones only) *@
             @if (ViewModel.Form.IsWaystone)
             {
                 @if (!string.IsNullOrEmpty(ViewModel.Form.MagicMonsters))
@@ -100,254 +159,191 @@
                               ValueChanged="@OnDropChanceValueChanged" />
                 }
             }
+
+            @* 11. Influences (PoE1 influenced items) *@
+            @if (ViewModel.Form?.Influence?.Shaper == true)
+            {
+                <span class="influence-chip @(ViewModel.Form.Influence.ShaperSelected ? "selected" : "")"
+                      @onclick="@(() => ToggleInfluence("Shaper"))"
+                      title="Click to toggle Shaper influence in search">
+                    Shaper
+                    <input type="checkbox" checked="@ViewModel.Form.Influence.ShaperSelected"
+                           class="influence-toggle" />
+                </span>
+            }
+            @if (ViewModel.Form?.Influence?.Elder == true)
+            {
+                <span class="influence-chip @(ViewModel.Form.Influence.ElderSelected ? "selected" : "")"
+                      @onclick="@(() => ToggleInfluence("Elder"))"
+                      title="Click to toggle Elder influence in search">
+                    Elder
+                    <input type="checkbox" checked="@ViewModel.Form.Influence.ElderSelected"
+                           class="influence-toggle" />
+                </span>
+            }
+            @if (ViewModel.Form?.Influence?.Crusader == true)
+            {
+                <span class="influence-chip @(ViewModel.Form.Influence.CrusaderSelected ? "selected" : "")"
+                      @onclick="@(() => ToggleInfluence("Crusader"))"
+                      title="Click to toggle Crusader influence in search">
+                    Crusader
+                    <input type="checkbox" checked="@ViewModel.Form.Influence.CrusaderSelected"
+                           class="influence-toggle" />
+                </span>
+            }
+            @if (ViewModel.Form?.Influence?.Hunter == true)
+            {
+                <span class="influence-chip @(ViewModel.Form.Influence.HunterSelected ? "selected" : "")"
+                      @onclick="@(() => ToggleInfluence("Hunter"))"
+                      title="Click to toggle Hunter influence in search">
+                    Hunter
+                    <input type="checkbox" checked="@ViewModel.Form.Influence.HunterSelected"
+                           class="influence-toggle" />
+                </span>
+            }
+            @if (ViewModel.Form?.Influence?.Redeemer == true)
+            {
+                <span class="influence-chip @(ViewModel.Form.Influence.RedeemerSelected ? "selected" : "")"
+                      @onclick="@(() => ToggleInfluence("Redeemer"))"
+                      title="Click to toggle Redeemer influence in search">
+                    Redeemer
+                    <input type="checkbox" checked="@ViewModel.Form.Influence.RedeemerSelected"
+                           class="influence-toggle" />
+                </span>
+            }
+            @if (ViewModel.Form?.Influence?.Warlord == true)
+            {
+                <span class="influence-chip @(ViewModel.Form.Influence.WarlordSelected ? "selected" : "")"
+                      @onclick="@(() => ToggleInfluence("Warlord"))"
+                      title="Click to toggle Warlord influence in search">
+                    Warlord
+                    <input type="checkbox" checked="@ViewModel.Form.Influence.WarlordSelected"
+                           class="influence-toggle" />
+                </span>
+            }
+            @if (ViewModel.Form?.Influence?.SearingExarch == true)
+            {
+                <span class="influence-chip @(ViewModel.Form.Influence.SearingExarchSelected ? "selected" : "")"
+                      @onclick="@(() => ToggleInfluence("SearingExarch"))"
+                      title="Click to toggle Searing Exarch influence in search">
+                    Searing
+                    <input type="checkbox" checked="@ViewModel.Form.Influence.SearingExarchSelected"
+                           class="influence-toggle" />
+                </span>
+            }
+            @if (ViewModel.Form?.Influence?.EaterOfWorlds == true)
+            {
+                <span class="influence-chip @(ViewModel.Form.Influence.EaterOfWorldsSelected ? "selected" : "")"
+                      @onclick="@(() => ToggleInfluence("EaterOfWorlds"))"
+                      title="Click to toggle Eater of Worlds influence in search">
+                    Eater
+                    <input type="checkbox" checked="@ViewModel.Form.Influence.EaterOfWorldsSelected"
+                           class="influence-toggle" />
+                </span>
+            }
+
+            @* 12. Misc options (special items - least common) *@
+            @if (ViewModel.Form?.MiscOptions?.Fractured == true)
+            {
+                <span class="misc-chip @(ViewModel.Form.MiscOptions.FracturedSelected ? "selected" : "")"
+                      @onclick="@(() => ToggleMiscOption("Fractured"))"
+                      title="Click to toggle Fractured in search">
+                    Fractured
+                    <input type="checkbox" checked="@ViewModel.Form.MiscOptions.FracturedSelected"
+                           class="misc-toggle" />
+                </span>
+            }
+            @if (ViewModel.Form?.MiscOptions?.Veiled == true)
+            {
+                <span class="misc-chip @(ViewModel.Form.MiscOptions.VeiledSelected ? "selected" : "")"
+                      @onclick="@(() => ToggleMiscOption("Veiled"))"
+                      title="Click to toggle Veiled in search">
+                    Veiled
+                    <input type="checkbox" checked="@ViewModel.Form.MiscOptions.VeiledSelected"
+                           class="misc-toggle" />
+                </span>
+            }
+            @if (ViewModel.Form?.MiscOptions?.Crafted == true)
+            {
+                <span class="misc-chip @(ViewModel.Form.MiscOptions.CraftedSelected ? "selected" : "")"
+                      @onclick="@(() => ToggleMiscOption("Crafted"))"
+                      title="Click to toggle Crafted in search">
+                    Crafted
+                    <input type="checkbox" checked="@ViewModel.Form.MiscOptions.CraftedSelected"
+                           class="misc-toggle" />
+                </span>
+            }
+            @if (ViewModel.Form?.MiscOptions?.Crucible == true)
+            {
+                <span class="misc-chip @(ViewModel.Form.MiscOptions.CrucibleSelected ? "selected" : "")"
+                      @onclick="@(() => ToggleMiscOption("Crucible"))"
+                      title="Click to toggle Crucible in search">
+                    Crucible
+                    <input type="checkbox" checked="@ViewModel.Form.MiscOptions.CrucibleSelected"
+                           class="misc-toggle" />
+                </span>
+            }
+            @if (ViewModel.Form?.MiscOptions?.Foulborn == true)
+            {
+                <span class="misc-chip @(ViewModel.Form.MiscOptions.FoulbornSelected ? "selected" : "")"
+                      @onclick="@(() => ToggleMiscOption("Foulborn"))"
+                      title="Click to toggle Foulborn in search">
+                    Foulborn
+                    <input type="checkbox" checked="@ViewModel.Form.MiscOptions.FoulbornSelected"
+                           class="misc-toggle" />
+                </span>
+            }
+            @if (ViewModel.Form?.MiscOptions?.Foreseeing == true)
+            {
+                <span class="misc-chip @(ViewModel.Form.MiscOptions.ForeseeingSelected ? "selected" : "")"
+                      @onclick="@(() => ToggleMiscOption("Foreseeing"))"
+                      title="Click to toggle Foreseeing in search">
+                    Foreseeing
+                    <input type="checkbox" checked="@ViewModel.Form.MiscOptions.ForeseeingSelected"
+                           class="misc-toggle" />
+                </span>
+            }
+            @if (ViewModel.Form?.MiscOptions?.Scourged == true)
+            {
+                <span class="misc-chip @(ViewModel.Form.MiscOptions.ScourgedSelected ? "selected" : "")"
+                      @onclick="@(() => ToggleMiscOption("Scourged"))"
+                      title="Click to toggle Scourged in search">
+                    Scourged
+                    <input type="checkbox" checked="@ViewModel.Form.MiscOptions.ScourgedSelected"
+                           class="misc-toggle" />
+                </span>
+            }
+            @if (ViewModel.Form?.MiscOptions?.FoilVariant == true)
+            {
+                <span class="misc-chip @(ViewModel.Form.MiscOptions.FoilVariantSelected ? "selected" : "")"
+                      @onclick="@(() => ToggleMiscOption("FoilVariant"))"
+                      title="Click to toggle Foil Variant in search">
+                    Foil
+                    <input type="checkbox" checked="@ViewModel.Form.MiscOptions.FoilVariantSelected"
+                           class="misc-toggle" />
+                </span>
+            }
+            @if (ViewModel.Form?.MiscOptions?.Transfigured == true)
+            {
+                <span class="misc-chip @(ViewModel.Form.MiscOptions.TransfiguredSelected ? "selected" : "")"
+                      @onclick="@(() => ToggleMiscOption("Transfigured"))"
+                      title="Click to toggle Transfigured in search">
+                    Transfigured
+                    <input type="checkbox" checked="@ViewModel.Form.MiscOptions.TransfiguredSelected"
+                           class="misc-toggle" />
+                </span>
+            }
+            @if (ViewModel.Form?.MiscOptions?.VaalGem == true)
+            {
+                <span class="misc-chip @(ViewModel.Form.MiscOptions.VaalGemSelected ? "selected" : "")"
+                      @onclick="@(() => ToggleMiscOption("VaalGem"))"
+                      title="Click to toggle Vaal Gem in search">
+                    Vaal
+                    <input type="checkbox" checked="@ViewModel.Form.MiscOptions.VaalGemSelected"
+                           class="misc-toggle" />
+                </span>
+            }
         </div>
-
-        <!-- Row 3: Rarity + Combat stats (DPS, defenses) -->
-        @if (ViewModel.Form?.Rarity != null ||
-             (_dps != null && !string.IsNullOrEmpty(_dps.Min)) ||
-             (_armour != null && !string.IsNullOrEmpty(_armour.Min)) ||
-             (_energy != null && !string.IsNullOrEmpty(_energy.Min)) ||
-             (_evasion != null && !string.IsNullOrEmpty(_evasion.Min)))
-        {
-            <div class="stat-chips">
-                @if (ViewModel.Form?.Rarity != null)
-                {
-                    <span class="rarity-chip @(ViewModel.Form.RaritySelected ? "selected" : "")"
-                          @onwheel="OnRarityWheel" @onwheel:preventDefault>
-                        <select class="rarity-select" value="@ViewModel.Form.Rarity.Index"
-                                @onchange="OnRarityIndexChanged"
-                                disabled="@(!ViewModel.Form.RaritySelected)">
-                            @for (int i = 0; i < ViewModel.Form.Rarity.ComboBox.Count; i++)
-                            {
-                                <option value="@i">@ViewModel.Form.Rarity.ComboBox[i]</option>
-                            }
-                        </select>
-                        <input type="checkbox" checked="@ViewModel.Form.RaritySelected"
-                               @onchange="@(e => OnRarityToggled((bool)(e.Value ?? false)))"
-                               @onclick:stopPropagation
-                               class="rarity-toggle" title="Include rarity in search" />
-                    </span>
-                }
-                @if (_dps != null && !string.IsNullOrEmpty(_dps.Min))
-                {
-                    <StatChip Label="DPS" Value="@_dps.Min" Selected="@_dps.Selected"
-                              SelectedChanged="@(v => OnStatSelectedChanged(_dps, v))"
-                              ValueChanged="@(v => OnStatValueChanged(_dps, v))" />
-                }
-                @if (_armour != null && !string.IsNullOrEmpty(_armour.Min))
-                {
-                    <StatChip Label="Ar" Value="@_armour.Min" Selected="@_armour.Selected"
-                              SelectedChanged="@(v => OnStatSelectedChanged(_armour, v))"
-                              ValueChanged="@(v => OnStatValueChanged(_armour, v))" />
-                }
-                @if (_energy != null && !string.IsNullOrEmpty(_energy.Min))
-                {
-                    <StatChip Label="ES" Value="@_energy.Min" Selected="@_energy.Selected"
-                              SelectedChanged="@(v => OnStatSelectedChanged(_energy, v))"
-                              ValueChanged="@(v => OnStatValueChanged(_energy, v))" />
-                }
-                @if (_evasion != null && !string.IsNullOrEmpty(_evasion.Min))
-                {
-                    <StatChip Label="Ev" Value="@_evasion.Min" Selected="@_evasion.Selected"
-                              SelectedChanged="@(v => OnStatSelectedChanged(_evasion, v))"
-                              ValueChanged="@(v => OnStatValueChanged(_evasion, v))" />
-                }
-            </div>
-        }
-
-        @* Row 4: Influence chips (only shown when item has influences) *@
-        @if (ViewModel.Form?.Influence?.HasAnyInfluence() == true)
-        {
-            <div class="stat-chips influence-row">
-                @if (ViewModel.Form.Influence.Shaper)
-                {
-                    <span class="influence-chip @(ViewModel.Form.Influence.ShaperSelected ? "selected" : "")"
-                          @onclick="@(() => ToggleInfluence("Shaper"))"
-                          title="Click to toggle Shaper influence in search">
-                        Shaper
-                        <input type="checkbox" checked="@ViewModel.Form.Influence.ShaperSelected"
-                               class="influence-toggle" />
-                    </span>
-                }
-                @if (ViewModel.Form.Influence.Elder)
-                {
-                    <span class="influence-chip @(ViewModel.Form.Influence.ElderSelected ? "selected" : "")"
-                          @onclick="@(() => ToggleInfluence("Elder"))"
-                          title="Click to toggle Elder influence in search">
-                        Elder
-                        <input type="checkbox" checked="@ViewModel.Form.Influence.ElderSelected"
-                               class="influence-toggle" />
-                    </span>
-                }
-                @if (ViewModel.Form.Influence.Crusader)
-                {
-                    <span class="influence-chip @(ViewModel.Form.Influence.CrusaderSelected ? "selected" : "")"
-                          @onclick="@(() => ToggleInfluence("Crusader"))"
-                          title="Click to toggle Crusader influence in search">
-                        Crusader
-                        <input type="checkbox" checked="@ViewModel.Form.Influence.CrusaderSelected"
-                               class="influence-toggle" />
-                    </span>
-                }
-                @if (ViewModel.Form.Influence.Hunter)
-                {
-                    <span class="influence-chip @(ViewModel.Form.Influence.HunterSelected ? "selected" : "")"
-                          @onclick="@(() => ToggleInfluence("Hunter"))"
-                          title="Click to toggle Hunter influence in search">
-                        Hunter
-                        <input type="checkbox" checked="@ViewModel.Form.Influence.HunterSelected"
-                               class="influence-toggle" />
-                    </span>
-                }
-                @if (ViewModel.Form.Influence.Redeemer)
-                {
-                    <span class="influence-chip @(ViewModel.Form.Influence.RedeemerSelected ? "selected" : "")"
-                          @onclick="@(() => ToggleInfluence("Redeemer"))"
-                          title="Click to toggle Redeemer influence in search">
-                        Redeemer
-                        <input type="checkbox" checked="@ViewModel.Form.Influence.RedeemerSelected"
-                               class="influence-toggle" />
-                    </span>
-                }
-                @if (ViewModel.Form.Influence.Warlord)
-                {
-                    <span class="influence-chip @(ViewModel.Form.Influence.WarlordSelected ? "selected" : "")"
-                          @onclick="@(() => ToggleInfluence("Warlord"))"
-                          title="Click to toggle Warlord influence in search">
-                        Warlord
-                        <input type="checkbox" checked="@ViewModel.Form.Influence.WarlordSelected"
-                               class="influence-toggle" />
-                    </span>
-                }
-                @if (ViewModel.Form.Influence.SearingExarch)
-                {
-                    <span class="influence-chip @(ViewModel.Form.Influence.SearingExarchSelected ? "selected" : "")"
-                          @onclick="@(() => ToggleInfluence("SearingExarch"))"
-                          title="Click to toggle Searing Exarch influence in search">
-                        Searing
-                        <input type="checkbox" checked="@ViewModel.Form.Influence.SearingExarchSelected"
-                               class="influence-toggle" />
-                    </span>
-                }
-                @if (ViewModel.Form.Influence.EaterOfWorlds)
-                {
-                    <span class="influence-chip @(ViewModel.Form.Influence.EaterOfWorldsSelected ? "selected" : "")"
-                          @onclick="@(() => ToggleInfluence("EaterOfWorlds"))"
-                          title="Click to toggle Eater of Worlds influence in search">
-                        Eater
-                        <input type="checkbox" checked="@ViewModel.Form.Influence.EaterOfWorldsSelected"
-                               class="influence-toggle" />
-                    </span>
-                }
-            </div>
-        }
-
-        @* Row 5: Misc options chips (fractured, veiled, crafted, etc.) *@
-        @if (ViewModel.Form?.MiscOptions?.HasAnyMiscOptions() == true)
-        {
-            <div class="stat-chips misc-options-row">
-                @if (ViewModel.Form.MiscOptions.Fractured)
-                {
-                    <span class="misc-chip @(ViewModel.Form.MiscOptions.FracturedSelected ? "selected" : "")"
-                          @onclick="@(() => ToggleMiscOption("Fractured"))"
-                          title="Click to toggle Fractured in search">
-                        Fractured
-                        <input type="checkbox" checked="@ViewModel.Form.MiscOptions.FracturedSelected"
-                               class="misc-toggle" />
-                    </span>
-                }
-                @if (ViewModel.Form.MiscOptions.Veiled)
-                {
-                    <span class="misc-chip @(ViewModel.Form.MiscOptions.VeiledSelected ? "selected" : "")"
-                          @onclick="@(() => ToggleMiscOption("Veiled"))"
-                          title="Click to toggle Veiled in search">
-                        Veiled
-                        <input type="checkbox" checked="@ViewModel.Form.MiscOptions.VeiledSelected"
-                               class="misc-toggle" />
-                    </span>
-                }
-                @if (ViewModel.Form.MiscOptions.Crafted)
-                {
-                    <span class="misc-chip @(ViewModel.Form.MiscOptions.CraftedSelected ? "selected" : "")"
-                          @onclick="@(() => ToggleMiscOption("Crafted"))"
-                          title="Click to toggle Crafted in search">
-                        Crafted
-                        <input type="checkbox" checked="@ViewModel.Form.MiscOptions.CraftedSelected"
-                               class="misc-toggle" />
-                    </span>
-                }
-                @if (ViewModel.Form.MiscOptions.Crucible)
-                {
-                    <span class="misc-chip @(ViewModel.Form.MiscOptions.CrucibleSelected ? "selected" : "")"
-                          @onclick="@(() => ToggleMiscOption("Crucible"))"
-                          title="Click to toggle Crucible in search">
-                        Crucible
-                        <input type="checkbox" checked="@ViewModel.Form.MiscOptions.CrucibleSelected"
-                               class="misc-toggle" />
-                    </span>
-                }
-                @if (ViewModel.Form.MiscOptions.Foulborn)
-                {
-                    <span class="misc-chip @(ViewModel.Form.MiscOptions.FoulbornSelected ? "selected" : "")"
-                          @onclick="@(() => ToggleMiscOption("Foulborn"))"
-                          title="Click to toggle Foulborn in search">
-                        Foulborn
-                        <input type="checkbox" checked="@ViewModel.Form.MiscOptions.FoulbornSelected"
-                               class="misc-toggle" />
-                    </span>
-                }
-                @if (ViewModel.Form.MiscOptions.Foreseeing)
-                {
-                    <span class="misc-chip @(ViewModel.Form.MiscOptions.ForeseeingSelected ? "selected" : "")"
-                          @onclick="@(() => ToggleMiscOption("Foreseeing"))"
-                          title="Click to toggle Foreseeing in search">
-                        Foreseeing
-                        <input type="checkbox" checked="@ViewModel.Form.MiscOptions.ForeseeingSelected"
-                               class="misc-toggle" />
-                    </span>
-                }
-                @if (ViewModel.Form.MiscOptions.Scourged)
-                {
-                    <span class="misc-chip @(ViewModel.Form.MiscOptions.ScourgedSelected ? "selected" : "")"
-                          @onclick="@(() => ToggleMiscOption("Scourged"))"
-                          title="Click to toggle Scourged in search">
-                        Scourged
-                        <input type="checkbox" checked="@ViewModel.Form.MiscOptions.ScourgedSelected"
-                               class="misc-toggle" />
-                    </span>
-                }
-                @if (ViewModel.Form.MiscOptions.FoilVariant)
-                {
-                    <span class="misc-chip @(ViewModel.Form.MiscOptions.FoilVariantSelected ? "selected" : "")"
-                          @onclick="@(() => ToggleMiscOption("FoilVariant"))"
-                          title="Click to toggle Foil Variant in search">
-                        Foil
-                        <input type="checkbox" checked="@ViewModel.Form.MiscOptions.FoilVariantSelected"
-                               class="misc-toggle" />
-                    </span>
-                }
-                @if (ViewModel.Form.MiscOptions.Transfigured)
-                {
-                    <span class="misc-chip @(ViewModel.Form.MiscOptions.TransfiguredSelected ? "selected" : "")"
-                          @onclick="@(() => ToggleMiscOption("Transfigured"))"
-                          title="Click to toggle Transfigured in search">
-                        Transfigured
-                        <input type="checkbox" checked="@ViewModel.Form.MiscOptions.TransfiguredSelected"
-                               class="misc-toggle" />
-                    </span>
-                }
-                @if (ViewModel.Form.MiscOptions.VaalGem)
-                {
-                    <span class="misc-chip @(ViewModel.Form.MiscOptions.VaalGemSelected ? "selected" : "")"
-                          @onclick="@(() => ToggleMiscOption("VaalGem"))"
-                          title="Click to toggle Vaal Gem in search">
-                        Vaal
-                        <input type="checkbox" checked="@ViewModel.Form.MiscOptions.VaalGemSelected"
-                               class="misc-toggle" />
-                    </span>
-                }
-            </div>
-        }
     </div>
 }
 else if (ViewModel.Result?.IsLoadingItem == true)
