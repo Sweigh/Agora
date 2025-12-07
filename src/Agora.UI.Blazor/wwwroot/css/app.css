@@ -828,9 +828,46 @@ input:focus, select:focus {
     font-weight: bold;
 }
 
+.status-bar .league-picker {
+    position: relative;
+    cursor: pointer;
+}
+
 .status-bar .league-info {
     font-size: 10px;
     color: var(--poe-text-secondary);
+}
+
+.status-bar .league-info:hover {
+    color: var(--poe-text-primary);
+}
+
+.status-bar .league-menu {
+    position: absolute;
+    bottom: 100%;
+    right: 0;
+    background: var(--poe-bg-panel);
+    border: 1px solid var(--poe-border);
+    border-radius: 3px;
+    min-width: 120px;
+    box-shadow: 0 -2px 8px rgba(0,0,0,0.3);
+    z-index: 100;
+    margin-bottom: 4px;
+}
+
+.status-bar .league-option {
+    padding: 4px 8px;
+    font-size: 11px;
+    color: var(--poe-text-primary);
+    cursor: pointer;
+}
+
+.status-bar .league-option:hover {
+    background: var(--poe-bg-input);
+}
+
+.status-bar .league-option.selected {
+    background: var(--poe-accent);
 }
 
 .status-bar .game-badge {

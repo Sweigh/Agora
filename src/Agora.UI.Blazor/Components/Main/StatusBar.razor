@@ -19,7 +19,22 @@
     <span class="status-right">
         @if (ViewModel.Form?.League != null && ViewModel.Form.LeagueIndex >= 0 && ViewModel.Form.LeagueIndex < ViewModel.Form.League.Count)
         {
-            <span class="league-info">@ViewModel.Form.League[ViewModel.Form.LeagueIndex]</span>
+            <div class="league-picker" @onclick="ToggleLeagueMenu" @onclick:stopPropagation="true">
+                <span class="league-info">@ViewModel.Form.League[ViewModel.Form.LeagueIndex]</span>
+                @if (_showLeagueMenu)
+                {
+                    <div class="league-menu">
+                        @for (int i = 0; i < ViewModel.Form.League.Count; i++)
+                        {
+                            var idx = i;
+                            <div class="league-option @(idx == ViewModel.Form.LeagueIndex ? "selected" : "")"
+                                 @onclick="() => SelectLeague(idx)" @onclick:stopPropagation="true">
+                                @ViewModel.Form.League[idx]
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
         }
         @if (ViewModel.Form?.IsPoeTwo == true)
         {
@@ -33,6 +48,16 @@
 </div>
 
 @code {
+    private bool _showLeagueMenu = false;
+
+    private void ToggleLeagueMenu() => _showLeagueMenu = !_showLeagueMenu;
+
+    private void SelectLeague(int index)
+    {
+        ViewModel.Form.LeagueIndex = index;
+        _showLeagueMenu = false;
+    }
+
     // Properties that should trigger re-render
     private static readonly HashSet<string> _relevantResultProperties = new()
     {
