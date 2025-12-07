@@ -17,7 +17,7 @@ namespace Agora.Library.ViewModels.Main.Currency;
 public sealed partial class CurrencyValuationViewModel : ViewModelBase
 {
     private readonly IServiceProvider _serviceProvider;
-    private readonly Poe2ScoutService _poe2ScoutService;
+    private readonly NinjaPricingService _ninjaPricingService;
     private readonly DataManagerService _dataManager;
     private FormViewModel _formViewModel;
     private Timer _refreshTimer;
@@ -77,7 +77,7 @@ public sealed partial class CurrencyValuationViewModel : ViewModelBase
         try
         {
             _serviceProvider = serviceProvider;
-            _poe2ScoutService = serviceProvider.GetService<Poe2ScoutService>() ?? new Poe2ScoutService(serviceProvider);
+            _ninjaPricingService = serviceProvider.GetRequiredService<NinjaPricingService>();
             _dataManager = serviceProvider.GetRequiredService<DataManagerService>();
 
             DebugLogger.WriteLine("[CurrencyValuation] Initializing CurrencyValuationViewModel");
@@ -95,7 +95,7 @@ public sealed partial class CurrencyValuationViewModel : ViewModelBase
     {
         AvailableCategories.Clear();
         AvailableCategories.Add("All");
-        foreach (var kvp in Poe2ScoutService.CategoryDisplayNames)
+        foreach (var kvp in NinjaPricingService.CategoryDisplayNames)
         {
             AvailableCategories.Add(kvp.Value);
         }
@@ -225,7 +225,7 @@ public sealed partial class CurrencyValuationViewModel : ViewModelBase
         {
             // Convert display name to API name - use simple comparison
             string apiCategory = null;
-            foreach (var kvp in Poe2ScoutService.CategoryDisplayNames)
+            foreach (var kvp in NinjaPricingService.CategoryDisplayNames)
             {
                 if (string.Equals(kvp.Value, SelectedCategory, StringComparison.OrdinalIgnoreCase))
                 {
@@ -268,22 +268,22 @@ public sealed partial class CurrencyValuationViewModel : ViewModelBase
             StatusMessage = "Loading...";
             DebugLogger.WriteLine($"[CurrencyValuation] Starting refresh for league: {CurrentLeague}");
 
-            var snapshot = await _poe2ScoutService.GetCurrencySnapshotAsync(CurrentLeague);
-            
+            var snapshot = await _ninjaPricingService.GetCurrencySnapshotAsync(CurrentLeague);
+
             if (snapshot != null)
             {
-                DebugLogger.WriteLine($"[CurrencyValuation] Snapshot received. Currency items: {snapshot.CurrencyItems?.Length ?? 0}");
-                
-                if (snapshot.CurrencyItems != null && snapshot.CurrencyItems.Length > 0)
+                DebugLogger.WriteLine($"[CurrencyValuation] Snapshot received. Currency items: {snapshot.Items?.Length ?? 0}");
+
+                if (snapshot.Items != null && snapshot.Items.Length > 0)
                 {
                     allCurrencyRates.Clear();
                     CurrencyRates.Clear();
                     AvailableCurrencies.Clear();
 
                     // Sort by chaos value descending
-                    var sortedItems = snapshot.CurrencyItems
-                        .Where(item => item.PriceInChaos.HasValue)
-                        .OrderByDescending(item => item.PriceInChaos.Value);
+                    var sortedItems = snapshot.Items
+                        .Where(item => item.ChaosValue > 0)
+                        .OrderByDescending(item => item.ChaosValue);
 
                     var itemCount = 0;
                     foreach (var item in sortedItems)
@@ -293,17 +293,17 @@ public sealed partial class CurrencyValuationViewModel : ViewModelBase
                             Name = item.Name,
                             Icon = item.Icon,
                             Category = item.Category ?? "Unknown",
-                            ChaosValue = item.PriceInChaos ?? 0,
-                            ExaltedValue = item.PriceInExalted ?? 0,
-                            Volume24h = item.Volume24h ?? 0,
-                            Change24h = item.Change24h ?? 0
+                            ChaosValue = (decimal)item.ChaosValue,
+                            ExaltedValue = item.HighTierValue,
+                            Volume24h = 0, // poe.ninja doesn't provide volume
+                            Change24h = 0  // poe.ninja doesn't provide change
                         };
 
                         allCurrencyRates.Add(rateVm);
                         AvailableCurrencies.Add(item.Name);
                         itemCount++;
                     }
-                    
+
                     // Apply filter
                     ApplyCategoryFilter();
 
@@ -391,10 +391,10 @@ public sealed partial class CurrencyValuationViewModel : ViewModelBase
         try
         {
             DebugLogger.WriteLine($"[CurrencyValuation] Calling conversion service for league: {CurrentLeague}");
-            CalculatorResult = await _poe2ScoutService.ConvertCurrencyAsync(
-                CalculatorFromCurrency, 
-                CalculatorToCurrency, 
-                CalculatorAmount, 
+            CalculatorResult = await _ninjaPricingService.ConvertCurrencyAsync(
+                CalculatorFromCurrency,
+                CalculatorToCurrency,
+                CalculatorAmount,
                 CurrentLeague);
                 
             if (CalculatorResult.HasValue)
@@ -428,7 +428,7 @@ public sealed partial class CurrencyValuationViewModel : ViewModelBase
     [RelayCommand]
     private void ClearCache()
     {
-        _poe2ScoutService.ClearCache(CurrentLeague);
+        _ninjaPricingService.ClearCache(CurrentLeague);
         StatusMessage = "Cache cleared";
         DebugLogger.WriteLine($"[CurrencyValuation] Cache cleared for league: {CurrentLeague}");
     }
@@ -460,7 +460,7 @@ public sealed partial class CurrencyValuationViewModel : ViewModelBase
         if (matchingRate != null)
         {
             // Switch to the category if needed - convert API name to display name
-            var displayCategory = Poe2ScoutService.CategoryDisplayNames
+            var displayCategory = NinjaPricingService.CategoryDisplayNames
                 .FirstOrDefault(kvp => kvp.Key == matchingRate.Category).Value;
             
             if (SelectedCategory != "All" && displayCategory != null && displayCategory != SelectedCategory)

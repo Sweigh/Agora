@@ -225,7 +225,7 @@ public sealed partial class FormViewModel : ViewModelBase
         // Initialize CurrencyValuation only if enabled in config
         try
         {
-            if (_dm.Config.Options.EnablePoe2Scout)
+            if (_dm.Config.Options.EnableNinjaPricing)
             {
                 currencyValuation = new(_serviceProvider);
                 currencyValuation.SetFormViewModel(this);
@@ -248,8 +248,8 @@ public sealed partial class FormViewModel : ViewModelBase
         // Initialize ModsTab for waystone mod highlighting
         modsTab = new(_dm);
 
-        // Enable Currency Valuation tab if POE2Scout is enabled and ViewModel was created successfully
-        if (_dm.Config.Options.EnablePoe2Scout && currencyValuation != null)
+        // Enable Currency Valuation tab if ninja pricing is enabled and ViewModel was created successfully
+        if (_dm.Config.Options.EnableNinjaPricing && currencyValuation != null)
         {
             tab.CurrencyValuationEnable = true;
         }

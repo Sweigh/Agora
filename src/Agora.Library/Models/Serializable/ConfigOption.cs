@@ -184,17 +184,17 @@ public sealed class ConfigOption
     [JsonPropertyName("rate_limit_batch_fetch")]
     public bool RateLimitBatchFetch { get; set; } = true;
 
-    [DataMember(Name = "enable_poe2_scout")]
-    [JsonPropertyName("enable_poe2_scout")]
-    public bool EnablePoe2Scout { get; set; } = true;
+    [DataMember(Name = "enable_ninja_pricing")]
+    [JsonPropertyName("enable_ninja_pricing")]
+    public bool EnableNinjaPricing { get; set; } = true;
 
-    [DataMember(Name = "poe2_scout_refresh_interval")]
-    [JsonPropertyName("poe2_scout_refresh_interval")]
-    public int Poe2ScoutRefreshInterval { get; set; } = 5;
+    [DataMember(Name = "ninja_pricing_refresh_interval")]
+    [JsonPropertyName("ninja_pricing_refresh_interval")]
+    public int NinjaPricingRefreshInterval { get; set; } = 5;
 
-    [DataMember(Name = "poe2_scout_cache_duration")]
-    [JsonPropertyName("poe2_scout_cache_duration")]
-    public int Poe2ScoutCacheDuration { get; set; } = 5;
+    [DataMember(Name = "ninja_pricing_cache_duration")]
+    [JsonPropertyName("ninja_pricing_cache_duration")]
+    public int NinjaPricingCacheDuration { get; set; } = 5;
 
     /// <summary>
     /// Path to PoE1 installation directory (e.g., "C:\Path of Exile")

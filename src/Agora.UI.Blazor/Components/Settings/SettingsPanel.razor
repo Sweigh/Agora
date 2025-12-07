@@ -388,22 +388,22 @@
                 </div>
                 break;
 
-            case "Poe2Scout":
-                <h3 class="settings-section-title">PoE2 Scout</h3>
+            case "Currency":
+                <h3 class="settings-section-title">Currency Pricing (poe.ninja)</h3>
                 <div class="config-row">
-                    <label>Enable PoE2 Scout pricing</label>
+                    <label>Enable currency pricing</label>
                     <label class="toggle-switch">
-                        <input type="checkbox" @bind="EnablePoe2Scout" @bind:after="SaveConfig" />
+                        <input type="checkbox" @bind="EnableNinjaPricing" @bind:after="SaveConfig" />
                         <span class="toggle-slider"></span>
                     </label>
                 </div>
                 <div class="config-row">
                     <label>Refresh interval (minutes)</label>
-                    <input type="number" @bind="Poe2ScoutRefreshInterval" @bind:after="SaveConfig" min="1" max="60" disabled="@(!EnablePoe2Scout)" />
+                    <input type="number" @bind="NinjaPricingRefreshInterval" @bind:after="SaveConfig" min="1" max="60" disabled="@(!EnableNinjaPricing)" />
                 </div>
                 <div class="config-row">
                     <label>Cache duration (minutes)</label>
-                    <input type="number" @bind="Poe2ScoutCacheDuration" @bind:after="SaveConfig" min="1" max="60" disabled="@(!EnablePoe2Scout)" />
+                    <input type="number" @bind="NinjaPricingCacheDuration" @bind:after="SaveConfig" min="1" max="60" disabled="@(!EnableNinjaPricing)" />
                 </div>
                 break;
 
@@ -544,10 +544,10 @@
     private bool _isRefreshingFilters;
     private bool _isRefreshingGameData;
 
-    // PoE2 Scout settings
-    private bool EnablePoe2Scout { get; set; }
-    private int Poe2ScoutRefreshInterval { get; set; }
-    private int Poe2ScoutCacheDuration { get; set; }
+    // Currency Pricing settings (poe.ninja)
+    private bool EnableNinjaPricing { get; set; }
+    private int NinjaPricingRefreshInterval { get; set; }
+    private int NinjaPricingCacheDuration { get; set; }
 
     // Advanced settings
     private bool SearchByType { get; set; }
@@ -698,10 +698,10 @@
         CheckFilters = options.CheckFilters;
         CtrlWheel = options.CtrlWheel;
 
-        // PoE2 Scout settings
-        EnablePoe2Scout = options.EnablePoe2Scout;
-        Poe2ScoutRefreshInterval = options.Poe2ScoutRefreshInterval;
-        Poe2ScoutCacheDuration = options.Poe2ScoutCacheDuration;
+        // Currency Pricing settings (poe.ninja)
+        EnableNinjaPricing = options.EnableNinjaPricing;
+        NinjaPricingRefreshInterval = options.NinjaPricingRefreshInterval;
+        NinjaPricingCacheDuration = options.NinjaPricingCacheDuration;
 
         // Advanced settings
         SearchByType = options.SearchByType;
@@ -767,10 +767,10 @@
         options.CheckFilters = CheckFilters;
         options.CtrlWheel = CtrlWheel;
 
-        // PoE2 Scout settings
-        options.EnablePoe2Scout = EnablePoe2Scout;
-        options.Poe2ScoutRefreshInterval = Math.Clamp(Poe2ScoutRefreshInterval, 1, 60);
-        options.Poe2ScoutCacheDuration = Math.Clamp(Poe2ScoutCacheDuration, 1, 60);
+        // Currency Pricing settings (poe.ninja)
+        options.EnableNinjaPricing = EnableNinjaPricing;
+        options.NinjaPricingRefreshInterval = Math.Clamp(NinjaPricingRefreshInterval, 1, 60);
+        options.NinjaPricingCacheDuration = Math.Clamp(NinjaPricingCacheDuration, 1, 60);
 
         // Advanced settings
         options.SearchByType = SearchByType;

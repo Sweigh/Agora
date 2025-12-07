@@ -1,0 +1,232 @@
+@* CurrencyPanel - Displays poe.ninja/poe2.ninja currency pricing data *@
+@inject Agora.Library.ViewModels.Main.MainViewModel MainViewModel
+@implements IDisposable
+
+@if (ViewModel != null)
+{
+    <div class="currency-panel">
+        @* Header with category filter and refresh *@
+        <div class="currency-header">
+            <div class="currency-filter">
+                <label>Category:</label>
+                <select class="category-select" value="@ViewModel.SelectedCategory" @onchange="OnCategoryChanged">
+                    @foreach (var category in ViewModel.AvailableCategories)
+                    {
+                        <option value="@category">@category</option>
+                    }
+                </select>
+            </div>
+            <button class="btn-refresh" @onclick="OnRefreshClicked" disabled="@ViewModel.IsLoading">
+                @if (ViewModel.IsLoading)
+                {
+                    <span class="refresh-spinner">⟳</span>
+                }
+                else
+                {
+                    <span>🔄 Refresh</span>
+                }
+            </button>
+        </div>
+
+        @* Currency rates list *@
+        <div class="currency-list">
+            @if (ViewModel.IsLoading && ViewModel.CurrencyRates.Count == 0)
+            {
+                <div class="currency-loading">
+                    <div class="loading-spinner">
+                        <div class="spinner-ring"></div>
+                        <div class="spinner-arc"></div>
+                    </div>
+                    <span>Loading currency data...</span>
+                </div>
+            }
+            else if (ViewModel.CurrencyRates.Count == 0)
+            {
+                <div class="currency-empty">
+                    <span>No currency data available</span>
+                    <span class="currency-empty-hint">Click Refresh to load data</span>
+                </div>
+            }
+            else
+            {
+                <div class="currency-table">
+                    <div class="currency-table-header">
+                        <span class="col-icon"></span>
+                        <span class="col-name">Name</span>
+                        <span class="col-chaos">Chaos</span>
+                        <span class="col-exalt">@GetHighTierLabel()</span>
+                    </div>
+                    @foreach (var rate in ViewModel.CurrencyRates)
+                    {
+                        <div class="currency-row @(rate == ViewModel.SelectedCurrencyRate ? "selected" : "")" @onclick="() => OnCurrencySelected(rate)">
+                            <span class="col-icon">
+                                @if (!string.IsNullOrEmpty(rate.Icon))
+                                {
+                                    <img src="@rate.Icon" alt="@rate.Name" class="currency-icon" />
+                                }
+                            </span>
+                            <span class="col-name" title="@rate.Name">@rate.Name</span>
+                            <span class="col-chaos">@rate.FormattedChaosValue</span>
+                            <span class="col-exalt">@rate.FormattedExaltedValue</span>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        @* Currency converter *@
+        <div class="currency-converter">
+            <div class="converter-title">Currency Converter</div>
+            <div class="converter-row">
+                <input type="number" class="converter-amount" value="@ViewModel.CalculatorAmount"
+                       @onchange="OnAmountChanged" min="0" step="0.1" />
+                <select class="converter-select" value="@ViewModel.CalculatorFromCurrency" @onchange="OnFromCurrencyChanged">
+                    @foreach (var currency in ViewModel.AvailableCurrencies)
+                    {
+                        <option value="@currency">@currency</option>
+                    }
+                </select>
+                <button class="btn-swap" @onclick="OnSwapClicked" title="Swap currencies">⇄</button>
+                <select class="converter-select" value="@ViewModel.CalculatorToCurrency" @onchange="OnToCurrencyChanged">
+                    @foreach (var currency in ViewModel.AvailableCurrencies)
+                    {
+                        <option value="@currency">@currency</option>
+                    }
+                </select>
+            </div>
+            <div class="converter-result">
+                @if (!string.IsNullOrEmpty(ViewModel.CalculatorErrorMessage))
+                {
+                    <span class="converter-error">@ViewModel.CalculatorErrorMessage</span>
+                }
+                else if (ViewModel.CalculatorResult.HasValue)
+                {
+                    <span class="converter-value">= @ViewModel.CalculatorResult.Value.ToString("F4") @ViewModel.CalculatorToCurrency</span>
+                }
+            </div>
+        </div>
+
+        @* Status bar *@
+        <div class="currency-status">
+            @ViewModel.StatusMessage
+        </div>
+    </div>
+}
+
+@code {
+    private Agora.Library.ViewModels.Main.Currency.CurrencyValuationViewModel ViewModel => MainViewModel?.Form?.CurrencyValuation;
+
+    protected override void OnInitialized()
+    {
+        if (MainViewModel != null)
+        {
+            MainViewModel.PropertyChanged += OnMainViewModelChanged;
+        }
+        if (MainViewModel?.Form != null)
+        {
+            MainViewModel.Form.PropertyChanged += OnFormChanged;
+        }
+        if (ViewModel != null)
+        {
+            ViewModel.PropertyChanged += OnViewModelChanged;
+        }
+    }
+
+    private async void OnMainViewModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainViewModel.Form))
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async void OnFormChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainViewModel.Form.CurrencyValuation))
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async void OnViewModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private string GetHighTierLabel()
+    {
+        // PoE2 uses Exalted, PoE1 uses Divine
+        return MainViewModel?.Form?.IsPoeTwo == true ? "Exalt" : "Divine";
+    }
+
+    private void OnCategoryChanged(ChangeEventArgs e)
+    {
+        if (ViewModel != null && e.Value != null)
+        {
+            ViewModel.SelectedCategory = e.Value.ToString();
+        }
+    }
+
+    private async Task OnRefreshClicked()
+    {
+        if (ViewModel != null)
+        {
+            await ViewModel.RefreshRatesCommand.ExecuteAsync(null);
+        }
+    }
+
+    private void OnCurrencySelected(Agora.Library.ViewModels.Main.Currency.CurrencyRateViewModel rate)
+    {
+        if (ViewModel != null)
+        {
+            ViewModel.SelectedCurrencyRate = rate;
+            // Also set as "from" currency in converter
+            ViewModel.CalculatorFromCurrency = rate.Name;
+        }
+    }
+
+    private void OnAmountChanged(ChangeEventArgs e)
+    {
+        if (ViewModel != null && decimal.TryParse(e.Value?.ToString(), out var amount))
+        {
+            ViewModel.CalculatorAmount = amount;
+        }
+    }
+
+    private void OnFromCurrencyChanged(ChangeEventArgs e)
+    {
+        if (ViewModel != null && e.Value != null)
+        {
+            ViewModel.CalculatorFromCurrency = e.Value.ToString();
+        }
+    }
+
+    private void OnToCurrencyChanged(ChangeEventArgs e)
+    {
+        if (ViewModel != null && e.Value != null)
+        {
+            ViewModel.CalculatorToCurrency = e.Value.ToString();
+        }
+    }
+
+    private void OnSwapClicked()
+    {
+        ViewModel?.SwapCurrenciesCommand.Execute(null);
+    }
+
+    public void Dispose()
+    {
+        if (MainViewModel != null)
+        {
+            MainViewModel.PropertyChanged -= OnMainViewModelChanged;
+        }
+        if (MainViewModel?.Form != null)
+        {
+            MainViewModel.Form.PropertyChanged -= OnFormChanged;
+        }
+        if (ViewModel != null)
+        {
+            ViewModel.PropertyChanged -= OnViewModelChanged;
+        }
+    }
+}

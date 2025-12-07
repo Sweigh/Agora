@@ -93,8 +93,11 @@ public static class Strings
 
     internal const string ApiNinjaItem = "https://poe.ninja/api/data/itemoverview?league=";
     internal const string ApiNinjaCur = "https://poe.ninja/api/data/currencyoverview?league=";
+    internal const string ApiNinja2Item = "https://poe2.ninja/api/data/itemoverview?league=";
+    internal const string ApiNinja2Cur = "https://poe2.ninja/api/data/currencyoverview?league=";
     internal const string UrlPoelab = "https://www.poelab.com/";
-    internal const string UrlPoeNinja = "https://poe.ninja/economy/";    
+    internal const string UrlPoeNinja = "https://poe.ninja/economy/";
+    internal const string UrlPoeNinja2 = "https://poe2.ninja/economy/";    
     internal const string UrlPoeRegex = "https://poe.re/";
     internal const string UrlPaypalDonate = "https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_id=9TEA8EMSSB846";
     internal const string UrlGithubData = "https://raw.githubusercontent.com/Sweigh/Agora/master/Agora/Data/";

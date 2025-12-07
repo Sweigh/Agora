@@ -43,9 +43,9 @@
 		"rate_limit_max_retries": 3,
 		"rate_limit_backoff_multiplier": 2.0,
 		"rate_limit_batch_fetch": true,
-		"enable_poe2_scout": true,
-		"poe2_scout_refresh_interval": 5,
-		"poe2_scout_cache_duration": 5,
+		"enable_ninja_pricing": true,
+		"ninja_pricing_refresh_interval": 5,
+		"ninja_pricing_cache_duration": 5,
 		"poe1_install_path": "",
 		"poe2_install_path": ""
     },

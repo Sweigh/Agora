@@ -7,33 +7,136 @@
     @if (!ViewModel.IsMapCheckMode)
     {
         <ItemHeader />
+
+        @* Tab navigation *@
+        <div class="tab-navigation">
+            <button class="tab-btn @(IsQuickSelected ? "active" : "")" @onclick="SelectQuickTab">
+                Quick
+            </button>
+            @if (Tab?.ModsEnable == true)
+            {
+                <button class="tab-btn @(IsModsSelected ? "active" : "")" @onclick="SelectModsTab">
+                    Mods
+                </button>
+            }
+            @if (Tab?.CurrencyValuationEnable == true)
+            {
+                <button class="tab-btn @(IsCurrencySelected ? "active" : "")" @onclick="SelectCurrencyTab">
+                    Currency
+                </button>
+            }
+        </div>
     }
-    <ModsTab />
+
+    @* Mods tab (shown in mapcheck mode or when mods tab selected) *@
+    @if (ViewModel.IsMapCheckMode || IsModsSelected)
+    {
+        <ModsTab />
+    }
+
     @if (!ViewModel.IsMapCheckMode)
     {
-        <div class="content">
-            <QuickPanel />
-        </div>
+        @* Quick panel (trade results) *@
+        @if (IsQuickSelected)
+        {
+            <div class="content">
+                <QuickPanel />
+            </div>
+        }
+
+        @* Currency panel *@
+        @if (IsCurrencySelected)
+        {
+            <div class="content">
+                <CurrencyPanel />
+            </div>
+        }
+
         <StatusBar />
     }
 </div>
 
 @code {
+    private Agora.Library.ViewModels.Main.Form.TabViewModel Tab => ViewModel.Form?.Tab;
+    private bool IsQuickSelected => Tab?.QuickSelected == true;
+    private bool IsModsSelected => Tab?.ModsSelected == true;
+    private bool IsCurrencySelected => Tab?.CurrencyValuationSelected == true;
+
     protected override void OnInitialized()
     {
         ViewModel.PropertyChanged += OnViewModelChanged;
+        if (ViewModel.Form != null)
+        {
+            ViewModel.Form.PropertyChanged += OnFormChanged;
+        }
+        if (Tab != null)
+        {
+            Tab.PropertyChanged += OnTabChanged;
+        }
     }
 
     private async void OnViewModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(ViewModel.IsMapCheckMode))
+        if (e.PropertyName == nameof(ViewModel.IsMapCheckMode) ||
+            e.PropertyName == nameof(ViewModel.Form))
         {
             await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async void OnFormChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ViewModel.Form.Tab))
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async void OnTabChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void SelectQuickTab()
+    {
+        if (Tab != null)
+        {
+            Tab.QuickSelected = true;
+            Tab.ModsSelected = false;
+            Tab.CurrencyValuationSelected = false;
+        }
+    }
+
+    private void SelectModsTab()
+    {
+        if (Tab != null)
+        {
+            Tab.QuickSelected = false;
+            Tab.ModsSelected = true;
+            Tab.CurrencyValuationSelected = false;
+        }
+    }
+
+    private void SelectCurrencyTab()
+    {
+        if (Tab != null)
+        {
+            Tab.QuickSelected = false;
+            Tab.ModsSelected = false;
+            Tab.CurrencyValuationSelected = true;
         }
     }
 
     public void Dispose()
     {
         ViewModel.PropertyChanged -= OnViewModelChanged;
+        if (ViewModel.Form != null)
+        {
+            ViewModel.Form.PropertyChanged -= OnFormChanged;
+        }
+        if (Tab != null)
+        {
+            Tab.PropertyChanged -= OnTabChanged;
+        }
     }
 }
