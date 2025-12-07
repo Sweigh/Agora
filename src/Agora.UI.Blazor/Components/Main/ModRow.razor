@@ -1,19 +1,28 @@
 @using Agora.Library.ViewModels.Main
 
 <div class="mod-row @GetModClass()">
-    <!-- Affix Selector -->
+    <!-- Affix Selector - Custom dropdown for individual option colors -->
     <div class="col-affix">
-        <select class="affix-select @GetAffixClass()"
-                @bind="Item.AffixIndex"
-                disabled="@(!Item.AffixEnable)">
-            @if (Item.Affix != null)
+        <div class="affix-dropdown @(isDropdownOpen ? "open" : "") @(Item?.AffixEnable == true ? "" : "disabled")"
+             @onclick="ToggleDropdown" @onclick:stopPropagation>
+            <div class="affix-selected @GetAffixClassByName(Item?.Affix?[Item.AffixIndex]?.Name)">
+                @(Item?.Affix?[Item.AffixIndex]?.Name ?? "")
+                <span class="dropdown-arrow">▼</span>
+            </div>
+            @if (isDropdownOpen && Item?.Affix != null)
             {
-                @for (int i = 0; i < Item.Affix.Count; i++)
-                {
-                    <option value="@i">@Item.Affix[i].Name</option>
-                }
+                <div class="affix-options">
+                    @for (int i = 0; i < Item.Affix.Count; i++)
+                    {
+                        var index = i;
+                        <div class="affix-option @GetAffixClassByName(Item.Affix[index]?.Name)"
+                             @onclick="() => SelectAffixOption(index)" @onclick:stopPropagation>
+                            @Item.Affix[index].Name
+                        </div>
+                    }
+                </div>
             }
-        </select>
+        </div>
     </div>
 
     <!-- Tier Display - Moved before Mod Text -->
@@ -80,6 +89,46 @@
     [Parameter]
     public bool ShowMinMax { get; set; }
 
+    // State for custom dropdown
+    private bool isDropdownOpen = false;
+
+    private void ToggleDropdown()
+    {
+        if (Item?.AffixEnable == true)
+            isDropdownOpen = !isDropdownOpen;
+    }
+
+    private void SelectAffixOption(int index)
+    {
+        if (Item != null)
+        {
+            Item.AffixIndex = index;
+            isDropdownOpen = false;
+        }
+    }
+
+    // Match by Name (display label) for reliable color matching
+    private string GetAffixClassByName(string? name)
+    {
+        if (string.IsNullOrEmpty(name)) return "";
+
+        return name switch
+        {
+            "Crafted" => "affix-crafted",
+            "Fractured" => "affix-fractured",
+            "Implicit" or "Corrupted Implicit" => "affix-implicit",
+            "Pseudo" => "affix-pseudo",
+            "Enchant" => "affix-enchant",
+            "Rune" => "affix-rune",
+            "Desecrated" => "affix-desecrated",
+            "Explicit" => "affix-explicit",
+            "Scourge" => "affix-scourge",
+            "Monster" => "affix-monster",
+            "Sanctum" => "affix-sanctum",
+            _ => ""
+        };
+    }
+
     private string GetModClass()
     {
         return Item?.Selected == true ? "selected" : "";
@@ -89,13 +138,19 @@
     {
         if (Item?.Affix == null || Item.AffixIndex >= Item.Affix.Count) return "";
         var affixId = Item.Affix[Item.AffixIndex]?.ID ?? "";
+        var affixName = Item.Affix[Item.AffixIndex]?.Name ?? "";
 
+        // Try ID-based matching first (for affixes with standard prefixes)
         if (affixId.StartsWith("crafted")) return "affix-crafted";
         if (affixId.StartsWith("fractured")) return "affix-fractured";
         if (affixId.StartsWith("implicit")) return "affix-implicit";
         if (affixId.StartsWith("pseudo")) return "affix-pseudo";
         if (affixId.StartsWith("enchant")) return "affix-enchant";
-        return "";
+        if (affixId.StartsWith("rune")) return "affix-rune";
+        if (affixId.StartsWith("explicit")) return "affix-explicit";
+
+        // Fall back to Name-based matching (for Desecrated, etc.)
+        return GetAffixClassByName(affixName);
     }
 
     private string GetModKindClass()
