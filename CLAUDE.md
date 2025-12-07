@@ -581,6 +581,36 @@ private bool IsGameRunning(bool isPoe2)
 - For conditional UI (show only if X), defer showing until condition is verified
 - Never call `Window.Show()`, `Window.Hide()`, or `Window.Close()` from non-UI threads
 
+### CTRL+X on Non-Waystones Shows Blank Window (Fixed)
+**Issue:** Pressing CTRL+X (mapcheck hotkey) on non-waystone items in PoE2 opened a blank window instead of doing nothing silently.
+
+**Root Cause:** If the Agora window was already visible from a previous CTRL+D lookup, the mapcheck mode would:
+1. Clear/reinitialize ViewModels via `InitViewModels()` - making the content blank
+2. Not hide the window because mapcheck mode defers window showing until after validation
+3. The already-visible window would show the blank ViewModels content
+
+**Fix Applied:**
+Added window hiding at the start of mapcheck mode before initializing ViewModels:
+```csharp
+// GetItemInfoFeature.cs - Phase 2: Immediate Visual Feedback
+var navService = ServiceProvider.GetRequiredService<INavigationService>();
+if (mapCheckOnly && navService.IsVisibleMainView())
+{
+    navService.CloseMainView();
+}
+```
+
+**Key File:**
+- `Models/Feature/GetItemInfoFeature.cs` - Lines 82-88
+
+**Behavior After Fix:**
+- CTRL+X on waystone: Shows window with mod info (unchanged)
+- CTRL+X on non-waystone: Does nothing (hides window if already visible, then silently returns)
+
+**Prevention:**
+- When entering a mode that may or may not show UI (like mapcheck), always ensure any existing visible UI is hidden first
+- The window visibility state from previous operations can affect the current operation
+
 ### iLvl/Stat Value Changes Not Applied to Search (Fixed)
 **Issue:** Adjusting the iLvl value (or other stat values like Quality, Armor, ES, Evasion) in the UI didn't update the search parameters - only the initial value was used regardless of changes.
 

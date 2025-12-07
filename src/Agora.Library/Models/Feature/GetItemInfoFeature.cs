@@ -79,6 +79,14 @@ internal sealed class GetItemInfoFeature(IServiceProvider service, ConfigShortcu
             // Fire-and-forget cancel previous tasks (non-blocking)
             vm.TaskManager.CancelPreviousTasksFireAndForget();
 
+            // For mapcheck mode, hide the window if it's already visible
+            // We'll only show it later if the item turns out to be a map/waystone
+            var navService = ServiceProvider.GetRequiredService<INavigationService>();
+            if (mapCheckOnly && navService.IsVisibleMainView())
+            {
+                navService.CloseMainView();
+            }
+
             // Initialize fresh ViewModels - needed for all modes (wiki/ninja/coe need Item parsed)
             vm.InitViewModels();
             vm.IsMapCheckMode = mapCheckOnly;
