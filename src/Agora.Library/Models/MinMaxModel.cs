@@ -50,10 +50,12 @@ public sealed class MinMaxModel(StatPanel stat, string text)
         list.Add(new (StatPanel.DamagePhysical, Resources.Resources.Main074_tbPhysDps));
         list.Add(new (StatPanel.DamageElemental, Resources.Resources.Main075_tbElemDps));
         list.Add(new (StatPanel.DamageTotal, Resources.Resources.Main073_tbTotalDps));
+        list.Add(new (StatPanel.WeaponCritChance, "Crit"));
         list.Add(new (StatPanel.DefenseArmour, Resources.Resources.Main068_tbArmour));
         list.Add(new (StatPanel.DefenseEnergy, Resources.Resources.Main069_tbEnergy));
         list.Add(new (StatPanel.DefenseEvasion, Resources.Resources.Main070_tbEvasion));
         list.Add(new (StatPanel.DefenseWard, Resources.Resources.General095_Ward));
+        list.Add(new (StatPanel.DefenseBlock, "Block"));
         list.Add(new (StatPanel.TotalResistance, Resources.Resources.Main076_tbTotalResist));
         list.Add(new (StatPanel.TotalLife, Resources.Resources.Main077_tbTotalLife));
         list.Add(new (StatPanel.TotalGlobalEs, Resources.Resources.Main078_tbGlobalES));

@@ -56,6 +56,8 @@ internal sealed class AgoraItem
     internal bool ChkEnergy { get; set; }
     internal bool ChkEvasion { get; set; }
     internal bool ChkWard { get; set; }
+    internal bool ChkCrit { get; set; }
+    internal bool ChkBlock { get; set; }
     internal bool ChkMapIiq { get; set; }
     internal bool ChkMapIir { get; set; }
     internal bool ChkMapPack { get; set; }
@@ -83,12 +85,16 @@ internal sealed class AgoraItem
     internal double EvasionMax { get; set; } = ModFilter.EMPTYFIELD;
     internal double WardMin { get; set; } = ModFilter.EMPTYFIELD;
     internal double WardMax { get; set; } = ModFilter.EMPTYFIELD;
+    internal double BlockMin { get; set; } = ModFilter.EMPTYFIELD;
+    internal double BlockMax { get; set; } = ModFilter.EMPTYFIELD;
     internal double DpsTotalMin { get; set; } = ModFilter.EMPTYFIELD;
     internal double DpsTotalMax { get; set; } = ModFilter.EMPTYFIELD;
     internal double DpsPhysMin { get; set; } = ModFilter.EMPTYFIELD;
     internal double DpsPhysMax { get; set; } = ModFilter.EMPTYFIELD;
     internal double DpsElemMin { get; set; } = ModFilter.EMPTYFIELD;
     internal double DpsElemMax { get; set; } = ModFilter.EMPTYFIELD;
+    internal double CritMin { get; set; } = ModFilter.EMPTYFIELD;
+    internal double CritMax { get; set; } = ModFilter.EMPTYFIELD;
     internal double SocketRed { get; set; } = ModFilter.EMPTYFIELD;
     internal double SocketGreen { get; set; } = ModFilter.EMPTYFIELD;
     internal double SocketBlue { get; set; } = ModFilter.EMPTYFIELD;

@@ -1499,6 +1499,10 @@ Do you want to overwrite the previous one ?</comment>
     <value>Foreseeing</value>
     <comment>Foreseeing - item tag for Foreseeing item filter</comment>
   </data>
+  <data name="General165_ChanceToBlock" xml:space="preserve">
+    <value>Chance to Block</value>
+    <comment>Chance to Block - shield stat for header display</comment>
+  </data>
   <data name="ItemClass_allflame" xml:space="preserve">
     <value>Embers of the Allflame</value>
     <comment>Embers of the Allflame</comment>

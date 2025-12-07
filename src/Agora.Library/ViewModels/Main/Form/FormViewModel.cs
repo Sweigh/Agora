@@ -572,6 +572,20 @@ public sealed partial class FormViewModel : ViewModelBase
             item.WardMin = search.ItemMin;
             item.WardMax = search.ItemMax;
         }
+        search = listPanel.FirstOrDefault(x => x.Id is StatPanel.WeaponCritChance);
+        if (search is not null)
+        {
+            item.ChkCrit = search.Selected;
+            item.CritMin = search.ItemMin;
+            item.CritMax = search.ItemMax;
+        }
+        search = listPanel.FirstOrDefault(x => x.Id is StatPanel.DefenseBlock);
+        if (search is not null)
+        {
+            item.ChkBlock = search.Selected;
+            item.BlockMin = search.ItemMin;
+            item.BlockMax = search.ItemMax;
+        }
         search = listPanel.FirstOrDefault(x => x.Id is StatPanel.MapPackSize);
         if (search is not null)
         {
@@ -1255,6 +1269,18 @@ public sealed partial class FormViewModel : ViewModelBase
             trimmed.StartsWith("Level:", StringComparison.OrdinalIgnoreCase))
         {
             return true;
+        }
+
+        // Skip bare weapon type line for weapons (e.g., "Wand", "Bow", "Staff")
+        // This line appears after the separator in weapon clipboard data but is not a mod
+        if (item.Flag.Weapon)
+        {
+            var weaponClass = item.Flag.GetItemClass();
+            if (!string.IsNullOrEmpty(weaponClass) &&
+                trimmed.Equals(weaponClass, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
         }
 
         // NOTE: Influence markers (Shaper Item, etc.) are NOT filtered here.

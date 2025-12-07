@@ -251,6 +251,16 @@ html, body {
     border-color: var(--poe-accent);
 }
 
+.stat-chip.display-only {
+    cursor: default;
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.stat-chip.display-only .stat-label {
+    color: var(--poe-text-muted);
+    margin-right: 2px;
+}
+
 .stat-chip .stat-value {
     white-space: nowrap;
 }

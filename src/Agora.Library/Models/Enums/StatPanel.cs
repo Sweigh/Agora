@@ -15,11 +15,13 @@ public enum StatPanel
     DamagePhysical,
     DamageElemental,
     DamageTotal,
+    WeaponCritChance,
 
     DefenseArmour,
     DefenseEnergy,
     DefenseEvasion,
     DefenseWard,
+    DefenseBlock,
 
     TotalResistance,
     TotalLife,

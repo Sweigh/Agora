@@ -1094,7 +1094,7 @@ Do you want to overwrite the previous one ?</value>
     <value>Lightning Damage</value>
   </data>
   <data name="General147_CriticalHitChance" xml:space="preserve">
-    <value>Critical Hit Chance</value>
+    <value>Critical Strike Chance</value>
   </data>
   <data name="General148_ColdDamage" xml:space="preserve">
     <value>Cold Damage</value>
@@ -1146,6 +1146,9 @@ Do you want to overwrite the previous one ?</value>
   </data>
   <data name="General164_Foreseeing" xml:space="preserve">
     <value>Foreseeing</value>
+  </data>
+  <data name="General165_ChanceToBlock" xml:space="preserve">
+    <value>Chance to Block</value>
   </data>
   <data name="ItemClass_allflame" xml:space="preserve">
     <value>Embers of the Allflame</value>

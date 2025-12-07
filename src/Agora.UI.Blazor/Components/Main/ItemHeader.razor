@@ -113,6 +113,14 @@
                           ValueChanged="@(v => OnStatValueChanged(_dps, v))" />
             }
 
+            @* 6b. Critical Strike Chance (weapons only) *@
+            @if (_crit != null && !string.IsNullOrEmpty(_crit.Min))
+            {
+                <StatChip Label="Crit" Value="@(_crit.Min + "%")" Selected="@_crit.Selected"
+                          SelectedChanged="@(v => OnStatSelectedChanged(_crit, v))"
+                          ValueChanged="@(v => OnCritValueChanged(_crit, v))" />
+            }
+
             @* 7. Armor (armor only) *@
             @if (_armour != null && !string.IsNullOrEmpty(_armour.Min))
             {
@@ -135,6 +143,14 @@
                 <StatChip Label="Ev" Value="@_evasion.Min" Selected="@_evasion.Selected"
                           SelectedChanged="@(v => OnStatSelectedChanged(_evasion, v))"
                           ValueChanged="@(v => OnStatValueChanged(_evasion, v))" />
+            }
+
+            @* 9b. Chance to Block (shields only) *@
+            @if (_block != null && !string.IsNullOrEmpty(_block.Min))
+            {
+                <StatChip Label="Block" Value="@(_block.Min + "%")" Selected="@_block.Selected"
+                          SelectedChanged="@(v => OnStatSelectedChanged(_block, v))"
+                          ValueChanged="@(v => OnBlockValueChanged(_block, v))" />
             }
 
             @* 10. Waystone stats (waystones only) *@
@@ -385,9 +401,11 @@ else if (ViewModel.Result?.IsLoadingItem == true)
     private MinMaxViewModel? _iLvl;
     private MinMaxViewModel? _quality;
     private MinMaxViewModel? _dps;
+    private MinMaxViewModel? _crit;
     private MinMaxViewModel? _armour;
     private MinMaxViewModel? _energy;
     private MinMaxViewModel? _evasion;
+    private MinMaxViewModel? _block;
 
     protected override void OnInitialized()
     {
@@ -528,9 +546,11 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         _iLvl = FindStat(StatPanel.CommonItemLevel);
         _quality = FindStat(StatPanel.CommonQuality);
         _dps = FindStat(StatPanel.DamageTotal);
+        _crit = FindStat(StatPanel.WeaponCritChance);
         _armour = FindStat(StatPanel.DefenseArmour);
         _energy = FindStat(StatPanel.DefenseEnergy);
         _evasion = FindStat(StatPanel.DefenseEvasion);
+        _block = FindStat(StatPanel.DefenseBlock);
     }
 
     private void OnStatSelectedChanged(MinMaxViewModel? stat, bool selected)
@@ -547,6 +567,40 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (stat != null)
         {
             stat.Min = value;
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnCritValueChanged(MinMaxViewModel? stat, string value)
+    {
+        if (stat != null)
+        {
+            // Strip % sign if present
+            var numericValue = value.Replace("%", "").Trim();
+            stat.Min = numericValue;
+            // Also update SlideValue so the search uses the new value
+            if (double.TryParse(numericValue, System.Globalization.NumberStyles.Any,
+                System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+            {
+                stat.SlideValue = parsed;
+            }
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnBlockValueChanged(MinMaxViewModel? stat, string value)
+    {
+        if (stat != null)
+        {
+            // Strip % sign if present
+            var numericValue = value.Replace("%", "").Trim();
+            stat.Min = numericValue;
+            // Also update SlideValue so the search uses the new value
+            if (double.TryParse(numericValue, System.Globalization.NumberStyles.Any,
+                System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+            {
+                stat.SlideValue = parsed;
+            }
             InvokeAsync(StateHasChanged);
         }
     }

@@ -503,6 +503,16 @@ public sealed partial class MainViewModel : ViewModelBase
                     minMaxList.GetModel(StatPanel.DamageElemental).Min = itemDps.ElementalMin;
                 }
                 Form.DpsTip = itemDps.Tip;
+
+                // Set Critical Strike Chance for MinMax stat
+                var critChance = item.Option[Resources.Resources.General147_CriticalHitChance];
+                if (!string.IsNullOrEmpty(critChance))
+                {
+                    // Strip the % sign for the MinMax value
+                    var critValue = critChance.Replace("%", "").Trim();
+                    minMaxList.GetModel(StatPanel.WeaponCritChance).Min = critValue;
+                    Form.Visible.CritChance = true;
+                }
             }
 
             if (!item.Flag.Unidentified && item.Flag.ArmourPiece)
@@ -544,6 +554,19 @@ public sealed partial class MainViewModel : ViewModelBase
                     Form.Visible.Armour = true;
                     Form.Visible.Energy = true;
                     Form.Visible.Evasion = true;
+                }
+
+                // Set Chance to Block for shields
+                if (item.Flag.Shield || item.Flag.Bucklers)
+                {
+                    var chanceToBlock = item.Option[Resources.Resources.General165_ChanceToBlock];
+                    if (!string.IsNullOrEmpty(chanceToBlock))
+                    {
+                        // Strip the % sign for the MinMax value
+                        var blockValue = chanceToBlock.Replace("%", "").Trim();
+                        minMaxList.GetModel(StatPanel.DefenseBlock).Min = blockValue;
+                        Form.Visible.BlockChance = true;
+                    }
                 }
             }
         }

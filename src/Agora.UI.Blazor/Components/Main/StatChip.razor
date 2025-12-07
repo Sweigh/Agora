@@ -60,14 +60,59 @@
     {
         if (!Selected || string.IsNullOrEmpty(Value)) return;
 
+        // Extract numeric part and suffix (e.g., "8.50%" -> "8.50" and "%")
+        var numericPart = ExtractNumericPart(Value, out var suffix);
+
         // Parse current value and increment/decrement
-        if (double.TryParse(Value, out var val))
+        if (double.TryParse(numericPart, System.Globalization.NumberStyles.Any,
+            System.Globalization.CultureInfo.InvariantCulture, out var val))
         {
-            var delta = e.DeltaY < 0 ? 1 : -1; // Scroll up = increase
+            // Use 0.5 increments for percentage values, 1 for others
+            var increment = suffix == "%" ? 0.5 : 1.0;
+            var delta = e.DeltaY < 0 ? increment : -increment; // Scroll up = increase
             val += delta;
-            Value = val.ToString();
+
+            // Format with appropriate precision for percentages
+            var format = suffix == "%" ? "0.##" : "0";
+            Value = val.ToString(format, System.Globalization.CultureInfo.InvariantCulture) + suffix;
             await ValueChanged.InvokeAsync(Value);
         }
+    }
+
+    // Extract numeric part from value, preserving any suffix
+    private static string ExtractNumericPart(string value, out string suffix)
+    {
+        suffix = "";
+        if (string.IsNullOrEmpty(value)) return value;
+
+        // Find where non-numeric characters start (excluding leading minus and decimal point)
+        int i = 0;
+        bool hasDecimal = false;
+
+        // Skip leading minus
+        if (i < value.Length && value[i] == '-') i++;
+
+        // Find end of numeric portion
+        while (i < value.Length)
+        {
+            char c = value[i];
+            if (char.IsDigit(c))
+            {
+                i++;
+            }
+            else if (c == '.' && !hasDecimal)
+            {
+                hasDecimal = true;
+                i++;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        suffix = value.Substring(i);
+        return value.Substring(0, i);
     }
 
     // Double-click to start editing
@@ -75,9 +120,12 @@
     {
         if (!Selected) return; // Only allow editing when selected
         _isEditing = true;
-        _editValue = Value;
+        // Show only the numeric part for editing (strip suffix)
+        _editValue = ExtractNumericPart(Value, out _currentSuffix);
         StateHasChanged();
     }
+
+    private string _currentSuffix = "";
 
     // Handle input changes
     private void OnEditInput(ChangeEventArgs e)
@@ -108,9 +156,10 @@
     private async Task SaveEdit()
     {
         _isEditing = false;
-        if (_editValue != Value)
+        var newValue = _editValue + _currentSuffix;
+        if (newValue != Value)
         {
-            Value = _editValue;
+            Value = newValue;
             await ValueChanged.InvokeAsync(Value);
         }
     }

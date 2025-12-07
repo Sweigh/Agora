@@ -27,7 +27,7 @@ public sealed class JsonData
 
         Query.Stats = [];
 
-        if (AgoraItem.ChkArmour || AgoraItem.ChkEnergy || AgoraItem.ChkEvasion || AgoraItem.ChkWard)
+        if (AgoraItem.ChkArmour || AgoraItem.ChkEnergy || AgoraItem.ChkEvasion || AgoraItem.ChkWard || AgoraItem.ChkBlock)
         {
             if (AgoraItem.ArmourMin.IsNotEmpty())
                 Query.Filters.Armour.Filters.Armour.Min = AgoraItem.ArmourMin;
@@ -45,6 +45,10 @@ public sealed class JsonData
                 Query.Filters.Armour.Filters.Ward.Min = AgoraItem.WardMin;
             if (AgoraItem.WardMax.IsNotEmpty())
                 Query.Filters.Armour.Filters.Ward.Max = AgoraItem.WardMax;
+            if (AgoraItem.BlockMin.IsNotEmpty())
+                Query.Filters.Armour.Filters.Block.Min = AgoraItem.BlockMin;
+            if (AgoraItem.BlockMax.IsNotEmpty())
+                Query.Filters.Armour.Filters.Block.Max = AgoraItem.BlockMax;
 
             Query.Filters.Armour.Disabled = false;
         }
@@ -53,7 +57,7 @@ public sealed class JsonData
             Query.Filters.Armour.Disabled = true;
         }
 
-        if (AgoraItem.ChkDpsTotal || AgoraItem.ChkDpsPhys || AgoraItem.ChkDpsElem)
+        if (AgoraItem.ChkDpsTotal || AgoraItem.ChkDpsPhys || AgoraItem.ChkDpsElem || AgoraItem.ChkCrit)
         {
             if (AgoraItem.ChkDpsTotal)
             {
@@ -75,6 +79,13 @@ public sealed class JsonData
                     Query.Filters.Weapon.Filters.Edps.Min = AgoraItem.DpsElemMin;
                 if (AgoraItem.DpsElemMax.IsNotEmpty())
                     Query.Filters.Weapon.Filters.Edps.Max = AgoraItem.DpsElemMax;
+            }
+            if (AgoraItem.ChkCrit)
+            {
+                if (AgoraItem.CritMin.IsNotEmpty())
+                    Query.Filters.Weapon.Filters.Crit.Min = AgoraItem.CritMin;
+                if (AgoraItem.CritMax.IsNotEmpty())
+                    Query.Filters.Weapon.Filters.Crit.Max = AgoraItem.CritMax;
             }
 
             Query.Filters.Weapon.Disabled = false;

@@ -74,7 +74,7 @@ public sealed class JsonDataTwo
         // Equipment
         if (AgoraItem.ChkArmour || AgoraItem.ChkEnergy || AgoraItem.ChkEvasion
             || AgoraItem.ChkDpsTotal || AgoraItem.ChkDpsPhys || AgoraItem.ChkDpsElem
-            || AgoraItem.ChkRuneSockets)
+            || AgoraItem.ChkRuneSockets || AgoraItem.ChkCrit || AgoraItem.ChkBlock)
         {
             Query.Filters.Equipment = new()
             {
@@ -130,16 +130,20 @@ public sealed class JsonDataTwo
                 if (AgoraItem.RuneSocketsMax.IsNotEmpty())
                     Query.Filters.Equipment.Filters.RuneSockets.Max = AgoraItem.RuneSocketsMax;
             }
-
-            //TODO
-            /*
-            Query.Filters.Equipment.Filters.Damage
-            Query.Filters.Equipment.Filters.EmptyRuneSockets
-            Query.Filters.Equipment.Filters.CriticalChance
-            Query.Filters.Equipment.Filters.AttacksPerSecond
-            Query.Filters.Equipment.Filters.Block
-            Query.Filters.Equipment.Filters.Spirit
-            */
+            if (AgoraItem.ChkCrit)
+            {
+                if (AgoraItem.CritMin.IsNotEmpty())
+                    Query.Filters.Equipment.Filters.CriticalChance.Min = AgoraItem.CritMin;
+                if (AgoraItem.CritMax.IsNotEmpty())
+                    Query.Filters.Equipment.Filters.CriticalChance.Max = AgoraItem.CritMax;
+            }
+            if (AgoraItem.ChkBlock)
+            {
+                if (AgoraItem.BlockMin.IsNotEmpty())
+                    Query.Filters.Equipment.Filters.Block.Min = AgoraItem.BlockMin;
+                if (AgoraItem.BlockMax.IsNotEmpty())
+                    Query.Filters.Equipment.Filters.Block.Max = AgoraItem.BlockMax;
+            }
         }
 
         // Requirement

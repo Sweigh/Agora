@@ -20,4 +20,9 @@ public sealed class WeaponFilters
     [JsonPropertyName("edps")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MinMax Edps { get; set; } = new MinMax();
+
+    [DataMember(Name = "crit", EmitDefaultValue = false)]
+    [JsonPropertyName("crit")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MinMax Crit { get; set; } = new MinMax();
 }

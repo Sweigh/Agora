@@ -673,6 +673,7 @@ internal sealed class ItemData
             { Resources.Resources.General149_FireDamage, string.Empty },
             { Resources.Resources.General155_Requires, string.Empty },
             { Resources.Resources.General156_MemoryStrands, string.Empty },
+            { Resources.Resources.General165_ChanceToBlock, string.Empty },
         };
     }
 

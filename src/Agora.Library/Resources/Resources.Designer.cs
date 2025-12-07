@@ -3184,6 +3184,17 @@ namespace Agora.Library.Resources {
         }
 
         /// <summary>
+        ///   Chance to Block - shield stat for header display.
+        /// </summary>
+        public static string General165_ChanceToBlock
+        {
+            get
+            {
+                return ResourceManager.GetString("General165_ChanceToBlock", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Recherche une cha�ne localis�e semblable � Embers of the Allflame.
         /// </summary>
         public static string ItemClass_allflame {

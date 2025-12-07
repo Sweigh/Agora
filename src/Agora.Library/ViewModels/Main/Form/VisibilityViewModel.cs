@@ -104,6 +104,12 @@ public sealed partial class VisibilityViewModel : ViewModelBase
     private bool ward;
 
     [ObservableProperty]
+    private bool critChance;
+
+    [ObservableProperty]
+    private bool blockChance;
+
+    [ObservableProperty]
     private bool wiki = true;
 
     [ObservableProperty]

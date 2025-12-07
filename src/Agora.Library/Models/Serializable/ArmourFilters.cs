@@ -21,4 +21,9 @@ public sealed class ArmourFilters
     [DataMember(Name = "ward")]
     [JsonPropertyName("ward")]
     public MinMax Ward { get; set; } = new MinMax();
+
+    [DataMember(Name = "block", EmitDefaultValue = false)]
+    [JsonPropertyName("block")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MinMax Block { get; set; } = new MinMax();
 }
