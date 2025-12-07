@@ -80,6 +80,7 @@
                 <span class="rarity-chip @(ViewModel.Form.RaritySelected ? "selected" : "")"
                       @onwheel="OnRarityWheel" @onwheel:preventDefault>
                     <select class="rarity-select" value="@ViewModel.Form.Rarity.Index"
+                            style="@GetRarityStyle()"
                             @onchange="OnRarityIndexChanged"
                             disabled="@(!ViewModel.Form.RaritySelected)">
                         @for (int i = 0; i < ViewModel.Form.Rarity.ComboBox.Count; i++)
@@ -100,6 +101,7 @@
                 <span class="corrupted-chip clickable @GetCorruptedClass()" @onclick="ToggleCorrupted">
                     Corrupted
                     <input type="checkbox" checked="@(ViewModel.Form.CorruptedIndex == 2)"
+                           @onchange="OnCorruptedCheckboxChanged"
                            @onclick:stopPropagation
                            class="corrupted-toggle" title="@GetCorruptedTooltip()" />
                 </span>
@@ -607,6 +609,20 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         return ViewModel.Form?.CorruptedIndex == 2 ? "active" : "inactive";
     }
 
+    private string GetRarityStyle()
+    {
+        var color = ViewModel.Form?.Rarity?.Index switch
+        {
+            1 => "#C8C8C8", // Normal - gray
+            2 => "#8888FF", // Magic - blue
+            3 => "#FFFF77", // Rare - yellow
+            4 => "#AF6025", // Unique - orange
+            5 => "#00FF00", // Unique (Foil) - green
+            _ => ""         // Any, Any Non-Unique - default
+        };
+        return string.IsNullOrEmpty(color) ? "" : $"color: {color}";
+    }
+
     private string GetCorruptedTooltip()
     {
         return ViewModel.Form?.CorruptedIndex switch
@@ -622,6 +638,16 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         {
             // Toggle between 2 (required) and 0 (any)
             ViewModel.Form.CorruptedIndex = ViewModel.Form.CorruptedIndex == 2 ? 0 : 2;
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnCorruptedCheckboxChanged(ChangeEventArgs e)
+    {
+        if (ViewModel.Form != null)
+        {
+            // Checkbox true = index 2 (required), false = index 0 (any)
+            ViewModel.Form.CorruptedIndex = (bool)(e.Value ?? false) ? 2 : 0;
             InvokeAsync(StateHasChanged);
         }
     }
