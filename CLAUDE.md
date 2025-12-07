@@ -404,6 +404,68 @@ int separatorIndex = data.IndexOf('—');
 - Flavor text sections should be detected at the section level before processing individual lines
 - Real mods almost always contain numbers; sections without any numbers are typically flavor text
 
+### Influence Markers Not Detected (Fixed)
+**Issue:** Shaper, Elder, and other influence markers weren't showing up in the item header for PoE1 influenced items. The influence chip (e.g., "Shaper") wasn't displayed even though the clipboard clearly contained "Shaper Item".
+
+**Root Cause:** The `IsFlavorOrUsageSection()` helper (added to fix flavor text parsing) was incorrectly filtering out influence marker sections. The check skipped sections with no numbers AND no mod indicators (like "(implicit)", "(crafted)"). However, influence markers like "Shaper Item", "Elder Item", etc. have neither numbers nor mod indicators, so they were being skipped as flavor text.
+
+**Fix Applied:**
+Added influence marker detection to `IsFlavorOrUsageSection()`:
+```csharp
+bool hasInfluenceMarker = nonEmptyLines.Any(line =>
+    line.Contains(Resources.Resources.General041_Shaper, ...) ||  // "Shaper Item"
+    line.Contains(Resources.Resources.General042_Elder, ...) ||   // "Elder Item"
+    line.Contains(Resources.Resources.General043_Crusader, ...) ||
+    line.Contains(Resources.Resources.General044_Redeemer, ...) ||
+    line.Contains(Resources.Resources.General045_Hunter, ...) ||
+    line.Contains(Resources.Resources.General046_Warlord, ...) ||
+    line.Contains("Searing Exarch Item", ...) ||
+    line.Contains("Eater of Worlds Item", ...) ||
+    line.Contains(Resources.Resources.General047_Synthesis, ...));
+
+// Only treat as flavor text if no numbers AND no mod indicators AND no influence markers
+if (!hasModIndicator && !hasInfluenceMarker)
+    return true;
+```
+
+**Key File:**
+- `ViewModels/Main/Form/FormViewModel.cs` - `IsFlavorOrUsageSection()`
+
+**Prevention:**
+- When filtering sections as flavor text, always consider special markers that don't contain numbers (influences, synthesised, etc.)
+- The "no numbers = flavor text" heuristic must have exceptions for known marker patterns
+
+### Weapon Type and Range Lines Showing as Mods (Fixed)
+**Issue:** For weapons, the bare weapon type line (e.g., "One Handed Mace") and the "Weapon Range: X.X metres" line were appearing in the mods list instead of being filtered out.
+
+**Root Cause:** Two issues:
+1. `IsNonModLine()` used `GetItemClass()` which returns "One Hand Maces" (plural, "Hand") but the clipboard shows "One Handed Mace" (singular, "Handed") - exact string match failed
+2. No filter existed for the "Weapon Range:" property line
+
+**Fix Applied:**
+Replaced the dynamic `GetItemClass()` check with an explicit list of weapon type lines as they appear in clipboard:
+```csharp
+var weaponTypeLines = new[] {
+    "Sceptre", "Wand", "Bow", "Staff", "Dagger", "Claw",
+    "One Handed Mace", "Two Handed Mace",
+    "One Handed Sword", "Two Handed Sword",
+    "One Handed Axe", "Two Handed Axe",
+    "Thrusting One Handed Sword",
+    "Rune Dagger", "Fishing Rod",
+    "Crossbow", "Trap", "Flail", "Spear",
+    "Quarterstaff", "QuarterStaff"
+};
+```
+Also added filter for "Weapon Range:" lines (base weapon property, not searchable via trade API).
+
+**Key File:**
+- `ViewModels/Main/Form/FormViewModel.cs` - `IsNonModLine()`
+
+**Prevention:**
+- PoE item class names differ from clipboard type lines (e.g., "One Hand Maces" vs "One Handed Mace")
+- Use explicit lists for filtering when dealing with known variations rather than relying on dynamic lookups
+- Base weapon properties like range are not searchable via trade API - filter them out
+
 ## Known Limitations
 
 ### PoE1 and PoE2 Now Use Same Dat Extension

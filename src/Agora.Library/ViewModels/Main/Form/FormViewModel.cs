@@ -1271,16 +1271,30 @@ public sealed partial class FormViewModel : ViewModelBase
             return true;
         }
 
-        // Skip bare weapon type line for weapons (e.g., "Wand", "Bow", "Staff")
-        // This line appears after the separator in weapon clipboard data but is not a mod
+        // Skip bare weapon type line for weapons (e.g., "One Handed Mace", "Claw", "Wand")
+        // Note: Item Class uses "One Hand Maces" but clipboard type line shows "One Handed Mace"
         if (item.Flag.Weapon)
         {
-            var weaponClass = item.Flag.GetItemClass();
-            if (!string.IsNullOrEmpty(weaponClass) &&
-                trimmed.Equals(weaponClass, StringComparison.OrdinalIgnoreCase))
-            {
+            // Weapon type lines as they appear in clipboard (singular, "Handed" form)
+            var weaponTypeLines = new[] {
+                // PoE1 weapon types
+                "Sceptre", "Wand", "Bow", "Staff", "Dagger", "Claw",
+                "One Handed Mace", "Two Handed Mace",
+                "One Handed Sword", "Two Handed Sword",
+                "One Handed Axe", "Two Handed Axe",
+                "Thrusting One Handed Sword",
+                "Rune Dagger", "Fishing Rod",
+                // PoE2 weapon types
+                "Crossbow", "Trap", "Flail", "Spear",
+                "Quarterstaff", "QuarterStaff"
+            };
+
+            if (weaponTypeLines.Any(w => trimmed.Equals(w, StringComparison.OrdinalIgnoreCase)))
                 return true;
-            }
+
+            // Skip "Weapon Range:" line - base weapon property, not searchable via trade API
+            if (trimmed.StartsWith("Weapon Range:", StringComparison.OrdinalIgnoreCase))
+                return true;
         }
 
         // NOTE: Influence markers (Shaper Item, etc.) are NOT filtered here.
@@ -1353,8 +1367,21 @@ public sealed partial class FormViewModel : ViewModelBase
                 line.Contains("(fractured)", StringComparison.OrdinalIgnoreCase) ||
                 line.Contains("(scourge)", StringComparison.OrdinalIgnoreCase));
 
-            // Only treat as flavor text if no numbers AND no mod indicators
-            if (!hasModIndicator)
+            // Check for influence markers (e.g., "Shaper Item", "Elder Item", etc.)
+            // These don't have numbers but should NOT be treated as flavor text
+            bool hasInfluenceMarker = nonEmptyLines.Any(line =>
+                line.Contains(Resources.Resources.General041_Shaper, StringComparison.OrdinalIgnoreCase) ||
+                line.Contains(Resources.Resources.General042_Elder, StringComparison.OrdinalIgnoreCase) ||
+                line.Contains(Resources.Resources.General043_Crusader, StringComparison.OrdinalIgnoreCase) ||
+                line.Contains(Resources.Resources.General044_Redeemer, StringComparison.OrdinalIgnoreCase) ||
+                line.Contains(Resources.Resources.General045_Hunter, StringComparison.OrdinalIgnoreCase) ||
+                line.Contains(Resources.Resources.General046_Warlord, StringComparison.OrdinalIgnoreCase) ||
+                line.Contains("Searing Exarch Item", StringComparison.OrdinalIgnoreCase) ||
+                line.Contains("Eater of Worlds Item", StringComparison.OrdinalIgnoreCase) ||
+                line.Contains(Resources.Resources.General047_Synthesis, StringComparison.OrdinalIgnoreCase));
+
+            // Only treat as flavor text if no numbers AND no mod indicators AND no influence markers
+            if (!hasModIndicator && !hasInfluenceMarker)
                 return true;
         }
 
