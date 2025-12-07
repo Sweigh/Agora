@@ -165,7 +165,16 @@ public partial class MainWindow : Window
     private void RestoreWindowPosition()
     {
         var config = _dataManager?.Config?.Options;
-        if (config?.WindowLeft.HasValue == true && config?.WindowTop.HasValue == true)
+        if (config == null) return;
+
+        // Restore window size from config
+        if (config.WindowWidth > 0 && config.WindowHeight > 0)
+        {
+            SetWindowSize(config.WindowWidth, config.WindowHeight);
+        }
+
+        // Restore window position from config
+        if (config.WindowLeft.HasValue && config.WindowTop.HasValue)
         {
             double left = config.WindowLeft.Value;
             double top = config.WindowTop.Value;
@@ -325,5 +334,24 @@ public partial class MainWindow : Window
     {
         // Disabled - content scaling breaks BlazorWebView input
         // See CLAUDE.md for details on why ZoomFactor, LayoutTransform, and CSS transforms all fail
+    }
+
+    /// <summary>
+    /// Set window size with clamping to valid bounds
+    /// </summary>
+    public void SetWindowSize(double width, double height)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            // Clamp to reasonable bounds (matching slider min/max)
+            width = Math.Clamp(width, 400, 1200);
+            height = Math.Clamp(height, 400, 1000);
+
+            Width = width;
+            Height = height;
+
+            // Update the original height tracking for map check mode restore
+            _originalHeight = height;
+        });
     }
 }

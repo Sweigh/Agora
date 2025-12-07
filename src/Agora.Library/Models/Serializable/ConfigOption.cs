@@ -223,4 +223,18 @@ public sealed class ConfigOption
     [DataMember(Name = "window_top")]
     [JsonPropertyName("window_top")]
     public double? WindowTop { get; set; }
+
+    /// <summary>
+    /// Default main window width in pixels
+    /// </summary>
+    [DataMember(Name = "window_width")]
+    [JsonPropertyName("window_width")]
+    public double WindowWidth { get; set; } = 500;
+
+    /// <summary>
+    /// Default main window height in pixels
+    /// </summary>
+    [DataMember(Name = "window_height")]
+    [JsonPropertyName("window_height")]
+    public double WindowHeight { get; set; } = 700;
 }
