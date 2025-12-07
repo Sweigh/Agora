@@ -581,6 +581,44 @@ private bool IsGameRunning(bool isPoe2)
 - For conditional UI (show only if X), defer showing until condition is verified
 - Never call `Window.Show()`, `Window.Hide()`, or `Window.Close()` from non-UI threads
 
+### iLvl/Stat Value Changes Not Applied to Search (Fixed)
+**Issue:** Adjusting the iLvl value (or other stat values like Quality, Armor, ES, Evasion) in the UI didn't update the search parameters - only the initial value was used regardless of changes.
+
+**Root Cause:** In `MinMaxViewModel.cs`, the `ItemMin` computed property prioritizes `SlideValue` over `Min`:
+```csharp
+public double ItemMin =>
+    IsReversed ? Max.ToDoubleEmptyField()
+    : SlideValue is not ModFilter.EMPTYFIELD ? SlideValue : Min.ToDoubleEmptyField();
+```
+When stats are initialized, `SlideValue` is set from the initial `Min` value. The `OnStatValueChanged` handler in `ItemHeader.razor` only updated `Min`, not `SlideValue`. Since `SlideValue` remained at the original value and wasn't `EMPTYFIELD`, `ItemMin` always returned the original value.
+
+**Fix Applied:**
+Updated `OnStatValueChanged` in `ItemHeader.razor` to also update `SlideValue` when the value changes:
+```csharp
+private void OnStatValueChanged(MinMaxViewModel? stat, string value)
+{
+    if (stat != null)
+    {
+        stat.Min = value;
+        // Also update SlideValue so the search uses the new value
+        // (ItemMin prioritizes SlideValue over Min when SlideValue is set)
+        if (double.TryParse(value, System.Globalization.NumberStyles.Any,
+            System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+        {
+            stat.SlideValue = parsed;
+        }
+        InvokeAsync(StateHasChanged);
+    }
+}
+```
+
+**Key File:**
+- `Components/Main/ItemHeader.razor` - `OnStatValueChanged()` method
+
+**Prevention:**
+- When `MinMaxViewModel.ItemMin` reads `SlideValue` preferentially, any code that changes `Min` must also update `SlideValue`
+- The existing `OnCritValueChanged` and `OnBlockValueChanged` handlers already did this correctly - follow their pattern
+
 ## Known Limitations
 
 ### PoE1 and PoE2 Now Use Same Dat Extension

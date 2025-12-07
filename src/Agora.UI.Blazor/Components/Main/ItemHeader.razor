@@ -557,6 +557,13 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (stat != null)
         {
             stat.Min = value;
+            // Also update SlideValue so the search uses the new value
+            // (ItemMin prioritizes SlideValue over Min when SlideValue is set)
+            if (double.TryParse(value, System.Globalization.NumberStyles.Any,
+                System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+            {
+                stat.SlideValue = parsed;
+            }
             InvokeAsync(StateHasChanged);
         }
     }
