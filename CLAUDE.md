@@ -619,6 +619,73 @@ private void OnStatValueChanged(MinMaxViewModel? stat, string value)
 - When `MinMaxViewModel.ItemMin` reads `SlideValue` preferentially, any code that changes `Min` must also update `SlideValue`
 - The existing `OnCritValueChanged` and `OnBlockValueChanged` handlers already did this correctly - follow their pattern
 
+### Normal/Magic Items Missing Header Display (Fixed)
+**Issue:** Performing an item lookup on a Normal or Magic item didn't show the header (item name and stats like iLvl, Quality, Armor/ES/Evasion, rarity chip, etc.). The entire header section was blank.
+
+**Root Cause:** In `ItemData.cs`, the `Name` property is only set when `Data.Length > 3`:
+```csharp
+Name = Data.Length > 3 && Data[2].Length > 0 ? Data[2] ?? string.Empty : string.Empty;
+```
+
+PoE clipboard format differs by rarity:
+- **Normal/Magic items**: 3 lines in first section (Class, Rarity, Base/MagicName) - `Data.Length` is 3, so `Name` stays empty
+- **Rare/Unique items**: 4 lines (Class, Rarity, Name, BaseType) - `Data.Length` is 4, so `Name` is populated
+
+In `ItemHeader.razor`, the entire header div is wrapped in:
+```razor
+@if (!string.IsNullOrEmpty(ViewModel.Form?.ItemName))
+```
+
+Since `ItemName` was empty for Normal/Magic items, the entire header (including all stats that were correctly populated) was hidden.
+
+**Fix Applied:**
+1. Changed `MainViewModel.cs` to fall back to `item.Type` when `item.Name` is empty:
+```csharp
+// For Normal/Magic items, Name is empty - use Type as the display name
+Form.ItemName = !string.IsNullOrEmpty(item.Name) ? item.Name : item.Type;
+```
+
+2. Added Normal item color handling:
+```csharp
+Form.ItemNameColor = item.Flag.Normal ? Strings.Color.LightGray :
+    item.Flag.Magic ? Strings.Color.DeepSkyBlue :
+    ...
+```
+
+**Key File:**
+- `ViewModels/Main/MainViewModel.cs` - Lines 572-573 and 598-602
+
+**Prevention:**
+- The stats are already populated correctly for all rarities - only the header visibility check was the issue
+- When displaying item names, always consider that Normal/Magic items may not have a separate `Name` field
+
+### Normal/Magic Items Missing Name in Trade Results (Fixed)
+**Issue:** Normal and Magic item names were not showing in the trade results list - only the base type (TypeLine) was displayed.
+
+**Root Cause:** The trade API returns different data for Normal/Magic vs Rare/Unique items:
+- **Rare/Unique items**: `Name` = item name (e.g., "Doom Twine"), `TypeLine` = base type (e.g., "Heavy Belt")
+- **Normal/Magic items**: `Name` = empty, `TypeLine` = base type or magic name
+
+`TradeResultRow.razor` was directly displaying `ItemData.Name` without a fallback to `TypeLine`.
+
+**Fix Applied:**
+1. Added `DisplayName` computed property to `ListItemViewModel`:
+```csharp
+public string DisplayName => !string.IsNullOrEmpty(ItemData?.Name)
+    ? ItemData.Name
+    : ItemData?.TypeLine ?? "Unknown Item";
+```
+
+2. Updated `TradeResultRow.razor` to use `DisplayName` instead of `ItemData.Name`
+
+**Key Files:**
+- `ViewModels/Main/ListItemViewModel.cs` - Lines 121-126 (DisplayName property)
+- `Components/Main/TradeResultRow.razor` - Lines 25-26
+
+**Prevention:**
+- Always use fallback logic when displaying item names from the trade API
+- The `DisplayName` property centralizes this logic for reuse across components
+
 ## Known Limitations
 
 ### PoE1 and PoE2 Now Use Same Dat Extension

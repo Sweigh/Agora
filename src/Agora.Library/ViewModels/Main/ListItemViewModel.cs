@@ -118,6 +118,13 @@ public sealed partial class ListItemViewModel : ViewModelBase
         set => SetProperty(ref _isLoadingDetails, value);
     }
 
+    /// <summary>
+    /// Display name for trade results. Falls back to TypeLine when Name is empty (Normal/Magic items).
+    /// </summary>
+    public string DisplayName => !string.IsNullOrEmpty(ItemData?.Name)
+        ? ItemData.Name
+        : ItemData?.TypeLine ?? "Unknown Item";
+
     partial void OnItemDataChanged(Models.Serializable.FetchDataItem value)
     {
         if (value != null)

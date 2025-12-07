@@ -22,8 +22,8 @@
 
     <!-- Item Info Column -->
     <div class="item-col">
-        <span class="item-name" style="color: @GetFrameTypeColor()" title="@Item?.ItemData?.Name">
-            @(Item?.ItemData?.Name ?? "Unknown Item")
+        <span class="item-name" style="color: @GetFrameTypeColor()" title="@Item?.DisplayName">
+            @(Item?.DisplayName ?? "Unknown Item")
         </span>
         <span class="item-type" title="@Item?.ItemData?.TypeLine">
             @Item?.ItemData?.TypeLine

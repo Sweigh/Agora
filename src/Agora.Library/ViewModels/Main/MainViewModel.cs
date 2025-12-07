@@ -569,7 +569,8 @@ public sealed partial class MainViewModel : ViewModelBase
         }
         item.UpdateNameAndType();
 
-        Form.ItemName = item.Name;
+        // For Normal/Magic items, Name is empty - use Type as the display name
+        Form.ItemName = !string.IsNullOrEmpty(item.Name) ? item.Name : item.Type;
 
         var byBase = !item.Flag.Unique && !item.Flag.Normal && !item.Flag.Currency && !item.Flag.Map && !item.Flag.Divcard
             && !item.Flag.CapturedBeast && !item.Flag.Gems && !item.Flag.Flask && !item.Flag.Tincture && !item.Flag.Unidentified
@@ -594,7 +595,8 @@ public sealed partial class MainViewModel : ViewModelBase
             Form.RaritySelected = true;
         }
 
-        Form.ItemNameColor = item.Flag.Magic ? Strings.Color.DeepSkyBlue :
+        Form.ItemNameColor = item.Flag.Normal ? Strings.Color.LightGray :
+            item.Flag.Magic ? Strings.Color.DeepSkyBlue :
             item.Flag.Rare ? Strings.Color.Gold :
             item.Flag.FoilVariant ? Strings.Color.Green :
             item.Flag.Unique ? Strings.Color.Peru : string.Empty;
