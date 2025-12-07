@@ -1273,6 +1273,33 @@ public sealed partial class FormViewModel : ViewModelBase
         // They're handled by UpdateOption() which detects them via the Option dictionary
         // and returns true (skip mod parsing). Filtering here would prevent detection.
 
+        // Logbook-specific checks - filter location and faction names (not searchable via trade API)
+        if (item.Flag.Logbook)
+        {
+            // PoE2 expedition logbook locations
+            var logbookLocations = new[] {
+                "Abandoned Excavation",
+                "Barren Atoll",
+                "Craggy Peninsula",
+                "Lush Isle",
+                "Frigid Bluffs"
+            };
+
+            // PoE2 expedition logbook factions
+            var logbookFactions = new[] {
+                "Knights of the Sun",
+                "Druids of the Broken Circle",
+                "Order of the Chalice",
+                "Black Scythe Mercenaries"
+            };
+
+            if (logbookLocations.Any(loc => trimmed.Equals(loc, StringComparison.OrdinalIgnoreCase)) ||
+                logbookFactions.Any(fac => trimmed.Equals(fac, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+
         // Waystone/map-specific checks
         if (!item.Flag.Waystones && !item.Flag.Map)
         {
