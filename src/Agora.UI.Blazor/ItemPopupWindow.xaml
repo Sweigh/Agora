@@ -162,6 +162,14 @@
                         </Border>
                         <ItemsControl x:Name="DesecratedModsList"/>
                     </StackPanel>
+
+                    <!-- Logbook Locations Section -->
+                    <StackPanel x:Name="LogbookModsPanel" Visibility="Collapsed">
+                        <Border BorderBrush="{StaticResource BorderColor}" BorderThickness="0,1,0,0" Padding="0,8,0,4">
+                            <TextBlock Text="Expedition Locations" Foreground="{StaticResource GoldColor}" FontSize="10" FontWeight="SemiBold"/>
+                        </Border>
+                        <ItemsControl x:Name="LogbookModsList"/>
+                    </StackPanel>
                 </StackPanel>
             </ScrollViewer>
         </Grid>

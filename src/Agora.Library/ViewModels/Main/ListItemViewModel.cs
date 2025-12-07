@@ -94,6 +94,12 @@ public sealed partial class ListItemViewModel : ViewModelBase
     private bool hasDesecratedMods;
 
     [ObservableProperty]
+    private bool hasLogbookMods;
+
+    [ObservableProperty]
+    private ObservableCollection<LogbookLocationInfo> logbookLocations;
+
+    [ObservableProperty]
     private bool hasSockets;
     
     // Performance optimization properties for lazy loading
@@ -218,6 +224,7 @@ public sealed partial class ListItemViewModel : ViewModelBase
             ExplicitModsWithInfo ??= new ObservableCollection<ModInfo>();
             ImplicitModsWithInfo ??= new ObservableCollection<ModInfo>();
             DesecratedModsWithInfo ??= new ObservableCollection<ModInfo>();
+            LogbookLocations ??= new ObservableCollection<LogbookLocationInfo>();
             Content ??= string.Empty;
             FgColor ??= string.Empty;
             Currency ??= "chaos";
@@ -240,7 +247,7 @@ public sealed partial class ListItemViewModel : ViewModelBase
         if (ItemData?.ImplicitMods != null)
         {
             ImplicitModsWithInfo = new ObservableCollection<ModInfo>();
-            
+
             for (int i = 0; i < ItemData.ImplicitMods.Length; i++)
             {
                 var mod = ItemData.ImplicitMods[i];
@@ -252,6 +259,24 @@ public sealed partial class ListItemViewModel : ViewModelBase
                     IsPrefix = false // Implicit mods don't have prefix/suffix distinction
                 };
                 ImplicitModsWithInfo.Add(modInfo);
+            }
+        }
+
+        // Parse logbook mods (locations with factions and their mods)
+        HasLogbookMods = ItemData?.LogbookMods?.Any() == true;
+        if (HasLogbookMods)
+        {
+            LogbookLocations = new ObservableCollection<LogbookLocationInfo>();
+
+            foreach (var logbookMod in ItemData.LogbookMods)
+            {
+                var locationInfo = new LogbookLocationInfo
+                {
+                    LocationName = logbookMod.Name ?? string.Empty,
+                    FactionName = logbookMod.Faction?.Name ?? string.Empty,
+                    Mods = logbookMod.Mods?.ToList() ?? new List<string>()
+                };
+                LogbookLocations.Add(locationInfo);
             }
         }
 
@@ -800,4 +825,25 @@ public class ModInfo : ObservableObject
     public string TierDisplay { get; set; } = "T0"; // Display string: "T1", "T2", "I", "U", etc.
     public bool IsPrefix { get; set; }
     public string AffixType => IsPrefix ? "P" : "S";
+}
+
+/// <summary>
+/// Represents a logbook location with its faction and mods for display in the item popup.
+/// </summary>
+public class LogbookLocationInfo : ObservableObject
+{
+    /// <summary>
+    /// The location/area name (e.g., "Frigid Bluffs", "Barren Atoll")
+    /// </summary>
+    public string LocationName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The faction name (e.g., "Black Scythe Mercenaries", "Knights of the Sun")
+    /// </summary>
+    public string FactionName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The mods for this location
+    /// </summary>
+    public List<string> Mods { get; set; } = new();
 }

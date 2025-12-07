@@ -198,6 +198,22 @@ public partial class ItemHoverWindow : Window
         {
             DesecratedModsPanel.Visibility = Visibility.Collapsed;
         }
+
+        // Logbook locations and mods
+        if (item.HasLogbookMods && item.LogbookLocations != null)
+        {
+            LogbookModsPanel.Visibility = Visibility.Visible;
+            LogbookModsList.ItemsSource = null;
+            LogbookModsList.Items.Clear();
+            foreach (var location in item.LogbookLocations)
+            {
+                LogbookModsList.Items.Add(CreateLogbookLocationElement(location));
+            }
+        }
+        else
+        {
+            LogbookModsPanel.Visibility = Visibility.Collapsed;
+        }
     }
 
     private static SolidColorBrush GetFrameTypeColor(int frameType)
@@ -312,6 +328,54 @@ public partial class ItemHoverWindow : Window
         }
 
         return grid;
+    }
+
+    private static UIElement CreateLogbookLocationElement(LogbookLocationInfo location)
+    {
+        var panel = new StackPanel { Margin = new Thickness(0, 4, 0, 4) };
+
+        // Location name header
+        var locationHeader = new TextBlock
+        {
+            Text = location.LocationName,
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Color.FromRgb(212, 175, 55)), // Gold
+            Margin = new Thickness(0, 0, 0, 2)
+        };
+        panel.Children.Add(locationHeader);
+
+        // Faction name
+        if (!string.IsNullOrEmpty(location.FactionName))
+        {
+            var factionText = new TextBlock
+            {
+                Text = location.FactionName,
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromRgb(175, 96, 37)), // Implicit/Unique color
+                Margin = new Thickness(8, 0, 0, 2)
+            };
+            panel.Children.Add(factionText);
+        }
+
+        // Mods for this location
+        if (location.Mods != null && location.Mods.Count > 0)
+        {
+            foreach (var mod in location.Mods)
+            {
+                var modText = new TextBlock
+                {
+                    Text = mod,
+                    FontSize = 10,
+                    Foreground = new SolidColorBrush(Color.FromRgb(136, 136, 255)), // Blue/prefix color
+                    Margin = new Thickness(12, 1, 0, 1),
+                    TextWrapping = TextWrapping.Wrap
+                };
+                panel.Children.Add(modText);
+            }
+        }
+
+        return panel;
     }
 
     private void Border_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)

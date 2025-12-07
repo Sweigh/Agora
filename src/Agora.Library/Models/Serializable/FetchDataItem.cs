@@ -69,4 +69,11 @@ public sealed class FetchDataItem
 
     [JsonPropertyName("ilvl")]
     public int ItemLevel { get; set; }
+
+    /// <summary>
+    /// Logbook-specific mods containing faction and location information.
+    /// Each entry represents a location in the logbook with its faction and mods.
+    /// </summary>
+    [JsonPropertyName("logbookMods")]
+    public LogbookMod[]? LogbookMods { get; set; }
 }
