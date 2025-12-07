@@ -899,40 +899,12 @@ public sealed partial class FormViewModel : ViewModelBase
         var idStat = affix.ID.Split('.');
         if (idStat.Length is 2)
         {
-            // PoE2 Waystones use three-tier highlighting system
-            if (item.Flag.Waystones && _dm.Config.Poe2WaystoneMods != null)
-            {
-                var match = _dm.Config.Poe2WaystoneMods
-                    .FirstOrDefault(x => x.Id?.IndexOf(idStat[1], StringComparison.Ordinal) > -1);
+            // PoE2 Waystones: Do NOT highlight in main mod list - highlighting is handled by Mods tab only
+            // This prevents duplicate highlighting and keeps the main list clean for search filters
 
-                if (match != null)
-                {
-                    modLine.ModKind = match.Tier switch
-                    {
-                        ModHighlightTier.Good => Strings.ModKind.GoodMod,
-                        ModHighlightTier.Warning => Strings.ModKind.WarningMod,
-                        ModHighlightTier.Dangerous => Strings.ModKind.DangerousMod,
-                        _ => string.Empty
-                    };
-                }
-            }
             // PoE1 Maps use the same three-tier system as PoE2 Waystones
-            else if (item.Flag.Map && _dm.Config.DangerousMapMods != null)
-            {
-                var match = _dm.Config.DangerousMapMods
-                    .FirstOrDefault(x => x.Id?.IndexOf(idStat[1], StringComparison.Ordinal) > -1);
+            // Do NOT highlight in main mod list - highlighting is handled by Mods tab only
 
-                if (match != null)
-                {
-                    modLine.ModKind = match.Tier switch
-                    {
-                        ModHighlightTier.Good => Strings.ModKind.GoodMod,
-                        ModHighlightTier.Warning => Strings.ModKind.WarningMod,
-                        ModHighlightTier.Dangerous => Strings.ModKind.DangerousMod,
-                        _ => string.Empty
-                    };
-                }
-            }
             // Non-map items use RareMod highlighting
             if (!item.Flag.Map && !item.Flag.Waystones &&
                 _dm.Config.RareItemMods.FirstOrDefault(x => x.Id.IndexOf(idStat[1], StringComparison.Ordinal) > -1) is not null)

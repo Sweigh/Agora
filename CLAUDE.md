@@ -466,6 +466,43 @@ Also added filter for "Weapon Range:" lines (base weapon property, not searchabl
 - Use explicit lists for filtering when dealing with known variations rather than relying on dynamic lookups
 - Base weapon properties like range are not searchable via trade API - filter them out
 
+### Waystone/Map Mod Highlighting Duplicated in Main Mod List (Fixed)
+**Issue:** Dangerous/Warning/Good mod highlighting configured in the Mods tab was also appearing in the main mod list (search filter section) when doing waystone/map lookups. This was confusing because the same mods were highlighted in two places.
+
+**Root Cause:** The `UpdateDangerousAndRareMods()` method in `FormViewModel.cs` was applying mod highlighting to `ModLineViewModel.ModKind` for both waystones and maps. This is the same highlighting that's already shown in the dedicated Mods tab via `WaystoneModViewModel.CurrentTier`.
+
+**Fix Applied:**
+Removed waystone/map mod highlighting from the main mod list. The highlighting is now ONLY shown in the Mods tab, keeping the main mod list clean for search filters:
+```csharp
+private void UpdateDangerousAndRareMods(ItemData item, ModLineViewModel modLine, AffixFilterEntrie affix)
+{
+    var idStat = affix.ID.Split('.');
+    if (idStat.Length is 2)
+    {
+        // PoE2 Waystones: Do NOT highlight in main mod list - highlighting is handled by Mods tab only
+        // PoE1 Maps: Do NOT highlight in main mod list - highlighting is handled by Mods tab only
+
+        // Non-map items use RareMod highlighting (kept)
+        if (!item.Flag.Map && !item.Flag.Waystones &&
+            _dm.Config.RareItemMods.FirstOrDefault(x => x.Id.IndexOf(idStat[1], StringComparison.Ordinal) > -1) is not null)
+        {
+            modLine.ModKind = Strings.ModKind.RareMod;
+        }
+    }
+}
+```
+
+**Key File:**
+- `ViewModels/Main/Form/FormViewModel.cs` - `UpdateDangerousAndRareMods()`
+
+**Behavior After Fix:**
+- Waystone/Map mods: Highlighted ONLY in the Mods tab (dedicated tab for viewing/configuring mod highlights)
+- Non-map/waystone items: RareMod highlighting still works in main mod list (no separate Mods tab for these)
+
+**Prevention:**
+- When a feature has a dedicated UI (like the Mods tab), don't duplicate it elsewhere
+- Keep the main mod list focused on search filters, not visual highlighting
+
 ## Known Limitations
 
 ### PoE1 and PoE2 Now Use Same Dat Extension
