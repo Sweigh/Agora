@@ -12,6 +12,8 @@ internal sealed class AgoraItem
     internal bool InfRedeemer { get; set; }
     internal bool InfHunter { get; set; }
     internal bool InfWarlord { get; set; }
+    internal bool InfSearingExarch { get; set; }
+    internal bool InfEaterOfWorlds { get; set; }
     internal bool ChaosDivOnly { get; set; }
     internal bool ExaltOnly { get; set; }
     internal bool ChaosOnly { get; set; }

@@ -636,6 +636,8 @@ internal sealed class ItemData
             { Resources.Resources.General044_Redeemer, string.Empty },
             { Resources.Resources.General045_Hunter, string.Empty },
             { Resources.Resources.General046_Warlord, string.Empty },
+            { "Searing Exarch Item", string.Empty },
+            { "Eater of Worlds Item", string.Empty },
             { Resources.Resources.General047_Synthesis, string.Empty },
             { Resources.Resources.General038_Vaal, string.Empty },
             { Resources.Resources.Main154_tbFacetor, string.Empty },

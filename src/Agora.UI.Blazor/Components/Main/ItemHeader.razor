@@ -154,6 +154,93 @@
                 }
             </div>
         }
+
+        @* Row 4: Influence chips (only shown when item has influences) *@
+        @if (ViewModel.Form?.Influence?.HasAnyInfluence() == true)
+        {
+            <div class="stat-chips influence-row">
+                @if (ViewModel.Form.Influence.Shaper)
+                {
+                    <span class="influence-chip @(ViewModel.Form.Influence.ShaperSelected ? "selected" : "")"
+                          @onclick="@(() => ToggleInfluence("Shaper"))"
+                          title="Click to toggle Shaper influence in search">
+                        Shaper
+                        <input type="checkbox" checked="@ViewModel.Form.Influence.ShaperSelected"
+                               @onclick:stopPropagation class="influence-toggle" />
+                    </span>
+                }
+                @if (ViewModel.Form.Influence.Elder)
+                {
+                    <span class="influence-chip @(ViewModel.Form.Influence.ElderSelected ? "selected" : "")"
+                          @onclick="@(() => ToggleInfluence("Elder"))"
+                          title="Click to toggle Elder influence in search">
+                        Elder
+                        <input type="checkbox" checked="@ViewModel.Form.Influence.ElderSelected"
+                               @onclick:stopPropagation class="influence-toggle" />
+                    </span>
+                }
+                @if (ViewModel.Form.Influence.Crusader)
+                {
+                    <span class="influence-chip @(ViewModel.Form.Influence.CrusaderSelected ? "selected" : "")"
+                          @onclick="@(() => ToggleInfluence("Crusader"))"
+                          title="Click to toggle Crusader influence in search">
+                        Crusader
+                        <input type="checkbox" checked="@ViewModel.Form.Influence.CrusaderSelected"
+                               @onclick:stopPropagation class="influence-toggle" />
+                    </span>
+                }
+                @if (ViewModel.Form.Influence.Hunter)
+                {
+                    <span class="influence-chip @(ViewModel.Form.Influence.HunterSelected ? "selected" : "")"
+                          @onclick="@(() => ToggleInfluence("Hunter"))"
+                          title="Click to toggle Hunter influence in search">
+                        Hunter
+                        <input type="checkbox" checked="@ViewModel.Form.Influence.HunterSelected"
+                               @onclick:stopPropagation class="influence-toggle" />
+                    </span>
+                }
+                @if (ViewModel.Form.Influence.Redeemer)
+                {
+                    <span class="influence-chip @(ViewModel.Form.Influence.RedeemerSelected ? "selected" : "")"
+                          @onclick="@(() => ToggleInfluence("Redeemer"))"
+                          title="Click to toggle Redeemer influence in search">
+                        Redeemer
+                        <input type="checkbox" checked="@ViewModel.Form.Influence.RedeemerSelected"
+                               @onclick:stopPropagation class="influence-toggle" />
+                    </span>
+                }
+                @if (ViewModel.Form.Influence.Warlord)
+                {
+                    <span class="influence-chip @(ViewModel.Form.Influence.WarlordSelected ? "selected" : "")"
+                          @onclick="@(() => ToggleInfluence("Warlord"))"
+                          title="Click to toggle Warlord influence in search">
+                        Warlord
+                        <input type="checkbox" checked="@ViewModel.Form.Influence.WarlordSelected"
+                               @onclick:stopPropagation class="influence-toggle" />
+                    </span>
+                }
+                @if (ViewModel.Form.Influence.SearingExarch)
+                {
+                    <span class="influence-chip @(ViewModel.Form.Influence.SearingExarchSelected ? "selected" : "")"
+                          @onclick="@(() => ToggleInfluence("SearingExarch"))"
+                          title="Click to toggle Searing Exarch influence in search">
+                        Searing
+                        <input type="checkbox" checked="@ViewModel.Form.Influence.SearingExarchSelected"
+                               @onclick:stopPropagation class="influence-toggle" />
+                    </span>
+                }
+                @if (ViewModel.Form.Influence.EaterOfWorlds)
+                {
+                    <span class="influence-chip @(ViewModel.Form.Influence.EaterOfWorldsSelected ? "selected" : "")"
+                          @onclick="@(() => ToggleInfluence("EaterOfWorlds"))"
+                          title="Click to toggle Eater of Worlds influence in search">
+                        Eater
+                        <input type="checkbox" checked="@ViewModel.Form.Influence.EaterOfWorldsSelected"
+                               @onclick:stopPropagation class="influence-toggle" />
+                    </span>
+                }
+            </div>
+        }
     </div>
 }
 else if (ViewModel.Result?.IsLoadingItem == true)
@@ -520,6 +607,41 @@ else if (ViewModel.Result?.IsLoadingItem == true)
             ViewModel.Form.WaystoneDropChance = value;
             InvokeAsync(StateHasChanged);
         }
+    }
+
+    private void ToggleInfluence(string influenceName)
+    {
+        if (ViewModel.Form?.Influence == null) return;
+
+        // Toggle the Selected property (not the detection property)
+        switch (influenceName)
+        {
+            case "Shaper":
+                ViewModel.Form.Influence.ShaperSelected = !ViewModel.Form.Influence.ShaperSelected;
+                break;
+            case "Elder":
+                ViewModel.Form.Influence.ElderSelected = !ViewModel.Form.Influence.ElderSelected;
+                break;
+            case "Crusader":
+                ViewModel.Form.Influence.CrusaderSelected = !ViewModel.Form.Influence.CrusaderSelected;
+                break;
+            case "Hunter":
+                ViewModel.Form.Influence.HunterSelected = !ViewModel.Form.Influence.HunterSelected;
+                break;
+            case "Redeemer":
+                ViewModel.Form.Influence.RedeemerSelected = !ViewModel.Form.Influence.RedeemerSelected;
+                break;
+            case "Warlord":
+                ViewModel.Form.Influence.WarlordSelected = !ViewModel.Form.Influence.WarlordSelected;
+                break;
+            case "SearingExarch":
+                ViewModel.Form.Influence.SearingExarchSelected = !ViewModel.Form.Influence.SearingExarchSelected;
+                break;
+            case "EaterOfWorlds":
+                ViewModel.Form.Influence.EaterOfWorldsSelected = !ViewModel.Form.Influence.EaterOfWorldsSelected;
+                break;
+        }
+        InvokeAsync(StateHasChanged);
     }
 
     public void Dispose()

@@ -6,6 +6,7 @@ namespace Agora.Library.ViewModels.Main.Form;
 
 public sealed partial class InfluenceViewModel : ViewModelBase
 {
+    // Detection flags - set when influence is detected, never toggled
     [ObservableProperty]
     private bool shaper;
 
@@ -25,6 +26,37 @@ public sealed partial class InfluenceViewModel : ViewModelBase
     private bool warlord;
 
     [ObservableProperty]
+    private bool searingExarch;
+
+    [ObservableProperty]
+    private bool eaterOfWorlds;
+
+    // Selection flags - toggled by user to include/exclude from search
+    [ObservableProperty]
+    private bool shaperSelected;
+
+    [ObservableProperty]
+    private bool elderSelected;
+
+    [ObservableProperty]
+    private bool crusaderSelected;
+
+    [ObservableProperty]
+    private bool redeemerSelected;
+
+    [ObservableProperty]
+    private bool hunterSelected;
+
+    [ObservableProperty]
+    private bool warlordSelected;
+
+    [ObservableProperty]
+    private bool searingExarchSelected;
+
+    [ObservableProperty]
+    private bool eaterOfWorldsSelected;
+
+    [ObservableProperty]
     private string shaperText = Resources.Resources.Main037_Shaper;
 
     [ObservableProperty]
@@ -42,6 +74,12 @@ public sealed partial class InfluenceViewModel : ViewModelBase
     [ObservableProperty]
     private string warlordText = Resources.Resources.Main042_Warlord;
 
+    [ObservableProperty]
+    private string searingExarchText = "Searing Exarch";
+
+    [ObservableProperty]
+    private string eaterOfWorldsText = "Eater of Worlds";
+
     internal string GetSate(string delimiter)
     {
         string influences = string.Empty;
@@ -58,14 +96,17 @@ public sealed partial class InfluenceViewModel : ViewModelBase
 
     private Dictionary<string, bool> GetDictionary()
     {
+        // Use Selected properties for search query building
         return new Dictionary<string, bool>()
         {
-            { ShaperText, Shaper },
-            { ElderText, Elder },
-            { CrusaderText, Crusader },
-            { RedeemerText, Redeemer },
-            { WarlordText, Warlord },
-            { HunterText, Hunter }
+            { ShaperText, ShaperSelected },
+            { ElderText, ElderSelected },
+            { CrusaderText, CrusaderSelected },
+            { RedeemerText, RedeemerSelected },
+            { WarlordText, WarlordSelected },
+            { HunterText, HunterSelected },
+            { SearingExarchText, SearingExarchSelected },
+            { EaterOfWorldsText, EaterOfWorldsSelected }
         };
     }
 
@@ -77,12 +118,35 @@ public sealed partial class InfluenceViewModel : ViewModelBase
         RedeemerText = Resources.Resources.Main040_Redeemer;
         HunterText = Resources.Resources.Main041_Hunter;
         WarlordText = Resources.Resources.Main042_Warlord;
+        SearingExarchText = "Searing Exarch";
+        EaterOfWorldsText = "Eater of Worlds";
 
-        Shaper = listOptions[Resources.Resources.General041_Shaper] is Strings.TrueOption;
-        Elder = listOptions[Resources.Resources.General042_Elder] is Strings.TrueOption;
-        Crusader = listOptions[Resources.Resources.General043_Crusader] is Strings.TrueOption;
-        Redeemer = listOptions[Resources.Resources.General044_Redeemer] is Strings.TrueOption;
-        Hunter = listOptions[Resources.Resources.General045_Hunter] is Strings.TrueOption;
-        Warlord = listOptions[Resources.Resources.General046_Warlord] is Strings.TrueOption;
+        // Set detection flags (these stay constant after parsing)
+        Shaper = listOptions.GetValueOrDefault(Resources.Resources.General041_Shaper) is Strings.TrueOption;
+        Elder = listOptions.GetValueOrDefault(Resources.Resources.General042_Elder) is Strings.TrueOption;
+        Crusader = listOptions.GetValueOrDefault(Resources.Resources.General043_Crusader) is Strings.TrueOption;
+        Redeemer = listOptions.GetValueOrDefault(Resources.Resources.General044_Redeemer) is Strings.TrueOption;
+        Hunter = listOptions.GetValueOrDefault(Resources.Resources.General045_Hunter) is Strings.TrueOption;
+        Warlord = listOptions.GetValueOrDefault(Resources.Resources.General046_Warlord) is Strings.TrueOption;
+        SearingExarch = listOptions.GetValueOrDefault("Searing Exarch Item") is Strings.TrueOption;
+        EaterOfWorlds = listOptions.GetValueOrDefault("Eater of Worlds Item") is Strings.TrueOption;
+
+        // Initialize selection flags to match detection (user can toggle these)
+        ShaperSelected = Shaper;
+        ElderSelected = Elder;
+        CrusaderSelected = Crusader;
+        RedeemerSelected = Redeemer;
+        HunterSelected = Hunter;
+        WarlordSelected = Warlord;
+        SearingExarchSelected = SearingExarch;
+        EaterOfWorldsSelected = EaterOfWorlds;
+    }
+
+    /// <summary>
+    /// Returns true if any influence is active
+    /// </summary>
+    public bool HasAnyInfluence()
+    {
+        return Shaper || Elder || Crusader || Redeemer || Hunter || Warlord || SearingExarch || EaterOfWorlds;
     }
 }

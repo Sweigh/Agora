@@ -357,12 +357,15 @@ public sealed partial class FormViewModel : ViewModelBase
 
         var item = new AgoraItem()
         {
-            InfShaper = Influence.Shaper,
-            InfElder = Influence.Elder,
-            InfCrusader = Influence.Crusader,
-            InfRedeemer = Influence.Redeemer,
-            InfHunter = Influence.Hunter,
-            InfWarlord = Influence.Warlord,
+            // Use Selected flags (not detection flags) for search query
+            InfShaper = Influence.ShaperSelected,
+            InfElder = Influence.ElderSelected,
+            InfCrusader = Influence.CrusaderSelected,
+            InfRedeemer = Influence.RedeemerSelected,
+            InfHunter = Influence.HunterSelected,
+            InfWarlord = Influence.WarlordSelected,
+            InfSearingExarch = Influence.SearingExarchSelected,
+            InfEaterOfWorlds = Influence.EaterOfWorldsSelected,
 
             //itemOption.Corrupt = (byte)cbCorrupt.SelectedIndex;
             Corrupted = CorruptedIndex switch
@@ -720,27 +723,30 @@ public sealed partial class FormViewModel : ViewModelBase
 
         List<string> listInfluence = new();
 
-        if (Influence.Shaper)
+        // Use *Selected properties (not detection flags) to determine which influences to search for
+        // Note: Searing Exarch and Eater of Worlds don't have "Has X Influence" pseudo stats in the trade API
+        //       They only have implicit tier pseudo stats (pseudo_searing_implicit_tier, pseudo_tangled_implicit_tier)
+        if (Influence.ShaperSelected)
         {
             listInfluence.Add(Strings.Stat.Influence.Shaper);
         }
-        if (Influence.Elder)
+        if (Influence.ElderSelected)
         {
             listInfluence.Add(Strings.Stat.Influence.Elder);
         }
-        if (Influence.Crusader)
+        if (Influence.CrusaderSelected)
         {
             listInfluence.Add(Strings.Stat.Influence.Crusader);
         }
-        if (Influence.Redeemer)
+        if (Influence.RedeemerSelected)
         {
             listInfluence.Add(Strings.Stat.Influence.Redeemer);
         }
-        if (Influence.Hunter)
+        if (Influence.HunterSelected)
         {
             listInfluence.Add(Strings.Stat.Influence.Hunter);
         }
-        if (Influence.Warlord)
+        if (Influence.WarlordSelected)
         {
             listInfluence.Add(Strings.Stat.Influence.Warlord);
         }
@@ -774,6 +780,13 @@ public sealed partial class FormViewModel : ViewModelBase
             for (int i = 1; i < clipData.Length; i++)
             {
                 var data = clipData[i].Trim().Split(Strings.CRLF, StringSplitOptions.None);
+
+                // Skip flavor text and usage instruction sections
+                if (IsFlavorOrUsageSection(data))
+                {
+                    continue;
+                }
+
                 var sameReward = data.Where(x => x.StartWith(Resources.Resources.General098_DeliriumReward));
                 if (sameReward.Any())
                 {
@@ -1186,17 +1199,47 @@ public sealed partial class FormViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// Checks if a line is a waystone/map description that shouldn't be displayed as a mod.
+    /// Checks if a line is a description or usage instruction that shouldn't be displayed as a mod.
     /// Note: Property lines like "Magic Monsters: X" are handled by UpdateOption() and don't need to be skipped here.
     /// </summary>
     private static bool IsNonModLine(string line, ItemData item)
     {
+        var trimmed = line.Trim();
+
+        // Skip usage instructions for any item type (flasks, gems, jewels, etc.)
+        if (trimmed.StartsWith("Right click to", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("Place into", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("This is a Support Gem", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("Combine this with", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        // Skip attribution lines (flavor text author, e.g., "- Lavianga, Advisor to Kaom")
+        if (trimmed.StartsWith("- ") && trimmed.Length > 2 && !char.IsDigit(trimmed[2]))
+        {
+            return true;
+        }
+
+        // Skip requirements section (Requirements:, Str:, Dex:, Int:, Level:)
+        if (trimmed.StartsWith("Requirements:", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("Str:", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("Dex:", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("Int:", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("Level:", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        // NOTE: Influence markers (Shaper Item, etc.) are NOT filtered here.
+        // They're handled by UpdateOption() which detects them via the Option dictionary
+        // and returns true (skip mod parsing). Filtering here would prevent detection.
+
+        // Waystone/map-specific checks
         if (!item.Flag.Waystones && !item.Flag.Map)
         {
             return false;
         }
-
-        var trimmed = line.Trim();
 
         // Skip "Revives Available" for waystones - this is a fixed property based on mod count, not searchable
         if (item.Flag.Waystones && trimmed.StartsWith("Revives Available:", StringComparison.OrdinalIgnoreCase))
@@ -1209,6 +1252,58 @@ public sealed partial class FormViewModel : ViewModelBase
             trimmed.StartsWith("Waystones can only be used once", StringComparison.OrdinalIgnoreCase))
         {
             return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Checks if a section is flavor text or usage instructions that shouldn't be parsed as mods.
+    /// Flavor text characteristics:
+    /// - Starts with a quote (")
+    /// - Is an attribution line (- Author Name)
+    /// - Has no numbers AND no mod indicators like (enchant), (implicit), etc.
+    /// - Starts with usage instructions (Right click to, Place into, etc.)
+    /// </summary>
+    private static bool IsFlavorOrUsageSection(string[] data)
+    {
+        var nonEmptyLines = data.Where(l => l.Trim().Length > 0).ToList();
+        if (nonEmptyLines.Count == 0)
+            return true;
+
+        var firstLine = nonEmptyLines[0].Trim();
+
+        // Flavor text starts with a quote
+        if (firstLine.StartsWith('"'))
+            return true;
+
+        // Attribution line (e.g., "- Lavianga, Advisor to Kaom")
+        if (firstLine.StartsWith("- ") && firstLine.Length > 2 && !char.IsDigit(firstLine[2]))
+            return true;
+
+        // Usage instructions for various item types
+        if (firstLine.StartsWith("Right click to", StringComparison.OrdinalIgnoreCase) ||
+            firstLine.StartsWith("Place into", StringComparison.OrdinalIgnoreCase) ||
+            firstLine.StartsWith("This is a Support Gem", StringComparison.OrdinalIgnoreCase) ||
+            firstLine.StartsWith("Combine this with", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        // Unquoted flavor text: sections with no numbers AND no mod indicators are likely flavor text
+        // Real mods almost always have numbers OR specific keywords like "(enchant)", "(implicit)"
+        bool hasAnyNumbers = nonEmptyLines.Any(line => line.Any(char.IsDigit));
+        if (!hasAnyNumbers)
+        {
+            // Check for mod indicators that would make this NOT flavor text
+            bool hasModIndicator = nonEmptyLines.Any(line =>
+                line.Contains("(enchant)", StringComparison.OrdinalIgnoreCase) ||
+                line.Contains("(implicit)", StringComparison.OrdinalIgnoreCase) ||
+                line.Contains("(crafted)", StringComparison.OrdinalIgnoreCase) ||
+                line.Contains("(fractured)", StringComparison.OrdinalIgnoreCase) ||
+                line.Contains("(scourge)", StringComparison.OrdinalIgnoreCase));
+
+            // Only treat as flavor text if no numbers AND no mod indicators
+            if (!hasModIndicator)
+                return true;
         }
 
         return false;

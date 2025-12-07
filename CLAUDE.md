@@ -383,6 +383,27 @@ int separatorIndex = data.IndexOf('—');
 - The resize grip area must be OUTSIDE the WebView2 control bounds (hence the margin on Border, not padding inside)
 - NEVER use `Background="Transparent"` or no background on the container if you need mouse events
 
+### Flavor Text Parsed as Mods (Fixed)
+**Issue:** Item lookups displayed flavor text and usage instructions as mod lines. For example, Headhunter showed its lore text ("A man's soul rules from a cavern of bone...") as separate mod entries.
+
+**Root Cause:** `FormViewModel.FillModList()` processed ALL sections split by `--------` as potential mods, with no check to skip flavor text or usage instruction sections.
+
+**Fix Applied:**
+1. Added `IsFlavorOrUsageSection()` helper to detect non-mod sections by checking:
+   - Quoted text (starts with `"`)
+   - Attribution lines (`- Author Name`)
+   - Usage instructions (`Right click to`, `Place into`, etc.)
+   - Sections with no numbers in any line (unquoted flavor text - real mods always have numbers)
+2. Updated `IsNonModLine()` to skip usage instruction lines for all item types
+3. Added section-level filtering in `FillModList()` before processing
+
+**Key File:**
+- `ViewModels/Main/Form/FormViewModel.cs` - `IsFlavorOrUsageSection()`, `IsNonModLine()`, `FillModList()`
+
+**Prevention:**
+- Flavor text sections should be detected at the section level before processing individual lines
+- Real mods almost always contain numbers; sections without any numbers are typically flavor text
+
 ## Known Limitations
 
 ### PoE1 and PoE2 Now Use Same Dat Extension
