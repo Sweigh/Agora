@@ -5,8 +5,8 @@
     <div class="col-affix">
         <div class="affix-dropdown @(isDropdownOpen ? "open" : "") @(Item?.AffixEnable == true ? "" : "disabled")"
              @onclick="ToggleDropdown" @onclick:stopPropagation>
-            <div class="affix-selected @GetAffixClassByName(Item?.Affix?[Item.AffixIndex]?.Name)">
-                @(Item?.Affix?[Item.AffixIndex]?.Name ?? "")
+            <div class="affix-selected @GetAffixClassByName(GetCurrentAffixName())">
+                @(GetCurrentAffixName())
                 <span class="dropdown-arrow">▼</span>
             </div>
             @if (isDropdownOpen && Item?.Affix != null)
@@ -91,6 +91,14 @@
 
     // State for custom dropdown
     private bool isDropdownOpen = false;
+
+    // Safe accessor for current affix name with bounds checking
+    private string GetCurrentAffixName()
+    {
+        if (Item?.Affix == null || Item.AffixIndex < 0 || Item.AffixIndex >= Item.Affix.Count)
+            return "";
+        return Item.Affix[Item.AffixIndex]?.Name ?? "";
+    }
 
     private void ToggleDropdown()
     {

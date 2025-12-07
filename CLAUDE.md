@@ -716,6 +716,37 @@ public string DisplayName => !string.IsNullOrEmpty(ItemData?.Name)
 - Always use fallback logic when displaying item names from the trade API
 - The `DisplayName` property centralizes this logic for reuse across components
 
+### ModRow Crash on Unfetched Mods (Fixed)
+**Issue:** Item lookups on items with mods not in the trade API filter database crashed with `ArgumentOutOfRangeException` in `ModRow.BuildRenderTree()`.
+
+**Root Cause:** In `ModLineViewModel.cs`, the unfetched mod constructor (for mods not found in the filter database):
+1. Created an **empty** `Affix` collection: `Affix = new AsyncObservableCollection<AffixFilterEntrie>()`
+2. Never set `AffixIndex`, leaving it at default value **0**
+3. Did NOT call `SelectAffix()` (which would set `AffixIndex = -1` for empty collections)
+
+In `ModRow.razor` lines 8-9, the code accessed `Item.Affix[Item.AffixIndex]` without bounds checking. The null-conditional `?[]` doesn't prevent index-out-of-range - `Affix[0]` on empty collection crashes.
+
+**Fix Applied:**
+1. **ModLineViewModel.cs:** Set `AffixIndex = -1` in the unfetched mod constructor to indicate "no valid affix"
+2. **ModRow.razor:** Added `GetCurrentAffixName()` helper method with proper bounds checking:
+```csharp
+private string GetCurrentAffixName()
+{
+    if (Item?.Affix == null || Item.AffixIndex < 0 || Item.AffixIndex >= Item.Affix.Count)
+        return "";
+    return Item.Affix[Item.AffixIndex]?.Name ?? "";
+}
+```
+
+**Key Files:**
+- `src/Agora.Library/ViewModels/Main/ModLineViewModel.cs` - Line 363 (AffixIndex = -1)
+- `src/Agora.UI.Blazor/Components/Main/ModRow.razor` - Lines 8-9 and 96-101
+
+**Prevention:**
+- When creating ViewModels with empty collections, always initialize index properties to -1 (not 0)
+- Always add bounds checking when accessing collection items by index in Razor components
+- The null-conditional `?[]` operator does NOT prevent `IndexOutOfRangeException`
+
 ## Known Limitations
 
 ### PoE1 and PoE2 Now Use Same Dat Extension

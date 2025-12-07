@@ -360,6 +360,7 @@ public sealed partial class ModLineViewModel : ViewModelBase
 
         // Create empty affix list - this mod cannot be searched
         Affix = new AsyncObservableCollection<AffixFilterEntrie>();
+        AffixIndex = -1; // No valid affix in empty collection
 
         // Create a placeholder ItemFilter that marks this mod as non-searchable
         ItemFilter = new()
