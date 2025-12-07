@@ -158,11 +158,8 @@ public sealed partial class MainViewModel : ViewModelBase
                         Result.IsLoadingItem = false;
                         Result.LoadingMessage = string.Empty;
                     }
-                    // For mapcheck mode, close the window since it's not a valid item
-                    if (mapCheckOnly)
-                    {
-                        _serviceProvider.GetRequiredService<INavigationService>().CloseMainView();
-                    }
+                    // For mapcheck mode, silently return (window was never shown)
+                    // For normal mode, window is shown but just return without search
                     return;
                 }
                 ClipboardText = itemText;
@@ -172,14 +169,14 @@ public sealed partial class MainViewModel : ViewModelBase
                 // For mapcheck mode, only proceed if item is a map/waystone
                 if (mapCheckOnly && !Item.Flag.Waystones && !Item.Flag.Map)
                 {
-                    // Not a map/waystone - close window and return
-                    if (Result != null)
-                    {
-                        Result.IsLoadingItem = false;
-                        Result.LoadingMessage = string.Empty;
-                    }
-                    _serviceProvider.GetRequiredService<INavigationService>().CloseMainView();
+                    // Not a map/waystone - silently return (window was never shown)
                     return;
+                }
+
+                // For mapcheck mode, now show the window (we confirmed it's a map/waystone)
+                if (mapCheckOnly)
+                {
+                    _serviceProvider.GetRequiredService<INavigationService>().ShowMainView();
                 }
 
                 // Transition from "loading item" to "searching" state

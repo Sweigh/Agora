@@ -68,11 +68,14 @@ public class BlazorNavigationService(IServiceProvider serviceProvider) : INaviga
 
     public void CloseMainView()
     {
-        var win = _serviceProvider.GetRequiredService<MainWindow>();
-        if (win.IsVisible)
+        DelegateActionToUiThread(() =>
         {
-            win.HideWindow();
-        }
+            var win = _serviceProvider.GetRequiredService<MainWindow>();
+            if (win.IsVisible)
+            {
+                win.HideWindow();
+            }
+        });
     }
 
     public void ShowEditorView()

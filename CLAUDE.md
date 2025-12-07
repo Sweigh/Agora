@@ -553,6 +553,34 @@ private bool IsGameRunning(bool isPoe2)
 - PoE1 and PoE2 Steam versions share identical executable names - process name alone cannot distinguish them
 - Always compare process executable path to configured install directory when detecting which game is running
 
+### CTRL+X on Non-Map Items Causes Cross-Thread Exception (Fixed)
+**Issue:** Pressing CTRL+X (mapcheck hotkey) on a non-map/non-waystone item caused a cross-thread exception: "The calling thread cannot access this object because a different thread owns it."
+
+**Root Causes:**
+1. **Window shown before parsing:** For mapcheck mode, the window was shown immediately before knowing if the item was a map/waystone
+2. **CloseMainView() not thread-safe:** When the background task determined the item wasn't a map/waystone, it called `CloseMainView()` from a background thread without dispatching to UI thread
+3. **WPF thread affinity:** `Window.Hide()` must be called from the UI thread that created the window
+
+**Fix Applied:**
+1. **CloseMainView() dispatch:** Wrapped the `CloseMainView()` body in `DelegateActionToUiThread()` (BlazorNavigationService.cs:69-79)
+2. **Defer window for mapcheck:** Changed `openMainWindow` to exclude mapcheck mode - window is NOT shown before parsing (GetItemInfoFeature.cs:27)
+3. **Show window after validation:** In `RunMainUpdaterTask`, if item IS a map/waystone, now call `ShowMainView()` (MainViewModel.cs:179-183)
+4. **Silent return for non-maps:** If item is NOT a map/waystone, simply return without trying to close anything (MainViewModel.cs:173-177)
+
+**Key Files:**
+- `Services/BlazorNavigationService.cs` - `CloseMainView()` now dispatches to UI thread
+- `Models/Feature/GetItemInfoFeature.cs` - `openMainWindow` excludes mapcheck mode
+- `ViewModels/Main/MainViewModel.cs` - `RunMainUpdaterTask()` shows window after confirming map/waystone
+
+**Behavior After Fix:**
+- CTRL+X on map/waystone: Shows window with mod info (unchanged)
+- CTRL+X on non-map item: Does nothing silently (no window flash, no error)
+
+**Prevention:**
+- Always wrap WPF UI operations in `DelegateActionToUiThread()` when called from background threads
+- For conditional UI (show only if X), defer showing until condition is verified
+- Never call `Window.Show()`, `Window.Hide()`, or `Window.Close()` from non-UI threads
+
 ## Known Limitations
 
 ### PoE1 and PoE2 Now Use Same Dat Extension

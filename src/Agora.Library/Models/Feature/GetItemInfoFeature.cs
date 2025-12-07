@@ -23,7 +23,8 @@ internal sealed class GetItemInfoFeature(IServiceProvider service, ConfigShortcu
         bool openNinjaOnly = Shortcut.Fonction is Strings.Feature.ninja;
         bool openCoeOnly = Shortcut.Fonction is Strings.Feature.coe;
         bool mapCheckOnly = Shortcut.Fonction is Strings.Feature.mapcheck;
-        bool openMainWindow = !openWikiOnly && !openNinjaOnly && !openCoeOnly;
+        // For mapcheck mode, don't show window until we confirm it's a map/waystone
+        bool openMainWindow = !openWikiOnly && !openNinjaOnly && !openCoeOnly && !mapCheckOnly;
 
         // Handle cooldown - just show existing window if on cooldown
         if (poeApi.IsCooldownEnabled)
