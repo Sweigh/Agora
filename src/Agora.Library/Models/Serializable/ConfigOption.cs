@@ -1,3 +1,4 @@
+using System;
 using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 
@@ -237,4 +238,32 @@ public sealed class ConfigOption
     [DataMember(Name = "window_height")]
     [JsonPropertyName("window_height")]
     public double WindowHeight { get; set; } = 700;
+
+    /// <summary>
+    /// OAuth client ID for GGG API (from pathofexile.com/developer)
+    /// </summary>
+    [DataMember(Name = "oauth_client_id")]
+    [JsonPropertyName("oauth_client_id")]
+    public string OAuthClientId { get; set; } = "";
+
+    /// <summary>
+    /// Stored OAuth access token
+    /// </summary>
+    [DataMember(Name = "oauth_access_token")]
+    [JsonPropertyName("oauth_access_token")]
+    public string OAuthAccessToken { get; set; } = "";
+
+    /// <summary>
+    /// Stored OAuth refresh token
+    /// </summary>
+    [DataMember(Name = "oauth_refresh_token")]
+    [JsonPropertyName("oauth_refresh_token")]
+    public string OAuthRefreshToken { get; set; } = "";
+
+    /// <summary>
+    /// OAuth token expiry time
+    /// </summary>
+    [DataMember(Name = "oauth_token_expiry")]
+    [JsonPropertyName("oauth_token_expiry")]
+    public DateTime OAuthTokenExpiry { get; set; } = DateTime.MinValue;
 }

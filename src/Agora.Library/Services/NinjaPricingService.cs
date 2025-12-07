@@ -118,13 +118,13 @@ public sealed class NinjaPricingService
     }
 
     /// <summary>
-    /// Gets the API base URL based on current game
+    /// Gets the API base URL - poe.ninja only (PoE2 API not publicly available)
     /// </summary>
     private string GetApiBaseUrl()
     {
-        return Strings.GetIsPoe2()
-            ? "https://poe2.ninja/api/data"
-            : "https://poe.ninja/api/data";
+        // Note: poe2.ninja redirects to poe.ninja and there's no public API for PoE2 currency data
+        // The poe.ninja API only works with PoE1 league names
+        return "https://poe.ninja/api/data";
     }
 
     /// <summary>
@@ -137,7 +137,8 @@ public sealed class NinjaPricingService
     }
 
     /// <summary>
-    /// Gets the currency snapshot for a specific league from poe.ninja/poe2.ninja
+    /// Gets the currency snapshot for a specific league from poe.ninja
+    /// Note: poe.ninja only has public API access for PoE1. PoE2 will return an error message.
     /// </summary>
     public async Task<NinjaPricingSnapshot> GetCurrencySnapshotAsync(string league)
     {
@@ -145,6 +146,21 @@ public sealed class NinjaPricingService
         {
             var isPoe2 = Strings.GetIsPoe2();
             DebugLogger.WriteLine($"[NinjaPricing] Fetching currency snapshot for league: {league} (PoE{(isPoe2 ? "2" : "1")})");
+
+            // PoE2 is not supported - poe.ninja doesn't have a public API for PoE2 currency data
+            if (isPoe2)
+            {
+                DebugLogger.WriteLine("[NinjaPricing] PoE2 not supported - poe.ninja has no public API for PoE2");
+                return new NinjaPricingSnapshot
+                {
+                    FetchTime = DateTime.UtcNow,
+                    League = league,
+                    IsPoe2 = true,
+                    Items = Array.Empty<NinjaPricingItem>(),
+                    HighTierCurrencyName = GetHighTierCurrencyName(),
+                    ErrorMessage = "Currency pricing is not available for Path of Exile 2. poe.ninja does not provide a public API for PoE2 currency data."
+                };
+            }
 
             // Check cache
             var cacheKey = $"{league}_{(isPoe2 ? "poe2" : "poe1")}";
@@ -161,6 +177,8 @@ public sealed class NinjaPricingService
             var baseUrl = GetApiBaseUrl();
             decimal? highTierCurrencyValue = null;
             string highTierCurrencyName = GetHighTierCurrencyName();
+            int failedCategories = 0;
+            int totalCategories = categories.Length;
 
             foreach (var category in categories)
             {
@@ -185,11 +203,33 @@ public sealed class NinjaPricingService
                         allItems.AddRange(categoryItems);
                         DebugLogger.WriteLine($"[NinjaPricing] Added {categoryItems.Count} items from {category}");
                     }
+                    else
+                    {
+                        // Empty response counts as failed
+                        failedCategories++;
+                        DebugLogger.WriteLine($"[NinjaPricing] No items returned for category: {category}");
+                    }
                 }
                 catch (Exception ex)
                 {
+                    failedCategories++;
                     DebugLogger.WriteException($"[NinjaPricing] Error fetching category {category}", ex);
                 }
+            }
+
+            // Check if all categories failed
+            if (allItems.Count == 0 && failedCategories > 0)
+            {
+                DebugLogger.WriteLine($"[NinjaPricing] All {failedCategories} categories failed or returned empty");
+                return new NinjaPricingSnapshot
+                {
+                    FetchTime = DateTime.UtcNow,
+                    League = league,
+                    IsPoe2 = isPoe2,
+                    Items = Array.Empty<NinjaPricingItem>(),
+                    HighTierCurrencyName = highTierCurrencyName,
+                    ErrorMessage = $"Failed to fetch currency data from poe.ninja. The league \"{league}\" may not be supported or the service may be unavailable."
+                };
             }
 
             // Calculate high-tier currency values
@@ -215,18 +255,28 @@ public sealed class NinjaPricingService
 
             DebugLogger.WriteLine($"[NinjaPricing] Total items fetched: {snapshot.Items.Length}");
 
-            // Update cache
-            _snapshotCache[cacheKey] = snapshot;
-            _cacheExpiry[cacheKey] = DateTime.UtcNow.Add(_cacheValidDuration);
+            // Update cache only if we have data
+            if (snapshot.Items.Length > 0)
+            {
+                _snapshotCache[cacheKey] = snapshot;
+                _cacheExpiry[cacheKey] = DateTime.UtcNow.Add(_cacheValidDuration);
+            }
 
             return snapshot;
         }
         catch (Exception ex)
         {
             DebugLogger.WriteException("[NinjaPricing] Unexpected error in GetCurrencySnapshotAsync", ex);
+            return new NinjaPricingSnapshot
+            {
+                FetchTime = DateTime.UtcNow,
+                League = league,
+                IsPoe2 = Strings.GetIsPoe2(),
+                Items = Array.Empty<NinjaPricingItem>(),
+                HighTierCurrencyName = GetHighTierCurrencyName(),
+                ErrorMessage = $"Error fetching currency data: {ex.Message}"
+            };
         }
-
-        return null;
     }
 
     /// <summary>
@@ -388,7 +438,7 @@ public sealed class NinjaPricingService
 }
 
 /// <summary>
-/// Snapshot of currency pricing data from poe.ninja/poe2.ninja
+/// Snapshot of currency pricing data from poe.ninja
 /// </summary>
 public sealed class NinjaPricingSnapshot
 {
@@ -397,6 +447,7 @@ public sealed class NinjaPricingSnapshot
     public bool IsPoe2 { get; set; }
     public NinjaPricingItem[] Items { get; set; }
     public string HighTierCurrencyName { get; set; }
+    public string ErrorMessage { get; set; }
 }
 
 /// <summary>

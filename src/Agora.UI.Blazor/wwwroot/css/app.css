@@ -3135,6 +3135,18 @@ input:focus, select:focus {
     color: var(--poe-text-muted);
 }
 
+.currency-error-icon {
+    font-size: 24px;
+    margin-bottom: var(--spacing-xs);
+}
+
+.currency-error-message {
+    text-align: center;
+    color: var(--poe-text-warning, #f0ad4e);
+    padding: 0 var(--spacing-md);
+    line-height: 1.4;
+}
+
 /* Currency table */
 .currency-table {
     display: flex;

@@ -30,6 +30,8 @@ public static class ServiceCollectionExtensions
             .AddSingleton<BatchFetchService>()
             .AddSingleton<PoeApiService>()
             .AddSingleton<NinjaPricingService>()
+            .AddSingleton<OAuthService>()
+            .AddSingleton<CurrencyExchangeService>()
             .AddSingleton<HotKeyService>()
             .AddSingleton<ClipboardService>()
             .AddSingleton<IUpdateDownloader, UpdateDownloader>()

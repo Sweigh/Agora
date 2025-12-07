@@ -43,8 +43,16 @@
             else if (ViewModel.CurrencyRates.Count == 0)
             {
                 <div class="currency-empty">
-                    <span>No currency data available</span>
-                    <span class="currency-empty-hint">Click Refresh to load data</span>
+                    @if (!string.IsNullOrEmpty(ViewModel.StatusMessage) && IsErrorMessage(ViewModel.StatusMessage))
+                    {
+                        <span class="currency-error-icon">⚠️</span>
+                        <span class="currency-error-message">@ViewModel.StatusMessage</span>
+                    }
+                    else
+                    {
+                        <span>No currency data available</span>
+                        <span class="currency-empty-hint">Click Refresh to load data</span>
+                    }
                 </div>
             }
             else
@@ -212,6 +220,15 @@
     private void OnSwapClicked()
     {
         ViewModel?.SwapCurrenciesCommand.Execute(null);
+    }
+
+    private bool IsErrorMessage(string message)
+    {
+        if (string.IsNullOrEmpty(message)) return false;
+        // Check if the message indicates an error condition
+        return message.StartsWith("Currency pricing is not available", StringComparison.OrdinalIgnoreCase) ||
+               message.StartsWith("Failed to fetch", StringComparison.OrdinalIgnoreCase) ||
+               message.StartsWith("Error", StringComparison.OrdinalIgnoreCase);
     }
 
     public void Dispose()

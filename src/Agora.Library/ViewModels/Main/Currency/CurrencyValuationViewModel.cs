@@ -272,6 +272,14 @@ public sealed partial class CurrencyValuationViewModel : ViewModelBase
 
             if (snapshot != null)
             {
+                // Check for error message first
+                if (!string.IsNullOrEmpty(snapshot.ErrorMessage))
+                {
+                    DebugLogger.WriteLine($"[CurrencyValuation] Snapshot has error: {snapshot.ErrorMessage}");
+                    StatusMessage = snapshot.ErrorMessage;
+                    return;
+                }
+
                 DebugLogger.WriteLine($"[CurrencyValuation] Snapshot received. Currency items: {snapshot.Items?.Length ?? 0}");
 
                 if (snapshot.Items != null && snapshot.Items.Length > 0)
