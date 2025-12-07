@@ -50,4 +50,14 @@ public sealed class MiscFilters
     [JsonPropertyName("mirrored")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public OptionTxt Mirrored { get; set; }
+
+    [DataMember(Name = "searing_item", EmitDefaultValue = false)]
+    [JsonPropertyName("searing_item")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OptionTxt SearingItem { get; set; }
+
+    [DataMember(Name = "tangled_item", EmitDefaultValue = false)]
+    [JsonPropertyName("tangled_item")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OptionTxt TangledItem { get; set; }
 }

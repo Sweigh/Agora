@@ -217,7 +217,8 @@ public sealed class JsonData
         }
 
         bool influenced = AgoraItem.InfShaper || AgoraItem.InfElder || AgoraItem.InfCrusader
-            || AgoraItem.InfRedeemer || AgoraItem.InfHunter || AgoraItem.InfWarlord;
+            || AgoraItem.InfRedeemer || AgoraItem.InfHunter || AgoraItem.InfWarlord
+            || AgoraItem.InfSearingExarch || AgoraItem.InfEaterOfWorlds;
 
         /*
         Query.Filters.Misc.Filters.Synthesis.Option = Strings.any;
@@ -235,6 +236,15 @@ public sealed class JsonData
         else if (AgoraItem.Corrupted is "false")
         {
             Query.Filters.Misc.Filters.Corrupted = optFalse;
+        }
+
+        if (AgoraItem.InfSearingExarch)
+        {
+            Query.Filters.Misc.Filters.SearingItem = optTrue;
+        }
+        if (AgoraItem.InfEaterOfWorlds)
+        {
+            Query.Filters.Misc.Filters.TangledItem = optTrue;
         }
 
         Query.Filters.Misc.Disabled = !(
