@@ -247,12 +247,90 @@ public sealed class JsonData
             Query.Filters.Misc.Filters.TangledItem = optTrue;
         }
 
+        // Additional misc filter options
+        if (AgoraItem.Fractured)
+        {
+            Query.Filters.Misc.Filters.FracturedItem = optTrue;
+        }
+        if (AgoraItem.Veiled)
+        {
+            Query.Filters.Misc.Filters.VeiledItem = optTrue;
+        }
+        if (AgoraItem.Crafted)
+        {
+            Query.Filters.Misc.Filters.Crafted = optTrue;
+        }
+        if (AgoraItem.Identified)
+        {
+            Query.Filters.Misc.Filters.Identified = optTrue;
+        }
+        if (AgoraItem.Crucible)
+        {
+            Query.Filters.Misc.Filters.CrucibleItem = optTrue;
+        }
+        if (AgoraItem.Foulborn)
+        {
+            Query.Filters.Misc.Filters.Foulborn = optTrue;
+        }
+        if (AgoraItem.Foreseeing)
+        {
+            Query.Filters.Misc.Filters.Foreseeing = optTrue;
+        }
+        if (AgoraItem.Scourged)
+        {
+            // For scourge tier, set the tier filter if values provided
+            if (AgoraItem.ChkScourgeTier)
+            {
+                if (AgoraItem.ScourgeTierMin.IsNotEmpty())
+                    Query.Filters.Misc.Filters.ScourgeTier.Min = AgoraItem.ScourgeTierMin;
+                if (AgoraItem.ScourgeTierMax.IsNotEmpty())
+                    Query.Filters.Misc.Filters.ScourgeTier.Max = AgoraItem.ScourgeTierMax;
+            }
+        }
+        if (AgoraItem.FoilVariant)
+        {
+            Query.Filters.Misc.Filters.Foil = optTrue;
+        }
+        if (AgoraItem.AlternateArt)
+        {
+            Query.Filters.Misc.Filters.AlternateArt = optTrue;
+        }
+        if (AgoraItem.Transfigured)
+        {
+            Query.Filters.Misc.Filters.Transfigured = optTrue;
+        }
+        if (AgoraItem.VaalGem)
+        {
+            Query.Filters.Misc.Filters.Vaal = optTrue;
+        }
+        // Talisman tier
+        if (AgoraItem.ChkTalismanTier)
+        {
+            if (AgoraItem.TalismanTierMin.IsNotEmpty())
+                Query.Filters.Misc.Filters.TalismanTier.Min = AgoraItem.TalismanTierMin;
+            if (AgoraItem.TalismanTierMax.IsNotEmpty())
+                Query.Filters.Misc.Filters.TalismanTier.Max = AgoraItem.TalismanTierMax;
+        }
+        // Gem experience
+        if (AgoraItem.ChkGemExperience)
+        {
+            if (AgoraItem.GemExperienceMin.IsNotEmpty())
+                Query.Filters.Misc.Filters.GemExperience.Min = AgoraItem.GemExperienceMin;
+            if (AgoraItem.GemExperienceMax.IsNotEmpty())
+                Query.Filters.Misc.Filters.GemExperience.Max = AgoraItem.GemExperienceMax;
+        }
+
         Query.Filters.Misc.Disabled = !(
             AgoraItem.FacetorExpMin.IsNotEmpty() || AgoraItem.FacetorExpMax.IsNotEmpty()
             || AgoraItem.ChkQuality || AgoraItem.ChkMemoryStrand || !item.Flag.Map && influenced
             || AgoraItem.Corrupted is not Strings.any || !item.Flag.Map
             && AgoraItem.ChkLv || !item.Flag.Map
             && (AgoraItem.SynthesisBlight || AgoraItem.BlightRavaged)
+            // Additional misc filter options
+            || AgoraItem.Fractured || AgoraItem.Veiled || AgoraItem.Crafted || AgoraItem.Identified
+            || AgoraItem.Crucible || AgoraItem.Foulborn || AgoraItem.Foreseeing || AgoraItem.Scourged
+            || AgoraItem.FoilVariant || AgoraItem.AlternateArt || AgoraItem.Transfigured || AgoraItem.VaalGem
+            || AgoraItem.ChkScourgeTier || AgoraItem.ChkTalismanTier || AgoraItem.ChkGemExperience
         );
 
         Query.Filters.Map.Disabled = !(
@@ -510,7 +588,13 @@ public sealed class JsonData
         }
         else
         {
-            Query.Name = item.Name;
+            // Strip "Foulborn " prefix from item name - API expects base name (e.g., "Maligaro's Restraint" not "Foulborn Maligaro's Restraint")
+            var itemName = item.Name;
+            if (item.Flag.Foulborn && itemName.StartsWith(Resources.Resources.General163_Foulborn + " ", StringComparison.Ordinal))
+            {
+                itemName = itemName.Substring(Resources.Resources.General163_Foulborn.Length + 1);
+            }
+            Query.Name = itemName;
             Query.Type = item.Type;
         }
         /*

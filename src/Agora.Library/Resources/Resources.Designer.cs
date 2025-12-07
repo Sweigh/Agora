@@ -3162,6 +3162,28 @@ namespace Agora.Library.Resources {
         }
 
         /// <summary>
+        ///   Foulborn - item tag for Foulborn item filter.
+        /// </summary>
+        public static string General163_Foulborn
+        {
+            get
+            {
+                return ResourceManager.GetString("General163_Foulborn", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Foreseeing - item tag for Foreseeing item filter.
+        /// </summary>
+        public static string General164_Foreseeing
+        {
+            get
+            {
+                return ResourceManager.GetString("General164_Foreseeing", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Recherche une cha�ne localis�e semblable � Embers of the Allflame.
         /// </summary>
         public static string ItemClass_allflame {

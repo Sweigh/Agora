@@ -371,6 +371,59 @@ html, body {
     accent-color: #ffaa00;
 }
 
+/* Misc options chip indicators (fractured, veiled, crafted, etc.) */
+.misc-options-row {
+    gap: 4px;
+}
+
+.misc-chip {
+    padding: 2px 6px;
+    background: rgba(100, 180, 255, 0.15);
+    border: 1px solid rgba(100, 180, 255, 0.4);
+    border-radius: 3px;
+    font-size: 11px;
+    font-weight: bold;
+    color: #64b4ff;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transition: all 0.15s ease;
+}
+
+.misc-chip:hover {
+    background: rgba(100, 180, 255, 0.25);
+    border-color: rgba(100, 180, 255, 0.6);
+}
+
+.misc-chip.selected {
+    background: rgba(100, 180, 255, 0.25);
+    border-color: rgba(100, 180, 255, 0.7);
+    color: #88ccff;
+}
+
+.misc-chip:not(.selected) {
+    opacity: 0.5;
+    background: rgba(100, 100, 100, 0.15);
+    border-color: #555;
+    color: #888;
+}
+
+.misc-chip:not(.selected):hover {
+    opacity: 0.8;
+    background: rgba(100, 180, 255, 0.15);
+    border-color: rgba(100, 180, 255, 0.4);
+    color: #64b4ff;
+}
+
+.misc-chip .misc-toggle {
+    width: 12px;
+    height: 12px;
+    margin: 0;
+    cursor: pointer;
+    accent-color: #64b4ff;
+}
+
 /* Toggleable item type text */
 .item-header .item-type.clickable {
     cursor: pointer;

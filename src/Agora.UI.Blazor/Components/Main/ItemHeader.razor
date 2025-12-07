@@ -241,6 +241,113 @@
                 }
             </div>
         }
+
+        @* Row 5: Misc options chips (fractured, veiled, crafted, etc.) *@
+        @if (ViewModel.Form?.MiscOptions?.HasAnyMiscOptions() == true)
+        {
+            <div class="stat-chips misc-options-row">
+                @if (ViewModel.Form.MiscOptions.Fractured)
+                {
+                    <span class="misc-chip @(ViewModel.Form.MiscOptions.FracturedSelected ? "selected" : "")"
+                          @onclick="@(() => ToggleMiscOption("Fractured"))"
+                          title="Click to toggle Fractured in search">
+                        Fractured
+                        <input type="checkbox" checked="@ViewModel.Form.MiscOptions.FracturedSelected"
+                               class="misc-toggle" />
+                    </span>
+                }
+                @if (ViewModel.Form.MiscOptions.Veiled)
+                {
+                    <span class="misc-chip @(ViewModel.Form.MiscOptions.VeiledSelected ? "selected" : "")"
+                          @onclick="@(() => ToggleMiscOption("Veiled"))"
+                          title="Click to toggle Veiled in search">
+                        Veiled
+                        <input type="checkbox" checked="@ViewModel.Form.MiscOptions.VeiledSelected"
+                               class="misc-toggle" />
+                    </span>
+                }
+                @if (ViewModel.Form.MiscOptions.Crafted)
+                {
+                    <span class="misc-chip @(ViewModel.Form.MiscOptions.CraftedSelected ? "selected" : "")"
+                          @onclick="@(() => ToggleMiscOption("Crafted"))"
+                          title="Click to toggle Crafted in search">
+                        Crafted
+                        <input type="checkbox" checked="@ViewModel.Form.MiscOptions.CraftedSelected"
+                               class="misc-toggle" />
+                    </span>
+                }
+                @if (ViewModel.Form.MiscOptions.Crucible)
+                {
+                    <span class="misc-chip @(ViewModel.Form.MiscOptions.CrucibleSelected ? "selected" : "")"
+                          @onclick="@(() => ToggleMiscOption("Crucible"))"
+                          title="Click to toggle Crucible in search">
+                        Crucible
+                        <input type="checkbox" checked="@ViewModel.Form.MiscOptions.CrucibleSelected"
+                               class="misc-toggle" />
+                    </span>
+                }
+                @if (ViewModel.Form.MiscOptions.Foulborn)
+                {
+                    <span class="misc-chip @(ViewModel.Form.MiscOptions.FoulbornSelected ? "selected" : "")"
+                          @onclick="@(() => ToggleMiscOption("Foulborn"))"
+                          title="Click to toggle Foulborn in search">
+                        Foulborn
+                        <input type="checkbox" checked="@ViewModel.Form.MiscOptions.FoulbornSelected"
+                               class="misc-toggle" />
+                    </span>
+                }
+                @if (ViewModel.Form.MiscOptions.Foreseeing)
+                {
+                    <span class="misc-chip @(ViewModel.Form.MiscOptions.ForeseeingSelected ? "selected" : "")"
+                          @onclick="@(() => ToggleMiscOption("Foreseeing"))"
+                          title="Click to toggle Foreseeing in search">
+                        Foreseeing
+                        <input type="checkbox" checked="@ViewModel.Form.MiscOptions.ForeseeingSelected"
+                               class="misc-toggle" />
+                    </span>
+                }
+                @if (ViewModel.Form.MiscOptions.Scourged)
+                {
+                    <span class="misc-chip @(ViewModel.Form.MiscOptions.ScourgedSelected ? "selected" : "")"
+                          @onclick="@(() => ToggleMiscOption("Scourged"))"
+                          title="Click to toggle Scourged in search">
+                        Scourged
+                        <input type="checkbox" checked="@ViewModel.Form.MiscOptions.ScourgedSelected"
+                               class="misc-toggle" />
+                    </span>
+                }
+                @if (ViewModel.Form.MiscOptions.FoilVariant)
+                {
+                    <span class="misc-chip @(ViewModel.Form.MiscOptions.FoilVariantSelected ? "selected" : "")"
+                          @onclick="@(() => ToggleMiscOption("FoilVariant"))"
+                          title="Click to toggle Foil Variant in search">
+                        Foil
+                        <input type="checkbox" checked="@ViewModel.Form.MiscOptions.FoilVariantSelected"
+                               class="misc-toggle" />
+                    </span>
+                }
+                @if (ViewModel.Form.MiscOptions.Transfigured)
+                {
+                    <span class="misc-chip @(ViewModel.Form.MiscOptions.TransfiguredSelected ? "selected" : "")"
+                          @onclick="@(() => ToggleMiscOption("Transfigured"))"
+                          title="Click to toggle Transfigured in search">
+                        Transfigured
+                        <input type="checkbox" checked="@ViewModel.Form.MiscOptions.TransfiguredSelected"
+                               class="misc-toggle" />
+                    </span>
+                }
+                @if (ViewModel.Form.MiscOptions.VaalGem)
+                {
+                    <span class="misc-chip @(ViewModel.Form.MiscOptions.VaalGemSelected ? "selected" : "")"
+                          @onclick="@(() => ToggleMiscOption("VaalGem"))"
+                          title="Click to toggle Vaal Gem in search">
+                        Vaal
+                        <input type="checkbox" checked="@ViewModel.Form.MiscOptions.VaalGemSelected"
+                               class="misc-toggle" />
+                    </span>
+                }
+            </div>
+        }
     </div>
 }
 else if (ViewModel.Result?.IsLoadingItem == true)
@@ -639,6 +746,47 @@ else if (ViewModel.Result?.IsLoadingItem == true)
                 break;
             case "EaterOfWorlds":
                 ViewModel.Form.Influence.EaterOfWorldsSelected = !ViewModel.Form.Influence.EaterOfWorldsSelected;
+                break;
+        }
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void ToggleMiscOption(string optionName)
+    {
+        if (ViewModel.Form?.MiscOptions == null) return;
+
+        // Toggle the Selected property (not the detection property)
+        switch (optionName)
+        {
+            case "Fractured":
+                ViewModel.Form.MiscOptions.FracturedSelected = !ViewModel.Form.MiscOptions.FracturedSelected;
+                break;
+            case "Veiled":
+                ViewModel.Form.MiscOptions.VeiledSelected = !ViewModel.Form.MiscOptions.VeiledSelected;
+                break;
+            case "Crafted":
+                ViewModel.Form.MiscOptions.CraftedSelected = !ViewModel.Form.MiscOptions.CraftedSelected;
+                break;
+            case "Crucible":
+                ViewModel.Form.MiscOptions.CrucibleSelected = !ViewModel.Form.MiscOptions.CrucibleSelected;
+                break;
+            case "Foulborn":
+                ViewModel.Form.MiscOptions.FoulbornSelected = !ViewModel.Form.MiscOptions.FoulbornSelected;
+                break;
+            case "Foreseeing":
+                ViewModel.Form.MiscOptions.ForeseeingSelected = !ViewModel.Form.MiscOptions.ForeseeingSelected;
+                break;
+            case "Scourged":
+                ViewModel.Form.MiscOptions.ScourgedSelected = !ViewModel.Form.MiscOptions.ScourgedSelected;
+                break;
+            case "FoilVariant":
+                ViewModel.Form.MiscOptions.FoilVariantSelected = !ViewModel.Form.MiscOptions.FoilVariantSelected;
+                break;
+            case "Transfigured":
+                ViewModel.Form.MiscOptions.TransfiguredSelected = !ViewModel.Form.MiscOptions.TransfiguredSelected;
+                break;
+            case "VaalGem":
+                ViewModel.Form.MiscOptions.VaalGemSelected = !ViewModel.Form.MiscOptions.VaalGemSelected;
                 break;
         }
         InvokeAsync(StateHasChanged);

@@ -732,6 +732,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
             qual.Min = itemQuality;
             Form.Influence.SetInfluences(item.Option);
+            Form.MiscOptions.SetFromItemFlag(item.Flag);
 
             if (item.Flag.ArmourPiece || item.Flag.Weapon || item.Flag.Jewellery
                 || item.Flag.Flask || item.Flag.Charm)

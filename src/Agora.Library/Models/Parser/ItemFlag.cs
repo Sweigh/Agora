@@ -58,6 +58,12 @@ public sealed record ItemFlag
     internal bool Split { get; }
     internal bool FoilVariant { get; }
     internal bool ScourgedItem { get; }
+    internal bool Fractured { get; }
+    internal bool Veiled { get; }
+    internal bool CraftedMod { get; }
+    internal bool Crucible { get; }
+    internal bool Foulborn { get; }
+    internal bool Foreseeing { get; }
     internal bool ItemLevel { get; }
     internal bool AreaLevel { get; }
     internal bool PinnacleKeys { get; }
@@ -266,6 +272,33 @@ public sealed record ItemFlag
             if (!ScourgedItem)
             {
                 ScourgedItem = line.Equal(Resources.Resources.General099_ScourgedItem);
+            }
+            if (!Fractured)
+            {
+                Fractured = line.Equal(Resources.Resources.General016_Fractured);
+            }
+            if (!Veiled)
+            {
+                Veiled = line.StartWith(Resources.Resources.General019_Veiled);
+            }
+            if (!CraftedMod)
+            {
+                CraftedMod = line.StartWith(Resources.Resources.General076_ModifierPrefixCraft)
+                    || line.StartWith(Resources.Resources.General078_ModifierSuffixCraft);
+            }
+            if (!Crucible)
+            {
+                Crucible = line.Equal(Resources.Resources.General112_Crucible);
+            }
+            if (!Foulborn)
+            {
+                // Foulborn appears as prefix in item name (e.g., "Foulborn Maligaro's Restraint")
+                // which is in the header section - use Contain since the section is concatenated
+                Foulborn = line.Contain(Resources.Resources.General163_Foulborn);
+            }
+            if (!Foreseeing)
+            {
+                Foreseeing = line.Equal(Resources.Resources.General164_Foreseeing);
             }
             if (!ItemLevel)
             {

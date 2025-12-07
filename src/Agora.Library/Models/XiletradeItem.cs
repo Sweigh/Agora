@@ -14,6 +14,30 @@ internal sealed class AgoraItem
     internal bool InfWarlord { get; set; }
     internal bool InfSearingExarch { get; set; }
     internal bool InfEaterOfWorlds { get; set; }
+
+    // Misc filter options
+    internal bool Fractured { get; set; }
+    internal bool Veiled { get; set; }
+    internal bool Crafted { get; set; }
+    internal bool Identified { get; set; }
+    internal bool Crucible { get; set; }
+    internal bool Foulborn { get; set; }
+    internal bool Foreseeing { get; set; }
+    internal bool Scourged { get; set; }
+    internal bool FoilVariant { get; set; }
+    internal bool AlternateArt { get; set; }
+    internal bool Transfigured { get; set; }
+    internal bool VaalGem { get; set; }
+    internal bool ChkScourgeTier { get; set; }
+    internal bool ChkTalismanTier { get; set; }
+    internal bool ChkGemExperience { get; set; }
+    internal double ScourgeTierMin { get; set; } = ModFilter.EMPTYFIELD;
+    internal double ScourgeTierMax { get; set; } = ModFilter.EMPTYFIELD;
+    internal double TalismanTierMin { get; set; } = ModFilter.EMPTYFIELD;
+    internal double TalismanTierMax { get; set; } = ModFilter.EMPTYFIELD;
+    internal double GemExperienceMin { get; set; } = ModFilter.EMPTYFIELD;
+    internal double GemExperienceMax { get; set; } = ModFilter.EMPTYFIELD;
+
     internal bool ChaosDivOnly { get; set; }
     internal bool ExaltOnly { get; set; }
     internal bool ChaosOnly { get; set; }

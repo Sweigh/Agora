@@ -1491,6 +1491,14 @@ Do you want to overwrite the previous one ?</comment>
     <value>Waystone Drop Chance</value>
     <comment>Waystone Drop Chance - Waystone property</comment>
   </data>
+  <data name="General163_Foulborn" xml:space="preserve">
+    <value>Foulborn</value>
+    <comment>Foulborn - item tag for Foulborn item filter</comment>
+  </data>
+  <data name="General164_Foreseeing" xml:space="preserve">
+    <value>Foreseeing</value>
+    <comment>Foreseeing - item tag for Foreseeing item filter</comment>
+  </data>
   <data name="ItemClass_allflame" xml:space="preserve">
     <value>Embers of the Allflame</value>
     <comment>Embers of the Allflame</comment>

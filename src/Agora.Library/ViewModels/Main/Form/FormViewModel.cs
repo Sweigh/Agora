@@ -99,6 +99,9 @@ public sealed partial class FormViewModel : ViewModelBase
     private InfluenceViewModel influence = new();
 
     [ObservableProperty]
+    private MiscOptionsViewModel miscOptions = new();
+
+    [ObservableProperty]
     private ConditionViewModel condition = new();
 
     [ObservableProperty]
@@ -366,6 +369,29 @@ public sealed partial class FormViewModel : ViewModelBase
             InfWarlord = Influence.WarlordSelected,
             InfSearingExarch = Influence.SearingExarchSelected,
             InfEaterOfWorlds = Influence.EaterOfWorldsSelected,
+
+            // Misc filter options - use Selected flags for search query
+            Fractured = MiscOptions.FracturedSelected,
+            Veiled = MiscOptions.VeiledSelected,
+            Crafted = MiscOptions.CraftedSelected,
+            Identified = MiscOptions.IdentifiedSelected,
+            Crucible = MiscOptions.CrucibleSelected,
+            Foulborn = MiscOptions.FoulbornSelected,
+            Foreseeing = MiscOptions.ForeseeingSelected,
+            Scourged = MiscOptions.ScourgedSelected,
+            FoilVariant = MiscOptions.FoilVariantSelected,
+            AlternateArt = MiscOptions.AlternateArtSelected,
+            Transfigured = MiscOptions.TransfiguredSelected,
+            VaalGem = MiscOptions.VaalGemSelected,
+            ChkScourgeTier = MiscOptions.ChkScourgeTier,
+            ChkTalismanTier = MiscOptions.ChkTalismanTier,
+            ChkGemExperience = MiscOptions.ChkGemExperience,
+            ScourgeTierMin = MiscOptions.ScourgeTierMin,
+            ScourgeTierMax = MiscOptions.ScourgeTierMax,
+            TalismanTierMin = MiscOptions.TalismanTierMin,
+            TalismanTierMax = MiscOptions.TalismanTierMax,
+            GemExperienceMin = MiscOptions.GemExperienceMin,
+            GemExperienceMax = MiscOptions.GemExperienceMax,
 
             //itemOption.Corrupt = (byte)cbCorrupt.SelectedIndex;
             Corrupted = CorruptedIndex switch
