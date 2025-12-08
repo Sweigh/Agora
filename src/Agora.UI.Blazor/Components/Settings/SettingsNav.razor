@@ -37,6 +37,10 @@
             @onclick="@(() => SelectSection("Currency"))">
         Currency Pricing
     </button>
+    <button class="settings-nav-item @(ActiveSection == "Merchant" ? "active" : "")"
+            @onclick="@(() => SelectSection("Merchant"))">
+        Merchant
+    </button>
     <button class="settings-nav-item @(ActiveSection == "ClientPath" ? "active" : "")"
             @onclick="@(() => SelectSection("ClientPath"))">
         Client Path

@@ -407,6 +407,17 @@
                 </div>
                 break;
 
+            case "Merchant":
+                <h3 class="settings-section-title">Merchant History</h3>
+                <div class="config-row">
+                    <label>
+                        Background sync interval (minutes)
+                        <span class="help-icon" title="How often to automatically sync trade history.&#10;&#10;⚠️ WARNING: Low values risk rate limiting.&#10;GGG allows ~1 request/second.&#10;If rate limited, you may be blocked for 1+ hours.&#10;&#10;Recommended: 15+ minutes&#10;Set to 0 to disable background sync.">?</span>
+                    </label>
+                    <input type="number" @bind="MerchantHistorySyncInterval" @bind:after="SaveConfig" min="0" max="120" />
+                </div>
+                break;
+
             case "Advanced":
                 <h3 class="settings-section-title">Advanced</h3>
                 <div class="config-row">
@@ -548,6 +559,9 @@
     private bool EnableNinjaPricing { get; set; }
     private int NinjaPricingRefreshInterval { get; set; }
     private int NinjaPricingCacheDuration { get; set; }
+
+    // Merchant History settings
+    private int MerchantHistorySyncInterval { get; set; }
 
     // Advanced settings
     private bool SearchByType { get; set; }
@@ -703,6 +717,9 @@
         NinjaPricingRefreshInterval = options.NinjaPricingRefreshInterval;
         NinjaPricingCacheDuration = options.NinjaPricingCacheDuration;
 
+        // Merchant History settings
+        MerchantHistorySyncInterval = options.MerchantHistorySyncIntervalMinutes;
+
         // Advanced settings
         SearchByType = options.SearchByType;
         HideSameOccurs = options.HideSameOccurs;
@@ -771,6 +788,9 @@
         options.EnableNinjaPricing = EnableNinjaPricing;
         options.NinjaPricingRefreshInterval = Math.Clamp(NinjaPricingRefreshInterval, 1, 60);
         options.NinjaPricingCacheDuration = Math.Clamp(NinjaPricingCacheDuration, 1, 60);
+
+        // Merchant History settings
+        options.MerchantHistorySyncIntervalMinutes = Math.Clamp(MerchantHistorySyncInterval, 0, 120);
 
         // Advanced settings
         options.SearchByType = SearchByType;

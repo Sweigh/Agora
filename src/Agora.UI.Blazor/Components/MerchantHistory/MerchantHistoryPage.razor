@@ -1,0 +1,772 @@
+@using Agora.Library.Services
+@using Agora.Library.Models.MerchantHistory
+@inject PoeSessionService SessionService
+@inject MerchantHistoryService HistoryService
+@inject DataManagerService DataManager
+@inject IServiceProvider ServiceProvider
+@implements IDisposable
+
+<div class="merchant-history-container">
+    <!-- Header with connection status -->
+    <div class="merchant-header">
+        <div class="header-title">
+            <span class="title-text">Merchant History</span>
+            @if (SessionService.IsLoggedIn)
+            {
+                <span class="connected-badge">Connected</span>
+            }
+        </div>
+        <div class="header-actions">
+            @if (SessionService.IsLoggedIn)
+            {
+                <button class="btn-action" @onclick="SyncNow" disabled="@_isSyncing">
+                    @if (_isSyncing)
+                    {
+                        <span class="spinner"></span>
+                        <span>Syncing...</span>
+                    }
+                    else
+                    {
+                        <span>Sync Now</span>
+                    }
+                </button>
+                <button class="btn-secondary" @onclick="Logout">Disconnect</button>
+            }
+            else
+            {
+                <button class="btn-primary" @onclick="Login">Connect Account</button>
+            }
+        </div>
+    </div>
+
+    @if (SessionService.IsLoggedIn)
+    {
+        <!-- Account info and last sync -->
+        <div class="account-info">
+            <span class="account-name">@(SessionService.AccountName ?? "Unknown Account")</span>
+            <span class="last-sync">
+                Last sync: @(_lastSyncDisplay)
+            </span>
+        </div>
+
+        <!-- Summary cards -->
+        @if (_summary != null)
+        {
+            <div class="summary-cards">
+                <div class="summary-card">
+                    <div class="card-value">@_summary.TotalTransactions</div>
+                    <div class="card-label">Total Trades</div>
+                </div>
+                <div class="summary-card">
+                    <div class="card-value">@_summary.SalesCount</div>
+                    <div class="card-label">Sales</div>
+                </div>
+                <div class="summary-card">
+                    <div class="card-value">@_summary.PurchasesCount</div>
+                    <div class="card-label">Purchases</div>
+                </div>
+                @if (_summary.EarningsByCurrency.Any())
+                {
+                    <div class="summary-card earnings">
+                        <div class="card-label">Top Earnings</div>
+                        @foreach (var kv in _summary.EarningsByCurrency.Take(3))
+                        {
+                            <div class="earnings-row">
+                                <span class="amount">@kv.Value.ToString("N0")</span>
+                                <span class="currency">@kv.Key</span>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+
+        <!-- Filters -->
+        <div class="filters-bar">
+            <input type="text" class="search-input" placeholder="Search items..."
+                   @bind="_searchText" @bind:event="oninput" @onkeyup="OnSearchKeyUp" />
+            <select class="filter-select" @bind="_selectedAction">
+                <option value="">All Actions</option>
+                <option value="sold">Sales Only</option>
+                <option value="bought">Purchases Only</option>
+            </select>
+            <select class="filter-select" @bind="_selectedCurrency">
+                <option value="">All Currencies</option>
+                @foreach (var currency in _currencies)
+                {
+                    <option value="@currency">@currency</option>
+                }
+            </select>
+            <button class="btn-filter" @onclick="ApplyFilters">Apply</button>
+        </div>
+
+        <!-- Transaction list -->
+        <div class="transactions-list">
+            @if (_transactions == null || !_transactions.Any())
+            {
+                <div class="empty-state">
+                    @if (_isLoading)
+                    {
+                        <span>Loading transactions...</span>
+                    }
+                    else
+                    {
+                        <span>No transactions found. Click "Sync Now" to fetch your trade history.</span>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="transactions-header">
+                    <span class="col-time">Time</span>
+                    <span class="col-item">Item</span>
+                    <span class="col-price">Price</span>
+                    <span class="col-action">Action</span>
+                </div>
+                @foreach (var transaction in _transactions)
+                {
+                    <div class="transaction-row @(transaction.IsSale ? "sale" : "purchase")">
+                        <span class="col-time" title="@transaction.Timestamp.ToString("g")">
+                            @GetRelativeTime(transaction.Timestamp)
+                        </span>
+                        <span class="col-item" title="@transaction.ItemDescription">
+                            @transaction.DisplayName
+                            @if (transaction.Quantity > 1)
+                            {
+                                <span class="quantity">x@transaction.Quantity</span>
+                            }
+                        </span>
+                        <span class="col-price">@transaction.PriceDisplay</span>
+                        <span class="col-action @transaction.Action?.ToLower()">
+                            @(transaction.IsSale ? "Sold" : "Bought")
+                        </span>
+                    </div>
+                }
+
+                @if (_hasMoreTransactions)
+                {
+                    <button class="btn-load-more" @onclick="LoadMore">Load More</button>
+                }
+            }
+        </div>
+    }
+    else
+    {
+        <!-- Not logged in state -->
+        <div class="not-logged-in">
+            <div class="login-prompt">
+                <h3>Connect Your Account</h3>
+                <p>Sign in with your Path of Exile account to view and track your merchant history.</p>
+                <p class="note">Your session cookie is stored locally and never shared.</p>
+                <button class="btn-primary large" @onclick="Login">Connect to Path of Exile</button>
+            </div>
+        </div>
+    }
+
+    <!-- Status message -->
+    @if (!string.IsNullOrEmpty(_statusMessage))
+    {
+        <div class="status-bar @(_isError ? "error" : "")">
+            @_statusMessage
+        </div>
+    }
+</div>
+
+<style>
+    .merchant-history-container {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        padding: 12px;
+        background: #0c0c0c;
+        color: #e0e0e0;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    .merchant-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding-bottom: 12px;
+        border-bottom: 1px solid #333;
+    }
+
+    .header-title {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+
+    .title-text {
+        font-size: 18px;
+        font-weight: 600;
+    }
+
+    .connected-badge {
+        background: #2a5a2a;
+        color: #7fff7f;
+        padding: 2px 8px;
+        border-radius: 4px;
+        font-size: 11px;
+    }
+
+    .header-actions {
+        display: flex;
+        gap: 8px;
+    }
+
+    .btn-primary, .btn-secondary, .btn-action, .btn-filter {
+        padding: 6px 12px;
+        border: none;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 13px;
+        transition: background 0.2s;
+    }
+
+    .btn-primary {
+        background: #4a7a9e;
+        color: white;
+    }
+
+    .btn-primary:hover {
+        background: #5a8aae;
+    }
+
+    .btn-primary.large {
+        padding: 12px 24px;
+        font-size: 15px;
+    }
+
+    .btn-secondary {
+        background: #444;
+        color: #ccc;
+    }
+
+    .btn-secondary:hover {
+        background: #555;
+    }
+
+    .btn-action {
+        background: #3a6a3a;
+        color: white;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .btn-action:hover:not(:disabled) {
+        background: #4a7a4a;
+    }
+
+    .btn-action:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+
+    .btn-filter {
+        background: #555;
+        color: white;
+    }
+
+    .account-info {
+        display: flex;
+        justify-content: space-between;
+        padding: 8px 0;
+        font-size: 12px;
+        color: #888;
+    }
+
+    .account-name {
+        color: #aaa;
+    }
+
+    .summary-cards {
+        display: flex;
+        gap: 12px;
+        padding: 12px 0;
+        flex-wrap: wrap;
+    }
+
+    .summary-card {
+        background: #1a1a1a;
+        border: 1px solid #333;
+        border-radius: 6px;
+        padding: 12px;
+        min-width: 80px;
+        text-align: center;
+    }
+
+    .summary-card.earnings {
+        text-align: left;
+        min-width: 120px;
+    }
+
+    .card-value {
+        font-size: 24px;
+        font-weight: 600;
+        color: #fff;
+    }
+
+    .card-label {
+        font-size: 11px;
+        color: #888;
+        margin-top: 4px;
+    }
+
+    .earnings-row {
+        display: flex;
+        gap: 6px;
+        font-size: 13px;
+        margin-top: 4px;
+    }
+
+    .earnings-row .amount {
+        color: #7fff7f;
+    }
+
+    .earnings-row .currency {
+        color: #888;
+    }
+
+    .filters-bar {
+        display: flex;
+        gap: 8px;
+        padding: 12px 0;
+        flex-wrap: wrap;
+    }
+
+    .search-input, .filter-select {
+        background: #1a1a1a;
+        border: 1px solid #333;
+        border-radius: 4px;
+        padding: 6px 10px;
+        color: #e0e0e0;
+        font-size: 13px;
+    }
+
+    .search-input {
+        flex: 1;
+        min-width: 150px;
+    }
+
+    .search-input:focus, .filter-select:focus {
+        outline: none;
+        border-color: #4a7a9e;
+    }
+
+    .transactions-list {
+        flex: 1;
+        overflow-y: auto;
+        background: #111;
+        border: 1px solid #333;
+        border-radius: 4px;
+    }
+
+    .transactions-header {
+        display: flex;
+        padding: 8px 12px;
+        background: #1a1a1a;
+        border-bottom: 1px solid #333;
+        font-size: 11px;
+        color: #888;
+        text-transform: uppercase;
+        position: sticky;
+        top: 0;
+    }
+
+    .transaction-row {
+        display: flex;
+        padding: 8px 12px;
+        border-bottom: 1px solid #222;
+        font-size: 13px;
+    }
+
+    .transaction-row:hover {
+        background: #1a1a1a;
+    }
+
+    .transaction-row.sale {
+        border-left: 3px solid #3a8a3a;
+    }
+
+    .transaction-row.purchase {
+        border-left: 3px solid #8a3a3a;
+    }
+
+    .col-time {
+        width: 80px;
+        color: #888;
+        flex-shrink: 0;
+    }
+
+    .col-item {
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .col-item .quantity {
+        color: #888;
+        font-size: 11px;
+        margin-left: 4px;
+    }
+
+    .col-price {
+        width: 100px;
+        text-align: right;
+        color: #d4af37;
+        flex-shrink: 0;
+    }
+
+    .col-action {
+        width: 60px;
+        text-align: right;
+        flex-shrink: 0;
+    }
+
+    .col-action.sold {
+        color: #7fff7f;
+    }
+
+    .col-action.bought {
+        color: #ff7f7f;
+    }
+
+    .empty-state {
+        padding: 40px;
+        text-align: center;
+        color: #666;
+    }
+
+    .not-logged-in {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .login-prompt {
+        text-align: center;
+        max-width: 300px;
+    }
+
+    .login-prompt h3 {
+        margin: 0 0 12px 0;
+        color: #fff;
+    }
+
+    .login-prompt p {
+        margin: 0 0 16px 0;
+        color: #888;
+        font-size: 14px;
+    }
+
+    .login-prompt .note {
+        font-size: 12px;
+        color: #666;
+    }
+
+    .status-bar {
+        padding: 8px 12px;
+        background: #1a3a1a;
+        color: #7fff7f;
+        border-radius: 4px;
+        margin-top: 8px;
+        font-size: 12px;
+    }
+
+    .status-bar.error {
+        background: #3a1a1a;
+        color: #ff7f7f;
+    }
+
+    .btn-load-more {
+        width: 100%;
+        padding: 12px;
+        background: #1a1a1a;
+        border: none;
+        color: #4a7a9e;
+        cursor: pointer;
+        font-size: 13px;
+    }
+
+    .btn-load-more:hover {
+        background: #222;
+    }
+
+    .spinner {
+        display: inline-block;
+        width: 12px;
+        height: 12px;
+        border: 2px solid #fff;
+        border-radius: 50%;
+        border-top-color: transparent;
+        animation: spin 1s linear infinite;
+    }
+
+    @@keyframes spin {
+        to { transform: rotate(360deg); }
+    }
+</style>
+
+@code {
+    private List<TradeTransaction> _transactions;
+    private MerchantHistorySummary _summary;
+    private List<string> _currencies = new();
+
+    private string _searchText = "";
+    private string _selectedAction = "";
+    private string _selectedCurrency = "";
+
+    private bool _isLoading;
+    private bool _isSyncing;
+    private bool _hasMoreTransactions;
+    private int _currentPage = 0;
+    private const int PageSize = 50;
+
+    private string _statusMessage;
+    private bool _isError;
+    private string _lastSyncDisplay = "Never";
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Subscribe to game version changes (for auto-refresh when switching PoE1/PoE2)
+        DataManager.GameVersionChanged += OnGameVersionChanged;
+
+        // Subscribe to sync events
+        HistoryService.SyncStatusChanged += OnSyncStatusChanged;
+        HistoryService.SyncCompleted += OnSyncCompleted;
+
+        // Load initial data if logged in
+        if (SessionService.IsLoggedIn)
+        {
+            await LoadDataAsync();
+        }
+
+        UpdateLastSyncDisplay();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        _isLoading = true;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            // Get current game version for filtering
+            // Config.Options.GameVersion: 0 = PoE1, 1 = PoE2
+            // Database GameVersion: 1 = PoE1, 2 = PoE2
+            var gameVersion = GetCurrentGameVersion();
+
+            // Load summary for current game only
+            _summary = await HistoryService.GetSummaryAsync(gameVersion: gameVersion);
+
+            // Load currencies for filter (current game only)
+            _currencies = await HistoryService.GetCurrenciesAsync(gameVersion);
+
+            // Load transactions
+            await LoadTransactionsAsync();
+        }
+        finally
+        {
+            _isLoading = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task LoadTransactionsAsync()
+    {
+        var filter = new MerchantHistoryFilter
+        {
+            GameVersion = GetCurrentGameVersion(),  // Filter by current game
+            SearchText = string.IsNullOrWhiteSpace(_searchText) ? null : _searchText,
+            Action = string.IsNullOrEmpty(_selectedAction) ? null : _selectedAction,
+            Currency = string.IsNullOrEmpty(_selectedCurrency) ? null : _selectedCurrency,
+            Limit = PageSize,
+            Offset = _currentPage * PageSize
+        };
+
+        var results = await HistoryService.GetTransactionsAsync(filter);
+
+        if (_currentPage == 0)
+        {
+            _transactions = results;
+        }
+        else
+        {
+            _transactions.AddRange(results);
+        }
+
+        _hasMoreTransactions = results.Count == PageSize;
+    }
+
+    private async Task Login()
+    {
+        _statusMessage = "Opening login window...";
+        StateHasChanged();
+
+        try
+        {
+            // Create and show login window
+            var result = await LoginWindow.PromptLoginAsync();
+
+            if (result.Success)
+            {
+                SessionService.SetSession(result.SessionCookie, result.AccountName);
+                _statusMessage = $"Connected as {result.AccountName ?? "Unknown"}";
+                _isError = false;
+
+                // Start background sync
+                HistoryService.StartBackgroundSync();
+
+                // Load data
+                await LoadDataAsync();
+            }
+            else
+            {
+                _statusMessage = "Login cancelled or failed";
+                _isError = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            _statusMessage = $"Login error: {ex.Message}";
+            _isError = true;
+        }
+
+        StateHasChanged();
+    }
+
+    private void Logout()
+    {
+        SessionService.ClearSession();
+        HistoryService.StopBackgroundSync();
+
+        _transactions = null;
+        _summary = null;
+        _statusMessage = "Disconnected";
+        _isError = false;
+
+        StateHasChanged();
+    }
+
+    private async Task SyncNow()
+    {
+        if (_isSyncing) return;
+
+        _isSyncing = true;
+        _statusMessage = "Starting sync...";
+        StateHasChanged();
+
+        await HistoryService.SyncAllAsync();
+    }
+
+    private async Task ApplyFilters()
+    {
+        _currentPage = 0;
+        await LoadTransactionsAsync();
+        StateHasChanged();
+    }
+
+    private async Task OnSearchKeyUp(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await ApplyFilters();
+        }
+    }
+
+    private async Task LoadMore()
+    {
+        _currentPage++;
+        await LoadTransactionsAsync();
+        StateHasChanged();
+    }
+
+    private void OnSyncStatusChanged(object sender, SyncStatusEventArgs e)
+    {
+        _isSyncing = e.IsSyncing;
+        _statusMessage = e.Message;
+        _isError = false;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private async void OnSyncCompleted(object sender, SyncCompletedEventArgs e)
+    {
+        _isSyncing = false;
+        _isError = !e.Success;
+
+        if (e.Success)
+        {
+            // Reload data
+            await LoadDataAsync();
+            UpdateLastSyncDisplay();
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void UpdateLastSyncDisplay()
+    {
+        var lastSync = HistoryService.LastSyncTime;
+        if (lastSync == DateTime.MinValue)
+        {
+            _lastSyncDisplay = "Never";
+        }
+        else
+        {
+            _lastSyncDisplay = GetRelativeTime(lastSync);
+        }
+    }
+
+    private async void OnGameVersionChanged(bool isPoe2)
+    {
+        // Clear cached data when switching between PoE1/PoE2
+        _transactions = new List<TradeTransaction>();
+        _summary = null;
+        _currencies = new List<string>();
+        _currentPage = 0;
+
+        await InvokeAsync(async () =>
+        {
+            StateHasChanged();
+
+            // Reload data for new game if logged in
+            if (SessionService.IsLoggedIn)
+            {
+                await LoadDataAsync();
+            }
+        });
+    }
+
+    private string GetRelativeTime(DateTime dt)
+    {
+        var diff = DateTime.UtcNow - dt;
+
+        if (diff.TotalMinutes < 1) return "Just now";
+        if (diff.TotalMinutes < 60) return $"{(int)diff.TotalMinutes}m ago";
+        if (diff.TotalHours < 24) return $"{(int)diff.TotalHours}h ago";
+        if (diff.TotalDays < 7) return $"{(int)diff.TotalDays}d ago";
+        return dt.ToLocalTime().ToString("MMM d");
+    }
+
+    /// <summary>
+    /// Gets the current game version for database queries.
+    /// Config.Options.GameVersion: 0 = PoE1, 1 = PoE2
+    /// Database game_version: 1 = PoE1, 2 = PoE2
+    /// </summary>
+    private int GetCurrentGameVersion()
+    {
+        var isPoe2 = (DataManager.Config?.Options?.GameVersion ?? 0) == 1;
+        return isPoe2 ? 2 : 1;
+    }
+
+    public void Dispose()
+    {
+        DataManager.GameVersionChanged -= OnGameVersionChanged;
+        HistoryService.SyncStatusChanged -= OnSyncStatusChanged;
+        HistoryService.SyncCompleted -= OnSyncCompleted;
+    }
+}

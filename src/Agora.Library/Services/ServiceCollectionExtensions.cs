@@ -37,6 +37,10 @@ public static class ServiceCollectionExtensions
             .AddSingleton<ClipboardService>()
             .AddSingleton<IUpdateDownloader, UpdateDownloader>()
             .AddSingleton<IProtocolHandlerService, ProtocolHandlerService>()
+            // Merchant History services
+            .AddSingleton<PoeSessionService>()
+            .AddSingleton<MerchantHistoryRepository>()
+            .AddSingleton<MerchantHistoryService>()
             // viewmodels
             .AddSingleton<MainViewModel>()
             .AddScoped<ConfigViewModel>()

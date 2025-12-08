@@ -1,6 +1,7 @@
 @* MainLayout subscribes to IsMapCheckMode to conditionally show/hide trade sections *@
 @* Window resize is handled directly in MainWindow.xaml.cs via PropertyChanged *@
 @inject Agora.Library.ViewModels.Main.MainViewModel ViewModel
+@inject Agora.Library.Services.PoeSessionService SessionService
 @implements IDisposable
 
 <div class="main-layout">
@@ -25,6 +26,9 @@
                     Currency
                 </button>
             }
+            <button class="tab-btn @(_isMerchantSelected ? "active" : "")" @onclick="SelectMerchantTab">
+                Merchant @(SessionService.IsLoggedIn ? "" : "")
+            </button>
         </div>
     }
 
@@ -52,15 +56,26 @@
             </div>
         }
 
+        @* Merchant History panel *@
+        @if (_isMerchantSelected)
+        {
+            <div class="content merchant-content">
+                <Agora.UI.Blazor.Components.MerchantHistory.MerchantHistoryPage />
+            </div>
+        }
+
         <StatusBar />
     }
 </div>
 
 @code {
     private Agora.Library.ViewModels.Main.Form.TabViewModel Tab => ViewModel.Form?.Tab;
-    private bool IsQuickSelected => Tab?.QuickSelected == true;
-    private bool IsModsSelected => Tab?.ModsSelected == true;
-    private bool IsCurrencySelected => Tab?.CurrencyValuationSelected == true;
+    private bool IsQuickSelected => Tab?.QuickSelected == true && !_isMerchantSelected;
+    private bool IsModsSelected => Tab?.ModsSelected == true && !_isMerchantSelected;
+    private bool IsCurrencySelected => Tab?.CurrencyValuationSelected == true && !_isMerchantSelected;
+
+    // Merchant tab state (managed locally since it's a new feature)
+    private bool _isMerchantSelected = false;
 
     protected override void OnInitialized()
     {
@@ -99,6 +114,7 @@
 
     private void SelectQuickTab()
     {
+        _isMerchantSelected = false;
         if (Tab != null)
         {
             Tab.QuickSelected = true;
@@ -109,6 +125,7 @@
 
     private void SelectModsTab()
     {
+        _isMerchantSelected = false;
         if (Tab != null)
         {
             Tab.QuickSelected = false;
@@ -119,12 +136,20 @@
 
     private void SelectCurrencyTab()
     {
+        _isMerchantSelected = false;
         if (Tab != null)
         {
             Tab.QuickSelected = false;
             Tab.ModsSelected = false;
             Tab.CurrencyValuationSelected = true;
         }
+    }
+
+    private void SelectMerchantTab()
+    {
+        _isMerchantSelected = true;
+        // Don't modify Tab properties - just let our local state take over
+        StateHasChanged();
     }
 
     public void Dispose()

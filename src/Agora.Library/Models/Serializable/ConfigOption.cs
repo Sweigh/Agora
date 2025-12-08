@@ -266,4 +266,34 @@ public sealed class ConfigOption
     [DataMember(Name = "oauth_token_expiry")]
     [JsonPropertyName("oauth_token_expiry")]
     public DateTime OAuthTokenExpiry { get; set; } = DateTime.MinValue;
+
+    // ==================== Merchant History Settings ====================
+
+    /// <summary>
+    /// POESESSID cookie for GGG API authentication (session-based)
+    /// </summary>
+    [DataMember(Name = "poe_session_cookie")]
+    [JsonPropertyName("poe_session_cookie")]
+    public string PoeSessionCookie { get; set; } = "";
+
+    /// <summary>
+    /// Account name associated with the current session
+    /// </summary>
+    [DataMember(Name = "poe_session_account_name")]
+    [JsonPropertyName("poe_session_account_name")]
+    public string PoeSessionAccountName { get; set; } = "";
+
+    /// <summary>
+    /// Interval in minutes for background merchant history sync (0 = disabled)
+    /// </summary>
+    [DataMember(Name = "merchant_history_sync_interval_minutes")]
+    [JsonPropertyName("merchant_history_sync_interval_minutes")]
+    public int MerchantHistorySyncIntervalMinutes { get; set; } = 15;
+
+    /// <summary>
+    /// Last successful merchant history sync timestamp
+    /// </summary>
+    [DataMember(Name = "merchant_history_last_sync")]
+    [JsonPropertyName("merchant_history_last_sync")]
+    public DateTime MerchantHistoryLastSync { get; set; } = DateTime.MinValue;
 }
