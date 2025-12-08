@@ -16,16 +16,24 @@
                     }
                 </select>
             </div>
-            <button class="btn-refresh" @onclick="OnRefreshClicked" disabled="@ViewModel.IsLoading">
-                @if (ViewModel.IsLoading)
+            <div class="refresh-section">
+                @if (ViewModel.LastRefresh != default)
                 {
-                    <span class="refresh-spinner">⟳</span>
+                    <span class="last-refresh-time" title="@GetTimestampTooltip()">
+                        @FormatApiDataAge()
+                    </span>
                 }
-                else
-                {
-                    <span>🔄 Refresh</span>
-                }
-            </button>
+                <button class="btn-refresh" @onclick="OnRefreshClicked" disabled="@ViewModel.IsLoading">
+                    @if (ViewModel.IsLoading)
+                    {
+                        <span class="refresh-spinner">⟳</span>
+                    }
+                    else
+                    {
+                        <span>🔄</span>
+                    }
+                </button>
+            </div>
         </div>
 
         @* Currency rates list *@
@@ -229,6 +237,56 @@
         return message.StartsWith("Currency pricing is not available", StringComparison.OrdinalIgnoreCase) ||
                message.StartsWith("Failed to fetch", StringComparison.OrdinalIgnoreCase) ||
                message.StartsWith("Error", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private string FormatLastRefresh(DateTime lastRefresh)
+    {
+        var elapsed = DateTime.Now - lastRefresh;
+        if (elapsed.TotalSeconds < 60)
+            return "just now";
+        if (elapsed.TotalMinutes < 60)
+            return $"{(int)elapsed.TotalMinutes}m ago";
+        if (elapsed.TotalHours < 24)
+            return $"{(int)elapsed.TotalHours}h ago";
+        return lastRefresh.ToString("MMM d HH:mm");
+    }
+
+    private string FormatApiDataAge()
+    {
+        // If no API timestamp, fall back to local refresh time
+        if (ViewModel?.ApiDataTimestamp == null)
+            return FormatLastRefresh(ViewModel?.LastRefresh ?? DateTime.Now);
+
+        // Show how old the API data is (when Poe2Scout collected it from PoE)
+        var elapsed = DateTime.UtcNow - ViewModel.ApiDataTimestamp.Value;
+        if (elapsed.TotalMinutes < 1)
+            return "Data: <1m old";
+        if (elapsed.TotalMinutes < 60)
+            return $"Data: {(int)elapsed.TotalMinutes}m old";
+        if (elapsed.TotalHours < 24)
+            return $"Data: {(int)elapsed.TotalHours}h old";
+        return $"Data: {ViewModel.ApiDataTimestamp.Value:MMM d HH:mm} UTC";
+    }
+
+    private string GetTimestampTooltip()
+    {
+        var lines = new System.Collections.Generic.List<string>();
+
+        if (ViewModel?.LastRefresh != default)
+        {
+            lines.Add($"Queried: {ViewModel.LastRefresh:HH:mm:ss}");
+        }
+
+        if (ViewModel?.ApiDataTimestamp != null)
+        {
+            lines.Add($"Data from: {ViewModel.ApiDataTimestamp.Value:yyyy-MM-dd HH:mm} UTC");
+        }
+        else
+        {
+            lines.Add("Data from: Unknown");
+        }
+
+        return string.Join("\n", lines);
     }
 
     public void Dispose()

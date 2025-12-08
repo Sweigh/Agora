@@ -3112,6 +3112,18 @@ input:focus, select:focus {
     animation: spin 1s linear infinite;
 }
 
+.refresh-section {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.last-refresh-time {
+    font-size: var(--font-size-xs, 11px);
+    color: var(--poe-text-muted, #888);
+    white-space: nowrap;
+}
+
 /* Currency list */
 .currency-list {
     flex: 1;

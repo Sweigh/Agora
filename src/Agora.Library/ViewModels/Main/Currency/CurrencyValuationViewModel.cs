@@ -43,6 +43,9 @@ public sealed partial class CurrencyValuationViewModel : ViewModelBase
     private DateTime lastRefresh;
 
     [ObservableProperty]
+    private DateTime? apiDataTimestamp;
+
+    [ObservableProperty]
     private string statusMessage;
 
     [ObservableProperty]
@@ -316,8 +319,13 @@ public sealed partial class CurrencyValuationViewModel : ViewModelBase
                     ApplyCategoryFilter();
 
                     LastRefresh = DateTime.Now;
+                    ApiDataTimestamp = snapshot.DataTimestamp;
                     StatusMessage = $"Last updated: {LastRefresh:HH:mm:ss} ({itemCount} items)";
                     DebugLogger.WriteLine($"[CurrencyValuation] Successfully loaded {itemCount} currency items");
+                    if (ApiDataTimestamp.HasValue)
+                    {
+                        DebugLogger.WriteLine($"[CurrencyValuation] API data timestamp: {ApiDataTimestamp.Value:yyyy-MM-dd HH:mm:ss} UTC");
+                    }
                 }
                 else
                 {

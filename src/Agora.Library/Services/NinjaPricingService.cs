@@ -20,6 +20,7 @@ public sealed class NinjaPricingService
     private readonly IServiceProvider _serviceProvider;
     private readonly NetService _netService;
     private readonly DataManagerService _dataManager;
+    private Poe2ScoutService _poe2ScoutService;
 
     private Dictionary<string, NinjaPricingSnapshot> _snapshotCache = new();
     private Dictionary<string, DateTime> _cacheExpiry = new();
@@ -99,6 +100,7 @@ public sealed class NinjaPricingService
         _serviceProvider = serviceProvider;
         _netService = serviceProvider.GetRequiredService<NetService>();
         _dataManager = serviceProvider.GetRequiredService<DataManagerService>();
+        _poe2ScoutService = serviceProvider.GetRequiredService<Poe2ScoutService>();
     }
 
     /// <summary>
@@ -147,19 +149,11 @@ public sealed class NinjaPricingService
             var isPoe2 = Strings.GetIsPoe2();
             DebugLogger.WriteLine($"[NinjaPricing] Fetching currency snapshot for league: {league} (PoE{(isPoe2 ? "2" : "1")})");
 
-            // PoE2 is not supported - poe.ninja doesn't have a public API for PoE2 currency data
+            // PoE2 uses Poe2Scout API instead of poe.ninja
             if (isPoe2)
             {
-                DebugLogger.WriteLine("[NinjaPricing] PoE2 not supported - poe.ninja has no public API for PoE2");
-                return new NinjaPricingSnapshot
-                {
-                    FetchTime = DateTime.UtcNow,
-                    League = league,
-                    IsPoe2 = true,
-                    Items = Array.Empty<NinjaPricingItem>(),
-                    HighTierCurrencyName = GetHighTierCurrencyName(),
-                    ErrorMessage = "Currency pricing is not available for Path of Exile 2. poe.ninja does not provide a public API for PoE2 currency data."
-                };
+                DebugLogger.WriteLine("[NinjaPricing] Delegating to Poe2Scout for PoE2 currency data");
+                return await _poe2ScoutService.GetCurrencySnapshotAsync(league);
             }
 
             // Check cache
@@ -448,6 +442,12 @@ public sealed class NinjaPricingSnapshot
     public NinjaPricingItem[] Items { get; set; }
     public string HighTierCurrencyName { get; set; }
     public string ErrorMessage { get; set; }
+
+    /// <summary>
+    /// When the API service last collected data from PoE (from priceLogs timestamp).
+    /// For Poe2Scout, this shows when they last queried PoE's servers.
+    /// </summary>
+    public DateTime? DataTimestamp { get; set; }
 }
 
 /// <summary>

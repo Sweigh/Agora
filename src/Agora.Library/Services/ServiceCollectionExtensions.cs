@@ -29,6 +29,7 @@ public static class ServiceCollectionExtensions
             .AddSingleton<NetService>()
             .AddSingleton<BatchFetchService>()
             .AddSingleton<PoeApiService>()
+            .AddSingleton<Poe2ScoutService>()
             .AddSingleton<NinjaPricingService>()
             .AddSingleton<OAuthService>()
             .AddSingleton<CurrencyExchangeService>()

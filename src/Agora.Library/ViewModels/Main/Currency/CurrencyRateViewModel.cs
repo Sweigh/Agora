@@ -45,8 +45,14 @@ public sealed partial class CurrencyRateViewModel : ObservableObject
             return $"{value:N0}";
         else if (value >= 1)
             return $"{value:F1}";
-        else
+        else if (value >= 0.01m)
             return $"{value:F2}";
+        else if (value >= 0.001m)
+            return $"{value:F3}";
+        else if (value > 0)
+            return $"{value:F4}";
+        else
+            return "0";
     }
 
     private static string FormatVolume(decimal volume)
