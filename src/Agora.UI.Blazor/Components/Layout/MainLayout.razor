@@ -80,14 +80,7 @@
     protected override void OnInitialized()
     {
         ViewModel.PropertyChanged += OnViewModelChanged;
-        if (ViewModel.Form != null)
-        {
-            ViewModel.Form.PropertyChanged += OnFormChanged;
-        }
-        if (Tab != null)
-        {
-            Tab.PropertyChanged += OnTabChanged;
-        }
+        SubscribeToFormAndTab();
     }
 
     private async void OnViewModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -95,7 +88,43 @@
         if (e.PropertyName == nameof(ViewModel.IsMapCheckMode) ||
             e.PropertyName == nameof(ViewModel.Form))
         {
+            // Re-subscribe to new Form and Tab when Form changes
+            if (e.PropertyName == nameof(ViewModel.Form))
+            {
+                SubscribeToFormAndTab();
+            }
             await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private Agora.Library.ViewModels.Main.Form.FormViewModel? _subscribedForm;
+    private Agora.Library.ViewModels.Main.Form.TabViewModel? _subscribedTab;
+
+    private void SubscribeToFormAndTab()
+    {
+        // Unsubscribe from old Form
+        if (_subscribedForm != null)
+        {
+            _subscribedForm.PropertyChanged -= OnFormChanged;
+        }
+        // Unsubscribe from old Tab
+        if (_subscribedTab != null)
+        {
+            _subscribedTab.PropertyChanged -= OnTabChanged;
+        }
+
+        // Subscribe to new Form
+        _subscribedForm = ViewModel.Form;
+        if (_subscribedForm != null)
+        {
+            _subscribedForm.PropertyChanged += OnFormChanged;
+        }
+
+        // Subscribe to new Tab
+        _subscribedTab = ViewModel.Form?.Tab;
+        if (_subscribedTab != null)
+        {
+            _subscribedTab.PropertyChanged += OnTabChanged;
         }
     }
 
@@ -155,13 +184,13 @@
     public void Dispose()
     {
         ViewModel.PropertyChanged -= OnViewModelChanged;
-        if (ViewModel.Form != null)
+        if (_subscribedForm != null)
         {
-            ViewModel.Form.PropertyChanged -= OnFormChanged;
+            _subscribedForm.PropertyChanged -= OnFormChanged;
         }
-        if (Tab != null)
+        if (_subscribedTab != null)
         {
-            Tab.PropertyChanged -= OnTabChanged;
+            _subscribedTab.PropertyChanged -= OnTabChanged;
         }
     }
 }

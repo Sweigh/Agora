@@ -694,10 +694,10 @@ public sealed partial class MainViewModel : ViewModelBase
             }
             else
             {
-                // Pricecheck mode: Quick tab default, hide mods highlight section
+                // Pricecheck mode: Quick tab default, mods tab available when clicked
                 Form.Tab.ModsSelected = false;
                 Form.Tab.QuickSelected = true;
-                Form.ModsTab.IsVisible = false; // Hide waystone mods highlight for trade search view
+                Form.ModsTab.IsVisible = true; // Show mods tab content for maps/waystones
             }
         }
         else
