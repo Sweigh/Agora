@@ -70,12 +70,14 @@ public sealed class RateLimiterService
         _windows["trade_fetch"] = new SlidingWindow(maxRequests, windowSize);
         _windows["trade_exchange"] = new SlidingWindow(maxRequests, windowSize);
         _windows["data_update"] = new SlidingWindow(20, 10000); // More lenient for data updates
-        
+        _windows["merchant_history"] = new SlidingWindow(5, 60000); // 5 requests per 60 seconds (conservative for history API)
+
         // Initialize request queues
         _queues["trade_search"] = new RequestQueue(RequestPriority.High);
         _queues["trade_fetch"] = new RequestQueue(RequestPriority.Medium);
         _queues["trade_exchange"] = new RequestQueue(RequestPriority.High);
         _queues["data_update"] = new RequestQueue(RequestPriority.Low);
+        _queues["merchant_history"] = new RequestQueue(RequestPriority.Low); // Low priority for background sync
     }
     
     private void LoadConfiguration()
@@ -482,7 +484,10 @@ public sealed class RateLimiterService
             return "trade_exchange";
         if (url.Contains("/trade/data/") || url.Contains("/trade2/data/"))
             return "data_update";
-        
+        if (url.Contains("/api/trade/") && url.Contains("/history") ||
+            url.Contains("/api/trade2/") && url.Contains("/history"))
+            return "merchant_history";
+
         return "default";
     }
     

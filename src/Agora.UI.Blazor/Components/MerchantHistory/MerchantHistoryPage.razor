@@ -19,11 +19,16 @@
         <div class="header-actions">
             @if (SessionService.IsLoggedIn)
             {
-                <button class="btn-action" @onclick="SyncNow" disabled="@_isSyncing">
+                <button class="btn-action" @onclick="SyncNow" disabled="@(_isSyncing || HistoryService.IsRateLimited)">
                     @if (_isSyncing)
                     {
                         <span class="spinner"></span>
                         <span>Syncing...</span>
+                    }
+                    else if (HistoryService.IsRateLimited)
+                    {
+                        <span class="rate-limit-icon">⚠</span>
+                        <span>Rate Limited (@GetRateLimitMinutes()m)</span>
                     }
                     else
                     {
@@ -506,6 +511,16 @@
         animation: spin 1s linear infinite;
     }
 
+    .rate-limit-icon {
+        margin-right: 4px;
+        color: #ffa500;
+    }
+
+    .btn-action:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+
     @@keyframes spin {
         to { transform: rotate(360deg); }
     }
@@ -719,6 +734,11 @@
         {
             _lastSyncDisplay = GetRelativeTime(lastSync);
         }
+    }
+
+    private int GetRateLimitMinutes()
+    {
+        return (int)Math.Ceiling(HistoryService.RateLimitRemaining.TotalMinutes);
     }
 
     private async void OnGameVersionChanged(bool isPoe2)

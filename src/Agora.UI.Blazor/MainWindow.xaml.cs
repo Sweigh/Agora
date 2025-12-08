@@ -50,7 +50,7 @@ public partial class MainWindow : Window
     private const int HTCLIENT = 1;
 
     private const int RESIZE_BORDER = 10; // Pixels for resize grip area
-    private const double MAP_CHECK_HEIGHT = 350; // Compact height for map check mode
+    private const double DEFAULT_MAP_CHECK_HEIGHT = 350; // Default fallback for map check mode
 
     private readonly DataManagerService? _dataManager;
     private readonly MainViewModel? _mainViewModel;
@@ -95,14 +95,16 @@ public partial class MainWindow : Window
         {
             Dispatcher.BeginInvoke(() =>
             {
+                var mapCheckHeight = _dataManager?.Config?.Options?.MapCheckWindowHeight ?? DEFAULT_MAP_CHECK_HEIGHT;
+
                 if (_mainViewModel?.IsMapCheckMode == true)
                 {
                     // Entering map check mode - save current height and resize to compact
-                    if (Height > MAP_CHECK_HEIGHT + 50)
+                    if (Height > mapCheckHeight + 50)
                     {
                         _originalHeight = Height;
                     }
-                    Height = MAP_CHECK_HEIGHT;
+                    Height = mapCheckHeight;
                 }
                 else
                 {
@@ -352,6 +354,22 @@ public partial class MainWindow : Window
 
             // Update the original height tracking for map check mode restore
             _originalHeight = height;
+        });
+    }
+
+    /// <summary>
+    /// Set map check mode window height (for live preview from settings)
+    /// </summary>
+    public void SetMapCheckWindowHeight(double height)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            height = Math.Clamp(height, 200, 600);
+            // Only apply immediately if currently in map check mode
+            if (_mainViewModel?.IsMapCheckMode == true)
+            {
+                Height = height;
+            }
         });
     }
 }

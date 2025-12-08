@@ -452,7 +452,16 @@
 
             case "MapMods":
                 <h3 class="settings-section-title">Map Mods</h3>
-                <p class="config-description">Configure map/waystone mod highlighting tiers for danger warnings.</p>
+                <p class="config-description">Configure map/waystone mod highlighting tiers and display settings.</p>
+
+                <div class="config-row">
+                    <label>Map Check Window Height</label>
+                    <div class="slider-container">
+                        <input type="range" @bind="MapCheckHeight" @bind:after="SaveConfig" min="200" max="600" step="25" />
+                        <span class="slider-value">@MapCheckHeight px</span>
+                    </div>
+                </div>
+
                 <div class="config-row">
                     <button class="btn btn-primary" @onclick="OpenModManager" title="Open Mod Manager">
                         Manage Mods
@@ -517,6 +526,9 @@
     private double Opacity { get; set; }
     private double DefaultWidth { get; set; }
     private double DefaultHeight { get; set; }
+
+    // Map check settings
+    private double MapCheckHeight { get; set; }
 
     // Search settings
     private int SearchFetchDetail { get; set; }
@@ -677,6 +689,9 @@
         DefaultWidth = options.WindowWidth;
         DefaultHeight = options.WindowHeight;
 
+        // Map check settings
+        MapCheckHeight = options.MapCheckWindowHeight;
+
         // Search settings
         SearchFetchDetail = options.SearchFetchDetail;
         SearchFetchBulk = options.SearchFetchBulk;
@@ -748,6 +763,10 @@
         MainWindow.SetUIScale(options.Scale);
         MainWindow.SetWindowOpacity(options.Opacity);
         MainWindow.SetWindowSize(options.WindowWidth, options.WindowHeight);
+
+        // Map check settings
+        options.MapCheckWindowHeight = Math.Clamp(MapCheckHeight, 200, 600);
+        MainWindow.SetMapCheckWindowHeight(options.MapCheckWindowHeight);
 
         // Search settings
         options.SearchFetchDetail = Math.Clamp(SearchFetchDetail, 1, 80);

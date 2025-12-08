@@ -21,6 +21,7 @@ public sealed class MerchantHistoryService : IDisposable
     private readonly DataManagerService _dataManager;
     private readonly PoeSessionService _sessionService;
     private readonly MerchantHistoryRepository _repository;
+    private readonly RateLimiterService _rateLimiter;
 
     // API endpoints (from XileHUD analysis)
     private const string Poe1HistoryEndpoint = "https://www.pathofexile.com/api/trade/history/{0}";
@@ -42,6 +43,7 @@ public sealed class MerchantHistoryService : IDisposable
         _dataManager = serviceProvider.GetRequiredService<DataManagerService>();
         _sessionService = serviceProvider.GetRequiredService<PoeSessionService>();
         _repository = serviceProvider.GetRequiredService<MerchantHistoryRepository>();
+        _rateLimiter = serviceProvider.GetService<RateLimiterService>();
     }
 
     /// <summary>
@@ -62,6 +64,116 @@ public sealed class MerchantHistoryService : IDisposable
     /// Gets the last sync timestamp
     /// </summary>
     public DateTime LastSyncTime => _dataManager?.Config?.Options?.MerchantHistoryLastSync ?? DateTime.MinValue;
+
+    /// <summary>
+    /// Gets whether the rate limiter has an active emergency stop
+    /// </summary>
+    public bool IsRateLimited => _rateLimiter?.IsEmergencyStopActive() ?? false;
+
+    /// <summary>
+    /// Gets the remaining time until rate limit expires
+    /// </summary>
+    public TimeSpan RateLimitRemaining => _rateLimiter?.GetEmergencyStopRemaining() ?? TimeSpan.Zero;
+
+    /// <summary>
+    /// Helper to raise SyncStatusChanged event
+    /// </summary>
+    private void RaiseSyncStatus(string message, bool isSyncing = true)
+    {
+        SyncStatusChanged?.Invoke(this, new SyncStatusEventArgs { IsSyncing = isSyncing, Message = message });
+    }
+
+    /// <summary>
+    /// Waits for rate limit to clear before making API request.
+    /// Returns false if cancelled, true if ready to proceed.
+    /// </summary>
+    private async Task<(bool canProceed, Guid reservationId)> WaitForRateLimitAsync(CancellationToken ct)
+    {
+        if (_rateLimiter == null)
+            return (true, Guid.Empty);
+
+        // Check if emergency stop is active
+        if (_rateLimiter.IsEmergencyStopActive())
+        {
+            var remaining = _rateLimiter.GetEmergencyStopRemaining();
+            var minutes = (int)Math.Ceiling(remaining.TotalMinutes);
+            RaiseSyncStatus($"Rate limited. Waiting {minutes} minutes...");
+
+            // Don't wait - just return false and let caller decide whether to skip or retry later
+            return (false, Guid.Empty);
+        }
+
+        // Reserve a slot before making the request
+        try
+        {
+            var (waitTime, reservationId) = await _rateLimiter.ReserveRequestSlotAsync("merchant_history", ct);
+            if (waitTime > TimeSpan.Zero)
+            {
+                RaiseSyncStatus($"Waiting {waitTime.TotalSeconds:F0}s for rate limit...");
+                await Task.Delay(waitTime, ct);
+            }
+            return (true, reservationId);
+        }
+        catch (OperationCanceledException)
+        {
+            return (false, Guid.Empty);
+        }
+    }
+
+    /// <summary>
+    /// Parses rate limit headers from response and updates the rate limiter.
+    /// </summary>
+    private void UpdateRateLimiterFromResponse(HttpResponseMessage response, string endpoint)
+    {
+        if (_rateLimiter == null) return;
+
+        // Parse rate limit headers (same format as NetService)
+        string[] rulesKind = ["Ip", "Account", "Client"];
+        int mostRestrictiveLimit = int.MaxValue;
+        int correspondingWindow = 0;
+        int currentUsage = 0;
+        int penaltyTime = 0;
+
+        foreach (string ruleKind in rulesKind)
+        {
+            string headerName = Strings.Net.XrateLimit + ruleKind;
+            if (response.Headers.TryGetValues(headerName, out var values))
+            {
+                var parts = values.First().Split(',')[0].Split(':');
+                if (parts.Length >= 3 &&
+                    int.TryParse(parts[0], out int maxHits) &&
+                    int.TryParse(parts[1], out int periodSeconds))
+                {
+                    int currentHits = 0;
+                    int activePenalty = 0;
+
+                    // Parse state header
+                    if (response.Headers.TryGetValues(headerName + Strings.Net.State, out var stateValues))
+                    {
+                        var stateParts = stateValues.First().Split(',')[0].Split(':');
+                        if (stateParts.Length >= 3)
+                        {
+                            int.TryParse(stateParts[0], out currentHits);
+                            int.TryParse(stateParts[2], out activePenalty);
+                        }
+                    }
+
+                    if (maxHits < mostRestrictiveLimit)
+                    {
+                        mostRestrictiveLimit = maxHits;
+                        correspondingWindow = periodSeconds;
+                        currentUsage = currentHits;
+                        penaltyTime = activePenalty;
+                    }
+                }
+            }
+        }
+
+        if (mostRestrictiveLimit != int.MaxValue)
+        {
+            _rateLimiter.UpdateFromHeaders("merchant_history", mostRestrictiveLimit, correspondingWindow, currentUsage, penaltyTime);
+        }
+    }
 
     #region API Fetching
 
@@ -89,6 +201,14 @@ public sealed class MerchantHistoryService : IDisposable
         var endpoint = string.Format(isPoe2 ? Poe2HistoryEndpoint : Poe1HistoryEndpoint, league);
         var gameVersion = isPoe2 ? 2 : 1;
 
+        // Check rate limit before making request
+        var (canProceed, reservationId) = await WaitForRateLimitAsync(cancellationToken);
+        if (!canProceed)
+        {
+            DebugLogger.WriteLine("[MerchantHistory] Skipping fetch - rate limited");
+            return transactions;
+        }
+
         try
         {
             DebugLogger.WriteLine($"[MerchantHistory] Fetching history from: {endpoint}");
@@ -96,8 +216,9 @@ public sealed class MerchantHistoryService : IDisposable
             using var client = CreateHttpClient();
             var response = await client.GetAsync(endpoint, cancellationToken);
 
-            // Log rate limit headers for debugging
+            // Log rate limit headers for debugging and update rate limiter
             LogRateLimitHeaders(response);
+            UpdateRateLimiterFromResponse(response, endpoint);
 
             if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized ||
                 response.StatusCode == System.Net.HttpStatusCode.Forbidden)
@@ -108,8 +229,8 @@ public sealed class MerchantHistoryService : IDisposable
 
             if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
             {
-                // Get retry-after time (default to 60 seconds if not provided)
-                int waitSeconds = 60;
+                // Get retry-after time (default to 3600 seconds / 1 hour if not provided)
+                int waitSeconds = 3600;
                 if (response.Headers.TryGetValues("Retry-After", out var retryAfterValues))
                 {
                     var retryAfter = retryAfterValues.FirstOrDefault();
@@ -121,12 +242,12 @@ public sealed class MerchantHistoryService : IDisposable
 
                 DebugLogger.WriteLine($"[MerchantHistory] Rate limited (429) - must wait {waitSeconds} seconds. DO NOT RETRY.");
 
-                // Notify UI about rate limit - do NOT retry (retrying makes bans worse)
-                SyncStatusChanged?.Invoke(this, new SyncStatusEventArgs
-                {
-                    IsSyncing = false,
-                    Message = $"Rate limited - try again in {waitSeconds} seconds"
-                });
+                // Trigger emergency stop for ALL endpoints (shared quota)
+                _rateLimiter?.TriggerEmergencyStop(waitSeconds);
+
+                // Notify UI about rate limit
+                var minutes = waitSeconds / 60;
+                RaiseSyncStatus($"Rate limited - try again in {minutes} minutes", isSyncing: false);
 
                 return transactions;
             }
@@ -309,6 +430,14 @@ public sealed class MerchantHistoryService : IDisposable
         if (!_sessionService.IsLoggedIn)
         {
             DebugLogger.WriteLine("[MerchantHistory] Skipping sync - not logged in");
+            return;
+        }
+
+        // Skip if rate limited - will retry on next timer tick
+        if (_rateLimiter?.IsEmergencyStopActive() == true)
+        {
+            var remaining = _rateLimiter.GetEmergencyStopRemaining();
+            DebugLogger.WriteLine($"[MerchantHistory] Skipping background sync - rate limited for {remaining.TotalMinutes:F0} more minutes");
             return;
         }
 

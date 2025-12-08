@@ -240,6 +240,13 @@ public sealed class ConfigOption
     public double WindowHeight { get; set; } = 700;
 
     /// <summary>
+    /// Window height for map check mode (CTRL+X) in pixels
+    /// </summary>
+    [DataMember(Name = "map_check_window_height")]
+    [JsonPropertyName("map_check_window_height")]
+    public double MapCheckWindowHeight { get; set; } = 350;
+
+    /// <summary>
     /// OAuth client ID for GGG API (from pathofexile.com/developer)
     /// </summary>
     [DataMember(Name = "oauth_client_id")]
