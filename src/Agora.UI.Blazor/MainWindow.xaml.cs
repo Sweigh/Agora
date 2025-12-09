@@ -106,8 +106,21 @@ public partial class MainWindow : Window
                 }
                 else
                 {
-                    // Exiting map check mode - restore original height
-                    Height = _originalHeight;
+                    // Exiting map check mode - restore to configured size from settings
+                    // This ensures proper restoration even if _originalHeight got corrupted
+                    var config = _dataManager?.Config?.Options;
+                    if (config != null && config.WindowHeight > 0)
+                    {
+                        // Use configured size from Display settings
+                        Width = Math.Clamp(config.WindowWidth, 400, 1200);
+                        Height = Math.Clamp(config.WindowHeight, 400, 1000);
+                        _originalHeight = Height;
+                    }
+                    else
+                    {
+                        // Fallback to saved original height
+                        Height = _originalHeight;
+                    }
                 }
             });
         }
