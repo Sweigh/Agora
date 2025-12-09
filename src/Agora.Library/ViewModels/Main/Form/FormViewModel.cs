@@ -863,9 +863,10 @@ public sealed partial class FormViewModel : ViewModelBase
         ModList.AddRange(tempMods);
 
         // Load mods into ModsTab for PoE2 Waystones and PoE1 Maps
+        // Uses already-parsed ModList - no clipboard re-parsing needed
         if (item.Flag.Waystones || item.Flag.Map)
         {
-            ModsTab.LoadMods(item, ModList, clipData);
+            ModsTab.LoadMods(item, ModList);
         }
 
         return item;
@@ -1158,17 +1159,21 @@ public sealed partial class FormViewModel : ViewModelBase
             return listMod;
         }
 
-        var duplicatesIdList = listMod.Where(g => g.TierKind is Strings.TierKind.Prefix).GroupBy(t => t.ItemFilter.Id)
-            .Where(g => g.Count() > 1).Select(g => g.Key);
-        if (!duplicatesIdList.Any())
+        // Single grouping operation - group once and reuse
+        var groupedDuplicates = listMod
+            .Where(g => g.TierKind is Strings.TierKind.Prefix)
+            .GroupBy(t => t.ItemFilter.Id)
+            .Where(g => g.Count() > 1)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        // Early exit if no duplicates (no need for separate Any() check)
+        if (groupedDuplicates.Count == 0)
         {
             return listMod;
         }
 
+        var duplicatesIdList = groupedDuplicates.Keys;
         bool aborted = false;
-        var groupedDuplicates = listMod.Where(g => g.TierKind is Strings.TierKind.Prefix)
-            .GroupBy(t => t.ItemFilter.Id).Where(g => g.Count() > 1)
-            .ToDictionary(g => g.Key, g => g.ToList());
         var mergedDupList = groupedDuplicates.Select(kvp =>
             {
                 var modList = kvp.Value;
@@ -1201,7 +1206,7 @@ public sealed partial class FormViewModel : ViewModelBase
                 return mod;
             }).ToList();
         
-        if (!aborted && mergedDupList.Count > 0 && mergedDupList.Count == duplicatesIdList.Count())
+        if (!aborted && mergedDupList.Count > 0 && mergedDupList.Count == groupedDuplicates.Count)
         {
             return new AsyncObservableCollection<ModLineViewModel>
                 (mergedDupList.Concat(listMod.Where(i => !duplicatesIdList.Contains(i.ItemFilter.Id))));
@@ -1324,66 +1329,95 @@ public sealed partial class FormViewModel : ViewModelBase
 
     /// <summary>
     /// Checks if a section is flavor text or usage instructions that shouldn't be parsed as mods.
-    /// Flavor text characteristics:
-    /// - Starts with a quote (")
-    /// - Is an attribution line (- Author Name)
-    /// - Has no numbers AND no mod indicators like (enchant), (implicit), etc.
-    /// - Starts with usage instructions (Right click to, Place into, etc.)
+    /// Optimized single-pass implementation with early exit.
     /// </summary>
     private static bool IsFlavorOrUsageSection(string[] data)
     {
-        var nonEmptyLines = data.Where(l => l.Trim().Length > 0).ToList();
-        if (nonEmptyLines.Count == 0)
-            return true;
+        bool hasNumbers = false;
+        bool hasModIndicator = false;
+        bool hasInfluenceMarker = false;
+        bool isFirstNonEmpty = true;
 
-        var firstLine = nonEmptyLines[0].Trim();
-
-        // Flavor text starts with a quote
-        if (firstLine.StartsWith('"'))
-            return true;
-
-        // Attribution line (e.g., "- Lavianga, Advisor to Kaom")
-        if (firstLine.StartsWith("- ") && firstLine.Length > 2 && !char.IsDigit(firstLine[2]))
-            return true;
-
-        // Usage instructions for various item types
-        if (firstLine.StartsWith("Right click to", StringComparison.OrdinalIgnoreCase) ||
-            firstLine.StartsWith("Place into", StringComparison.OrdinalIgnoreCase) ||
-            firstLine.StartsWith("This is a Support Gem", StringComparison.OrdinalIgnoreCase) ||
-            firstLine.StartsWith("Combine this with", StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        // Unquoted flavor text: sections with no numbers AND no mod indicators are likely flavor text
-        // Real mods almost always have numbers OR specific keywords like "(enchant)", "(implicit)"
-        bool hasAnyNumbers = nonEmptyLines.Any(line => line.Any(char.IsDigit));
-        if (!hasAnyNumbers)
+        foreach (var line in data)
         {
-            // Check for mod indicators that would make this NOT flavor text
-            bool hasModIndicator = nonEmptyLines.Any(line =>
-                line.Contains("(enchant)", StringComparison.OrdinalIgnoreCase) ||
-                line.Contains("(implicit)", StringComparison.OrdinalIgnoreCase) ||
-                line.Contains("(crafted)", StringComparison.OrdinalIgnoreCase) ||
-                line.Contains("(fractured)", StringComparison.OrdinalIgnoreCase) ||
-                line.Contains("(scourge)", StringComparison.OrdinalIgnoreCase));
+            var trimmed = line.AsSpan().Trim();
+            if (trimmed.Length == 0)
+                continue;
 
-            // Check for influence markers (e.g., "Shaper Item", "Elder Item", etc.)
-            // These don't have numbers but should NOT be treated as flavor text
-            bool hasInfluenceMarker = nonEmptyLines.Any(line =>
-                line.Contains(Resources.Resources.General041_Shaper, StringComparison.OrdinalIgnoreCase) ||
-                line.Contains(Resources.Resources.General042_Elder, StringComparison.OrdinalIgnoreCase) ||
-                line.Contains(Resources.Resources.General043_Crusader, StringComparison.OrdinalIgnoreCase) ||
-                line.Contains(Resources.Resources.General044_Redeemer, StringComparison.OrdinalIgnoreCase) ||
-                line.Contains(Resources.Resources.General045_Hunter, StringComparison.OrdinalIgnoreCase) ||
-                line.Contains(Resources.Resources.General046_Warlord, StringComparison.OrdinalIgnoreCase) ||
-                line.Contains("Searing Exarch Item", StringComparison.OrdinalIgnoreCase) ||
-                line.Contains("Eater of Worlds Item", StringComparison.OrdinalIgnoreCase) ||
-                line.Contains(Resources.Resources.General047_Synthesis, StringComparison.OrdinalIgnoreCase));
+            // First non-empty line checks
+            if (isFirstNonEmpty)
+            {
+                isFirstNonEmpty = false;
 
-            // Only treat as flavor text if no numbers AND no mod indicators AND no influence markers
-            if (!hasModIndicator && !hasInfluenceMarker)
-                return true;
+                // Flavor text starts with a quote
+                if (trimmed[0] == '"')
+                    return true;
+
+                // Attribution line (e.g., "- Lavianga, Advisor to Kaom")
+                if (trimmed.Length > 2 && trimmed[0] == '-' && trimmed[1] == ' ' && !char.IsDigit(trimmed[2]))
+                    return true;
+
+                // Usage instructions for various item types
+                if (trimmed.StartsWith("Right click to", StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.StartsWith("Place into", StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.StartsWith("This is a Support Gem", StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.StartsWith("Combine this with", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+
+            // Check for numbers (scan chars only if we haven't found one yet)
+            if (!hasNumbers)
+            {
+                foreach (var c in trimmed)
+                {
+                    if (char.IsDigit(c))
+                    {
+                        hasNumbers = true;
+                        break;
+                    }
+                }
+            }
+
+            // Check for mod indicators - early exit if found (definitely not flavor)
+            if (!hasModIndicator)
+            {
+                if (line.Contains("(enchant)", StringComparison.OrdinalIgnoreCase) ||
+                    line.Contains("(implicit)", StringComparison.OrdinalIgnoreCase) ||
+                    line.Contains("(crafted)", StringComparison.OrdinalIgnoreCase) ||
+                    line.Contains("(fractured)", StringComparison.OrdinalIgnoreCase) ||
+                    line.Contains("(scourge)", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasModIndicator = true;
+                }
+            }
+
+            // Check for influence markers
+            if (!hasInfluenceMarker)
+            {
+                if (line.Contains(Resources.Resources.General041_Shaper, StringComparison.OrdinalIgnoreCase) ||
+                    line.Contains(Resources.Resources.General042_Elder, StringComparison.OrdinalIgnoreCase) ||
+                    line.Contains(Resources.Resources.General043_Crusader, StringComparison.OrdinalIgnoreCase) ||
+                    line.Contains(Resources.Resources.General044_Redeemer, StringComparison.OrdinalIgnoreCase) ||
+                    line.Contains(Resources.Resources.General045_Hunter, StringComparison.OrdinalIgnoreCase) ||
+                    line.Contains(Resources.Resources.General046_Warlord, StringComparison.OrdinalIgnoreCase) ||
+                    line.Contains("Searing Exarch Item", StringComparison.OrdinalIgnoreCase) ||
+                    line.Contains("Eater of Worlds Item", StringComparison.OrdinalIgnoreCase) ||
+                    line.Contains(Resources.Resources.General047_Synthesis, StringComparison.OrdinalIgnoreCase))
+                {
+                    hasInfluenceMarker = true;
+                }
+            }
+
+            // Early exit: if we found numbers OR mod indicators, this is NOT flavor text
+            if (hasNumbers || hasModIndicator)
+                return false;
         }
 
-        return false;
+        // Empty section is flavor
+        if (isFirstNonEmpty)
+            return true;
+
+        // No numbers and no mod indicators and no influence markers = flavor text
+        return !hasInfluenceMarker;
     }
 }

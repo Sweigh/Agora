@@ -36,9 +36,9 @@ public sealed partial class ModsTabViewModel : ViewModelBase
 
     /// <summary>
     /// Loads mods from the given item into the view model.
-    /// Parses all mods from clipboard data to ensure none are missed.
+    /// Uses already-parsed mod data from ModLineViewModel instead of re-parsing clipboard.
     /// </summary>
-    internal void LoadMods(ItemData item, AsyncObservableCollection<ModLineViewModel> existingMods, string[] clipData)
+    internal void LoadMods(ItemData item, AsyncObservableCollection<ModLineViewModel> existingMods)
     {
         ModItems.Clear();
 
@@ -52,53 +52,27 @@ public sealed partial class ModsTabViewModel : ViewModelBase
         IsVisible = true;
         HeaderText = _isPoe1Map ? "Map Mods" : "Waystone Mods";
 
-        // Extract all mod text from clipboard data
-        var allModTexts = ExtractAllModTexts(clipData);
-
-        // Build a lookup for existing mods by their normalized text
-        var existingModsLookup = new Dictionary<string, ModLineViewModel>(StringComparer.OrdinalIgnoreCase);
+        // Use already-parsed mod data from ModLineViewModel - no clipboard re-parsing needed
         foreach (var modLine in existingMods)
         {
-            if (!string.IsNullOrEmpty(modLine.Mod))
-            {
-                var normalizedMod = NormalizeModText(modLine.Mod);
-                if (!existingModsLookup.ContainsKey(normalizedMod))
-                {
-                    existingModsLookup[normalizedMod] = modLine;
-                }
-            }
-        }
-
-        // Process all mod texts
-        foreach (var modText in allModTexts)
-        {
-            if (string.IsNullOrWhiteSpace(modText))
+            if (string.IsNullOrWhiteSpace(modLine.Mod))
             {
                 continue;
             }
 
-            // Clean up the mod text (remove "— Unscalable Value" suffix, etc.)
-            var cleanModText = CleanModText(modText);
-            var normalizedModText = NormalizeModText(cleanModText);
+            // Get mod text (already cleaned by the parser)
+            var cleanModText = modLine.Mod;
 
-            // Try to find a matching existing mod for stat ID lookup
+            // Extract stat ID from existing Affix data if available
             string statId = string.Empty;
-            if (existingModsLookup.TryGetValue(normalizedModText, out var matchingMod))
+            if (modLine.Affix.Count > 0 && modLine.Affix[0] != null)
             {
-                if (matchingMod.Affix.Count > 0 && matchingMod.Affix[0] != null)
+                var affixId = modLine.Affix[0].ID;
+                var idParts = affixId?.Split('.');
+                if (idParts?.Length == 2)
                 {
-                    var affixId = matchingMod.Affix[0].ID;
-                    var idParts = affixId?.Split('.');
-                    if (idParts?.Length == 2)
-                    {
-                        statId = idParts[1];
-                    }
+                    statId = idParts[1];
                 }
-            }
-            else
-            {
-                // Try to find stat ID from text lookup in filter data
-                statId = FindStatIdFromText(cleanModText);
             }
 
             // Look up existing tier from config (by stat ID or by text)

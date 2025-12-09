@@ -58,11 +58,10 @@
         // Measure and resize window when mods are visible
         if (ViewModel.Form?.ModsTab?.IsVisible == true && _cachedModItems.Count > 0)
         {
-            // Small delay to ensure DOM is fully rendered
-            await Task.Delay(50);
             try
             {
-                await JSRuntime.InvokeVoidAsync("window.windowResize.measureAndResize");
+                // Use requestAnimationFrame instead of fixed delay - fires after next paint
+                await JSRuntime.InvokeVoidAsync("window.windowResize.measureAfterPaint");
             }
             catch
             {

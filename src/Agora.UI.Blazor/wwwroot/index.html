@@ -97,18 +97,23 @@
 
         // Window resize interop for map check mode
         window.windowResize = {
-            // Measure actual mods-tab height and resize window to fit
-            measureAndResize: function() {
-                const modsTab = document.querySelector('.mods-tab');
-                if (modsTab && window.chrome && window.chrome.webview) {
-                    const rect = modsTab.getBoundingClientRect();
-                    // Add ~60px for API status bar at top + 20px bottom padding
-                    const totalHeight = rect.height + 80;
-                    window.chrome.webview.postMessage({
-                        type: 'resizeWindow',
-                        height: Math.max(200, totalHeight)
+            // Measure after paint using requestAnimationFrame (faster than fixed delay)
+            measureAfterPaint: function() {
+                requestAnimationFrame(() => {
+                    requestAnimationFrame(() => {
+                        // Double rAF ensures DOM is fully painted
+                        const modsTab = document.querySelector('.mods-tab');
+                        if (modsTab && window.chrome && window.chrome.webview) {
+                            const rect = modsTab.getBoundingClientRect();
+                            // Add ~60px for API status bar at top + 20px bottom padding
+                            const totalHeight = rect.height + 80;
+                            window.chrome.webview.postMessage({
+                                type: 'resizeWindow',
+                                height: Math.max(200, totalHeight)
+                            });
+                        }
                     });
-                }
+                });
             },
 
             // Restore original window size
