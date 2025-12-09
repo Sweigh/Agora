@@ -97,13 +97,16 @@
 
         // Window resize interop for map check mode
         window.windowResize = {
-            // Set static compact size for map check mode (just mods, no header)
-            setMapCheckSize: function() {
-                // Static height that fits ~10 mods comfortably (350px)
-                if (window.chrome && window.chrome.webview) {
+            // Measure actual mods-tab height and resize window to fit
+            measureAndResize: function() {
+                const modsTab = document.querySelector('.mods-tab');
+                if (modsTab && window.chrome && window.chrome.webview) {
+                    const rect = modsTab.getBoundingClientRect();
+                    // Add ~60px for API status bar at top + 20px bottom padding
+                    const totalHeight = rect.height + 80;
                     window.chrome.webview.postMessage({
                         type: 'resizeWindow',
-                        height: 350
+                        height: Math.max(200, totalHeight)
                     });
                 }
             },

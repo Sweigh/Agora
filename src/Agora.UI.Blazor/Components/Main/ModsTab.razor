@@ -2,6 +2,7 @@
 @using Agora.Library.ViewModels.Main.Form
 @using Agora.Library.Models.Enums
 @inject MainViewModel ViewModel
+@inject IJSRuntime JSRuntime
 @implements IDisposable
 
 @if (ViewModel.Form?.ModsTab?.IsVisible == true)
@@ -49,6 +50,24 @@
         {
             ViewModel.Form.PropertyChanged += OnFormChanged;
             SubscribeToModsTab(ViewModel.Form.ModsTab);
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Measure and resize window when mods are visible
+        if (ViewModel.Form?.ModsTab?.IsVisible == true && _cachedModItems.Count > 0)
+        {
+            // Small delay to ensure DOM is fully rendered
+            await Task.Delay(50);
+            try
+            {
+                await JSRuntime.InvokeVoidAsync("window.windowResize.measureAndResize");
+            }
+            catch
+            {
+                // Ignore JS interop errors (e.g., during disposal)
+            }
         }
     }
 

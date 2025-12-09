@@ -95,16 +95,14 @@ public partial class MainWindow : Window
         {
             Dispatcher.BeginInvoke(() =>
             {
-                var mapCheckHeight = _dataManager?.Config?.Options?.MapCheckWindowHeight ?? DEFAULT_MAP_CHECK_HEIGHT;
-
                 if (_mainViewModel?.IsMapCheckMode == true)
                 {
-                    // Entering map check mode - save current height and resize to compact
-                    if (Height > mapCheckHeight + 50)
+                    // Entering map check mode - save current height
+                    // Actual resize happens from JS measurement after ModsTab renders
+                    if (Height > 250)
                     {
                         _originalHeight = Height;
                     }
-                    Height = mapCheckHeight;
                 }
                 else
                 {
@@ -258,8 +256,8 @@ public partial class MainWindow : Window
                         {
                             _originalHeight = Height;
                         }
-                        // Resize to fit content, respecting min height
-                        Height = Math.Max(200, height);
+                        // Resize to fit content, respecting min/max height bounds
+                        Height = Math.Clamp(height, 200, SystemParameters.WorkArea.Height * 0.85);
                     });
                 }
             }
