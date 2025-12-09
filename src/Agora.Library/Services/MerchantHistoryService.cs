@@ -223,12 +223,17 @@ public sealed class MerchantHistoryService : IDisposable
             if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized ||
                 response.StatusCode == System.Net.HttpStatusCode.Forbidden)
             {
+                // ROLLBACK: Auth failure
+                _rateLimiter?.RollbackRequest("merchant_history", reservationId);
                 DebugLogger.WriteLine($"[MerchantHistory] Auth failed: {response.StatusCode}");
                 return transactions;
             }
 
             if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
             {
+                // ROLLBACK: Failed due to rate limit
+                _rateLimiter?.RollbackRequest("merchant_history", reservationId);
+
                 // Get retry-after time (default to 3600 seconds / 1 hour if not provided)
                 int waitSeconds = 3600;
                 if (response.Headers.TryGetValues("Retry-After", out var retryAfterValues))
@@ -254,9 +259,14 @@ public sealed class MerchantHistoryService : IDisposable
 
             if (!response.IsSuccessStatusCode)
             {
+                // ROLLBACK: Non-success status
+                _rateLimiter?.RollbackRequest("merchant_history", reservationId);
                 DebugLogger.WriteLine($"[MerchantHistory] Request failed: {response.StatusCode}");
                 return transactions;
             }
+
+            // SUCCESS: Confirm the reservation (request completed successfully)
+            _rateLimiter?.ConfirmRequest("merchant_history", reservationId);
 
             var json = await response.Content.ReadAsStringAsync(cancellationToken);
             DebugLogger.WriteLine($"[MerchantHistory] Received {json.Length} bytes");
@@ -290,10 +300,14 @@ public sealed class MerchantHistoryService : IDisposable
         }
         catch (OperationCanceledException)
         {
+            // ROLLBACK: Cancelled
+            _rateLimiter?.RollbackRequest("merchant_history", reservationId);
             DebugLogger.WriteLine("[MerchantHistory] Fetch cancelled");
         }
         catch (Exception ex)
         {
+            // ROLLBACK: Any exception
+            _rateLimiter?.RollbackRequest("merchant_history", reservationId);
             DebugLogger.WriteException("[MerchantHistory] Fetch error", ex);
         }
 

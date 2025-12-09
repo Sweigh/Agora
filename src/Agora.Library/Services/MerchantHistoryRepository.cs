@@ -60,7 +60,18 @@ public sealed class MerchantHistoryRepository : IDisposable
                     price_currency TEXT,
                     counterparty TEXT,
                     raw_json TEXT,
-                    synced_at INTEGER NOT NULL
+                    synced_at INTEGER NOT NULL,
+                    -- Full item data (v2) - only available for recent trades
+                    item_level INTEGER DEFAULT 0,
+                    rarity TEXT,
+                    frame_type INTEGER DEFAULT 0,
+                    corrupted INTEGER DEFAULT 0,
+                    icon_url TEXT,
+                    explicit_mods TEXT,
+                    implicit_mods TEXT,
+                    crafted_mods TEXT,
+                    mod_details TEXT,
+                    clipboard_text TEXT
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_timestamp ON transactions(timestamp);
@@ -71,11 +82,68 @@ public sealed class MerchantHistoryRepository : IDisposable
             ";
             cmd.ExecuteNonQuery();
 
+            // Run schema migration for existing databases
+            MigrateSchema();
+
             DebugLogger.WriteLine($"[MerchantHistoryRepo] Database initialized at: {_databasePath}");
         }
         catch (Exception ex)
         {
             DebugLogger.WriteException("[MerchantHistoryRepo] Database initialization failed", ex);
+        }
+    }
+
+    /// <summary>
+    /// Migrates schema for existing databases by adding new columns if they don't exist
+    /// </summary>
+    private void MigrateSchema()
+    {
+        var newColumns = new[]
+        {
+            // v2 columns (Part 2)
+            ("item_level", "INTEGER DEFAULT 0"),
+            ("rarity", "TEXT"),
+            ("frame_type", "INTEGER DEFAULT 0"),
+            ("corrupted", "INTEGER DEFAULT 0"),
+            ("icon_url", "TEXT"),
+            ("explicit_mods", "TEXT"),
+            ("implicit_mods", "TEXT"),
+            ("crafted_mods", "TEXT"),
+            ("mod_details", "TEXT"),
+            ("clipboard_text", "TEXT"),
+            // v3 columns (Part 3 - comprehensive data capture)
+            ("item_properties", "TEXT"),
+            ("item_requirements", "TEXT"),
+            ("item_sockets", "TEXT"),
+            ("enchant_mods", "TEXT"),
+            ("fractured_mods", "TEXT"),
+            ("identified", "INTEGER DEFAULT 1"),
+            ("verified", "INTEGER DEFAULT 0"),
+            ("item_width", "INTEGER DEFAULT 1"),
+            ("item_height", "INTEGER DEFAULT 1"),
+            ("item_note", "TEXT"),
+            ("counterparty_realm", "TEXT"),
+            ("counterparty_last_character", "TEXT"),
+            ("mod_hashes", "TEXT")
+        };
+
+        foreach (var (columnName, columnDef) in newColumns)
+        {
+            try
+            {
+                using var cmd = _connection.CreateCommand();
+                cmd.CommandText = $"ALTER TABLE transactions ADD COLUMN {columnName} {columnDef}";
+                cmd.ExecuteNonQuery();
+                DebugLogger.WriteLine($"[MerchantHistoryRepo] Added column: {columnName}");
+            }
+            catch (SqliteException ex) when (ex.Message.Contains("duplicate column name"))
+            {
+                // Column already exists - this is expected for existing databases
+            }
+            catch (Exception ex)
+            {
+                DebugLogger.WriteException($"[MerchantHistoryRepo] Failed to add column {columnName}", ex);
+            }
         }
     }
 
@@ -98,11 +166,23 @@ public sealed class MerchantHistoryRepository : IDisposable
                     INSERT OR REPLACE INTO transactions
                     (id, timestamp, league, game_version, action, item_name, item_type,
                      item_description, quantity, price_amount, price_currency, counterparty,
-                     raw_json, synced_at)
+                     raw_json, synced_at,
+                     item_level, rarity, frame_type, corrupted, icon_url,
+                     explicit_mods, implicit_mods, crafted_mods, mod_details, clipboard_text,
+                     item_properties, item_requirements, item_sockets,
+                     enchant_mods, fractured_mods,
+                     identified, verified, item_width, item_height, item_note,
+                     counterparty_realm, counterparty_last_character, mod_hashes)
                     VALUES
                     (@id, @timestamp, @league, @game_version, @action, @item_name, @item_type,
                      @item_description, @quantity, @price_amount, @price_currency, @counterparty,
-                     @raw_json, @synced_at)
+                     @raw_json, @synced_at,
+                     @item_level, @rarity, @frame_type, @corrupted, @icon_url,
+                     @explicit_mods, @implicit_mods, @crafted_mods, @mod_details, @clipboard_text,
+                     @item_properties, @item_requirements, @item_sockets,
+                     @enchant_mods, @fractured_mods,
+                     @identified, @verified, @item_width, @item_height, @item_note,
+                     @counterparty_realm, @counterparty_last_character, @mod_hashes)
                 ";
 
                 var pId = cmd.Parameters.Add("@id", SqliteType.Text);
@@ -119,6 +199,31 @@ public sealed class MerchantHistoryRepository : IDisposable
                 var pCounterparty = cmd.Parameters.Add("@counterparty", SqliteType.Text);
                 var pRawJson = cmd.Parameters.Add("@raw_json", SqliteType.Text);
                 var pSyncedAt = cmd.Parameters.Add("@synced_at", SqliteType.Integer);
+                // New full item data parameters (v2)
+                var pItemLevel = cmd.Parameters.Add("@item_level", SqliteType.Integer);
+                var pRarity = cmd.Parameters.Add("@rarity", SqliteType.Text);
+                var pFrameType = cmd.Parameters.Add("@frame_type", SqliteType.Integer);
+                var pCorrupted = cmd.Parameters.Add("@corrupted", SqliteType.Integer);
+                var pIconUrl = cmd.Parameters.Add("@icon_url", SqliteType.Text);
+                var pExplicitMods = cmd.Parameters.Add("@explicit_mods", SqliteType.Text);
+                var pImplicitMods = cmd.Parameters.Add("@implicit_mods", SqliteType.Text);
+                var pCraftedMods = cmd.Parameters.Add("@crafted_mods", SqliteType.Text);
+                var pModDetails = cmd.Parameters.Add("@mod_details", SqliteType.Text);
+                var pClipboardText = cmd.Parameters.Add("@clipboard_text", SqliteType.Text);
+                // Comprehensive data capture parameters (v3)
+                var pItemProperties = cmd.Parameters.Add("@item_properties", SqliteType.Text);
+                var pItemRequirements = cmd.Parameters.Add("@item_requirements", SqliteType.Text);
+                var pItemSockets = cmd.Parameters.Add("@item_sockets", SqliteType.Text);
+                var pEnchantMods = cmd.Parameters.Add("@enchant_mods", SqliteType.Text);
+                var pFracturedMods = cmd.Parameters.Add("@fractured_mods", SqliteType.Text);
+                var pIdentified = cmd.Parameters.Add("@identified", SqliteType.Integer);
+                var pVerified = cmd.Parameters.Add("@verified", SqliteType.Integer);
+                var pItemWidth = cmd.Parameters.Add("@item_width", SqliteType.Integer);
+                var pItemHeight = cmd.Parameters.Add("@item_height", SqliteType.Integer);
+                var pItemNote = cmd.Parameters.Add("@item_note", SqliteType.Text);
+                var pCounterpartyRealm = cmd.Parameters.Add("@counterparty_realm", SqliteType.Text);
+                var pCounterpartyLastChar = cmd.Parameters.Add("@counterparty_last_character", SqliteType.Text);
+                var pModHashes = cmd.Parameters.Add("@mod_hashes", SqliteType.Text);
 
                 foreach (var t in transactions)
                 {
@@ -136,6 +241,31 @@ public sealed class MerchantHistoryRepository : IDisposable
                     pCounterparty.Value = t.CounterpartyName ?? "";
                     pRawJson.Value = t.RawJson ?? "";
                     pSyncedAt.Value = new DateTimeOffset(t.SyncedAt).ToUnixTimeSeconds();
+                    // New full item data values
+                    pItemLevel.Value = t.ItemLevel;
+                    pRarity.Value = (object)t.Rarity ?? DBNull.Value;
+                    pFrameType.Value = t.FrameType;
+                    pCorrupted.Value = t.Corrupted ? 1 : 0;
+                    pIconUrl.Value = (object)t.IconUrl ?? DBNull.Value;
+                    pExplicitMods.Value = (object)t.ExplicitMods ?? DBNull.Value;
+                    pImplicitMods.Value = (object)t.ImplicitMods ?? DBNull.Value;
+                    pCraftedMods.Value = (object)t.CraftedMods ?? DBNull.Value;
+                    pModDetails.Value = (object)t.ModDetails ?? DBNull.Value;
+                    pClipboardText.Value = (object)t.ClipboardText ?? DBNull.Value;
+                    // Comprehensive data capture values (v3)
+                    pItemProperties.Value = (object)t.ItemProperties ?? DBNull.Value;
+                    pItemRequirements.Value = (object)t.ItemRequirements ?? DBNull.Value;
+                    pItemSockets.Value = (object)t.ItemSockets ?? DBNull.Value;
+                    pEnchantMods.Value = (object)t.EnchantMods ?? DBNull.Value;
+                    pFracturedMods.Value = (object)t.FracturedMods ?? DBNull.Value;
+                    pIdentified.Value = t.Identified ? 1 : 0;
+                    pVerified.Value = t.Verified ? 1 : 0;
+                    pItemWidth.Value = t.ItemWidth;
+                    pItemHeight.Value = t.ItemHeight;
+                    pItemNote.Value = (object)t.ItemNote ?? DBNull.Value;
+                    pCounterpartyRealm.Value = (object)t.CounterpartyRealm ?? DBNull.Value;
+                    pCounterpartyLastChar.Value = (object)t.CounterpartyLastCharacter ?? DBNull.Value;
+                    pModHashes.Value = (object)t.ModHashes ?? DBNull.Value;
 
                     cmd.ExecuteNonQuery();
                     count++;
@@ -227,7 +357,13 @@ public sealed class MerchantHistoryRepository : IDisposable
                 cmd.CommandText = $@"
                     SELECT id, timestamp, league, game_version, action, item_name, item_type,
                            item_description, quantity, price_amount, price_currency, counterparty,
-                           raw_json, synced_at
+                           raw_json, synced_at,
+                           item_level, rarity, frame_type, corrupted, icon_url,
+                           explicit_mods, implicit_mods, crafted_mods, mod_details, clipboard_text,
+                           item_properties, item_requirements, item_sockets,
+                           enchant_mods, fractured_mods,
+                           identified, verified, item_width, item_height, item_note,
+                           counterparty_realm, counterparty_last_character, mod_hashes
                     FROM transactions
                     {whereClause}
                     ORDER BY timestamp {orderBy}
@@ -424,7 +560,32 @@ public sealed class MerchantHistoryRepository : IDisposable
             PriceCurrency = reader.IsDBNull(10) ? null : reader.GetString(10),
             CounterpartyName = reader.IsDBNull(11) ? null : reader.GetString(11),
             RawJson = reader.IsDBNull(12) ? null : reader.GetString(12),
-            SyncedAt = DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(13)).UtcDateTime
+            SyncedAt = DateTimeOffset.FromUnixTimeSeconds(reader.GetInt64(13)).UtcDateTime,
+            // Full item data fields (v2)
+            ItemLevel = reader.IsDBNull(14) ? 0 : reader.GetInt32(14),
+            Rarity = reader.IsDBNull(15) ? null : reader.GetString(15),
+            FrameType = reader.IsDBNull(16) ? 0 : reader.GetInt32(16),
+            Corrupted = !reader.IsDBNull(17) && reader.GetInt32(17) != 0,
+            IconUrl = reader.IsDBNull(18) ? null : reader.GetString(18),
+            ExplicitMods = reader.IsDBNull(19) ? null : reader.GetString(19),
+            ImplicitMods = reader.IsDBNull(20) ? null : reader.GetString(20),
+            CraftedMods = reader.IsDBNull(21) ? null : reader.GetString(21),
+            ModDetails = reader.IsDBNull(22) ? null : reader.GetString(22),
+            ClipboardText = reader.IsDBNull(23) ? null : reader.GetString(23),
+            // Comprehensive data capture fields (v3)
+            ItemProperties = reader.IsDBNull(24) ? null : reader.GetString(24),
+            ItemRequirements = reader.IsDBNull(25) ? null : reader.GetString(25),
+            ItemSockets = reader.IsDBNull(26) ? null : reader.GetString(26),
+            EnchantMods = reader.IsDBNull(27) ? null : reader.GetString(27),
+            FracturedMods = reader.IsDBNull(28) ? null : reader.GetString(28),
+            Identified = reader.IsDBNull(29) || reader.GetInt32(29) != 0,
+            Verified = !reader.IsDBNull(30) && reader.GetInt32(30) != 0,
+            ItemWidth = reader.IsDBNull(31) ? 1 : reader.GetInt32(31),
+            ItemHeight = reader.IsDBNull(32) ? 1 : reader.GetInt32(32),
+            ItemNote = reader.IsDBNull(33) ? null : reader.GetString(33),
+            CounterpartyRealm = reader.IsDBNull(34) ? null : reader.GetString(34),
+            CounterpartyLastCharacter = reader.IsDBNull(35) ? null : reader.GetString(35),
+            ModHashes = reader.IsDBNull(36) ? null : reader.GetString(36)
         };
     }
 
