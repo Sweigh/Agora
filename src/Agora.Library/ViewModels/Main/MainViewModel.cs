@@ -100,9 +100,22 @@ public sealed partial class MainViewModel : ViewModelBase
         ViewScale = dm.Config.Options.Scale;
         IsMapCheckMode = false;
 
-        Form = new(_serviceProvider);
-        Result = new(_serviceProvider);
-        Ninja = new(_serviceProvider);
+        // Reuse existing ViewModels instead of creating new ones to avoid
+        // component re-subscription overhead and reduce UI flickering
+        if (Form == null)
+            Form = new(_serviceProvider);
+        else
+            Form.Clear();
+
+        if (Result == null)
+            Result = new(_serviceProvider);
+        else
+            Result.Clear();
+
+        if (Ninja == null)
+            Ninja = new(_serviceProvider);
+        else
+            Ninja.Clear();
     }
 
     internal Task OpenUrlTask(string url, UrlType type)

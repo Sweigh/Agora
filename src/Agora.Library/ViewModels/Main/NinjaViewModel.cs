@@ -43,6 +43,18 @@ public sealed partial class NinjaViewModel : ViewModelBase
     }
 
     /// <summary>
+    /// Clears ninja display to initial state.
+    /// </summary>
+    internal void Clear()
+    {
+        Price = null;
+        ValWidth = 0;
+        BtnWidth = 0;
+        ImageName = null;
+        ImgLeftRightMargin = null;
+    }
+
+    /// <summary>
     /// Get the generated poeninja URL of the item.
     /// </summary>
     /// <returns></returns>
@@ -292,7 +304,7 @@ public sealed partial class NinjaViewModel : ViewModelBase
         bool useBase = false, useName = false, useLvl = false, useInfluence = false, is_unique = false;
         var item = _vm.Item;
         StringBuilder sbName = new(item.NameEn.Length > 0 ? item.NameEn : item.TypeEn);
-        sbName.Replace(" ", "-").Replace("'", string.Empty).Replace(",", string.Empty).Replace("\"", string.Empty).Replace("ö", "o"); // maybe use sb in whole method
+        sbName.Replace(" ", "-").Replace("'", string.Empty).Replace(",", string.Empty).Replace("\"", string.Empty).Replace("ï¿½", "o"); // maybe use sb in whole method
         string itemName = sbName.ToString().ToLowerInvariant();
         string itemBaseType = item.TypeEn.Replace(" ", "-").Replace("'", string.Empty).ToLowerInvariant();
         string itemInherit = item.Inherits.Split('/')[0].ToLowerInvariant();

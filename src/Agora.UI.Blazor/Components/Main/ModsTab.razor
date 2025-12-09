@@ -42,6 +42,7 @@
 @code {
     private List<WaystoneModViewModel> _cachedModItems = new();
     private ModsTabViewModel? _subscribedModsTab;
+    private int _lastModCount = 0;  // Track mod count to only resize when it changes
 
     protected override void OnInitialized()
     {
@@ -55,18 +56,28 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        // Measure and resize window when mods are visible
+        // Only resize when mods are visible AND mod count has changed
+        // This prevents JS roundtrip on every render (e.g., tier changes)
         if (ViewModel.Form?.ModsTab?.IsVisible == true && _cachedModItems.Count > 0)
         {
-            try
+            if (_cachedModItems.Count != _lastModCount)
             {
-                // Use requestAnimationFrame instead of fixed delay - fires after next paint
-                await JSRuntime.InvokeVoidAsync("window.windowResize.measureAfterPaint");
+                _lastModCount = _cachedModItems.Count;
+                try
+                {
+                    // Use requestAnimationFrame instead of fixed delay - fires after next paint
+                    await JSRuntime.InvokeVoidAsync("window.windowResize.measureAfterPaint");
+                }
+                catch
+                {
+                    // Ignore JS interop errors (e.g., during disposal)
+                }
             }
-            catch
-            {
-                // Ignore JS interop errors (e.g., during disposal)
-            }
+        }
+        else if (_cachedModItems.Count == 0)
+        {
+            // Reset count tracking when mods are cleared
+            _lastModCount = 0;
         }
     }
 

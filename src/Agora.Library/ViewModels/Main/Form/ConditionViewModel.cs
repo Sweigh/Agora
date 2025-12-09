@@ -30,4 +30,15 @@ public sealed partial class ConditionViewModel : ViewModelBase
 
     [ObservableProperty]
     private string socketColorsToolTip = Resources.Resources.Main210_cbSocketColorsTip;
+
+    /// <summary>
+    /// Clears all conditions to initial state.
+    /// </summary>
+    internal void Clear()
+    {
+        FreePrefix = false;
+        FreeSuffix = false;
+        SocketColors = false;
+        SocketColorsToolTip = Resources.Resources.Main210_cbSocketColorsTip;
+    }
 }

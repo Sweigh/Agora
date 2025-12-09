@@ -52,4 +52,16 @@ public sealed partial class RowViewModel : ViewModelBase
             }
         }
     }
+
+    /// <summary>
+    /// Clears all row collections to initial state.
+    /// </summary>
+    internal void Clear()
+    {
+        UseBorderThickness = false;
+        FirstRow.Clear();
+        SecondRow.Clear();
+        ThirdRow.Clear();
+        FourthRow.Clear();
+    }
 }

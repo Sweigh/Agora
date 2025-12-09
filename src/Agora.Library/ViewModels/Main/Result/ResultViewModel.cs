@@ -83,10 +83,36 @@ public sealed partial class ResultViewModel : ViewModelBase
         _vm = _serviceProvider.GetRequiredService<MainViewModel>();
         _dm = _serviceProvider.GetRequiredService<DataManagerService>();
         _batchFetchService = _serviceProvider.GetService<BatchFetchService>();
-        
+
         // Collection change handler removed - using direct binding with virtualization
     }
-    
+
+    /// <summary>
+    /// Clears all properties to initial state for reuse.
+    /// This avoids recreating the ViewModel on each lookup.
+    /// </summary>
+    internal void Clear()
+    {
+        // Clear collections
+        DetailList.Clear();
+        QuickList.Clear();
+
+        // Clear nested ViewModels
+        Quick.Clear();
+        Detail.Clear();
+        Rate.Clear();
+        SelectedIndex.Clear();
+
+        // Reset state flags
+        IsSearching = false;
+        HasSearched = false;
+        IsLoadingItem = false;
+        LoadingMessage = string.Empty;
+
+        // Reset data model
+        Data = new PricingData();
+    }
+
     // Direct binding with virtualization - no pagination needed
 
     // internal methods

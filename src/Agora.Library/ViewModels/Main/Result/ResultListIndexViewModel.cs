@@ -9,4 +9,13 @@ public sealed partial class ResultListIndexViewModel : ViewModelBase
 
     [ObservableProperty]
     private int shop;
+
+    /// <summary>
+    /// Clears index to initial state.
+    /// </summary>
+    internal void Clear()
+    {
+        Bulk = 0;
+        Shop = 0;
+    }
 }

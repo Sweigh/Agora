@@ -120,4 +120,50 @@ public sealed partial class VisibilityViewModel : ViewModelBase
 
     [ObservableProperty]
     private bool mapStats;
+
+    /// <summary>
+    /// Clears all visibility flags to initial state.
+    /// </summary>
+    internal void Clear()
+    {
+        Corrupted = false;
+        BtnPoeDb = true;
+        BtnDust = false;
+        Influences = false;
+        Conditions = false;
+        PanelForm = false;
+        PanelStat = false;
+        TotalLife = false;
+        TotalRes = false;
+        TotalEs = false;
+        Damage = false;
+        Defense = false;
+        AlternateGem = false;
+        Quality = false;
+        Sockets = false;
+        RuneSockets = false;
+        ByBase = false;
+        Rarity = false;
+        CheckAll = false;
+        Facetor = false;
+        ModSet = false;
+        ModCurrent = false;
+        ModPercent = false;
+        Detail = false;
+        HeaderMod = false;
+        Reward = false;
+        SynthesisBlight = false;
+        BlightRavaged = false;
+        HiddablePanel = false;
+        Armour = false;
+        Energy = false;
+        Evasion = false;
+        Ward = false;
+        CritChance = false;
+        BlockChance = false;
+        Wiki = true;
+        Ninja = false;
+        SanctumFields = false;
+        MapStats = false;
+    }
 }

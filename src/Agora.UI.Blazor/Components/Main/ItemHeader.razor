@@ -399,6 +399,26 @@ else if (ViewModel.Result?.IsLoadingItem == true)
     private MinMaxViewModel? _evasion;
     private MinMaxViewModel? _block;
 
+    // Render debouncing to batch multiple StateHasChanged calls
+    private bool _renderPending = false;
+
+    /// <summary>
+    /// Request a render, batching multiple calls into a single render cycle.
+    /// </summary>
+    private void RequestRender()
+    {
+        if (!_renderPending)
+        {
+            _renderPending = true;
+            InvokeAsync(async () =>
+            {
+                await Task.Yield();  // Coalesce multiple calls into one render
+                _renderPending = false;
+                StateHasChanged();
+            });
+        }
+    }
+
     protected override void OnInitialized()
     {
         ViewModel.PropertyChanged += OnViewModelChanged;
@@ -477,12 +497,12 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (e.PropertyName == nameof(ViewModel.Form))
         {
             SubscribeToForm(ViewModel.Form);
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
         else if (e.PropertyName == nameof(ViewModel.Result))
         {
             SubscribeToResult(ViewModel.Result);
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -491,11 +511,11 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (e.PropertyName == nameof(FormViewModel.Panel))
         {
             SubscribeToPanel(_subscribedForm?.Panel);
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
         else if (e.PropertyName != null && _relevantFormProperties.Contains(e.PropertyName))
         {
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -504,21 +524,21 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (e.PropertyName == nameof(PanelViewModel.Row))
         {
             SubscribeToRow(_subscribedPanel?.Row);
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
     private void OnRowCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
     {
         UpdateCachedStats();
-        InvokeAsync(StateHasChanged);
+        RequestRender();
     }
 
     private void OnResultChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName != null && _relevantResultProperties.Contains(e.PropertyName))
         {
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -550,7 +570,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (stat != null)
         {
             stat.Selected = selected;
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -566,7 +586,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
             {
                 stat.SlideValue = parsed;
             }
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -583,7 +603,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
             {
                 stat.SlideValue = parsed;
             }
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -600,7 +620,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
             {
                 stat.SlideValue = parsed;
             }
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -638,7 +658,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         {
             // Toggle between 2 (required) and 0 (any)
             ViewModel.Form.CorruptedIndex = ViewModel.Form.CorruptedIndex == 2 ? 0 : 2;
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -648,7 +668,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         {
             // Checkbox true = index 2 (required), false = index 0 (any)
             ViewModel.Form.CorruptedIndex = (bool)(e.Value ?? false) ? 2 : 0;
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -657,7 +677,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (ViewModel.Form != null)
         {
             ViewModel.Form.ItemTypeSelected = !ViewModel.Form.ItemTypeSelected;
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -666,7 +686,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (ViewModel.Form != null)
         {
             ViewModel.Form.ItemTypeSelected = (bool)(e.Value ?? false);
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -675,7 +695,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (ViewModel.Form != null)
         {
             ViewModel.Form.RaritySelected = selected;
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -684,7 +704,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (ViewModel.Form?.Rarity != null && int.TryParse(e.Value?.ToString(), out int index))
         {
             ViewModel.Form.Rarity.Index = index;
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -699,7 +719,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (newIndex >= 0 && newIndex <= maxIndex)
         {
             ViewModel.Form.Rarity.Index = newIndex;
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -709,7 +729,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (ViewModel.Form != null)
         {
             ViewModel.Form.WaystoneTier = e.Value?.ToString() ?? string.Empty;
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -718,7 +738,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (ViewModel.Form != null)
         {
             ViewModel.Form.WaystoneTierSelected = (bool)(e.Value ?? false);
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -731,7 +751,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
             var delta = e.DeltaY < 0 ? 1 : -1; // Scroll up = increase tier
             tier = Math.Max(1, tier + delta); // Tier minimum is 1
             ViewModel.Form.WaystoneTier = tier.ToString();
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -740,7 +760,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (ViewModel.Form != null)
         {
             ViewModel.Form.MagicMonstersSelected = selected;
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -749,7 +769,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (ViewModel.Form != null)
         {
             ViewModel.Form.MagicMonsters = value;
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -758,7 +778,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (ViewModel.Form != null)
         {
             ViewModel.Form.RareMonstersSelected = selected;
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -767,7 +787,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (ViewModel.Form != null)
         {
             ViewModel.Form.RareMonsters = value;
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -776,7 +796,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (ViewModel.Form != null)
         {
             ViewModel.Form.WaystoneDropChanceSelected = selected;
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -785,7 +805,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
         if (ViewModel.Form != null)
         {
             ViewModel.Form.WaystoneDropChance = value;
-            InvokeAsync(StateHasChanged);
+            RequestRender();
         }
     }
 
@@ -821,7 +841,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
                 ViewModel.Form.Influence.EaterOfWorldsSelected = !ViewModel.Form.Influence.EaterOfWorldsSelected;
                 break;
         }
-        InvokeAsync(StateHasChanged);
+        RequestRender();
     }
 
     private void ToggleMiscOption(string optionName)
@@ -859,7 +879,7 @@ else if (ViewModel.Result?.IsLoadingItem == true)
                 ViewModel.Form.MiscOptions.VaalGemSelected = !ViewModel.Form.MiscOptions.VaalGemSelected;
                 break;
         }
-        InvokeAsync(StateHasChanged);
+        RequestRender();
     }
 
     public void Dispose()

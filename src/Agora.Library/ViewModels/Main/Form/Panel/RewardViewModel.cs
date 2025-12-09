@@ -56,4 +56,14 @@ public sealed partial class RewardViewModel : ViewModelBase
         Tip = cur ? Strings.Reward.DoubleCurrency : div ? Strings.Reward.DoubleDivCards
             : condMirrored ? Strings.Reward.MirrorRare : Strings.Reward.ExchangeUnique;
     }
+
+    /// <summary>
+    /// Clears reward to initial state.
+    /// </summary>
+    internal void Clear()
+    {
+        Text = string.Empty;
+        Tip = string.Empty;
+        FgColor = string.Empty;
+    }
 }

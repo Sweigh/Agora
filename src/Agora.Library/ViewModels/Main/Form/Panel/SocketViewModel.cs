@@ -82,4 +82,15 @@ public sealed partial class SocketViewModel : ViewModelBase
 
         return sbColors.ToString();
     }
+
+    /// <summary>
+    /// Clears socket colors to initial state.
+    /// </summary>
+    internal void Clear()
+    {
+        RedColor = string.Empty;
+        GreenColor = string.Empty;
+        BlueColor = string.Empty;
+        WhiteColor = string.Empty;
+    }
 }

@@ -373,4 +373,15 @@ public sealed partial class ModsTabViewModel : ViewModelBase
         var normalized = NormalizeModText(modText).ToLowerInvariant();
         return "text_" + normalized.GetHashCode().ToString("x8");
     }
+
+    /// <summary>
+    /// Clears the mods tab to initial state.
+    /// </summary>
+    internal void Clear()
+    {
+        ModItems.Clear();
+        IsVisible = false;
+        HeaderText = "Waystone Mods";
+        _isPoe1Map = false;
+    }
 }

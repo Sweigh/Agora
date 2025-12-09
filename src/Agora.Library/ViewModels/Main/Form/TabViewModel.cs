@@ -43,4 +43,19 @@ public sealed partial class TabViewModel : ViewModelBase
             OnDeferredSearchRequested?.Invoke();
         }
     }
+
+    /// <summary>
+    /// Clears tab state to initial values.
+    /// </summary>
+    internal void Clear()
+    {
+        QuickEnable = false;
+        QuickSelected = true;
+        CurrencyValuationEnable = false;
+        CurrencyValuationSelected = false;
+        ModsEnable = false;
+        ModsSelected = false;
+        SearchDeferred = false;
+        OnDeferredSearchRequested = null;
+    }
 }

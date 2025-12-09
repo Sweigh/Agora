@@ -177,4 +177,51 @@ public sealed partial class MiscOptionsViewModel : ViewModelBase
     {
         return Transfigured || VaalGem;
     }
+
+    /// <summary>
+    /// Clears all misc options to initial state.
+    /// </summary>
+    internal void Clear()
+    {
+        // Detection flags
+        Fractured = false;
+        Veiled = false;
+        Crafted = false;
+        Identified = false;
+        Crucible = false;
+        Foulborn = false;
+        Foreseeing = false;
+        Scourged = false;
+        FoilVariant = false;
+        AlternateArt = false;
+        Transfigured = false;
+        VaalGem = false;
+
+        // Selection flags
+        FracturedSelected = false;
+        VeiledSelected = false;
+        CraftedSelected = false;
+        IdentifiedSelected = false;
+        CrucibleSelected = false;
+        FoulbornSelected = false;
+        ForeseeingSelected = false;
+        ScourgedSelected = false;
+        FoilVariantSelected = false;
+        AlternateArtSelected = false;
+        TransfiguredSelected = false;
+        VaalGemSelected = false;
+
+        // MinMax values
+        ScourgeTierMin = ModFilter.EMPTYFIELD;
+        ScourgeTierMax = ModFilter.EMPTYFIELD;
+        TalismanTierMin = ModFilter.EMPTYFIELD;
+        TalismanTierMax = ModFilter.EMPTYFIELD;
+        GemExperienceMin = ModFilter.EMPTYFIELD;
+        GemExperienceMax = ModFilter.EMPTYFIELD;
+
+        // Checkboxes
+        ChkScourgeTier = false;
+        ChkTalismanTier = false;
+        ChkGemExperience = false;
+    }
 }

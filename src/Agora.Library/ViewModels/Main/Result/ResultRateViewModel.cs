@@ -96,4 +96,20 @@ public sealed partial class ResultRateViewModel : ViewModelBase
             _ => currency // Return original if no match
         };
     }
+
+    /// <summary>
+    /// Clears rate display to initial state.
+    /// </summary>
+    internal void Clear()
+    {
+        ShowMin = false;
+        MinAmount = string.Empty;
+        MinCurrency = string.Empty;
+        MinImage = null;
+        ShowMax = false;
+        MaxAmount = string.Empty;
+        MaxCurrency = string.Empty;
+        MaxImage = null;
+        PriceRangeDisplay = string.Empty;
+    }
 }

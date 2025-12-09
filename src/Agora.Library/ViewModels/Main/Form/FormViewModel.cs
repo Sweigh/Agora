@@ -276,6 +276,78 @@ public sealed partial class FormViewModel : ViewModelBase
         }
     }
 
+    /// <summary>
+    /// Clears all properties to initial state for reuse.
+    /// This avoids recreating the ViewModel on each lookup.
+    /// </summary>
+    internal void Clear()
+    {
+        // Reset display properties
+        ItemName = string.Empty;
+        ItemNameColor = string.Empty;
+        ItemBaseType = string.Empty;
+        ItemBaseTypeColor = string.Empty;
+        BaseTypeFontSize = 12;
+        Dps = string.Empty;
+        DpsTip = string.Empty;
+        DustValue = string.Empty;
+        Detail = string.Empty;
+        FillTime = string.Empty;
+        RateText = string.Empty;
+
+        // Reset selection states
+        CorruptedIndex = 0;
+        ByBase = false;
+        ItemTypeSelected = false;
+        RaritySelected = false;
+        AllCheck = false;
+        Minimized = false;
+        FetchDetailIsEnabled = false;
+        Freeze = false;
+
+        // Reset rate limit display
+        SearchRateLimitUsage = 0;
+        FetchRateLimitUsage = 0;
+        ExchangeRateLimitUsage = 0;
+        IsRateLimitRestricted = false;
+        RateLimitStatusMessage = string.Empty;
+        IsRefreshOnCooldown = false;
+        RefreshCooldownProgress = 0.0;
+
+        // Reset currency options
+        ChaosDiv = false;
+        Exalt = false;
+        Chaos = false;
+
+        // Reset waystone-specific properties
+        IsWaystone = false;
+        WaystoneTier = string.Empty;
+        WaystoneTierSelected = false;
+        MagicMonsters = string.Empty;
+        MagicMonstersSelected = false;
+        RareMonsters = string.Empty;
+        RareMonstersSelected = false;
+        WaystoneDropChance = string.Empty;
+        WaystoneDropChanceSelected = false;
+
+        // Clear collections
+        ModList.Clear();
+
+        // Reset nested ViewModels
+        Influence.Clear();
+        MiscOptions.Clear();
+        Condition.Clear();
+        Visible.Clear();
+        Rarity.Clear();
+        Panel.Clear();
+        Tab.Clear();
+        ModsTab.Clear();
+
+        // Reset game version flag
+        IsPoeTwo = _dm.Config.Options.GameVersion is 1;
+        IsSelectionEnabled = true;
+    }
+
     internal void SetModCurrent(bool clear = true)
     {
         if (ModList.Count <= 0)

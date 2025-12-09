@@ -149,4 +149,28 @@ public sealed partial class InfluenceViewModel : ViewModelBase
     {
         return Shaper || Elder || Crusader || Redeemer || Hunter || Warlord || SearingExarch || EaterOfWorlds;
     }
+
+    /// <summary>
+    /// Clears all influence flags to initial state.
+    /// </summary>
+    internal void Clear()
+    {
+        Shaper = false;
+        Elder = false;
+        Crusader = false;
+        Redeemer = false;
+        Hunter = false;
+        Warlord = false;
+        SearingExarch = false;
+        EaterOfWorlds = false;
+
+        ShaperSelected = false;
+        ElderSelected = false;
+        CrusaderSelected = false;
+        RedeemerSelected = false;
+        HunterSelected = false;
+        WarlordSelected = false;
+        SearingExarchSelected = false;
+        EaterOfWorldsSelected = false;
+    }
 }

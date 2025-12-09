@@ -18,4 +18,14 @@ public sealed partial class ResultBarViewModel : ViewModelBase
 
     [ObservableProperty]
     private string total;
+
+    /// <summary>
+    /// Clears the result bar to initial state.
+    /// </summary>
+    internal void Clear()
+    {
+        RightString = string.Empty;
+        LeftString = string.Empty;
+        Total = string.Empty;
+    }
 }

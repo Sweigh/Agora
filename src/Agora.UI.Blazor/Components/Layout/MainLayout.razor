@@ -138,7 +138,16 @@
 
     private async void OnTabChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        await InvokeAsync(StateHasChanged);
+        // Only re-render for tab selection changes, not progress updates or other properties
+        if (e.PropertyName == nameof(Agora.Library.ViewModels.Main.Form.TabViewModel.QuickSelected) ||
+            e.PropertyName == nameof(Agora.Library.ViewModels.Main.Form.TabViewModel.QuickEnable) ||
+            e.PropertyName == nameof(Agora.Library.ViewModels.Main.Form.TabViewModel.ModsSelected) ||
+            e.PropertyName == nameof(Agora.Library.ViewModels.Main.Form.TabViewModel.ModsEnable) ||
+            e.PropertyName == nameof(Agora.Library.ViewModels.Main.Form.TabViewModel.CurrencyValuationSelected) ||
+            e.PropertyName == nameof(Agora.Library.ViewModels.Main.Form.TabViewModel.CurrencyValuationEnable))
+        {
+            await InvokeAsync(StateHasChanged);
+        }
     }
 
     private void SelectQuickTab()

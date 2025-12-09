@@ -39,4 +39,20 @@ public sealed partial class PanelViewModel : ViewModelBase
         _serviceProvider = serviceProvider;
         reward = new(_serviceProvider);
     }
+
+    /// <summary>
+    /// Clears panel state to initial values.
+    /// </summary>
+    internal void Clear()
+    {
+        SynthesisBlight = false;
+        BlighRavaged = false;
+        SynthesisBlightLabel = "Synthblight";
+        BlighRavagedtLabel = "Ravaged";
+        FacetorMin = string.Empty;
+        FacetorMax = string.Empty;
+        Sockets.Clear();
+        Reward.Clear();
+        Row.Clear();
+    }
 }
