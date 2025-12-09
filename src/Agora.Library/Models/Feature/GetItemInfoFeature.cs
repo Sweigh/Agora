@@ -87,22 +87,21 @@ internal sealed class GetItemInfoFeature(IServiceProvider service, ConfigShortcu
                 navService.CloseMainView();
             }
 
+            // Set loading state BEFORE InitViewModels to prevent blank flash
+            // When Form.Clear() empties ItemName, the skeleton shows immediately instead of blank
+            if (vm.Result != null)
+            {
+                vm.Result.IsLoadingItem = true;
+                vm.Result.LoadingMessage = "Parsing item...";
+            }
+
             // Initialize fresh ViewModels - needed for all modes (wiki/ninja/coe need Item parsed)
             vm.InitViewModels();
             vm.IsMapCheckMode = mapCheckOnly;
 
             if (openMainWindow)
             {
-                // Set initial loading state BEFORE showing window
-                if (vm.Result != null)
-                {
-                    vm.Result.IsLoadingItem = true;
-                    vm.Result.LoadingMessage = "Parsing item...";
-                    vm.Result.IsSearching = false;
-                    vm.Result.HasSearched = false;
-                }
-
-                // SHOW WINDOW with skeleton UI
+                // SHOW WINDOW with skeleton UI (loading state already set above)
                 ServiceProvider.GetRequiredService<INavigationService>().ShowMainView();
             }
 

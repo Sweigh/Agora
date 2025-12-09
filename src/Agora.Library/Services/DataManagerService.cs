@@ -125,6 +125,17 @@ public sealed class DataManagerService
     public ConfigData Config { get; private set; }
     internal FilterData Filter { get; private set; }
     internal FilterData FilterEn { get; private set; }
+
+    /// <summary>
+    /// Pre-materialized list of all filter entries for fast lookups.
+    /// Avoids repeated SelectMany calls which has significant overhead.
+    /// </summary>
+    internal IReadOnlyList<FilterResultEntrie> AllFilterEntries { get; private set; }
+
+    /// <summary>
+    /// Pre-materialized list of all English filter entries for fast lookups.
+    /// </summary>
+    internal IReadOnlyList<FilterResultEntrie> AllFilterEntriesEn { get; private set; }
     internal ParserData Parser { get; private set; }
     internal LeagueData League { get; private set; }
     internal LeagueData LeaguePoe1 { get; private set; }
@@ -240,6 +251,9 @@ public sealed class DataManagerService
             Filter = LoadFilter(ResolveDataFilePath(Strings.File.Filters, filterPath), Config.Options.GameVersion);
             var englishPath = basePath + $"Lang\\{Strings.Culture[0]}\\";
             FilterEn = LoadFilter(ResolveDataFilePath(Strings.File.Filters, englishPath), Config.Options.GameVersion);
+
+            // Pre-materialize filter entries for fast lookups (avoids SelectMany overhead)
+            MaterializeFilterEntries();
 
             // Reload currency
             Currencies = LoadCurrencyResults(ResolveDataFilePath(Strings.File.Currency, filterPath));
@@ -459,6 +473,9 @@ public sealed class DataManagerService
             // English files - check AppData first, fallback to bundled
             FilterEn = LoadFilter(ResolveDataFilePath(Strings.File.Filters, englishPath), Config.Options.GameVersion);
             CurrenciesEn = LoadCurrencyResults(ResolveDataFilePath(Strings.File.Currency, englishPath));
+
+            // Pre-materialize filter entries for fast lookups (avoids SelectMany overhead)
+            MaterializeFilterEntries();
         }
         catch
         {
@@ -466,6 +483,23 @@ public sealed class DataManagerService
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Pre-materializes all filter entries into flat lists for fast lookups.
+    /// This avoids the overhead of calling SelectMany repeatedly during item parsing.
+    /// </summary>
+    private void MaterializeFilterEntries()
+    {
+        AllFilterEntries = Filter?.Result?
+            .SelectMany(r => r.Entries ?? Array.Empty<FilterResultEntrie>())
+            .ToList()
+            ?? new List<FilterResultEntrie>();
+
+        AllFilterEntriesEn = FilterEn?.Result?
+            .SelectMany(r => r.Entries ?? Array.Empty<FilterResultEntrie>())
+            .ToList()
+            ?? new List<FilterResultEntrie>();
     }
 
     private static List<BaseResultData> LoadBaseResults(string filePath)

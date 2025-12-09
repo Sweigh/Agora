@@ -138,11 +138,14 @@ internal sealed class ItemData
             lEntrie.AddRange(pacts);
         }
 
+        // Use pre-materialized list for fast lookups
+        var allEntries = _dm.AllFilterEntries ?? _dm.Filter.Result.SelectMany(result => result.Entries);
+
         if (lEntrie.Count > 0)
         {
             foreach (string mod in lEntrie)
             {
-                var modTxt = _dm.Filter.Result.SelectMany(result => result.Entries)
+                var modTxt = allEntries
                     .FirstOrDefault(filter => filter.Type is "sanctum" && filter.Text.Contains(mod))?.Text;
                 if (!string.IsNullOrEmpty(modTxt))
                 {
@@ -164,7 +167,7 @@ internal sealed class ItemData
                 var match = RegexUtil.DecimalNoPlusPattern().Matches(mod);
                 string modKind = RegexUtil.DecimalPattern().Replace(mod, "#").Replace("Orb ", "Orbs ").Replace("Mirror ", "Mirrors ");
 
-                var modTxt = _dm.Filter.Result.SelectMany(result => result.Entries)
+                var modTxt = allEntries
                     .FirstOrDefault(filter => filter.Text.Contain(modKind) &&
                         filter.ID.StartWith("sanctum.sanctum_floor_reward"))?.Text;
                 if (!string.IsNullOrEmpty(modTxt))
@@ -191,7 +194,7 @@ internal sealed class ItemData
                 var match = RegexUtil.DecimalNoPlusPattern().Matches(mod);
                 string modKind = RegexUtil.DecimalPattern().Replace(mod, "#").Replace("Orb ", "Orbs ").Replace("Mirror ", "Mirrors ");
 
-                var modTxt = _dm.Filter.Result.SelectMany(result => result.Entries)
+                var modTxt = allEntries
                     .FirstOrDefault(filter => filter.Text.Contains(modKind) &&
                         filter.ID.StartsWith("sanctum.sanctum_final_reward"))?.Text;
                 if (!string.IsNullOrEmpty(modTxt))

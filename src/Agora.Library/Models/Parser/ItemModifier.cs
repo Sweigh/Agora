@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -16,6 +17,12 @@ internal sealed record ItemModifier
     private readonly ItemData _item;
     /// <summary>Using with Levenshtein parser</summary>
     private const int LEVENSHTEIN_DISTANCE_DIVIDER = 8; // old val: 6
+
+    /// <summary>
+    /// Cache for Levenshtein fuzzy match results. Persists across lookups for performance.
+    /// Key: input mod text, Value: matched filter text (or original if no match).
+    /// </summary>
+    private static readonly ConcurrentDictionary<string, string> _fuzzyMatchCache = new();
 
     internal string NextMod { get; }
     internal string Parsed { get; }
@@ -440,7 +447,14 @@ internal sealed record ItemModifier
 
     private string ParseWithFastenshtein(string mod)
     {
-        var entrySeek = _dm.Filter.Result.SelectMany(result => result.Entries);
+        // Check cache first - huge performance improvement for repeated mods
+        if (_fuzzyMatchCache.TryGetValue(mod, out var cachedResult))
+        {
+            return cachedResult;
+        }
+
+        // Use pre-materialized list for O(1) enumeration start instead of SelectMany overhead
+        var entrySeek = _dm.AllFilterEntries ?? _dm.Filter.Result.SelectMany(result => result.Entries);
         var seek = entrySeek.FirstOrDefault(x => x.Text.Contains(mod));
         if (seek is null)
         {
@@ -457,13 +471,17 @@ internal sealed record ItemModifier
                 .OrderBy(x => x.Distance)
                 .FirstOrDefault();
 
-            if (closestMatch is not null 
+            if (closestMatch is not null
                 && !Strings.dicFastenshteinExclude.ContainsKey(closestMatch.Item.ID))
             {
-                return closestMatch.Item.Text;
+                var result = closestMatch.Item.Text;
+                _fuzzyMatchCache.TryAdd(mod, result);
+                return result;
             }
         }
 
+        // Cache the "no match" result too (return original mod)
+        _fuzzyMatchCache.TryAdd(mod, mod);
         return mod;
     }
 
@@ -476,8 +494,8 @@ internal sealed record ItemModifier
 
     private bool IsModFilter(string modifier)
     {
-        return _dm.Filter.Result
-            .SelectMany(result => result.Entries)
-            .Any(filter => filter.Text == modifier);
+        // Use pre-materialized list for O(1) enumeration start
+        var entries = _dm.AllFilterEntries ?? _dm.Filter.Result.SelectMany(result => result.Entries);
+        return entries.Any(filter => filter.Text == modifier);
     }
 }

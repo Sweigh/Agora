@@ -46,12 +46,14 @@ public sealed partial class TabViewModel : ViewModelBase
 
     /// <summary>
     /// Clears tab state to initial values.
+    /// NOTE: CurrencyValuationEnable is NOT cleared because it's based on config settings
+    /// (EnableNinjaPricing) which don't change between lookups. It's only set in FormViewModel constructor.
     /// </summary>
     internal void Clear()
     {
         QuickEnable = false;
         QuickSelected = true;
-        CurrencyValuationEnable = false;
+        // CurrencyValuationEnable - NOT cleared (config-based, set in FormViewModel constructor)
         CurrencyValuationSelected = false;
         ModsEnable = false;
         ModsSelected = false;

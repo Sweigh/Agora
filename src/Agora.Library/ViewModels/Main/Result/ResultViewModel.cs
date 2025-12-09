@@ -106,7 +106,8 @@ public sealed partial class ResultViewModel : ViewModelBase
         // Reset state flags
         IsSearching = false;
         HasSearched = false;
-        IsLoadingItem = false;
+        // NOTE: IsLoadingItem is NOT cleared here - it's managed externally by GetItemInfoFeature
+        // to prevent blank flash during lookups (loading state is set BEFORE Clear() is called)
         LoadingMessage = string.Empty;
 
         // Reset data model
