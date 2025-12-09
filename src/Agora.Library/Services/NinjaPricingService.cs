@@ -322,7 +322,8 @@ public sealed class NinjaPricingService
                             Id = line.Id ?? line.Name,
                             Name = line.Name,
                             ChaosValue = line.ChaosPrice,
-                            Icon = iconLookup.GetValueOrDefault(line.Name, null)
+                            // Try API icon first, fall back to bundled data
+                            Icon = iconLookup.GetValueOrDefault(line.Name, null) ?? GetIconFromBundledData(line.Name, category)
                         };
                         items.Add(item);
                     }
@@ -341,7 +342,8 @@ public sealed class NinjaPricingService
                             Name = line.Name,
                             ChaosValue = line.ChaosPrice,
                             HighTierValue = (decimal)(line.DivinePrice > 0 ? line.DivinePrice : line.ExaltPrice),
-                            Icon = null // NinjaItemLines doesn't include icons
+                            // NinjaItemLines doesn't include icons - fall back to bundled Currency.json data
+                            Icon = GetIconFromBundledData(line.Name, category)
                         };
                         items.Add(item);
                     }
@@ -428,6 +430,88 @@ public sealed class NinjaPricingService
             _cacheExpiry.Remove(poe2Key);
             DebugLogger.WriteLine($"[NinjaPricing] Cleared cache for league: {league}");
         }
+    }
+
+    /// <summary>
+    /// Looks up icon URL from bundled currency data when API doesn't provide one.
+    /// Falls back to Currency.json/CurrencyTwo.json which contains icons for all items.
+    /// </summary>
+    private string GetIconFromBundledData(string itemName, string category = null)
+    {
+        if (string.IsNullOrEmpty(itemName))
+        {
+            DebugLogger.WriteLine($"[NinjaPricing] GetIconFromBundledData: itemName is null/empty");
+            return null;
+        }
+
+        var currencies = _dataManager.Currencies;
+        if (currencies == null)
+        {
+            DebugLogger.WriteLine($"[NinjaPricing] GetIconFromBundledData: Currencies is NULL - cannot look up icon for '{itemName}'");
+            return null;
+        }
+
+        int categoryCount = 0;
+        int entryCount = 0;
+
+        foreach (var cat in currencies)
+        {
+            categoryCount++;
+            if (cat.Entries == null)
+                continue;
+
+            foreach (var entry in cat.Entries)
+            {
+                entryCount++;
+                // Match by display text (e.g., "Chaos Orb") or ID (e.g., "chaos")
+                if (string.Equals(entry.Text, itemName, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(entry.Id, itemName, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!string.IsNullOrEmpty(entry.Img))
+                    {
+                        var url = Strings.Cdn.Url + entry.Img;
+                        DebugLogger.WriteLine($"[NinjaPricing] FOUND icon for '{itemName}': {url}");
+                        return url;
+                    }
+                    else
+                    {
+                        DebugLogger.WriteLine($"[NinjaPricing] Found '{itemName}' in category '{cat.Id}' but Img is empty");
+                    }
+                }
+            }
+        }
+
+        // For divination cards, try with "The " prefix (poe.ninja API often omits it)
+        if (category == "DivinationCard" && !itemName.StartsWith("The ", StringComparison.OrdinalIgnoreCase))
+        {
+            var withPrefix = "The " + itemName;
+            foreach (var cat in currencies)
+            {
+                if (cat.Entries == null) continue;
+                foreach (var entry in cat.Entries)
+                {
+                    if (string.Equals(entry.Text, withPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!string.IsNullOrEmpty(entry.Img))
+                        {
+                            var url = Strings.Cdn.Url + entry.Img;
+                            DebugLogger.WriteLine($"[NinjaPricing] FOUND icon for '{itemName}' (as '{withPrefix}'): {url}");
+                            return url;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Generic fallback for divination cards
+        if (category == "DivinationCard")
+        {
+            DebugLogger.WriteLine($"[NinjaPricing] Using generic card icon for '{itemName}'");
+            return Strings.Cdn.Cards;
+        }
+
+        DebugLogger.WriteLine($"[NinjaPricing] NO icon found for '{itemName}' (searched {categoryCount} categories, {entryCount} entries)");
+        return null;
     }
 }
 
