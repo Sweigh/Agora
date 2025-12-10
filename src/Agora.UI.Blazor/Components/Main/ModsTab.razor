@@ -17,8 +17,8 @@
         <!-- Separator -->
         <div class="mods-tab-separator"></div>
 
-        <!-- Mods List -->
-        <div class="mods-tab-list">
+        <!-- Mods List - scrollable in regular mode (CTRL+D), full height in map check mode (CTRL+X) -->
+        <div class="mods-tab-list @(ViewModel.IsMapCheckMode ? "" : "scrollable")">
             @if (_cachedModItems != null && _cachedModItems.Count > 0)
             {
                 @foreach (var mod in _cachedModItems)
@@ -56,10 +56,11 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        // Only resize when mods are visible AND mod count has changed
-        // This prevents JS roundtrip on every render (e.g., tier changes)
-        if (ViewModel.Form?.ModsTab?.IsVisible == true && _cachedModItems.Count > 0)
+        // ONLY auto-resize in map check mode (CTRL+X) - regular mode (CTRL+D) uses scrolling
+        // This prevents corrupting the user's configured window dimensions from Display settings
+        if (ViewModel.IsMapCheckMode && ViewModel.Form?.ModsTab?.IsVisible == true && _cachedModItems.Count > 0)
         {
+            // Only resize when mod count changes, not on every render
             if (_cachedModItems.Count != _lastModCount)
             {
                 _lastModCount = _cachedModItems.Count;

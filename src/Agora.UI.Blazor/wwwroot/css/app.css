@@ -2167,7 +2167,14 @@ input:focus, select:focus {
 .mods-tab-list {
     display: flex;
     flex-direction: column;
-    /* No max-height - window resizes in map check mode to fit all mods */
+    /* No max-height by default - window resizes in map check mode (CTRL+X) to fit all mods */
+}
+
+/* Scrollable mode for regular lookups (CTRL+D) - preserves user's configured window size */
+.mods-tab-list.scrollable {
+    max-height: 400px;  /* Allow scrolling when content exceeds this height */
+    overflow-y: auto;
+    padding-right: 4px;  /* Space for scrollbar */
 }
 
 .mods-tab-empty {
