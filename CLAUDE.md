@@ -200,6 +200,48 @@ Content stays at native size. The scale setting effectively becomes a window siz
 - Content scaling in BlazorWebView is fundamentally broken - only window resizing works
 - Future investigation: CSS `zoom` property or root font-size scaling might work but untested
 
+### Window Opacity Implementation (Fixed)
+**Issue:** Window opacity slider wasn't working, then caused startup crashes when trying to make WebView2 transparent.
+
+**Failed Approaches:**
+1. **`Window.Opacity` alone** - Doesn't affect WebView2 content (WebView2 uses its own compositor)
+2. **`WebView2.DefaultBackgroundColor = Transparent`** - Crashes WebView2 on startup with `0xc000041d`
+3. **CSS `rgba()` backgrounds with transparent WebView2** - Clicks pass through when opacity below ~55%
+
+**Root Cause:**
+- WebView2 renders via Chromium's compositor, independent of WPF's rendering pipeline
+- Setting `DefaultBackgroundColor = Transparent` causes WebView2 initialization crash
+- When WebView2 background IS transparent, hit-testing breaks at low opacity levels
+
+**Working Solution:** Use only `Window.Opacity` (WPF level opacity):
+```csharp
+public void SetWindowOpacity(double opacityPercent)
+{
+    Dispatcher.BeginInvoke(() =>
+    {
+        // Convert 0-100 to 0.0-1.0, with minimum of 0.05 (5%) for visibility
+        var normalizedOpacity = Math.Clamp(opacityPercent / 100.0, 0.05, 1.0);
+        Opacity = normalizedOpacity;
+    });
+}
+```
+
+**Why This Works:**
+- `Window.Opacity` renders the entire window (including WebView2) to an off-screen buffer, then applies opacity during compositing
+- Hit-testing happens BEFORE opacity blend, so all clicks work at any opacity level
+- Full 5-100% range works without limitations
+
+**Key Files:**
+- `MainWindow.xaml.cs` - `SetWindowOpacity()` uses only `Window.Opacity`
+- `MainWindow.xaml` - Border uses opaque background `#0c0c0c`
+- `ItemHoverWindow.xaml.cs`, `ItemPopupWindow.xaml.cs` - Pure WPF, also use `Window.Opacity`
+
+**Prevention:**
+- NEVER use `WebView2.DefaultBackgroundColor = Transparent` (crashes WebView2)
+- NEVER rely on CSS `rgba()` backgrounds for true transparency (click-through issues)
+- Use `Window.Opacity` for opacity control - it works at all levels without issues
+- The visual effect is uniform dimming rather than true see-through, but it's reliable
+
 ### Pinned Popup Window Positioning (Fixed)
 **Issue:** Pinned item detail popups appeared at wrong positions:
 1. First pin after moving Agora window used STALE coordinates (previous window location)

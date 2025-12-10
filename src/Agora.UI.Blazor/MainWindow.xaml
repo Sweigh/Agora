@@ -18,7 +18,9 @@
     <!-- Grid needs a near-invisible background for mouse hit testing on resize grip -->
     <!-- With AllowsTransparency="True", fully transparent pixels don't receive mouse events -->
     <Grid Background="#01000000">
-        <Border Background="#0c0c0c" CornerRadius="8" BorderBrush="#3a3a3a" BorderThickness="1" Margin="10">
+        <!-- Border background is Transparent - the CSS handles the visual background with opacity -->
+        <!-- This allows the semi-transparent CSS backgrounds to show through to the desktop -->
+        <Border Background="Transparent" CornerRadius="8" BorderBrush="#3a3a3a" BorderThickness="1" Margin="10">
             <blazor:BlazorWebView x:Name="BlazorWebView" HostPage="wwwroot/index.html">
                 <blazor:BlazorWebView.RootComponents>
                     <blazor:RootComponent Selector="#app" ComponentType="{x:Type local:Components.App}"

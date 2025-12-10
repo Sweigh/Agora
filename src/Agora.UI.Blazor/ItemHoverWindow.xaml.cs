@@ -51,6 +51,11 @@ public partial class ItemHoverWindow : Window
     /// </summary>
     public event Action? MouseLeftPopup;
 
+    /// <summary>
+    /// Target opacity for fade animations. Set via SetTargetOpacity() to respect user's opacity setting.
+    /// </summary>
+    private double _targetOpacity = 1.0;
+
     public ItemHoverWindow()
     {
         InitializeComponent();
@@ -391,12 +396,22 @@ public partial class ItemHoverWindow : Window
     }
 
     /// <summary>
-    /// Fade in the window with a quick animation.
+    /// Set the target opacity for this window's fade animations.
+    /// Called before FadeIn() to respect user's opacity setting from config.
+    /// </summary>
+    /// <param name="opacity">Normalized opacity value (0.0-1.0). Will be clamped to min 0.05.</param>
+    public void SetTargetOpacity(double opacity)
+    {
+        _targetOpacity = Math.Clamp(opacity, 0.05, 1.0);
+    }
+
+    /// <summary>
+    /// Fade in the window with a quick animation to the target opacity.
     /// </summary>
     public void FadeIn()
     {
         this.Opacity = 0;
-        var fadeIn = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(100));
+        var fadeIn = new DoubleAnimation(0, _targetOpacity, TimeSpan.FromMilliseconds(100));
         fadeIn.EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut };
         this.BeginAnimation(OpacityProperty, fadeIn);
     }
@@ -406,7 +421,7 @@ public partial class ItemHoverWindow : Window
     /// </summary>
     public void FadeOut(Action onComplete)
     {
-        var fadeOut = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(100));
+        var fadeOut = new DoubleAnimation(_targetOpacity, 0, TimeSpan.FromMilliseconds(100));
         fadeOut.EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn };
         fadeOut.Completed += (s, e) => onComplete();
         this.BeginAnimation(OpacityProperty, fadeOut);

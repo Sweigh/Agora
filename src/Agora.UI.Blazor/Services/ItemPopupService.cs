@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
+using Agora.Library.Services;
 using Agora.Library.ViewModels.Main;
 
 namespace Agora.UI.Blazor.Services;
@@ -17,6 +18,7 @@ public class ItemPopupService : IDisposable
 {
     private readonly System.Timers.Timer _hideTimer;
     private readonly ScreenPositionService _screenPositionService;
+    private readonly DataManagerService _dataManager;
     private const int HideDelayMs = 100;
 
     // Hover popup window (single instance, reused)
@@ -34,12 +36,22 @@ public class ItemPopupService : IDisposable
     public double PositionX { get; private set; }
     public double PositionY { get; private set; }
 
-    public ItemPopupService(ScreenPositionService screenPositionService)
+    public ItemPopupService(ScreenPositionService screenPositionService, DataManagerService dataManager)
     {
         _screenPositionService = screenPositionService;
+        _dataManager = dataManager;
         _hideTimer = new System.Timers.Timer(HideDelayMs);
         _hideTimer.AutoReset = false;
         _hideTimer.Elapsed += OnHideTimerElapsed;
+    }
+
+    /// <summary>
+    /// Get the normalized opacity from config (0.0-1.0 range, min 0.05).
+    /// </summary>
+    private double GetNormalizedOpacity()
+    {
+        var opacityPercent = _dataManager?.Config?.Options?.Opacity ?? 100;
+        return Math.Clamp(opacityPercent / 100.0, 0.05, 1.0);
     }
 
 
@@ -85,6 +97,8 @@ public class ItemPopupService : IDisposable
                 _hoverWindow.Left = screenPos.X;
                 _hoverWindow.Top = screenPos.Y - _hoverWindow.ActualHeight;
 
+                // Apply opacity from config before fading in
+                _hoverWindow.SetTargetOpacity(GetNormalizedOpacity());
                 _hoverWindow.FadeIn();
             });
         }
@@ -158,6 +172,9 @@ public class ItemPopupService : IDisposable
                 // Position so bottom-left of popup aligns with cursor (right of button, popup above)
                 pinnedWindow.Left = screenPos.X;
                 pinnedWindow.Top = screenPos.Y - pinnedWindow.ActualHeight;
+
+                // Apply opacity from config
+                pinnedWindow.SetOpacity(GetNormalizedOpacity());
 
                 // Track the window for cleanup
                 _pinnedWindows.Add(pinnedWindow);

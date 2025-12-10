@@ -186,6 +186,12 @@ public partial class MainWindow : Window
             SetWindowSize(config.WindowWidth, config.WindowHeight);
         }
 
+        // Restore window opacity from config
+        if (config.Opacity > 0)
+        {
+            SetWindowOpacity(config.Opacity);
+        }
+
         // Restore window position from config
         if (config.WindowLeft.HasValue && config.WindowTop.HasValue)
         {
@@ -239,6 +245,33 @@ public partial class MainWindow : Window
     {
         // Subscribe to messages from JavaScript (for window drag)
         e.WebView.CoreWebView2.WebMessageReceived += CoreWebView2_WebMessageReceived;
+
+        // Set WebView2 background to transparent after a delay (setting immediately can crash)
+        // This allows CSS rgba() backgrounds to show through to the desktop
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
+        {
+            try
+            {
+                BlazorWebView.WebView.DefaultBackgroundColor = System.Drawing.Color.Transparent;
+
+                // Apply saved opacity to CSS when WebView2 is ready
+                var opacity = _dataManager?.Config?.Options?.Opacity ?? 100;
+                if (opacity < 100)
+                {
+                    BlazorWebView.WebView.CoreWebView2?.ExecuteScriptAsync(
+                        $"window.setWindowOpacity && window.setWindowOpacity({opacity})");
+                }
+            }
+            catch
+            {
+                // If transparent background fails, fall back to matching theme color
+                try
+                {
+                    BlazorWebView.WebView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 12, 12, 12);
+                }
+                catch { }
+            }
+        });
     }
 
     private void CoreWebView2_WebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -331,12 +364,30 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Set window opacity - currently disabled as all approaches break input.
-    /// Kept as no-op to avoid crashes from Settings panel calls.
+    /// Set window opacity from config value (0-100 percentage).
+    /// Uses dual approach: WPF Window.Opacity for edges/border, CSS variable for WebView2 content.
+    /// WebView2 uses its own compositor, so Window.Opacity alone doesn't affect content backgrounds.
+    /// CSS minimum is 55% to prevent click-through issues with transparent WebView2 backgrounds.
     /// </summary>
     public void SetWindowOpacity(double opacityPercent)
     {
-        // Disabled - opacity changes not supported currently
+        Dispatcher.BeginInvoke(() =>
+        {
+            // WPF window opacity (affects edges/border) - minimum 5%
+            var normalizedOpacity = Math.Clamp(opacityPercent / 100.0, 0.05, 1.0);
+            Opacity = normalizedOpacity;
+
+            // CSS opacity for WebView2 content backgrounds (minimum 55% enforced in JS)
+            try
+            {
+                BlazorWebView.WebView?.CoreWebView2?.ExecuteScriptAsync(
+                    $"window.setWindowOpacity && window.setWindowOpacity({opacityPercent})");
+            }
+            catch
+            {
+                // Ignore if WebView not ready yet
+            }
+        });
     }
 
     /// <summary>

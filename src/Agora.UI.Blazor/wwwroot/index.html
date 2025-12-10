@@ -24,6 +24,14 @@
 
     <script src="_framework/blazor.webview.js"></script>
     <script>
+        // Window opacity control - sets CSS variable for semi-transparent backgrounds
+        // Called from C# MainWindow.SetWindowOpacity() via ExecuteScriptAsync
+        // Minimum 55% to ensure WebView2 receives click events (below this, clicks pass through)
+        window.setWindowOpacity = function(opacityPercent) {
+            const opacity = Math.max(0.55, Math.min(1.0, opacityPercent / 100));
+            document.documentElement.style.setProperty('--poe-opacity', opacity);
+        };
+
         // Hotkey capture functionality
         window.hotkeyCapture = {
             // Start capturing keyboard input on an element

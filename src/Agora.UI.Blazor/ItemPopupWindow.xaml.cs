@@ -390,4 +390,14 @@ public partial class ItemPopupWindow : Window
     {
         Close();
     }
+
+    /// <summary>
+    /// Set the window opacity from config value.
+    /// Called when pinning a popup to respect user's opacity setting.
+    /// </summary>
+    /// <param name="opacity">Normalized opacity value (0.0-1.0). Will be clamped to min 0.05.</param>
+    public void SetOpacity(double opacity)
+    {
+        Opacity = System.Math.Clamp(opacity, 0.05, 1.0);
+    }
 }
