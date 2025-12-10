@@ -97,8 +97,8 @@ public class ItemPopupService : IDisposable
                 _hoverWindow.Left = screenPos.X;
                 _hoverWindow.Top = screenPos.Y - _hoverWindow.ActualHeight;
 
-                // Apply opacity from config before fading in
-                _hoverWindow.SetTargetOpacity(GetNormalizedOpacity());
+                // Don't apply opacity to popups - keeps text fully readable
+                // The main window opacity setting only affects the main Blazor UI
                 _hoverWindow.FadeIn();
             });
         }
@@ -173,8 +173,8 @@ public class ItemPopupService : IDisposable
                 pinnedWindow.Left = screenPos.X;
                 pinnedWindow.Top = screenPos.Y - pinnedWindow.ActualHeight;
 
-                // Apply opacity from config
-                pinnedWindow.SetOpacity(GetNormalizedOpacity());
+                // Don't apply opacity to popups - keeps text fully readable
+                // The main window opacity setting only affects the main Blazor UI
 
                 // Track the window for cleanup
                 _pinnedWindows.Add(pinnedWindow);

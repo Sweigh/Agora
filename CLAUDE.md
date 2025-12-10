@@ -791,5 +791,29 @@ private string GetCurrentAffixName()
 
 ## Known Limitations
 
+### Window Opacity Minimum 55% (WebView2 Limitation)
+**Issue:** Window opacity cannot go below 55% without breaking click interaction.
+
+**Root Cause:** WebView2 uses Chromium's compositor which is separate from WPF's rendering pipeline:
+- `Window.Opacity` only affects WPF layers, not WebView2 content
+- `DefaultBackgroundColor = Transparent` + CSS rgba() allows visual transparency but causes click-through below ~55%
+- This is a fundamental WebView2/Chromium limitation with no known workaround
+
+**Current Implementation:**
+- Uses CSS rgba() backgrounds with `--poe-opacity` variable
+- JavaScript enforces 55% minimum in `setWindowOpacity()`
+- Settings slider restricted to 55-100% range
+- Pure WPF popup windows (ItemHoverWindow, ItemPopupWindow) have full 5-100% opacity
+
+**Key Files:**
+- `MainWindow.xaml.cs` - `SetWindowOpacity()` and `BlazorWebView_Initialized()`
+- `wwwroot/index.html` - `setWindowOpacity()` JavaScript function
+- `wwwroot/css/poe-theme.css` - CSS opacity variables
+- `Components/Settings/SettingsPanel.razor` - Opacity slider (min="55")
+
+**References:**
+- [WebView2 Hit Testing Issues](https://github.com/MicrosoftEdge/WebView2Feedback/issues/997)
+- [Electron Window Transparency Issues](https://github.com/electron/electron/issues/10994)
+
 ### PoE1 and PoE2 Now Use Same Dat Extension
 Both PoE1 and PoE2 now use `.datc64` extension (as of PoE1 3.25+). The `GameStrings.GetDatExtension()` method was updated to return `.datc64` for both games.

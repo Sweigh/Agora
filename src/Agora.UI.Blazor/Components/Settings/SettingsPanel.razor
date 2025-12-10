@@ -31,7 +31,7 @@
                 <div class="config-row">
                     <label>Window Opacity</label>
                     <div class="slider-container">
-                        <input type="range" @bind="Opacity" @bind:after="SaveConfig" min="0" max="100" step="5" />
+                        <input type="range" @bind="Opacity" @bind:after="SaveConfig" min="55" max="100" step="5" />
                         <span class="slider-value">@Opacity%</span>
                     </div>
                 </div>
@@ -753,7 +753,7 @@
 
         // Display settings
         options.Scale = Math.Clamp(Scale, 0.5, 2.0);
-        options.Opacity = Math.Clamp(Opacity, 0, 100);
+        options.Opacity = Math.Clamp(Opacity, 55, 100);
         options.WindowWidth = Math.Clamp(DefaultWidth, 400, 1200);
         options.WindowHeight = Math.Clamp(DefaultHeight, 400, 1000);
 

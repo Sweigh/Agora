@@ -32,9 +32,10 @@
     </Window.Resources>
 
     <!-- No title bar - just content with border -->
-    <Border Background="{StaticResource BgDark}" CornerRadius="5" BorderBrush="{StaticResource GoldColor}" BorderThickness="1"
+    <!-- x:Name allows code-behind to modify background opacity independently of text -->
+    <Border x:Name="MainBorder" Background="{StaticResource BgDark}" CornerRadius="5" BorderBrush="{StaticResource GoldColor}" BorderThickness="1"
             MouseEnter="Border_MouseEnter" MouseLeave="Border_MouseLeave">
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+        <ScrollViewer x:Name="ContentScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       Background="{StaticResource BgDark}">
             <StackPanel x:Name="ContentPanel" Margin="10">
                 <!-- Seller Row -->
