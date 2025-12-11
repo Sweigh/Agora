@@ -13,7 +13,7 @@ mod services;
 
 use overlay::MouseTracker;
 use parser::ItemData;
-use services::{detect_games, send_ctrl_alt_c, filter_service, trade_api, league_service, config_service, game_data_service};
+use services::{detect_games, send_ctrl_alt_c, send_alt_release, wait_for_modifiers_released, filter_service, trade_api, league_service, config_service, game_data_service};
 
 // Store the mouse tracker in app state
 struct AppState {
@@ -25,9 +25,10 @@ struct AppState {
 mod win32 {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos,
-        GWL_EXSTYLE, WS_EX_TRANSPARENT, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
+        GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+        GWL_EXSTYLE, WS_EX_TRANSPARENT, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE,
         HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+        SW_SHOWNOACTIVATE,
     };
 
     /// Enable click-through mode (WS_EX_TRANSPARENT)
@@ -55,6 +56,7 @@ mod win32 {
     }
 
     /// Show window without stealing focus from other applications
+    /// Note: This uses SetWindowPos which may not fully prevent activation
     pub fn show_without_focus(hwnd: isize) -> Result<(), String> {
         unsafe {
             let handle = HWND(hwnd as *mut core::ffi::c_void);
@@ -64,6 +66,38 @@ mod win32 {
                 0, 0, 0, 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
             ).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// Show window without activating it (guaranteed no focus steal)
+    /// Uses ShowWindow with SW_SHOWNOACTIVATE which is specifically designed
+    /// to display a window without activating it - prevents PoE tooltip from getting stuck
+    pub fn show_window_no_activate(hwnd: isize) -> Result<(), String> {
+        unsafe {
+            let handle = HWND(hwnd as *mut core::ffi::c_void);
+            // SW_SHOWNOACTIVATE: Displays the window in its current size and position
+            // without activating it (i.e., without giving it focus)
+            let _ = ShowWindow(handle, SW_SHOWNOACTIVATE);
+            // Also ensure the window is topmost without activating
+            SetWindowPos(
+                handle,
+                HWND_TOPMOST,
+                0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            ).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// Set WS_EX_NOACTIVATE style to prevent window from stealing focus when shown
+    /// This must be called BEFORE window.show() to be effective
+    pub fn set_no_activate_style(hwnd: isize) -> Result<(), String> {
+        unsafe {
+            let handle = HWND(hwnd as *mut core::ffi::c_void);
+            let style = GetWindowLongPtrW(handle, GWL_EXSTYLE);
+            let new_style = style | WS_EX_NOACTIVATE.0 as isize;
+            SetWindowLongPtrW(handle, GWL_EXSTYLE, new_style);
         }
         Ok(())
     }
@@ -113,10 +147,19 @@ fn set_click_through(window: Window, enabled: bool) -> Result<(), String> {
 /// Note: Opacity is now CSS-based, no Win32 API calls needed
 #[tauri::command]
 fn show_without_focus(app: tauri::AppHandle, window: Window) -> Result<(), String> {
+    // On Windows, set WS_EX_NOACTIVATE style BEFORE showing
+    // This prevents the window from stealing focus when window.show() is called
+    #[cfg(windows)]
+    {
+        let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
+        win32::set_no_activate_style(hwnd)?;
+    }
+
     // Show via Tauri to update internal window state (required for close hotkey to work)
+    // WS_EX_NOACTIVATE style prevents this from stealing focus
     window.show().map_err(|e| e.to_string())?;
 
-    // On Windows, also use SetWindowPos to ensure no focus stealing
+    // On Windows, also use SetWindowPos to ensure topmost without activation
     #[cfg(windows)]
     {
         let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
@@ -982,7 +1025,20 @@ fn handle_item_lookup(app: tauri::AppHandle, hotkey: &'static str) {
     // (CTRL+ALT+C gives extended item info in PoE)
     send_ctrl_alt_c();
 
-    // Wait a bit for clipboard to populate
+    // Wait for modifier keys (CTRL, ALT) to be fully released
+    // This prevents the PoE2 in-game tooltip from getting stuck on screen
+    // (SendInput is non-blocking, so we need to verify keys are released)
+    if !wait_for_modifiers_released(200) {
+        // Fallback: if verification timed out, use fixed delay
+        thread::sleep(Duration::from_millis(100));
+    }
+
+    // Send explicit ALT release to ensure PoE2 dismisses the item tooltip
+    // PoE2 shows tooltips when ALT is held, and may not properly process
+    // the ALT keyup from the batched CTRL+ALT+C sequence
+    send_alt_release();
+
+    // Small delay to let PoE2 process the ALT release
     thread::sleep(Duration::from_millis(50));
 
     // Spawn async task to read clipboard and emit event

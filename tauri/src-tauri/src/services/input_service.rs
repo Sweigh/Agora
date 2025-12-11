@@ -5,7 +5,7 @@
 use std::mem::size_of;
 #[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS,
+    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS,
     KEYEVENTF_KEYUP, VIRTUAL_KEY,
 };
 
@@ -19,50 +19,113 @@ const VK_C: u16 = 0x43;
 
 /// Send CTRL+C keystroke to copy item to clipboard
 /// This is the basic copy command
+///
+/// IMPORTANT: Sends each key event individually with delays between them.
+/// This mimics how C# SendKeys.SendWait processes keys sequentially.
 #[cfg(windows)]
 pub fn send_ctrl_c() {
-    let inputs = create_ctrl_c_inputs();
-    send_inputs(&inputs);
+    use std::thread;
+    use std::time::Duration;
+
+    const KEY_DELAY_MS: u64 = 10; // Delay between key events
+
+    // CTRL down
+    send_inputs(&[create_key_input(VK_CONTROL, false)]);
+    thread::sleep(Duration::from_millis(KEY_DELAY_MS));
+
+    // C down
+    send_inputs(&[create_key_input(VK_C, false)]);
+    thread::sleep(Duration::from_millis(KEY_DELAY_MS));
+
+    // C up
+    send_inputs(&[create_key_input(VK_C, true)]);
+    thread::sleep(Duration::from_millis(KEY_DELAY_MS));
+
+    // CTRL up
+    send_inputs(&[create_key_input(VK_CONTROL, true)]);
+    thread::sleep(Duration::from_millis(KEY_DELAY_MS));
 }
 
 /// Send CTRL+ALT+C keystroke for advanced item copy
 /// This copies extended item details in PoE
+///
+/// IMPORTANT: Sends each key event individually with delays between them.
+/// This mimics how C# SendKeys.SendWait processes keys sequentially.
+/// Sending all keys in a single batch causes PoE2 to miss the ALT keyup,
+/// leaving the tooltip stuck on screen.
 #[cfg(windows)]
 pub fn send_ctrl_alt_c() {
-    let inputs = create_ctrl_alt_c_inputs();
-    send_inputs(&inputs);
+    use std::thread;
+    use std::time::Duration;
+
+    const KEY_DELAY_MS: u64 = 10; // Delay between key events
+
+    // CTRL down
+    send_inputs(&[create_key_input(VK_CONTROL, false)]);
+    thread::sleep(Duration::from_millis(KEY_DELAY_MS));
+
+    // ALT down
+    send_inputs(&[create_key_input(VK_MENU, false)]);
+    thread::sleep(Duration::from_millis(KEY_DELAY_MS));
+
+    // C down
+    send_inputs(&[create_key_input(VK_C, false)]);
+    thread::sleep(Duration::from_millis(KEY_DELAY_MS));
+
+    // C up
+    send_inputs(&[create_key_input(VK_C, true)]);
+    thread::sleep(Duration::from_millis(KEY_DELAY_MS));
+
+    // ALT up - CRITICAL: Give PoE2 time to process this
+    send_inputs(&[create_key_input(VK_MENU, true)]);
+    thread::sleep(Duration::from_millis(KEY_DELAY_MS));
+
+    // CTRL up
+    send_inputs(&[create_key_input(VK_CONTROL, true)]);
+    thread::sleep(Duration::from_millis(KEY_DELAY_MS));
 }
 
+/// Send an explicit ALT key release
+/// This ensures PoE2 registers that ALT is no longer held,
+/// which dismisses the item tooltip that appears when ALT is pressed.
+/// Called after CTRL+ALT+C to ensure the tooltip is dismissed.
 #[cfg(windows)]
-fn create_ctrl_c_inputs() -> [INPUT; 4] {
-    [
-        // CTRL down
-        create_key_input(VK_CONTROL, false),
-        // C down
-        create_key_input(VK_C, false),
-        // C up
-        create_key_input(VK_C, true),
-        // CTRL up
-        create_key_input(VK_CONTROL, true),
-    ]
+pub fn send_alt_release() {
+    let input = create_key_input(VK_MENU, true); // ALT keyup
+    send_inputs(&[input]);
 }
 
+/// Non-Windows stub for send_alt_release
+#[cfg(not(windows))]
+pub fn send_alt_release() {
+    // No-op on non-Windows platforms
+}
+
+/// Wait for modifier keys (CTRL, ALT) to be fully released
+/// Returns true if keys released within timeout, false if timed out
+///
+/// This is necessary because SendInput() is non-blocking - it queues keystrokes
+/// and returns immediately. Without this verification, we may proceed before
+/// PoE has fully processed the key releases, causing the tooltip to get stuck.
 #[cfg(windows)]
-fn create_ctrl_alt_c_inputs() -> [INPUT; 6] {
-    [
-        // CTRL down
-        create_key_input(VK_CONTROL, false),
-        // ALT down
-        create_key_input(VK_MENU, false),
-        // C down
-        create_key_input(VK_C, false),
-        // C up
-        create_key_input(VK_C, true),
-        // ALT up
-        create_key_input(VK_MENU, true),
-        // CTRL up
-        create_key_input(VK_CONTROL, true),
-    ]
+pub fn wait_for_modifiers_released(timeout_ms: u64) -> bool {
+    let start = std::time::Instant::now();
+    while start.elapsed().as_millis() < timeout_ms as u128 {
+        let ctrl_pressed = unsafe { GetAsyncKeyState(VK_CONTROL as i32) } < 0;
+        let alt_pressed = unsafe { GetAsyncKeyState(VK_MENU as i32) } < 0;
+
+        if !ctrl_pressed && !alt_pressed {
+            return true; // Keys released
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    false // Timed out
+}
+
+/// Non-Windows stub for wait_for_modifiers_released
+#[cfg(not(windows))]
+pub fn wait_for_modifiers_released(_timeout_ms: u64) -> bool {
+    true // Always return true on non-Windows
 }
 
 #[cfg(windows)]
