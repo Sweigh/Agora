@@ -1,7 +1,10 @@
 use std::sync::Mutex;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager, Window};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::window::{Effect, EffectState, EffectsBuilder};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
@@ -193,6 +196,78 @@ fn unregister_close_hotkey_internal(app: &tauri::AppHandle) {
     if let Some(shortcut) = get_close_shortcut() {
         let _ = app.global_shortcut().unregister(shortcut);
     }
+}
+
+/// Internal: Emit status update to splash screen
+fn emit_splash_status(app: &tauri::AppHandle, status: &str) {
+    if let Some(splash) = app.get_webview_window("splashscreen") {
+        let _ = splash.emit("splash-status", status);
+    }
+}
+
+/// Internal: Close splash screen with fade-out animation
+async fn close_splash_with_fade(app: tauri::AppHandle) {
+    if let Some(splash) = app.get_webview_window("splashscreen") {
+        // Emit close event to trigger fade-out animation in JS
+        let _ = splash.emit("splash-close", ());
+        // Wait for fade-out animation to complete (400ms)
+        tokio::time::sleep(tokio::time::Duration::from_millis(400)).await;
+        // Close the splash window
+        let _ = splash.close();
+    }
+}
+
+/// Internal: Setup system tray icon with menu
+fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    // Create menu items
+    let settings_item = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", "Exit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&settings_item, &quit_item])?;
+
+    // Build tray icon
+    TrayIconBuilder::new()
+        .icon(app.default_window_icon().unwrap().clone())
+        .menu(&menu)
+        .show_menu_on_left_click(false) // Right-click for menu, left-click to show window
+        .tooltip("Agora - PoE Overlay")
+        .on_menu_event(|app, event| {
+            match event.id.as_ref() {
+                "settings" => {
+                    // Show window and emit settings event
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.show();
+                        let _ = app.emit("open-settings", ());
+                    }
+                }
+                "quit" => {
+                    app.exit(0);
+                }
+                _ => {}
+            }
+        })
+        .on_tray_icon_event(|tray, event| {
+            // Left-click to show/toggle window
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                let app = tray.app_handle();
+                if let Some(window) = app.get_webview_window("main") {
+                    if window.is_visible().unwrap_or(false) {
+                        let _ = window.hide();
+                    } else {
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
+                }
+            }
+        })
+        .build(app)?;
+
+    println!("System tray initialized");
+    Ok(())
 }
 
 /// Tauri command: Get current click-through state from mouse tracker
@@ -716,6 +791,60 @@ pub fn run() {
             mouse_tracker: Mutex::new(None),
         })
         .setup(|app| {
+            // Apply Mica/Acrylic effect to splash screen
+            // Mica (Windows 11) provides a modern frosted glass look
+            // Acrylic (Windows 10) is the fallback for older Windows versions
+            if let Some(splash) = app.get_webview_window("splashscreen") {
+                #[cfg(windows)]
+                {
+                    let effects = EffectsBuilder::new()
+                        .effects([Effect::Mica, Effect::Acrylic])
+                        .state(EffectState::Active)
+                        .build();
+                    if let Err(e) = splash.set_effects(effects) {
+                        eprintln!("Failed to apply window effects to splash: {}", e);
+                    } else {
+                        println!("Applied Mica/Acrylic effect to splash screen");
+                    }
+                }
+            }
+
+            // Spawn async task for splash screen initialization
+            let app_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let start_time = Instant::now();
+
+                // Status: Starting
+                emit_splash_status(&app_handle, "Starting Agora...");
+                tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+
+                // Status: Loading filters
+                emit_splash_status(&app_handle, "Loading trade filters...");
+                tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+
+                // Status: Hotkeys
+                emit_splash_status(&app_handle, "Registering hotkeys...");
+                tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+
+                // Status: Ready
+                emit_splash_status(&app_handle, "Ready!");
+
+                // Ensure minimum 3 seconds total display time
+                let elapsed = start_time.elapsed();
+                let min_display = Duration::from_secs(3);
+                if elapsed < min_display {
+                    tokio::time::sleep(min_display - elapsed).await;
+                }
+
+                // Close splash with fade animation
+                close_splash_with_fade(app_handle).await;
+            });
+
+            // Set up system tray
+            if let Err(e) = setup_tray(app) {
+                eprintln!("Failed to setup tray: {}", e);
+            }
+
             // Get the main window
             if let Some(window) = app.get_webview_window("main") {
                 // Restore saved window position (if any)
