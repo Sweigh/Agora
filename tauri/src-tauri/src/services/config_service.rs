@@ -119,6 +119,14 @@ pub struct AgoraTauriConfig {
     /// Window Y position (None = use default/center)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window_y: Option<i32>,
+
+    /// PoE1 installation path (folder containing PathOfExile.exe)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub poe1_install_path: Option<String>,
+
+    /// PoE2 installation path (folder containing PathOfExile2.exe)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub poe2_install_path: Option<String>,
 }
 
 impl Default for AgoraTauriConfig {
@@ -134,6 +142,8 @@ impl Default for AgoraTauriConfig {
             text_opacity: default_text_opacity(),
             window_x: None,
             window_y: None,
+            poe1_install_path: None,
+            poe2_install_path: None,
         }
     }
 }
@@ -415,6 +425,43 @@ pub fn set_window_position(x: i32, y: i32) -> Result<(), String> {
     save_config(&config)
 }
 
+// ============================================
+// Game Install Path Configuration Functions
+// ============================================
+
+/// Get the PoE1 installation path
+pub fn get_poe1_install_path() -> Option<String> {
+    get_config().poe1_install_path
+}
+
+/// Set the PoE1 installation path
+pub fn set_poe1_install_path(path: Option<String>) -> Result<(), String> {
+    let mut config = get_config();
+    config.poe1_install_path = path;
+    save_config(&config)
+}
+
+/// Get the PoE2 installation path
+pub fn get_poe2_install_path() -> Option<String> {
+    get_config().poe2_install_path
+}
+
+/// Set the PoE2 installation path
+pub fn set_poe2_install_path(path: Option<String>) -> Result<(), String> {
+    let mut config = get_config();
+    config.poe2_install_path = path;
+    save_config(&config)
+}
+
+/// Get install path for a game version
+pub fn get_install_path(is_poe2: bool) -> Option<String> {
+    if is_poe2 {
+        get_poe2_install_path()
+    } else {
+        get_poe1_install_path()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -439,6 +486,8 @@ mod tests {
             text_opacity: 100.0,
             window_x: Some(100),
             window_y: Some(200),
+            poe1_install_path: Some("C:\\Games\\PoE1".to_string()),
+            poe2_install_path: Some("C:\\Games\\PoE2".to_string()),
         };
 
         let json = serde_json::to_string(&config).unwrap();
@@ -451,6 +500,8 @@ mod tests {
         assert_eq!(parsed.text_opacity, 100.0);
         assert_eq!(parsed.window_x, Some(100));
         assert_eq!(parsed.window_y, Some(200));
+        assert_eq!(parsed.poe1_install_path, Some("C:\\Games\\PoE1".to_string()));
+        assert_eq!(parsed.poe2_install_path, Some("C:\\Games\\PoE2".to_string()));
     }
 
     #[test]

@@ -1,8 +1,9 @@
 import { createSignal, For, Show, onMount } from 'solid-js';
 import { invoke } from '@tauri-apps/api/core';
+import { open } from '@tauri-apps/plugin-dialog';
 
 // Settings section type
-type SettingsSection = 'hotkeys' | 'display';
+type SettingsSection = 'hotkeys' | 'display' | 'paths';
 
 // Hotkey configuration (matches Rust HotkeyConfig)
 interface HotkeyConfig {
@@ -85,6 +86,11 @@ export function SettingsPanel(props: Props) {
   // Display settings - separate background and text opacity
   const [backgroundOpacity, setBackgroundOpacity] = createSignal(100);
   const [textOpacity, setTextOpacity] = createSignal(100);
+  // Game install paths
+  const [poe1Path, setPoe1Path] = createSignal<string>('');
+  const [poe2Path, setPoe2Path] = createSignal<string>('');
+  const [poe1PathValid, setPoe1PathValid] = createSignal<boolean | null>(null);
+  const [poe2PathValid, setPoe2PathValid] = createSignal<boolean | null>(null);
 
   // Load settings on mount
   onMount(async () => {
@@ -117,6 +123,31 @@ export function SettingsPanel(props: Props) {
 
     // Apply loaded opacity to CSS
     applyOpacityCSS(backgroundOpacity(), textOpacity());
+
+    // Load game install paths
+    try {
+      const savedPoe1Path = await invoke<string | null>('get_poe1_install_path');
+      if (savedPoe1Path) {
+        setPoe1Path(savedPoe1Path);
+        // Validate the path
+        const valid = await invoke<boolean>('validate_install_path', { path: savedPoe1Path, isPoe2: false });
+        setPoe1PathValid(valid);
+      }
+    } catch (e) {
+      console.error('Failed to load PoE1 install path:', e);
+    }
+
+    try {
+      const savedPoe2Path = await invoke<string | null>('get_poe2_install_path');
+      if (savedPoe2Path) {
+        setPoe2Path(savedPoe2Path);
+        // Validate the path
+        const valid = await invoke<boolean>('validate_install_path', { path: savedPoe2Path, isPoe2: true });
+        setPoe2PathValid(valid);
+      }
+    } catch (e) {
+      console.error('Failed to load PoE2 install path:', e);
+    }
   });
 
   // Update background opacity setting
@@ -204,6 +235,97 @@ export function SettingsPanel(props: Props) {
     updateHotkey(fonction, { modifier: 0, keycode: 0 });
   };
 
+  // Browse for PoE1 install path
+  const browsePoe1Path = async () => {
+    try {
+      const selected = await open({
+        directory: true,
+        multiple: false,
+        title: 'Select PoE1 Installation Folder',
+      });
+      if (selected && typeof selected === 'string') {
+        await updatePoe1Path(selected);
+      }
+    } catch (e) {
+      console.error('Failed to browse for PoE1 path:', e);
+    }
+  };
+
+  // Browse for PoE2 install path
+  const browsePoe2Path = async () => {
+    try {
+      const selected = await open({
+        directory: true,
+        multiple: false,
+        title: 'Select PoE2 Installation Folder',
+      });
+      if (selected && typeof selected === 'string') {
+        await updatePoe2Path(selected);
+      }
+    } catch (e) {
+      console.error('Failed to browse for PoE2 path:', e);
+    }
+  };
+
+  // Update PoE1 install path
+  const updatePoe1Path = async (path: string) => {
+    setPoe1Path(path);
+    setPoe1PathValid(null); // Reset validation while checking
+
+    if (!path) {
+      await invoke('set_poe1_install_path', { path: null });
+      setPoe1PathValid(null);
+      return;
+    }
+
+    try {
+      // Validate the path
+      const valid = await invoke<boolean>('validate_install_path', { path, isPoe2: false });
+      setPoe1PathValid(valid);
+
+      // Save regardless of validation (user might be mid-setup)
+      await invoke('set_poe1_install_path', { path });
+      console.log('Saved PoE1 install path:', path, 'valid:', valid);
+    } catch (e) {
+      console.error('Failed to save PoE1 install path:', e);
+      setPoe1PathValid(false);
+    }
+  };
+
+  // Update PoE2 install path
+  const updatePoe2Path = async (path: string) => {
+    setPoe2Path(path);
+    setPoe2PathValid(null); // Reset validation while checking
+
+    if (!path) {
+      await invoke('set_poe2_install_path', { path: null });
+      setPoe2PathValid(null);
+      return;
+    }
+
+    try {
+      // Validate the path
+      const valid = await invoke<boolean>('validate_install_path', { path, isPoe2: true });
+      setPoe2PathValid(valid);
+
+      // Save regardless of validation (user might be mid-setup)
+      await invoke('set_poe2_install_path', { path });
+      console.log('Saved PoE2 install path:', path, 'valid:', valid);
+    } catch (e) {
+      console.error('Failed to save PoE2 install path:', e);
+      setPoe2PathValid(false);
+    }
+  };
+
+  // Clear a path
+  const clearPoe1Path = async () => {
+    await updatePoe1Path('');
+  };
+
+  const clearPoe2Path = async () => {
+    await updatePoe2Path('');
+  };
+
   return (
     <div class="settings-panel flex flex-1 h-full overflow-hidden">
       {/* Vertical Navigation Sidebar */}
@@ -220,8 +342,12 @@ export function SettingsPanel(props: Props) {
         >
           Display
         </button>
-        {/* Future sections will go here */}
-        {/* <button class="settings-nav-btn" onClick={() => setActiveSection('search')}>Search</button> */}
+        <button
+          class={`settings-nav-btn ${activeSection() === 'paths' ? 'active' : ''}`}
+          onClick={() => setActiveSection('paths')}
+        >
+          Game Paths
+        </button>
       </div>
 
       {/* Content Area */}
@@ -379,6 +505,111 @@ export function SettingsPanel(props: Props) {
                   <li>• Text opacity controls readability - keep higher for better visibility</li>
                   <li>• Minimum 10% to ensure elements remain usable</li>
                   <li>• Changes apply immediately via CSS</li>
+                </ul>
+              </div>
+            </div>
+          </Show>
+
+          {/* Game Paths Section */}
+          <Show when={activeSection() === 'paths'}>
+            <div>
+              <h3 class="text-poe-accent font-bold text-sm mb-4">Game Installation Paths</h3>
+              <p class="text-poe-muted text-xs mb-4">
+                Set paths to your PoE installations to enable automatic game data updates.
+                The app will regenerate Bases/Mods/Words from game files when updates are detected.
+              </p>
+
+              {/* PoE2 Install Path */}
+              <div class="mb-6">
+                <div class="flex items-center justify-between mb-2">
+                  <label class="text-sm text-poe-text">Path of Exile 2</label>
+                  <Show when={poe2PathValid() !== null}>
+                    <span class={`text-xs ${poe2PathValid() ? 'text-green-400' : 'text-red-400'}`}>
+                      {poe2PathValid() ? '✓ Valid' : '✗ Invalid'}
+                    </span>
+                  </Show>
+                </div>
+                <div class="flex gap-2">
+                  <input
+                    type="text"
+                    class="flex-1 px-3 py-2 bg-poe-bg-dark border border-poe-border rounded text-sm text-poe-text placeholder-poe-muted"
+                    placeholder="C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2"
+                    value={poe2Path()}
+                    onInput={(e) => updatePoe2Path(e.currentTarget.value)}
+                  />
+                  <button
+                    onClick={browsePoe2Path}
+                    class="px-3 py-2 bg-poe-accent/20 hover:bg-poe-accent/30 border border-poe-accent/50 rounded text-sm text-poe-accent transition-colors"
+                  >
+                    Browse
+                  </button>
+                  <Show when={poe2Path()}>
+                    <button
+                      onClick={clearPoe2Path}
+                      class="px-2 py-2 text-poe-muted hover:text-red-400 transition-colors"
+                      title="Clear path"
+                    >
+                      ✕
+                    </button>
+                  </Show>
+                </div>
+                <Show when={poe2PathValid() === false && poe2Path()}>
+                  <p class="text-xs text-red-400 mt-1">
+                    No game executable or Content.ggpk found in this directory
+                  </p>
+                </Show>
+              </div>
+
+              {/* PoE1 Install Path */}
+              <div class="mb-6">
+                <div class="flex items-center justify-between mb-2">
+                  <label class="text-sm text-poe-text">Path of Exile 1</label>
+                  <Show when={poe1PathValid() !== null}>
+                    <span class={`text-xs ${poe1PathValid() ? 'text-green-400' : 'text-red-400'}`}>
+                      {poe1PathValid() ? '✓ Valid' : '✗ Invalid'}
+                    </span>
+                  </Show>
+                </div>
+                <div class="flex gap-2">
+                  <input
+                    type="text"
+                    class="flex-1 px-3 py-2 bg-poe-bg-dark border border-poe-border rounded text-sm text-poe-text placeholder-poe-muted"
+                    placeholder="C:\Program Files (x86)\Steam\steamapps\common\Path of Exile"
+                    value={poe1Path()}
+                    onInput={(e) => updatePoe1Path(e.currentTarget.value)}
+                  />
+                  <button
+                    onClick={browsePoe1Path}
+                    class="px-3 py-2 bg-poe-accent/20 hover:bg-poe-accent/30 border border-poe-accent/50 rounded text-sm text-poe-accent transition-colors"
+                  >
+                    Browse
+                  </button>
+                  <Show when={poe1Path()}>
+                    <button
+                      onClick={clearPoe1Path}
+                      class="px-2 py-2 text-poe-muted hover:text-red-400 transition-colors"
+                      title="Clear path"
+                    >
+                      ✕
+                    </button>
+                  </Show>
+                </div>
+                <Show when={poe1PathValid() === false && poe1Path()}>
+                  <p class="text-xs text-red-400 mt-1">
+                    No game executable or Content.ggpk found in this directory
+                  </p>
+                </Show>
+              </div>
+
+              {/* Info box */}
+              <div class="mt-6 p-3 rounded border border-poe-border bg-poe-bg-dark">
+                <h4 class="text-poe-accent text-sm font-semibold mb-2">About Game Data Updates</h4>
+                <ul class="text-xs text-poe-muted space-y-1">
+                  <li>• Agora regenerates Bases, Mods, and Words JSON from your game files</li>
+                  <li>• Updates happen automatically on startup when game version changes</li>
+                  <li>• Updates are skipped if the game client is currently running</li>
+                  <li>• Requires Agora.Json.exe to be bundled with the application</li>
+                  <li>• Works with both standalone (.ggpk) and Steam/Epic (Bundles2) installations</li>
                 </ul>
               </div>
             </div>

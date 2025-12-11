@@ -48,7 +48,7 @@
         "label": "toast",
         "title": "",
         "width": 380,
-        "height": 120,
+        "height": 180,
         "decorations": false,
         "transparent": true,
         "shadow": false,
@@ -72,7 +72,10 @@
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.ico"
-    ]
+    ],
+    "resources": {
+      "resources/tools/*": "resources/tools/"
+    }
   },
   "plugins": {}
 }

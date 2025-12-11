@@ -5,6 +5,7 @@ pub mod filter_service;
 pub mod trade_api;
 pub mod config_service;
 pub mod league_service;
+pub mod game_data_service;
 
 pub use game_detection::*;
 pub use input_service::*;
@@ -12,3 +13,4 @@ pub use filter_service::*;
 pub use trade_api::*;
 pub use config_service::*;
 pub use league_service::*;
+pub use game_data_service::*;

@@ -13,7 +13,7 @@ mod services;
 
 use overlay::MouseTracker;
 use parser::ItemData;
-use services::{detect_games, send_ctrl_alt_c, filter_service, trade_api, league_service, config_service};
+use services::{detect_games, send_ctrl_alt_c, filter_service, trade_api, league_service, config_service, game_data_service};
 
 // Store the mouse tracker in app state
 struct AppState {
@@ -229,10 +229,11 @@ fn emit_startup_notification(app: &tauri::AppHandle, notification: StartupNotifi
             if let Ok(Some(monitor)) = toast_window.primary_monitor() {
                 let size = monitor.size();
                 let scale = monitor.scale_factor();
-                // Window is 380x120, add margin for padding from screen edge
+                // Window is 380x180, add margin for padding from screen edge
+                // Use larger bottom margin (60px) to clear Windows taskbar (~40-48px)
                 let window_width = 380.0;
-                let window_height = 120.0;
-                let margin = 16.0;
+                let window_height = 180.0;
+                let margin = 60.0;
 
                 let x = (size.width as f64 / scale) - window_width - margin;
                 let y = (size.height as f64 / scale) - window_height - margin;
@@ -273,12 +274,21 @@ fn emit_startup_notification(app: &tauri::AppHandle, notification: StartupNotifi
 /// Results of startup data loading
 #[derive(Default)]
 struct StartupResults {
+    // API data results
     filters_loaded: bool,
     filters_error: Option<String>,
     poe2_leagues_loaded: bool,
     poe2_leagues_error: Option<String>,
     poe1_leagues_loaded: bool,
     poe1_leagues_error: Option<String>,
+
+    // Game data results (via Agora.Json.exe)
+    poe1_game_updated: bool,
+    poe1_game_skipped: bool,  // Game was running
+    poe1_game_error: Option<String>,
+    poe2_game_updated: bool,
+    poe2_game_skipped: bool,  // Game was running
+    poe2_game_error: Option<String>,
 }
 
 impl StartupResults {
@@ -309,6 +319,42 @@ impl StartupResults {
             messages.push("PoE1 leagues updated".to_string());
         } else if let Some(ref err) = self.poe1_leagues_error {
             messages.push(format!("PoE1 leagues failed: {}", err));
+            has_warning = true;
+        }
+
+        // Game data updates
+        let mut game_updates = Vec::new();
+        let mut game_skipped = Vec::new();
+        let mut game_failed = Vec::new();
+
+        if self.poe2_game_updated {
+            game_updates.push("PoE2");
+        }
+        if self.poe1_game_updated {
+            game_updates.push("PoE1");
+        }
+        if self.poe2_game_skipped {
+            game_skipped.push("PoE2");
+        }
+        if self.poe1_game_skipped {
+            game_skipped.push("PoE1");
+        }
+        if let Some(ref err) = self.poe2_game_error {
+            game_failed.push(format!("PoE2: {}", err));
+        }
+        if let Some(ref err) = self.poe1_game_error {
+            game_failed.push(format!("PoE1: {}", err));
+        }
+
+        if !game_updates.is_empty() {
+            messages.push(format!("Game data updated: {}", game_updates.join(", ")));
+        }
+        if !game_skipped.is_empty() {
+            messages.push(format!("Skipped (game running): {}", game_skipped.join(", ")));
+            has_warning = true;
+        }
+        if !game_failed.is_empty() {
+            messages.push(format!("Game data failed: {}", game_failed.join(", ")));
             has_warning = true;
         }
 
@@ -586,6 +632,64 @@ fn get_window_position() -> (Option<i32>, Option<i32>) {
 fn save_window_position(window: Window) -> Result<(), String> {
     let position = window.outer_position().map_err(|e| e.to_string())?;
     config_service::set_window_position(position.x, position.y)
+}
+
+/// Tauri command: Get PoE1 install path
+#[tauri::command]
+fn get_poe1_install_path() -> Option<String> {
+    config_service::get_poe1_install_path()
+}
+
+/// Tauri command: Set PoE1 install path
+#[tauri::command]
+fn set_poe1_install_path(path: Option<String>) -> Result<(), String> {
+    config_service::set_poe1_install_path(path)
+}
+
+/// Tauri command: Get PoE2 install path
+#[tauri::command]
+fn get_poe2_install_path() -> Option<String> {
+    config_service::get_poe2_install_path()
+}
+
+/// Tauri command: Set PoE2 install path
+#[tauri::command]
+fn set_poe2_install_path(path: Option<String>) -> Result<(), String> {
+    config_service::set_poe2_install_path(path)
+}
+
+/// Tauri command: Validate an install path (checks for game exe)
+#[tauri::command]
+fn validate_install_path(path: String, is_poe2: bool) -> Result<bool, String> {
+    use std::path::Path;
+    let install_dir = Path::new(&path);
+
+    if !install_dir.exists() {
+        return Ok(false);
+    }
+
+    // Check for game executables
+    let exe_names: &[&str] = if is_poe2 {
+        &["PathOfExile2.exe", "PathOfExileSteam.exe", "PathOfExile_x64Steam.exe"]
+    } else {
+        &["PathOfExile.exe", "PathOfExileSteam.exe", "PathOfExile_x64Steam.exe", "PathOfExile_x64.exe"]
+    };
+
+    for exe_name in exe_names {
+        if install_dir.join(exe_name).exists() {
+            return Ok(true);
+        }
+    }
+
+    // Also valid if Content.ggpk or Bundles2 exists (game data folder)
+    if install_dir.join("Content.ggpk").exists() {
+        return Ok(true);
+    }
+    if install_dir.join("Bundles2").join("_.index.bin").exists() {
+        return Ok(true);
+    }
+
+    Ok(false)
 }
 
 /// Internal function to apply hotkeys from config
@@ -916,6 +1020,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
             mouse_tracker: Mutex::new(None),
         })
@@ -974,6 +1079,58 @@ pub fn run() {
                     Err(e) => {
                         results.poe1_leagues_error = Some(e.clone());
                         println!("[Startup] PoE1 leagues refresh failed: {}", e);
+                    }
+                }
+
+                // Check/update game data (via Agora.Json.exe)
+                // Only if install paths are configured
+                let config = config_service::get_config();
+
+                // PoE2 game data
+                if let Some(ref poe2_path) = config.poe2_install_path {
+                    emit_splash_status(&app_handle, "Checking PoE2 game data...");
+
+                    if game_data_service::is_game_running(true, poe2_path) {
+                        results.poe2_game_skipped = true;
+                        println!("[Startup] PoE2 game data skipped (game running)");
+                    } else if !game_data_service::is_data_up_to_date(true, poe2_path) {
+                        emit_splash_status(&app_handle, "Updating PoE2 game data...");
+                        match game_data_service::update_game_data_async(true, poe2_path.clone()).await {
+                            Ok(msg) => {
+                                results.poe2_game_updated = true;
+                                println!("[Startup] {}", msg);
+                            }
+                            Err(e) => {
+                                results.poe2_game_error = Some(e.clone());
+                                println!("[Startup] PoE2 game data update failed: {}", e);
+                            }
+                        }
+                    } else {
+                        println!("[Startup] PoE2 game data is up to date");
+                    }
+                }
+
+                // PoE1 game data
+                if let Some(ref poe1_path) = config.poe1_install_path {
+                    emit_splash_status(&app_handle, "Checking PoE1 game data...");
+
+                    if game_data_service::is_game_running(false, poe1_path) {
+                        results.poe1_game_skipped = true;
+                        println!("[Startup] PoE1 game data skipped (game running)");
+                    } else if !game_data_service::is_data_up_to_date(false, poe1_path) {
+                        emit_splash_status(&app_handle, "Updating PoE1 game data...");
+                        match game_data_service::update_game_data_async(false, poe1_path.clone()).await {
+                            Ok(msg) => {
+                                results.poe1_game_updated = true;
+                                println!("[Startup] {}", msg);
+                            }
+                            Err(e) => {
+                                results.poe1_game_error = Some(e.clone());
+                                println!("[Startup] PoE1 game data update failed: {}", e);
+                            }
+                        }
+                    } else {
+                        println!("[Startup] PoE1 game data is up to date");
                     }
                 }
 
@@ -1068,7 +1225,12 @@ pub fn run() {
             get_text_opacity,
             set_text_opacity,
             get_window_position,
-            save_window_position
+            save_window_position,
+            get_poe1_install_path,
+            set_poe1_install_path,
+            get_poe2_install_path,
+            set_poe2_install_path,
+            validate_install_path
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
