@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import "./App.css";
 import { SettingsPanel } from "./components/SettingsPanel";
+import { ToastContainer, showToast } from "./components/Toast";
 
 // Types matching Rust parser structures
 interface ItemModifier {
@@ -181,6 +182,13 @@ interface TieredModConfig {
   tier: ModHighlightTierType;
 }
 
+// Startup notification payload from Rust
+interface StartupNotificationPayload {
+  title: string;
+  message: string;
+  notification_type: 'success' | 'warning' | 'error';
+}
+
 function App() {
   const [isClickThrough, setIsClickThrough] = createSignal(true);
   const [status, setStatus] = createSignal("Click-through: ON");
@@ -227,6 +235,7 @@ function App() {
   let unlistenItemCopied: UnlistenFn | null = null;
   let unlistenOpenSettings: UnlistenFn | null = null;
   let unlistenWindowMove: UnlistenFn | null = null;
+  let unlistenStartupNotification: UnlistenFn | null = null;
   let savePositionTimeout: ReturnType<typeof setTimeout> | null = null;
 
   // NOTE: ESC is handled in Rust with dynamic registration/unregistration.
@@ -412,8 +421,22 @@ function App() {
           }
         }, 500); // Save 500ms after movement stops
       });
+
+      // Listen for startup notifications from Rust backend
+      console.log('[App] Setting up startup-notification listener...');
+      unlistenStartupNotification = await listen<StartupNotificationPayload>("startup-notification", (event) => {
+        const { title, message, notification_type } = event.payload;
+        console.log('[App] Startup notification received:', { title, message, notification_type });
+        showToast({
+          title,
+          message,
+          type: notification_type,
+          duration: 5000,
+        });
+      });
+      console.log('[App] Startup notification listener registered successfully');
     } catch (e) {
-      console.error("Failed to initialize event listeners:", e);
+      console.error("[App] Failed to initialize event listeners:", e);
     }
   });
 
@@ -430,6 +453,9 @@ function App() {
     }
     if (unlistenWindowMove) {
       unlistenWindowMove();
+    }
+    if (unlistenStartupNotification) {
+      unlistenStartupNotification();
     }
     if (savePositionTimeout) {
       clearTimeout(savePositionTimeout);
@@ -1313,6 +1339,9 @@ function App() {
         </div>
       </Show>
       </Show>
+
+      {/* Toast notification container */}
+      <ToastContainer />
     </div>
   );
 }

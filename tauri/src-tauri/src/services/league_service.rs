@@ -193,6 +193,88 @@ pub fn is_league_valid(league_id: &str, is_poe2: bool) -> bool {
     }
 }
 
+/// Clear cached league data for a game version
+fn clear_league_cache(is_poe2: bool) {
+    let cache = if is_poe2 { &LEAGUE_DATA_POE2 } else { &LEAGUE_DATA_POE1 };
+    if let Ok(mut guard) = cache.write() {
+        *guard = None;
+    }
+}
+
+/// Download league data from the PoE Trade API
+async fn download_league_data(is_poe2: bool) -> Result<LeagueData, String> {
+    // API URLs:
+    // PoE2: https://www.pathofexile.com/api/trade2/data/leagues
+    // PoE1: https://www.pathofexile.com/api/trade/data/leagues
+    let url = if is_poe2 {
+        "https://www.pathofexile.com/api/trade2/data/leagues"
+    } else {
+        "https://www.pathofexile.com/api/trade/data/leagues"
+    };
+
+    log_to_file(&format!("Downloading league data from: {}", url));
+
+    let client = reqwest::Client::new();
+    let response = client
+        .get(url)
+        .header("User-Agent", "AgoraTauri/0.1")
+        .send()
+        .await
+        .map_err(|e| format!("Failed to fetch league data: {}", e))?;
+
+    if !response.status().is_success() {
+        let status = response.status();
+        return Err(format!("API returned status: {}", status));
+    }
+
+    let data: LeagueData = response
+        .json()
+        .await
+        .map_err(|e| format!("Failed to parse league data: {}", e))?;
+
+    log_to_file(&format!("Downloaded {} leagues from API", data.result.len()));
+
+    // Save to AppData for future use
+    if let Some(appdata) = get_appdata_path() {
+        let _ = fs::create_dir_all(&appdata);
+        let filename = get_league_filename(is_poe2);
+        let path = appdata.join(filename);
+        if let Ok(json) = serde_json::to_string_pretty(&data) {
+            match fs::write(&path, json) {
+                Ok(_) => log_to_file(&format!("Saved league data to: {:?}", path)),
+                Err(e) => log_to_file(&format!("Failed to save league data: {}", e)),
+            }
+        }
+    }
+
+    // Cache it
+    let cache = if is_poe2 { &LEAGUE_DATA_POE2 } else { &LEAGUE_DATA_POE1 };
+    if let Ok(mut guard) = cache.write() {
+        *guard = Some(data.clone());
+    }
+
+    Ok(data)
+}
+
+/// Refresh league data from the PoE Trade API
+/// This always downloads fresh data, ignoring any cached version
+/// Called during startup to ensure we have the latest league list
+pub async fn refresh_leagues(is_poe2: bool) -> Result<(), String> {
+    // Clear existing cache first
+    clear_league_cache(is_poe2);
+
+    // Download fresh data from API
+    let data = download_league_data(is_poe2).await?;
+
+    println!(
+        "[LeagueService] Refreshed {} league data: {} leagues",
+        if is_poe2 { "PoE2" } else { "PoE1" },
+        data.result.len()
+    );
+
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

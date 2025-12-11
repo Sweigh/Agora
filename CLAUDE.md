@@ -1099,6 +1099,62 @@ impl PseudoStats {
 - `tauri/src-tauri/src/services/trade_api.rs` - `PseudoModFilters` and filter building
 - `tauri/src/App.tsx` - Pseudo-mods UI section
 
+### Transparent Splash Screen (Implemented)
+
+**Feature:** A floating, borderless splash screen that displays just the logo, spinner, and status text with no visible window frame or background.
+
+**Critical Configuration (`tauri.conf.json`):**
+```json
+{
+  "label": "splashscreen",
+  "width": 550,
+  "height": 550,
+  "decorations": false,
+  "transparent": true,
+  "shadow": false,
+  "backgroundColor": "#00000000",
+  "alwaysOnTop": true,
+  "skipTaskbar": true,
+  "center": true,
+  "visible": true,
+  "resizable": false,
+  "url": "splashscreen.html"
+}
+```
+
+**Key Settings Explained:**
+- `transparent: true` - Enables window transparency
+- `shadow: false` - **CRITICAL** - Removes rectangular window shadow that reveals the invisible border
+- `backgroundColor: "#00000000"` - Prevents WebView2 white flash during initialization
+
+**CSS Requirements (`splashscreen.html`):**
+```css
+html, body {
+  background-color: transparent; /* CRITICAL - no background */
+}
+```
+
+**Visibility Without JavaScript Dependency:**
+- Elements use CSS animations that start immediately (no JS needed for initial display)
+- `animation: fadeIn 0.4s ease-out forwards, pulse 2s ease-in-out 0.4s infinite;`
+- Tauri API listeners are optional enhancement, wrapped in try-catch with retry loop
+
+**Glow Effect Sizing:**
+- Logo glow must not exceed window bounds (reveals invisible border)
+- Current: 225px logo with 30px max glow radius in 550px window
+- Formula: `window_size > logo_size + (glow_radius * 2) + buffer`
+
+**Key Files:**
+- `tauri/src-tauri/tauri.conf.json` - Splash window configuration
+- `tauri/public/splashscreen.html` - Splash screen HTML/CSS/JS
+- `tauri/src-tauri/src/lib.rs` - `emit_splash_status()` and `close_splash_with_fade()`
+
+**Common Pitfalls:**
+1. Missing `shadow: false` → rectangular shadow reveals window bounds
+2. Missing `backgroundColor: "#00000000"` → white flash on startup
+3. JS crashing before fallback → elements stay at `opacity: 0` (use CSS animations)
+4. Glow hitting window edge → reveals invisible border (increase window size or reduce glow)
+
 ---
 
 ## Tauri Fixed Issues

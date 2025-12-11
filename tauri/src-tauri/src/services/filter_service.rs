@@ -193,6 +193,25 @@ pub fn clear_cache() {
     }
 }
 
+/// Refresh filter data from the PoE Trade API
+/// This always downloads fresh data, ignoring any cached version
+/// Called during startup to ensure we have the latest filter database
+pub async fn refresh_filter_data() -> Result<(), String> {
+    // Clear existing cache first
+    clear_cache();
+
+    // Download fresh data from API
+    download_filter_data().await?;
+
+    let (categories, entries) = get_filter_stats();
+    println!(
+        "[FilterService] Refreshed filter data: {} categories, {} entries",
+        categories, entries
+    );
+
+    Ok(())
+}
+
 /// Get filter statistics (for diagnostics)
 pub fn get_filter_stats() -> (usize, usize) {
     let categories = FILTER_DATA

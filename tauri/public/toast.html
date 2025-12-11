@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Agora Toast</title>
+  <style>
+    /* Reset and transparent background */
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: transparent;
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    body {
+      display: flex;
+      justify-content: flex-end;
+      align-items: flex-end;
+      padding: 12px;
+    }
+
+    /* Toast container */
+    .toast {
+      display: none;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 12px 14px;
+      background: rgba(26, 26, 26, 0.98);
+      border: 1px solid rgba(58, 58, 58, 0.8);
+      border-radius: 6px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+      min-width: 280px;
+      max-width: 350px;
+      cursor: pointer;
+      animation: toast-slide-in 0.3s ease-out forwards;
+      /* Enable window dragging */
+      -webkit-app-region: drag;
+    }
+
+    .toast.visible {
+      display: flex;
+    }
+
+    .toast.dismissing {
+      animation: toast-slide-out 0.3s ease-in forwards;
+    }
+
+    @keyframes toast-slide-in {
+      from {
+        opacity: 0;
+        transform: translateX(100%);
+      }
+      to {
+        opacity: 1;
+        transform: translateX(0);
+      }
+    }
+
+    @keyframes toast-slide-out {
+      from {
+        opacity: 1;
+        transform: translateX(0);
+      }
+      to {
+        opacity: 0;
+        transform: translateX(100%);
+      }
+    }
+
+    /* Toast type borders */
+    .toast-success {
+      border-left: 3px solid #22c55e;
+    }
+
+    .toast-warning {
+      border-left: 3px solid #f97316;
+    }
+
+    .toast-error {
+      border-left: 3px solid #ef4444;
+    }
+
+    /* Toast icon */
+    .toast-icon {
+      flex-shrink: 0;
+      width: 20px;
+      height: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .toast-icon svg {
+      width: 18px;
+      height: 18px;
+    }
+
+    .toast-success .toast-icon {
+      color: #22c55e;
+    }
+
+    .toast-warning .toast-icon {
+      color: #f97316;
+    }
+
+    .toast-error .toast-icon {
+      color: #ef4444;
+    }
+
+    /* Toast content */
+    .toast-content {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .toast-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: rgba(230, 230, 230, 1);
+      margin-bottom: 2px;
+    }
+
+    .toast-message {
+      font-size: 12px;
+      color: rgba(170, 170, 170, 1);
+      line-height: 1.4;
+      white-space: pre-line;
+    }
+
+    /* Toast close button */
+    .toast-close {
+      flex-shrink: 0;
+      width: 20px;
+      height: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: transparent;
+      border: none;
+      color: rgba(136, 136, 136, 1);
+      cursor: pointer;
+      padding: 0;
+      border-radius: 3px;
+      transition: all 0.15s;
+      -webkit-app-region: no-drag;
+    }
+
+    .toast-close:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: rgba(200, 200, 200, 1);
+    }
+
+    .toast-close svg {
+      width: 14px;
+      height: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div id="toast" class="toast">
+    <div class="toast-icon" id="toast-icon">
+      <!-- Icon will be inserted by JS -->
+    </div>
+    <div class="toast-content">
+      <div class="toast-title" id="toast-title">Title</div>
+      <div class="toast-message" id="toast-message">Message</div>
+    </div>
+    <button class="toast-close" id="toast-close" title="Dismiss">
+      <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+      </svg>
+    </button>
+  </div>
+
+  <script>
+    // Simple functions called directly from Rust via eval()
+    // No Tauri event system needed - this bypasses window.__TAURI__ availability issues
+
+    let dismissTimeout = null;
+
+    // SVG icons for different notification types
+    const icons = {
+      success: '<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>',
+      warning: '<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>',
+      error: '<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>'
+    };
+
+    // Called directly from Rust via eval()
+    function showToast(title, message, type) {
+      const toast = document.getElementById('toast');
+      const toastTitle = document.getElementById('toast-title');
+      const toastMessage = document.getElementById('toast-message');
+      const toastIcon = document.getElementById('toast-icon');
+
+      // Clear any existing timeout
+      if (dismissTimeout) {
+        clearTimeout(dismissTimeout);
+        dismissTimeout = null;
+      }
+
+      // Remove dismissing class if present
+      toast.classList.remove('dismissing');
+
+      // Set content
+      toastTitle.textContent = title;
+      toastMessage.textContent = message;
+
+      // Set icon
+      toastIcon.innerHTML = icons[type] || icons.success;
+
+      // Set type class for styling
+      toast.classList.remove('toast-success', 'toast-warning', 'toast-error');
+      toast.classList.add('toast-' + type);
+
+      // Show toast
+      toast.classList.add('visible');
+
+      // Auto-dismiss after 5 seconds
+      dismissTimeout = setTimeout(function() {
+        dismissToast();
+      }, 5000);
+    }
+
+    function dismissToast() {
+      const toast = document.getElementById('toast');
+
+      if (dismissTimeout) {
+        clearTimeout(dismissTimeout);
+        dismissTimeout = null;
+      }
+
+      toast.classList.add('dismissing');
+
+      // Wait for animation to complete
+      setTimeout(function() {
+        toast.classList.remove('visible', 'dismissing');
+        // Note: Rust will handle hiding the window after 5.5 seconds
+        // We try Tauri API if available, but it's optional
+        if (window.__TAURI__ && window.__TAURI__.window) {
+          try {
+            window.__TAURI__.window.getCurrentWindow().hide();
+          } catch (e) {
+            // Ignore - Rust will handle it
+          }
+        }
+      }, 300);
+    }
+
+    // Setup click handlers once DOM is ready
+    document.addEventListener('DOMContentLoaded', function() {
+      const toast = document.getElementById('toast');
+      const toastClose = document.getElementById('toast-close');
+
+      // Close button handler
+      toastClose.addEventListener('click', function(e) {
+        e.stopPropagation();
+        dismissToast();
+      });
+
+      // Click on toast to dismiss
+      toast.addEventListener('click', function() {
+        dismissToast();
+      });
+    });
+  </script>
+</body>
+</html>

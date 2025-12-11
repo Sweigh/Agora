@@ -4,7 +4,6 @@ use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager, Window};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::window::{Effect, EffectState, EffectsBuilder};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
@@ -198,18 +197,143 @@ fn unregister_close_hotkey_internal(app: &tauri::AppHandle) {
     }
 }
 
-/// Internal: Emit status update to splash screen
+/// Internal: Update splash screen status using direct JS evaluation
+/// This bypasses the Tauri event system which doesn't work reliably in secondary windows
 fn emit_splash_status(app: &tauri::AppHandle, status: &str) {
     if let Some(splash) = app.get_webview_window("splashscreen") {
-        let _ = splash.emit("splash-status", status);
+        // Escape single quotes in status text
+        let escaped = status.replace('\'', "\\'");
+        let js = format!("updateStatus('{}')", escaped);
+        let _ = splash.eval(&js);
+    }
+}
+
+/// Startup notification payload
+#[derive(Clone, serde::Serialize)]
+struct StartupNotification {
+    title: String,
+    message: String,
+    notification_type: String, // "success", "warning", "error"
+}
+
+/// Emit startup notification via system-level toast window (positioned at screen corner)
+/// Uses direct JS evaluation instead of Tauri events (which don't work in secondary windows)
+fn emit_startup_notification(app: &tauri::AppHandle, notification: StartupNotification) {
+    println!("[Startup] Emitting notification: {} - {}", notification.title, notification.message);
+
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn(async move {
+        // Use the dedicated toast window positioned at screen corner
+        if let Some(toast_window) = app_clone.get_webview_window("toast") {
+            // Position at bottom-right of primary monitor
+            if let Ok(Some(monitor)) = toast_window.primary_monitor() {
+                let size = monitor.size();
+                let scale = monitor.scale_factor();
+                // Window is 380x120, add margin for padding from screen edge
+                let window_width = 380.0;
+                let window_height = 120.0;
+                let margin = 16.0;
+
+                let x = (size.width as f64 / scale) - window_width - margin;
+                let y = (size.height as f64 / scale) - window_height - margin;
+
+                println!("[Startup] Positioning toast at ({}, {})", x, y);
+                let _ = toast_window.set_position(tauri::Position::Logical(
+                    tauri::LogicalPosition::new(x, y)
+                ));
+            }
+
+            // Show window first to trigger DOM load
+            let _ = toast_window.show();
+            println!("[Startup] Toast window shown, waiting for DOM to be ready...");
+
+            // Wait for webview DOM to be ready (shorter delay since we're using eval)
+            tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
+
+            // Call showToast() directly via eval - bypasses Tauri event system
+            let title = notification.title.replace('\'', "\\'");
+            let message = notification.message.replace('\'', "\\'").replace('\n', "\\n");
+            let js = format!(
+                "showToast('{}', '{}', '{}')",
+                title, message, notification.notification_type
+            );
+            let _ = toast_window.eval(&js);
+            println!("[Startup] Toast showToast() called via eval");
+
+            // Auto-hide window after toast dismisses (5s + 300ms animation + buffer)
+            tokio::time::sleep(tokio::time::Duration::from_millis(5500)).await;
+            let _ = toast_window.hide();
+            println!("[Startup] Toast window hidden");
+        } else {
+            println!("[Startup] Warning: Toast window not found");
+        }
+    });
+}
+
+/// Results of startup data loading
+#[derive(Default)]
+struct StartupResults {
+    filters_loaded: bool,
+    filters_error: Option<String>,
+    poe2_leagues_loaded: bool,
+    poe2_leagues_error: Option<String>,
+    poe1_leagues_loaded: bool,
+    poe1_leagues_error: Option<String>,
+}
+
+impl StartupResults {
+    /// Build notification from results
+    fn build_notification(&self) -> StartupNotification {
+        let mut messages = Vec::new();
+        let mut has_error = false;
+        let mut has_warning = false;
+
+        // Filters
+        if self.filters_loaded {
+            messages.push("Trade filters updated".to_string());
+        } else if let Some(ref err) = self.filters_error {
+            messages.push(format!("Filters failed: {}", err));
+            has_error = true;
+        }
+
+        // PoE2 leagues
+        if self.poe2_leagues_loaded {
+            messages.push("PoE2 leagues updated".to_string());
+        } else if let Some(ref err) = self.poe2_leagues_error {
+            messages.push(format!("PoE2 leagues failed: {}", err));
+            has_warning = true;
+        }
+
+        // PoE1 leagues
+        if self.poe1_leagues_loaded {
+            messages.push("PoE1 leagues updated".to_string());
+        } else if let Some(ref err) = self.poe1_leagues_error {
+            messages.push(format!("PoE1 leagues failed: {}", err));
+            has_warning = true;
+        }
+
+        let (title, notification_type) = if has_error {
+            ("Agora: Startup Failed", "error")
+        } else if has_warning {
+            ("Agora: Startup Notice", "warning")
+        } else {
+            ("Agora: Startup Complete", "success")
+        };
+
+        StartupNotification {
+            title: title.to_string(),
+            message: messages.join("\n"),
+            notification_type: notification_type.to_string(),
+        }
     }
 }
 
 /// Internal: Close splash screen with fade-out animation
+/// Uses direct JS evaluation to trigger the animation
 async fn close_splash_with_fade(app: tauri::AppHandle) {
     if let Some(splash) = app.get_webview_window("splashscreen") {
-        // Emit close event to trigger fade-out animation in JS
-        let _ = splash.emit("splash-close", ());
+        // Trigger fade-out animation via direct JS call
+        let _ = splash.eval("closeSplash()");
         // Wait for fade-out animation to complete (400ms)
         tokio::time::sleep(tokio::time::Duration::from_millis(400)).await;
         // Close the splash window
@@ -796,53 +920,83 @@ pub fn run() {
             mouse_tracker: Mutex::new(None),
         })
         .setup(|app| {
-            // Apply Mica/Acrylic effect to splash screen
-            // Mica (Windows 11) provides a modern frosted glass look
-            // Acrylic (Windows 10) is the fallback for older Windows versions
-            if let Some(splash) = app.get_webview_window("splashscreen") {
-                #[cfg(windows)]
-                {
-                    let effects = EffectsBuilder::new()
-                        .effects([Effect::Mica, Effect::Acrylic])
-                        .state(EffectState::Active)
-                        .build();
-                    if let Err(e) = splash.set_effects(effects) {
-                        eprintln!("Failed to apply window effects to splash: {}", e);
-                    } else {
-                        println!("Applied Mica/Acrylic effect to splash screen");
-                    }
-                }
-            }
-
-            // Spawn async task for splash screen initialization
+            // Spawn async task for splash screen initialization and data loading
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let start_time = Instant::now();
+                let mut results = StartupResults::default();
+
+                // Small delay to ensure splash screen DOM is loaded
+                // We use eval() which only needs DOM ready, not Tauri event system
+                tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
 
                 // Status: Starting
                 emit_splash_status(&app_handle, "Starting Agora...");
-                tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+                tokio::time::sleep(tokio::time::Duration::from_millis(300)).await;
 
-                // Status: Loading filters
-                emit_splash_status(&app_handle, "Loading trade filters...");
-                tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+                // Load/refresh filter data
+                emit_splash_status(&app_handle, "Updating trade filters...");
+                match filter_service::refresh_filter_data().await {
+                    Ok(_) => {
+                        results.filters_loaded = true;
+                        println!("[Startup] Trade filters refreshed successfully");
+                    }
+                    Err(e) => {
+                        results.filters_error = Some(e.clone());
+                        println!("[Startup] Trade filters refresh failed: {}", e);
+                        // Try loading from cache as fallback
+                        if filter_service::load_filter_data().await.is_ok() {
+                            println!("[Startup] Loaded filters from cache");
+                        }
+                    }
+                }
 
-                // Status: Hotkeys
-                emit_splash_status(&app_handle, "Registering hotkeys...");
-                tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+                // Load/refresh PoE2 leagues
+                emit_splash_status(&app_handle, "Updating PoE2 leagues...");
+                match league_service::refresh_leagues(true).await {
+                    Ok(_) => {
+                        results.poe2_leagues_loaded = true;
+                        println!("[Startup] PoE2 leagues refreshed successfully");
+                    }
+                    Err(e) => {
+                        results.poe2_leagues_error = Some(e.clone());
+                        println!("[Startup] PoE2 leagues refresh failed: {}", e);
+                    }
+                }
+
+                // Load/refresh PoE1 leagues
+                emit_splash_status(&app_handle, "Updating PoE1 leagues...");
+                match league_service::refresh_leagues(false).await {
+                    Ok(_) => {
+                        results.poe1_leagues_loaded = true;
+                        println!("[Startup] PoE1 leagues refreshed successfully");
+                    }
+                    Err(e) => {
+                        results.poe1_leagues_error = Some(e.clone());
+                        println!("[Startup] PoE1 leagues refresh failed: {}", e);
+                    }
+                }
 
                 // Status: Ready
                 emit_splash_status(&app_handle, "Ready!");
 
-                // Ensure minimum 3 seconds total display time
+                // Ensure minimum 2 seconds total display time for splash
                 let elapsed = start_time.elapsed();
-                let min_display = Duration::from_secs(3);
+                let min_display = Duration::from_secs(2);
                 if elapsed < min_display {
                     tokio::time::sleep(min_display - elapsed).await;
                 }
 
                 // Close splash with fade animation
-                close_splash_with_fade(app_handle).await;
+                close_splash_with_fade(app_handle.clone()).await;
+
+                // Small delay to let the toast window initialize its JS
+                tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+
+                // Send startup notification via toast window (system-level popup at screen corner)
+                // Main window stays hidden until user triggers a hotkey
+                let notification = results.build_notification();
+                emit_startup_notification(&app_handle, notification);
             });
 
             // Set up system tray

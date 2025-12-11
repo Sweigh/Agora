@@ -5,136 +5,124 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Agora</title>
   <style>
+    /* 1. Reset browser defaults - CRITICAL for transparency */
     * { margin: 0; padding: 0; box-sizing: border-box; }
 
     html, body {
       width: 100%;
       height: 100%;
-      background: transparent;
       overflow: hidden;
-      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: transparent; /* CRITICAL - no background at all */
     }
 
-    .splash-container {
-      width: 100%;
-      height: 100%;
+    /* 2. Center everything */
+    body {
       display: flex;
       flex-direction: column;
-      align-items: center;
       justify-content: center;
-      gap: 1.5rem;
-      padding: 2rem;
-      /* Semi-transparent overlay for content visibility against Mica/Acrylic */
-      background: radial-gradient(ellipse at center,
-        rgba(0, 0, 0, 0.4) 0%,
-        rgba(0, 0, 0, 0.2) 50%,
-        rgba(0, 0, 0, 0.1) 80%,
-        transparent 100%);
-      /* Start hidden - will fade in after image loads */
-      opacity: 0;
-      transform: scale(0.95);
+      align-items: center;
+      /* Enable dragging the splash window by the content */
+      -webkit-app-region: drag;
     }
 
-    .splash-container.ready {
-      animation: fadeIn 0.4s ease-out forwards;
+    /* 3. Logo styling - CSS animation starts IMMEDIATELY (no JS needed) */
+    .splash-logo {
+      width: 225px;
+      height: 225px;
+      object-fit: contain;
+      /* Fade in immediately via CSS, then pulse continuously */
+      animation: fadeIn 0.4s ease-out forwards, pulse 2s ease-in-out 0.4s infinite;
     }
 
-    .splash-container.closing {
+    .splash-logo.closing {
       animation: fadeOut 0.4s ease-in forwards;
     }
 
     @keyframes fadeIn {
-      from { opacity: 0; transform: scale(0.95); }
+      from { opacity: 0; transform: scale(0.9); }
       to { opacity: 1; transform: scale(1); }
     }
 
     @keyframes fadeOut {
       from { opacity: 1; transform: scale(1); }
-      to { opacity: 0; transform: scale(0.95); }
-    }
-
-    .splash-logo {
-      width: 300px;
-      height: 300px;
-      object-fit: contain;
-      filter: drop-shadow(0 0 30px rgba(64, 196, 255, 0.5))
-              drop-shadow(0 0 60px rgba(64, 196, 255, 0.3));
-      animation: pulse 2s ease-in-out infinite;
+      to { opacity: 0; transform: scale(0.9); }
     }
 
     @keyframes pulse {
       0%, 100% {
-        filter: drop-shadow(0 0 30px rgba(64, 196, 255, 0.5))
-                drop-shadow(0 0 60px rgba(64, 196, 255, 0.3));
+        filter: drop-shadow(0 0 10px rgba(64, 196, 255, 0.6))
+                drop-shadow(0 0 20px rgba(64, 196, 255, 0.4));
       }
       50% {
-        filter: drop-shadow(0 0 40px rgba(64, 196, 255, 0.7))
-                drop-shadow(0 0 80px rgba(64, 196, 255, 0.4));
+        filter: drop-shadow(0 0 15px rgba(64, 196, 255, 0.8))
+                drop-shadow(0 0 30px rgba(64, 196, 255, 0.5));
       }
     }
 
+    /* 4. Loader styling - CSS animation starts IMMEDIATELY */
     .spinner {
-      width: 36px;
-      height: 36px;
-      border: 3px solid rgba(255, 255, 255, 0.15);
-      border-top: 3px solid #40c4ff;
+      margin-top: 20px;
+      width: 40px;
+      height: 40px;
+      border: 4px solid rgba(255, 255, 255, 0.3);
       border-radius: 50%;
-      animation: spin 1s linear infinite;
+      border-top: 4px solid #40c4ff;
+      /* Fade in, then spin continuously */
+      animation: fadeInSpinner 0.4s ease-out forwards, spin 1s linear 0.4s infinite;
+    }
+
+    .spinner.closing {
+      animation: fadeOut 0.4s ease-in forwards;
+    }
+
+    @keyframes fadeInSpinner {
+      from { opacity: 0; }
+      to { opacity: 1; }
     }
 
     @keyframes spin {
-      from { transform: rotate(0deg); }
-      to { transform: rotate(360deg); }
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
     }
 
+    /* 5. Status text styling - CSS animation starts IMMEDIATELY */
     .status-text {
+      margin-top: 16px;
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
       font-size: 13px;
       font-weight: 500;
       color: rgba(255, 255, 255, 0.9);
       text-align: center;
       letter-spacing: 2px;
       text-transform: uppercase;
-      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+      /* Fade in immediately */
+      animation: fadeInSpinner 0.4s ease-out forwards;
+    }
+
+    .status-text.closing {
+      animation: fadeOut 0.4s ease-in forwards;
     }
   </style>
 </head>
 <body>
-  <div class="splash-container" id="splash">
-    <img src="splash.png" class="splash-logo" alt="Agora" />
-    <div class="spinner"></div>
-    <p class="status-text" id="status">Initializing...</p>
-  </div>
+  <img src="splash.png" class="splash-logo" id="logo" alt="Agora" />
+  <div class="spinner" id="spinner"></div>
+  <p class="status-text" id="status">Initializing...</p>
 
-  <script type="module">
-    const { listen } = window.__TAURI__.event;
+  <script>
+    // Simple functions called directly from Rust via eval()
+    // No Tauri event system needed - this bypasses window.__TAURI__ availability issues
 
-    // Wait for the logo image to fully load before showing splash
-    const logo = document.querySelector('.splash-logo');
-    const splash = document.getElementById('splash');
-
-    function showSplash() {
-      splash.classList.add('ready');
+    function updateStatus(text) {
+      document.getElementById('status').textContent = text;
     }
 
-    // If image is already cached/loaded, show immediately
-    if (logo.complete && logo.naturalHeight !== 0) {
-      showSplash();
-    } else {
-      // Wait for image to load
-      logo.addEventListener('load', showSplash);
-      // Fallback: show after 500ms even if image fails
-      setTimeout(showSplash, 500);
+    function closeSplash() {
+      document.getElementById('logo').classList.add('closing');
+      document.getElementById('spinner').classList.add('closing');
+      document.getElementById('status').classList.add('closing');
     }
-
-    // Listen for status updates from Rust backend
-    listen('splash-status', (event) => {
-      document.getElementById('status').textContent = event.payload;
-    });
-
-    // Listen for close signal to trigger fade-out animation
-    listen('splash-close', () => {
-      splash.classList.add('closing');
-    });
   </script>
 </body>
 </html>

@@ -31,16 +31,33 @@
       {
         "label": "splashscreen",
         "title": "Agora",
-        "width": 460,
-        "height": 500,
+        "width": 550,
+        "height": 550,
         "decorations": false,
         "transparent": true,
+        "shadow": false,
+        "backgroundColor": "#00000000",
         "alwaysOnTop": true,
         "skipTaskbar": true,
         "center": true,
         "visible": true,
         "resizable": false,
         "url": "splashscreen.html"
+      },
+      {
+        "label": "toast",
+        "title": "",
+        "width": 380,
+        "height": 120,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "backgroundColor": "#00000000",
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "resizable": false,
+        "url": "toast.html"
       }
     ],
     "security": {
