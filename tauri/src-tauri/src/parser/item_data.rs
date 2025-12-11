@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 
 use super::item_flag::ItemFlag;
 use super::item_modifier::{parse_mod_section, ItemModifier};
+use super::pseudo_stats::PseudoStats;
 
 /// Delimiter between sections in PoE clipboard format
 const SECTION_DELIMITER: &str = "--------";
@@ -240,6 +241,10 @@ pub struct ItemData {
     /// All mods combined (for display)
     pub all_mods: Vec<ItemModifier>,
 
+    /// Calculated pseudo-stats (Total Life, Total Resistance, Total ES)
+    /// None for unique items and jewels (they have fixed mods)
+    pub pseudo_stats: Option<PseudoStats>,
+
     /// Sections of the clipboard text
     sections: Vec<String>,
 }
@@ -285,6 +290,7 @@ impl Default for ItemData {
             crafted: Vec::new(),
             fractured: Vec::new(),
             all_mods: Vec::new(),
+            pseudo_stats: None,
             sections: Vec::new(),
         }
     }
@@ -323,6 +329,9 @@ impl ItemData {
 
         // Categorize mods by type
         item.categorize_mods();
+
+        // Calculate pseudo-stats from all mods
+        item.pseudo_stats = PseudoStats::calculate(&item.flag, &item.all_mods);
 
         item
     }

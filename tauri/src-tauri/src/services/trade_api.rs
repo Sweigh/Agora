@@ -479,6 +479,37 @@ pub struct ModAdjustment {
     pub max: Option<f64>,
 }
 
+/// Pseudo-mod filter settings for search
+/// Allows user to include calculated pseudo-stats in the trade search
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct PseudoModFilters {
+    /// Include Total Life pseudo-mod in search
+    pub total_life_enabled: bool,
+    /// Minimum Total Life value
+    pub total_life_min: Option<f64>,
+    /// Maximum Total Life value
+    pub total_life_max: Option<f64>,
+
+    /// Include Total Resistance pseudo-mod in search
+    pub total_resistance_enabled: bool,
+    /// Minimum Total Resistance value
+    pub total_resistance_min: Option<f64>,
+    /// Maximum Total Resistance value
+    pub total_resistance_max: Option<f64>,
+
+    /// Include Total Energy Shield pseudo-mod in search
+    pub total_energy_shield_enabled: bool,
+    /// Minimum Total Energy Shield value
+    pub total_energy_shield_min: Option<f64>,
+    /// Maximum Total Energy Shield value
+    pub total_energy_shield_max: Option<f64>,
+}
+
+/// Trade API IDs for pseudo-mods
+pub const PSEUDO_TOTAL_LIFE: &str = "pseudo.pseudo_total_life";
+pub const PSEUDO_TOTAL_RESISTANCE: &str = "pseudo.pseudo_total_resistance";
+pub const PSEUDO_TOTAL_ENERGY_SHIELD: &str = "pseudo.pseudo_total_energy_shield";
+
 // ============================================================================
 // Core Functions
 // ============================================================================
@@ -487,11 +518,13 @@ pub struct ModAdjustment {
 /// Ports JsonDataTwo constructor logic
 /// enabled_mod_indices: Optional list of mod indices to include (None = all mods)
 /// mod_adjustments: Optional user-provided min/max overrides for specific mods
+/// pseudo_filters: Optional pseudo-mod filter settings
 pub fn build_trade_request(
     item: &ItemData,
-    league: &str,
+    _league: &str,
     enabled_mod_indices: Option<&[usize]>,
     mod_adjustments: Option<&[ModAdjustment]>,
+    pseudo_filters: Option<&PseudoModFilters>,
 ) -> TradeRequest {
     let mut request = TradeRequest {
         query: TradeQuery::default(),
@@ -512,7 +545,14 @@ pub fn build_trade_request(
 
     // Build stat filters from mods (only enabled mods)
     if let Some(filter_data) = get_cached_filter_data() {
-        let stat_filters = build_stat_filters(item, &filter_data, enabled_mod_indices, mod_adjustments);
+        let mut stat_filters = build_stat_filters(item, &filter_data, enabled_mod_indices, mod_adjustments);
+
+        // Add pseudo-mod filters if enabled
+        if let Some(pseudo) = pseudo_filters {
+            let pseudo_stat_filters = build_pseudo_stat_filters(pseudo);
+            stat_filters.extend(pseudo_stat_filters);
+        }
+
         if !stat_filters.is_empty() {
             request.query.stats.push(StatGroup {
                 group_type: "and".to_string(),
@@ -692,6 +732,69 @@ fn build_stat_filters(
     }
 
     log_to_file(&format!("--- Total stat filters built: {} ---", filters.len()));
+    filters
+}
+
+/// Build stat filters from pseudo-mod filter settings
+/// Returns a list of StatFilter entries for enabled pseudo-mods
+fn build_pseudo_stat_filters(pseudo: &PseudoModFilters) -> Vec<StatFilter> {
+    let mut filters = Vec::new();
+
+    // Total Life pseudo-mod
+    if pseudo.total_life_enabled {
+        log_to_file(&format!(
+            "[Pseudo] Total Life: enabled, min={:?}, max={:?}",
+            pseudo.total_life_min, pseudo.total_life_max
+        ));
+        filters.push(StatFilter {
+            id: PSEUDO_TOTAL_LIFE.to_string(),
+            value: Some(MinMax {
+                min: pseudo.total_life_min,
+                max: pseudo.total_life_max,
+                option: None,
+            }),
+            disabled: None,
+        });
+    }
+
+    // Total Resistance pseudo-mod
+    if pseudo.total_resistance_enabled {
+        log_to_file(&format!(
+            "[Pseudo] Total Resistance: enabled, min={:?}, max={:?}",
+            pseudo.total_resistance_min, pseudo.total_resistance_max
+        ));
+        filters.push(StatFilter {
+            id: PSEUDO_TOTAL_RESISTANCE.to_string(),
+            value: Some(MinMax {
+                min: pseudo.total_resistance_min,
+                max: pseudo.total_resistance_max,
+                option: None,
+            }),
+            disabled: None,
+        });
+    }
+
+    // Total Energy Shield pseudo-mod
+    if pseudo.total_energy_shield_enabled {
+        log_to_file(&format!(
+            "[Pseudo] Total Energy Shield: enabled, min={:?}, max={:?}",
+            pseudo.total_energy_shield_min, pseudo.total_energy_shield_max
+        ));
+        filters.push(StatFilter {
+            id: PSEUDO_TOTAL_ENERGY_SHIELD.to_string(),
+            value: Some(MinMax {
+                min: pseudo.total_energy_shield_min,
+                max: pseudo.total_energy_shield_max,
+                option: None,
+            }),
+            disabled: None,
+        });
+    }
+
+    if !filters.is_empty() {
+        log_to_file(&format!("--- Total pseudo-mod filters: {} ---", filters.len()));
+    }
+
     filters
 }
 
@@ -926,11 +1029,13 @@ fn switch_poe2_entry_id(id: &str, flag: &crate::parser::ItemFlag) -> String {
 /// Send trade search request and return SearchResult with URL and query info
 /// enabled_mod_indices: Optional list of mod indices to include in search (None = all mods)
 /// mod_adjustments: Optional user-provided min/max overrides for specific mods
+/// pseudo_filters: Optional pseudo-mod filter settings
 pub async fn search_trade(
     item: &ItemData,
     league: &str,
     enabled_mod_indices: Option<&[usize]>,
     mod_adjustments: Option<&[ModAdjustment]>,
+    pseudo_filters: Option<&PseudoModFilters>,
 ) -> Result<SearchResult, String> {
     // Clear log at the start of each search
     clear_log();
@@ -939,6 +1044,15 @@ pub async fn search_trade(
     log_to_file(&format!("Item Type: {}", item.type_line));
     log_to_file(&format!("League: {}", league));
     log_to_file(&format!("Total Mods: {}", item.all_mods.len()));
+
+    // Log pseudo-stats if available
+    if let Some(ps) = &item.pseudo_stats {
+        log_to_file("--- Pseudo Stats ---");
+        log_to_file(&format!("  Total Life: {}", ps.total_life));
+        log_to_file(&format!("  Total Resistance: {}", ps.total_resistance));
+        log_to_file(&format!("  Total Energy Shield: {}", ps.total_energy_shield));
+        log_to_file("--- End Pseudo Stats ---");
+    }
 
     // Log all mods
     log_to_file("--- Item Mods ---");
@@ -954,7 +1068,7 @@ pub async fn search_trade(
     log_to_file("--- End Item Mods ---");
 
     // Build the request
-    let request = build_trade_request(item, league, enabled_mod_indices, mod_adjustments);
+    let request = build_trade_request(item, league, enabled_mod_indices, mod_adjustments, pseudo_filters);
 
     // Serialize for debugging
     let json = serde_json::to_string_pretty(&request)

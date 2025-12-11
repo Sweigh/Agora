@@ -50,6 +50,26 @@ interface ItemFlag {
   item_class: string;
 }
 
+// Pseudo-stats calculated from item mods
+interface PseudoStats {
+  total_life: number;
+  total_resistance: number;
+  total_energy_shield: number;
+}
+
+// Pseudo-mod filter settings for trade search
+interface PseudoModFilters {
+  total_life_enabled: boolean;
+  total_life_min: number | null;
+  total_life_max: number | null;
+  total_resistance_enabled: boolean;
+  total_resistance_min: number | null;
+  total_resistance_max: number | null;
+  total_energy_shield_enabled: boolean;
+  total_energy_shield_min: number | null;
+  total_energy_shield_max: number | null;
+}
+
 interface ItemData {
   raw_text: string;
   is_poe2: boolean;
@@ -88,6 +108,8 @@ interface ItemData {
   crafted: ItemModifier[];
   fractured: ItemModifier[];
   all_mods: ItemModifier[];
+  // Calculated pseudo-stats (Total Life, Total Resistance, Total ES)
+  pseudo_stats: PseudoStats | null;
 }
 
 // Payload from Rust item-copied event
@@ -187,11 +209,25 @@ function App() {
   const [modTiers, setModTiers] = createSignal<Map<number, ModHighlightTierType>>(new Map());
   // Current view (item view or settings)
   const [currentView, setCurrentView] = createSignal<AppView>('item');
+  // Pseudo-mod filter settings
+  const [pseudoFilters, setPseudoFilters] = createSignal<PseudoModFilters>({
+    total_life_enabled: false,
+    total_life_min: null,
+    total_life_max: null,
+    total_resistance_enabled: false,
+    total_resistance_min: null,
+    total_resistance_max: null,
+    total_energy_shield_enabled: false,
+    total_energy_shield_min: null,
+    total_energy_shield_max: null,
+  });
 
   // Store unlisten functions for cleanup
   let unlistenClickThrough: UnlistenFn | null = null;
   let unlistenItemCopied: UnlistenFn | null = null;
   let unlistenOpenSettings: UnlistenFn | null = null;
+  let unlistenWindowMove: UnlistenFn | null = null;
+  let savePositionTimeout: ReturnType<typeof setTimeout> | null = null;
 
   // NOTE: ESC is handled in Rust with dynamic registration/unregistration.
   // When window is shown, ESC is registered globally. When hidden, ESC is unregistered
@@ -316,6 +352,32 @@ function App() {
         // Reset trade results for new item
         setTradeResults([]);
         setSearchInfo(null);
+        // Initialize pseudo-mod filters from item's pseudo_stats
+        if (item && item.pseudo_stats) {
+          setPseudoFilters({
+            total_life_enabled: false,
+            total_life_min: item.pseudo_stats.total_life > 0 ? Math.floor(item.pseudo_stats.total_life) : null,
+            total_life_max: null,
+            total_resistance_enabled: false,
+            total_resistance_min: item.pseudo_stats.total_resistance > 0 ? item.pseudo_stats.total_resistance : null,
+            total_resistance_max: null,
+            total_energy_shield_enabled: false,
+            total_energy_shield_min: item.pseudo_stats.total_energy_shield > 0 ? item.pseudo_stats.total_energy_shield : null,
+            total_energy_shield_max: null,
+          });
+        } else {
+          setPseudoFilters({
+            total_life_enabled: false,
+            total_life_min: null,
+            total_life_max: null,
+            total_resistance_enabled: false,
+            total_resistance_min: null,
+            total_resistance_max: null,
+            total_energy_shield_enabled: false,
+            total_energy_shield_min: null,
+            total_energy_shield_max: null,
+          });
+        }
         // Load mod tiers for waystone/map highlighting
         if (item) {
           loadModTiers(item);
@@ -334,6 +396,22 @@ function App() {
         console.log('Open settings hotkey pressed');
         setCurrentView('settings');
       });
+
+      // Listen for window move events to save position (debounced)
+      unlistenWindowMove = await listen("tauri://move", () => {
+        // Debounce: clear any pending save and schedule a new one
+        if (savePositionTimeout) {
+          clearTimeout(savePositionTimeout);
+        }
+        savePositionTimeout = setTimeout(async () => {
+          try {
+            await invoke("save_window_position");
+            console.log('Window position saved');
+          } catch (e) {
+            console.error('Failed to save window position:', e);
+          }
+        }, 500); // Save 500ms after movement stops
+      });
     } catch (e) {
       console.error("Failed to initialize event listeners:", e);
     }
@@ -349,6 +427,12 @@ function App() {
     }
     if (unlistenOpenSettings) {
       unlistenOpenSettings();
+    }
+    if (unlistenWindowMove) {
+      unlistenWindowMove();
+    }
+    if (savePositionTimeout) {
+      clearTimeout(savePositionTimeout);
     }
   });
 
@@ -509,6 +593,45 @@ function App() {
     return item ? (item.flag.waystones || item.flag.map) : false;
   };
 
+  // Check if item has any non-zero pseudo-stats (should show pseudo section)
+  const hasPseudoStats = (): boolean => {
+    const item = parsedItem();
+    if (!item || !item.pseudo_stats) return false;
+    return item.pseudo_stats.total_life > 0 ||
+           item.pseudo_stats.total_resistance > 0 ||
+           item.pseudo_stats.total_energy_shield > 0;
+  };
+
+  // Toggle a pseudo-mod filter
+  const togglePseudoFilter = (field: 'total_life' | 'total_resistance' | 'total_energy_shield') => {
+    setPseudoFilters(prev => ({
+      ...prev,
+      [`${field}_enabled`]: !prev[`${field}_enabled` as keyof PseudoModFilters],
+    }));
+  };
+
+  // Update a pseudo-mod filter's min value
+  const updatePseudoMin = (field: 'total_life' | 'total_resistance' | 'total_energy_shield', value: string) => {
+    const numValue = value === '' ? null : parseFloat(value);
+    if (numValue === null || !isNaN(numValue)) {
+      setPseudoFilters(prev => ({
+        ...prev,
+        [`${field}_min`]: numValue,
+      }));
+    }
+  };
+
+  // Update a pseudo-mod filter's max value
+  const updatePseudoMax = (field: 'total_life' | 'total_resistance' | 'total_energy_shield', value: string) => {
+    const numValue = value === '' ? null : parseFloat(value);
+    if (numValue === null || !isNaN(numValue)) {
+      setPseudoFilters(prev => ({
+        ...prev,
+        [`${field}_max`]: numValue,
+      }));
+    }
+  };
+
   // Search trade API and open results in browser
   const handleSearchTrade = async () => {
     const item = parsedItem();
@@ -543,12 +666,18 @@ function App() {
       });
       console.log("Mod adjustments:", adjustmentsArray);
 
-      // Call Rust search_trade command with enabled mod indices and adjustments
+      // Build pseudo filters if any are enabled
+      const pf = pseudoFilters();
+      const hasPseudo = pf.total_life_enabled || pf.total_resistance_enabled || pf.total_energy_shield_enabled;
+      console.log("Pseudo filters:", pf, "Has pseudo:", hasPseudo);
+
+      // Call Rust search_trade command with enabled mod indices, adjustments, and pseudo filters
       const searchResult = await invoke<SearchResult>("search_trade", {
         item: item,
         league: league,
         enabledModIndices: enabledModIndices,
         modAdjustments: adjustmentsArray,
+        pseudoFilters: hasPseudo ? pf : null,
       });
 
       console.log("Trade URL:", searchResult.trade_url);
@@ -946,6 +1075,118 @@ function App() {
                       );
                     }}
                   </For>
+                </div>
+              </Show>
+
+              {/* Pseudo-Mods Section - Hidden for unique items, jewels, waystones, maps, and mapcheck mode */}
+              <Show when={hasPseudoStats() && !mapCheckMode() && !item().flag.unique && !item().flag.jewel && !item().flag.waystones && !item().flag.map}>
+                <div class="space-y-2 mb-4">
+                  <h3 class="text-poe-accent font-bold text-sm">Pseudo Stats</h3>
+
+                  {/* Total Life */}
+                  <Show when={item().pseudo_stats && item().pseudo_stats!.total_life > 0}>
+                    <div class={`flex items-center gap-2 py-1 px-2 rounded bg-poe-hover ${!pseudoFilters().total_life_enabled ? 'opacity-50' : ''}`}>
+                      <span class="tier-badge tier-pseudo">Pseudo</span>
+                      <span class="flex-1 text-sm">Total Life</span>
+                      <div class="flex items-center gap-1">
+                        <input
+                          type="number"
+                          class="mod-value-input"
+                          placeholder={Math.floor(item().pseudo_stats!.total_life).toString()}
+                          value={pseudoFilters().total_life_min ?? ''}
+                          onInput={(e) => updatePseudoMin('total_life', e.currentTarget.value)}
+                          title="Min Total Life"
+                        />
+                        <span class="text-poe-muted text-xs">-</span>
+                        <input
+                          type="number"
+                          class="mod-value-input"
+                          placeholder=""
+                          value={pseudoFilters().total_life_max ?? ''}
+                          onInput={(e) => updatePseudoMax('total_life', e.currentTarget.value)}
+                          title="Max Total Life"
+                        />
+                      </div>
+                      <label class="toggle-switch">
+                        <input
+                          type="checkbox"
+                          checked={pseudoFilters().total_life_enabled}
+                          onChange={() => togglePseudoFilter('total_life')}
+                        />
+                        <span class="toggle-slider"></span>
+                      </label>
+                    </div>
+                  </Show>
+
+                  {/* Total Resistance */}
+                  <Show when={item().pseudo_stats && item().pseudo_stats!.total_resistance > 0}>
+                    <div class={`flex items-center gap-2 py-1 px-2 rounded bg-poe-hover ${!pseudoFilters().total_resistance_enabled ? 'opacity-50' : ''}`}>
+                      <span class="tier-badge tier-pseudo">Pseudo</span>
+                      <span class="flex-1 text-sm">Total Resistance</span>
+                      <div class="flex items-center gap-1">
+                        <input
+                          type="number"
+                          class="mod-value-input"
+                          placeholder={item().pseudo_stats!.total_resistance.toString()}
+                          value={pseudoFilters().total_resistance_min ?? ''}
+                          onInput={(e) => updatePseudoMin('total_resistance', e.currentTarget.value)}
+                          title="Min Total Resistance"
+                        />
+                        <span class="text-poe-muted text-xs">-</span>
+                        <input
+                          type="number"
+                          class="mod-value-input"
+                          placeholder=""
+                          value={pseudoFilters().total_resistance_max ?? ''}
+                          onInput={(e) => updatePseudoMax('total_resistance', e.currentTarget.value)}
+                          title="Max Total Resistance"
+                        />
+                      </div>
+                      <label class="toggle-switch">
+                        <input
+                          type="checkbox"
+                          checked={pseudoFilters().total_resistance_enabled}
+                          onChange={() => togglePseudoFilter('total_resistance')}
+                        />
+                        <span class="toggle-slider"></span>
+                      </label>
+                    </div>
+                  </Show>
+
+                  {/* Total Energy Shield */}
+                  <Show when={item().pseudo_stats && item().pseudo_stats!.total_energy_shield > 0}>
+                    <div class={`flex items-center gap-2 py-1 px-2 rounded bg-poe-hover ${!pseudoFilters().total_energy_shield_enabled ? 'opacity-50' : ''}`}>
+                      <span class="tier-badge tier-pseudo">Pseudo</span>
+                      <span class="flex-1 text-sm">Total Energy Shield</span>
+                      <div class="flex items-center gap-1">
+                        <input
+                          type="number"
+                          class="mod-value-input"
+                          placeholder={item().pseudo_stats!.total_energy_shield.toString()}
+                          value={pseudoFilters().total_energy_shield_min ?? ''}
+                          onInput={(e) => updatePseudoMin('total_energy_shield', e.currentTarget.value)}
+                          title="Min Total Energy Shield"
+                        />
+                        <span class="text-poe-muted text-xs">-</span>
+                        <input
+                          type="number"
+                          class="mod-value-input"
+                          placeholder=""
+                          value={pseudoFilters().total_energy_shield_max ?? ''}
+                          onInput={(e) => updatePseudoMax('total_energy_shield', e.currentTarget.value)}
+                          title="Max Total Energy Shield"
+                        />
+                      </div>
+                      <label class="toggle-switch">
+                        <input
+                          type="checkbox"
+                          checked={pseudoFilters().total_energy_shield_enabled}
+                          onChange={() => togglePseudoFilter('total_energy_shield')}
+                        />
+                        <span class="toggle-slider"></span>
+                      </label>
+                    </div>
+                  </Show>
                 </div>
               </Show>
 

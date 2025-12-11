@@ -111,6 +111,14 @@ pub struct AgoraTauriConfig {
     /// Text opacity (0-100 percent) - affects all text elements
     #[serde(default = "default_text_opacity")]
     pub text_opacity: f64,
+
+    /// Window X position (None = use default/center)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window_x: Option<i32>,
+
+    /// Window Y position (None = use default/center)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window_y: Option<i32>,
 }
 
 impl Default for AgoraTauriConfig {
@@ -124,6 +132,8 @@ impl Default for AgoraTauriConfig {
             opacity: default_opacity(),
             background_opacity: default_background_opacity(),
             text_opacity: default_text_opacity(),
+            window_x: None,
+            window_y: None,
         }
     }
 }
@@ -386,6 +396,25 @@ pub fn set_text_opacity(opacity: f64) -> Result<(), String> {
     save_config(&config)
 }
 
+// ============================================
+// Window Position Configuration Functions
+// ============================================
+
+/// Get the saved window position (x, y)
+/// Returns None for either coordinate if not previously saved
+pub fn get_window_position() -> (Option<i32>, Option<i32>) {
+    let config = get_config();
+    (config.window_x, config.window_y)
+}
+
+/// Save the window position
+pub fn set_window_position(x: i32, y: i32) -> Result<(), String> {
+    let mut config = get_config();
+    config.window_x = Some(x);
+    config.window_y = Some(y);
+    save_config(&config)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -408,6 +437,8 @@ mod tests {
             opacity: 100.0,
             background_opacity: 80.0,
             text_opacity: 100.0,
+            window_x: Some(100),
+            window_y: Some(200),
         };
 
         let json = serde_json::to_string(&config).unwrap();
@@ -418,6 +449,8 @@ mod tests {
         assert_eq!(parsed.hotkeys.len(), 4);
         assert_eq!(parsed.background_opacity, 80.0);
         assert_eq!(parsed.text_opacity, 100.0);
+        assert_eq!(parsed.window_x, Some(100));
+        assert_eq!(parsed.window_y, Some(200));
     }
 
     #[test]

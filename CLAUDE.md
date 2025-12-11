@@ -25,17 +25,16 @@ Migrate functionality from C#/Blazor to Rust/Tauri one feature at a time:
 | Dangerous mod highlighting | Complete | Complete |
 | Settings panel | Complete | Complete |
 | Hotkey configuration | Complete | Complete |
-| Window position memory | Complete | **TODO** |
+| Window position memory | Complete | Complete |
 | Opacity control | Complete | Complete |
-| Pseudo-mod calculation | Complete | **TODO** |
+| Pseudo-mod calculation | Complete | Complete |
 | Currency tab view | Complete | **TODO** |
 | Data file auto-update | Complete | **TODO** |
 
 ### Next Priority Features (Tauri)
 
-1. **Window position memory** - Remember window position between sessions
-2. **Pseudo-mod calculation** - Total life, total resists, etc.
-3. **Currency tab view** - Display currency prices and rates
+1. **Currency tab view** - Display currency prices and rates
+2. **Data file auto-update** - Auto-refresh game data files on startup
 
 ---
 
@@ -997,6 +996,108 @@ All Tauri code is in the `tauri/` directory.
 - `tauri/src-tauri/src/lib.rs` - Hotkey commands and registration
 - `tauri/src-tauri/src/services/config_service.rs` - HotkeyConfig persistence
 - `tauri/src/App.css` - Settings panel styling
+
+### Window Position Memory (Implemented)
+
+**Feature:** Window position is remembered between sessions. When the app starts, it restores the last saved position instead of centering on screen.
+
+**How it works:**
+1. **Save on move:** Frontend listens for `tauri://move` events and saves position after 500ms debounce
+2. **Restore on startup:** Backend reads saved position from config and applies it before window is shown
+
+**Config Fields (`AgoraTauri.json`):**
+- `window_x: number | null` - X coordinate (logical pixels)
+- `window_y: number | null` - Y coordinate (logical pixels)
+
+**Tauri Commands:**
+- `get_window_position()` - Returns `(Option<i32>, Option<i32>)` for saved x/y
+- `save_window_position(window)` - Reads current position from window and saves to config
+
+**Frontend (`App.tsx`):**
+```typescript
+// Listen for window move events to save position (debounced)
+unlistenWindowMove = await listen("tauri://move", () => {
+  if (savePositionTimeout) clearTimeout(savePositionTimeout);
+  savePositionTimeout = setTimeout(async () => {
+    await invoke("save_window_position");
+  }, 500);
+});
+```
+
+**Backend (`lib.rs` setup):**
+```rust
+// Restore saved window position (if any)
+// Note: outer_position() returns PhysicalPosition, so we restore with Physical too
+let (saved_x, saved_y) = config_service::get_window_position();
+if let (Some(x), Some(y)) = (saved_x, saved_y) {
+    let _ = window.set_position(tauri::Position::Physical(
+        tauri::PhysicalPosition::new(x, y)
+    ));
+}
+```
+
+**Important:** Use `PhysicalPosition` for both save and restore. Using `LogicalPosition` causes position drift on high-DPI displays because `outer_position()` returns physical pixels.
+
+**Key Files:**
+- `tauri/src-tauri/src/services/config_service.rs` - `window_x`, `window_y` fields and getters/setters
+- `tauri/src-tauri/src/lib.rs` - Position restoration in setup, Tauri commands
+- `tauri/src/App.tsx` - Move event listener with debounce
+
+### Pseudo-Mod Calculation (Implemented)
+
+**Feature:** Pseudo-mods are calculated statistics that combine values from multiple individual mods on an item. They allow searching for items with total stat thresholds (e.g., "at least 80 total life from all sources").
+
+**Pseudo-Mod Types:**
+| Pseudo-Mod | Trade API ID | Calculation |
+|------------|--------------|-------------|
+| Total Life | `pseudo.pseudo_total_life` | Sum of all +life mods + (Strength / 2) |
+| Total Resistance | `pseudo.pseudo_total_resistance` | Sum of Fire + Cold + Lightning + Chaos resistance |
+| Total Energy Shield | `pseudo.pseudo_total_energy_shield` | Sum of all +ES mods |
+
+**Calculation Rules:**
+- **Total Life:** Explicit life mods get full value; Strength mods add value ÷ 2 (truncated)
+- **Total Resistance:** "All resistances" mods count as value × 3; individual elements count × 1 each
+- **Total Energy Shield:** Direct sum of all flat ES mods
+
+**UI Behavior:**
+- Pseudo-mods section appears after the regular mods list
+- Hidden for unique items, jewels, waystones, and maps (fixed mods or not applicable)
+- Pre-populated with calculated values; user can adjust min/max thresholds
+- Toggle to include/exclude each pseudo-mod from search
+- Checkbox disabled by default; user enables to add to search
+
+**Backend (`pseudo_stats.rs`):**
+```rust
+pub struct PseudoStats {
+    pub total_life: f64,
+    pub total_resistance: i32,
+    pub total_energy_shield: i32,
+}
+
+impl PseudoStats {
+    pub fn calculate(flag: &ItemFlag, modifiers: &[ItemModifier]) -> Option<Self> {
+        if flag.unique || flag.jewel { return None; }
+        // ... accumulation logic
+    }
+}
+```
+
+**Frontend (`App.tsx`):**
+- `pseudoFilters` signal tracks enabled state and min/max values
+- `hasPseudoStats()` helper checks if item has any non-zero pseudo values
+- `togglePseudoFilter()`, `updatePseudoMin()`, `updatePseudoMax()` for state updates
+- UI renders in "Pseudo Stats" section with same styling as regular mods
+
+**Trade API Integration:**
+- `PseudoModFilters` struct passed to `search_trade()` command
+- `build_pseudo_stat_filters()` creates `StatFilter` entries for enabled pseudo-mods
+- Filter IDs: `pseudo.pseudo_total_life`, `pseudo.pseudo_total_resistance`, `pseudo.pseudo_total_energy_shield`
+
+**Key Files:**
+- `tauri/src-tauri/src/parser/pseudo_stats.rs` - Calculation logic
+- `tauri/src-tauri/src/parser/item_data.rs` - `pseudo_stats` field on ItemData
+- `tauri/src-tauri/src/services/trade_api.rs` - `PseudoModFilters` and filter building
+- `tauri/src/App.tsx` - Pseudo-mods UI section
 
 ---
 

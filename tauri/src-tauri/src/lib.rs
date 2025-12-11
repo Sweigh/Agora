@@ -234,6 +234,7 @@ async fn load_filters() -> Result<String, String> {
 /// Tauri command: Search trade for an item
 /// enabled_mod_indices: Optional list of mod indices to include in search (default: all mods)
 /// mod_adjustments: Optional user-provided min/max overrides for specific mods
+/// pseudo_filters: Optional pseudo-mod filter settings (total life, total res, etc.)
 /// Returns SearchResult with trade URL and query info for fetching item details
 #[tauri::command]
 async fn search_trade(
@@ -241,18 +242,20 @@ async fn search_trade(
     league: String,
     enabled_mod_indices: Option<Vec<usize>>,
     mod_adjustments: Option<Vec<trade_api::ModAdjustment>>,
+    pseudo_filters: Option<trade_api::PseudoModFilters>,
 ) -> Result<trade_api::SearchResult, String> {
     // Ensure filters are loaded
     if filter_service::get_cached_filter_data().is_none() {
         filter_service::load_filter_data().await?;
     }
 
-    // Search trade API with optional mod filtering and adjustments
+    // Search trade API with optional mod filtering, adjustments, and pseudo-mods
     trade_api::search_trade(
         &item,
         &league,
         enabled_mod_indices.as_deref(),
         mod_adjustments.as_deref(),
+        pseudo_filters.as_ref(),
     ).await
 }
 
@@ -365,6 +368,20 @@ fn get_text_opacity() -> f64 {
 #[tauri::command]
 fn set_text_opacity(opacity: f64) -> Result<(), String> {
     config_service::set_text_opacity(opacity)
+}
+
+/// Tauri command: Get the saved window position
+/// Returns (x, y) or (null, null) if not previously saved
+#[tauri::command]
+fn get_window_position() -> (Option<i32>, Option<i32>) {
+    config_service::get_window_position()
+}
+
+/// Tauri command: Save the current window position
+#[tauri::command]
+fn save_window_position(window: Window) -> Result<(), String> {
+    let position = window.outer_position().map_err(|e| e.to_string())?;
+    config_service::set_window_position(position.x, position.y)
 }
 
 /// Internal function to apply hotkeys from config
@@ -701,6 +718,16 @@ pub fn run() {
         .setup(|app| {
             // Get the main window
             if let Some(window) = app.get_webview_window("main") {
+                // Restore saved window position (if any)
+                // Note: outer_position() returns PhysicalPosition, so we restore with Physical too
+                let (saved_x, saved_y) = config_service::get_window_position();
+                if let (Some(x), Some(y)) = (saved_x, saved_y) {
+                    let _ = window.set_position(tauri::Position::Physical(
+                        tauri::PhysicalPosition::new(x, y)
+                    ));
+                    println!("Restored window position: ({}, {})", x, y);
+                }
+
                 #[cfg(windows)]
                 {
                     // Set up window for overlay mode with click-through enabled by default
@@ -751,7 +778,9 @@ pub fn run() {
             get_background_opacity,
             set_background_opacity,
             get_text_opacity,
-            set_text_opacity
+            set_text_opacity,
+            get_window_position,
+            save_window_position
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
