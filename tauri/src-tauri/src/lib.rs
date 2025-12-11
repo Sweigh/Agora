@@ -224,9 +224,14 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let quit_item = MenuItem::with_id(app, "quit", "Exit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&settings_item, &quit_item])?;
 
+    // Load tray icon - embedded at compile time from icons/icon.ico
+    let icon_bytes = include_bytes!("../icons/icon.ico");
+    let tray_icon = tauri::image::Image::from_bytes(icon_bytes)
+        .unwrap_or_else(|_| app.default_window_icon().unwrap().clone());
+
     // Build tray icon
     TrayIconBuilder::new()
-        .icon(app.default_window_icon().unwrap().clone())
+        .icon(tray_icon)
         .menu(&menu)
         .show_menu_on_left_click(false) // Right-click for menu, left-click to show window
         .tooltip("Agora - PoE Overlay")
