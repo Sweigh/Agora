@@ -2,6 +2,7 @@ import { createSignal, onMount, onCleanup, Show, For } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import "./App.css";
+import { SettingsPanel } from "./components/SettingsPanel";
 
 // Types matching Rust parser structures
 interface ItemModifier {
@@ -103,6 +104,61 @@ interface LeagueResult {
   text: string;
 }
 
+// User adjustment for a mod's min/max search values
+interface ModAdjustment {
+  mod_index: number;
+  min: number | null;
+  max: number | null;
+}
+
+// Search result from Rust (includes query info for fetching)
+interface SearchResult {
+  trade_url: string;
+  query_id: string;
+  result_ids: string[];
+  total: number;
+}
+
+// Trade result item from fetch API
+interface TradeResultItem {
+  id: string;
+  name: string;
+  type_line: string;
+  price_amount: number | null;
+  price_currency: string | null;
+  seller: string;
+  listed_time: string;
+  frame_type: number;
+}
+
+// Mod highlight tier (matches Rust ModHighlightTier)
+const ModHighlightTier = {
+  None: 0,
+  Good: 1,
+  Warning: 2,
+  Dangerous: 3,
+} as const;
+type ModHighlightTierType = typeof ModHighlightTier[keyof typeof ModHighlightTier];
+
+// Hotkey configuration (matches Rust HotkeyConfig)
+interface HotkeyConfig {
+  enabled: boolean;
+  modifier: number;
+  keycode: number;
+  fonction: string;
+  value?: string;
+}
+
+// App view type
+type AppView = 'item' | 'settings';
+
+// Tiered mod config from Rust
+interface TieredModConfig {
+  id: string;
+  text: string;
+  tier: ModHighlightTierType;
+}
+
 function App() {
   const [isClickThrough, setIsClickThrough] = createSignal(true);
   const [status, setStatus] = createSignal("Click-through: ON");
@@ -117,15 +173,25 @@ function App() {
   // Track which mods are enabled for trade search (by index)
   // Default: all mods enabled
   const [enabledMods, setEnabledMods] = createSignal<Set<number>>(new Set());
+  // Track user adjustments to mod min/max values
+  const [modAdjustments, setModAdjustments] = createSignal<Map<number, {min?: number, max?: number}>>(new Map());
   // League selection
   const [leagues, setLeagues] = createSignal<LeagueResult[]>([]);
   const [selectedLeague, setSelectedLeague] = createSignal("Standard");
   const [currentGameIsPoe2, setCurrentGameIsPoe2] = createSignal(true);
   const [leagueDropdownOpen, setLeagueDropdownOpen] = createSignal(false);
+  // Trade results display
+  const [tradeResults, setTradeResults] = createSignal<TradeResultItem[]>([]);
+  const [searchInfo, setSearchInfo] = createSignal<{ queryId: string; total: number } | null>(null);
+  // Mod tier highlighting for waystones/maps
+  const [modTiers, setModTiers] = createSignal<Map<number, ModHighlightTierType>>(new Map());
+  // Current view (item view or settings)
+  const [currentView, setCurrentView] = createSignal<AppView>('item');
 
   // Store unlisten functions for cleanup
   let unlistenClickThrough: UnlistenFn | null = null;
   let unlistenItemCopied: UnlistenFn | null = null;
+  let unlistenOpenSettings: UnlistenFn | null = null;
 
   // NOTE: ESC is handled in Rust with dynamic registration/unregistration.
   // When window is shown, ESC is registered globally. When hidden, ESC is unregistered
@@ -166,9 +232,27 @@ function App() {
     }
   };
 
+  // Helper to apply opacity CSS variables
+  const applyOpacityCSS = (backgroundOpacity: number, textOpacity: number) => {
+    document.documentElement.style.setProperty('--opacity-background', String(backgroundOpacity / 100));
+    document.documentElement.style.setProperty('--opacity-text', String(textOpacity / 100));
+  };
+
   // Initialize on mount - listen for events from Rust
   onMount(async () => {
     try {
+      // Load and apply opacity settings FIRST (before anything renders)
+      try {
+        const bgOpacity = await invoke<number>("get_background_opacity");
+        const txtOpacity = await invoke<number>("get_text_opacity");
+        console.log('Loaded opacity settings:', { background: bgOpacity, text: txtOpacity });
+        applyOpacityCSS(bgOpacity, txtOpacity);
+      } catch (e) {
+        console.error('Failed to load opacity settings:', e);
+        // Apply defaults
+        applyOpacityCSS(100, 100);
+      }
+
       // Load leagues for default game (PoE2)
       await loadLeagues(true);
 
@@ -194,8 +278,9 @@ function App() {
         console.log(`Item copied via ${hotkey}, game version: ${isPoe2 ? 'PoE2' : 'PoE1'}`);
         console.log('Parsed item:', item);
 
-        // CTRL+X mapcheck mode - only show for maps/waystones
-        const isMapCheckMode = hotkey === "ctrl+x";
+        // Mapcheck mode - only show for maps/waystones
+        // Accept both old format ("ctrl+x") and new format ("mapcheck")
+        const isMapCheckMode = hotkey === "ctrl+x" || hotkey === "mapcheck";
         if (isMapCheckMode) {
           // If no item or item is not a map/waystone, don't show anything
           if (!item || (!item.flag.map && !item.flag.waystones)) {
@@ -226,6 +311,15 @@ function App() {
         } else {
           setEnabledMods(new Set());
         }
+        // Reset mod adjustments for new item
+        setModAdjustments(new Map());
+        // Reset trade results for new item
+        setTradeResults([]);
+        setSearchInfo(null);
+        // Load mod tiers for waystone/map highlighting
+        if (item) {
+          loadModTiers(item);
+        }
 
         // Show the window without stealing focus
         try {
@@ -233,6 +327,12 @@ function App() {
         } catch (e) {
           console.error("Failed to show window:", e);
         }
+      });
+
+      // Listen for open-settings events from Rust hotkey handler
+      unlistenOpenSettings = await listen("open-settings", () => {
+        console.log('Open settings hotkey pressed');
+        setCurrentView('settings');
       });
     } catch (e) {
       console.error("Failed to initialize event listeners:", e);
@@ -246,6 +346,9 @@ function App() {
     }
     if (unlistenItemCopied) {
       unlistenItemCopied();
+    }
+    if (unlistenOpenSettings) {
+      unlistenOpenSettings();
     }
   });
 
@@ -292,6 +395,120 @@ function App() {
     return enabledMods().has(index);
   };
 
+  // Update a mod's min or max adjustment
+  const updateModAdjustment = (index: number, field: 'min' | 'max', value: string) => {
+    setModAdjustments(prev => {
+      const newMap = new Map(prev);
+      const current = newMap.get(index) || {};
+      const numValue = value === '' ? undefined : parseFloat(value);
+      if (!isNaN(numValue as number) || value === '') {
+        newMap.set(index, { ...current, [field]: numValue });
+      }
+      return newMap;
+    });
+  };
+
+  // Load mod tiers for a waystone/map item
+  const loadModTiers = async (item: ItemData) => {
+    // Only load tiers for waystones and maps
+    if (!item.flag.waystones && !item.flag.map) {
+      setModTiers(new Map());
+      return;
+    }
+
+    const isPoe1Map = item.flag.map && !item.is_poe2;
+    const newTiers = new Map<number, ModHighlightTierType>();
+
+    // Load tier for each mod
+    for (let i = 0; i < item.all_mods.length; i++) {
+      const mod = item.all_mods[i];
+      const modText = mod.parsed_text || mod.raw_text;
+
+      try {
+        const tier = await invoke<number>("get_mod_tier", {
+          statId: "",
+          modText: modText,
+          isPoe1Map: isPoe1Map,
+        });
+
+        if (tier !== ModHighlightTier.None) {
+          newTiers.set(i, tier as ModHighlightTierType);
+        }
+      } catch (e) {
+        console.error(`Failed to get tier for mod ${i}:`, e);
+      }
+    }
+
+    setModTiers(newTiers);
+  };
+
+  // Cycle mod tier: None -> Good -> Warning -> Dangerous -> None
+  const cycleTier = async (index: number) => {
+    const item = parsedItem();
+    if (!item) return;
+
+    // Only allow cycling for waystones and maps
+    if (!item.flag.waystones && !item.flag.map) return;
+
+    const isPoe1Map = item.flag.map && !item.is_poe2;
+    const currentTier = modTiers().get(index) ?? ModHighlightTier.None;
+
+    // Cycle to next tier
+    const nextTier = ((currentTier + 1) % 4) as ModHighlightTierType;
+
+    const mod = item.all_mods[index];
+    const modText = mod.parsed_text || mod.raw_text;
+
+    // Save to backend
+    try {
+      await invoke("set_mod_tier", {
+        statId: "",
+        modText: modText,
+        tier: nextTier,
+        isPoe1Map: isPoe1Map,
+      });
+
+      // Update local state
+      setModTiers(prev => {
+        const newMap = new Map(prev);
+        if (nextTier === ModHighlightTier.None) {
+          newMap.delete(index);
+        } else {
+          newMap.set(index, nextTier);
+        }
+        return newMap;
+      });
+    } catch (e) {
+      console.error("Failed to save mod tier:", e);
+    }
+  };
+
+  // Get tier icon for display
+  const getTierIcon = (tier: ModHighlightTierType): string => {
+    switch (tier) {
+      case ModHighlightTier.Good: return "✓";
+      case ModHighlightTier.Warning: return "!";
+      case ModHighlightTier.Dangerous: return "✗";
+      default: return "";
+    }
+  };
+
+  // Get tier CSS class
+  const getTierClass = (tier: ModHighlightTierType): string => {
+    switch (tier) {
+      case ModHighlightTier.Good: return "tier-good";
+      case ModHighlightTier.Warning: return "tier-warning";
+      case ModHighlightTier.Dangerous: return "tier-dangerous";
+      default: return "";
+    }
+  };
+
+  // Check if item is a waystone or map (show tier highlighting)
+  const showTierHighlight = (): boolean => {
+    const item = parsedItem();
+    return item ? (item.flag.waystones || item.flag.map) : false;
+  };
+
   // Search trade API and open results in browser
   const handleSearchTrade = async () => {
     const item = parsedItem();
@@ -299,6 +516,8 @@ function App() {
 
     setIsSearching(true);
     setSearchError(null);
+    setTradeResults([]);
+    setSearchInfo(null);
 
     try {
       // Format league for trade API
@@ -311,17 +530,46 @@ function App() {
       const enabledModIndices = Array.from(enabledMods()).sort((a, b) => a - b);
       console.log("Enabled mod indices:", enabledModIndices);
 
-      // Call Rust search_trade command with enabled mod indices
-      const tradeUrl = await invoke<string>("search_trade", {
+      // Convert adjustments map to array for Rust
+      const adjustmentsArray: ModAdjustment[] = [];
+      modAdjustments().forEach((adj, modIndex) => {
+        if (adj.min !== undefined || adj.max !== undefined) {
+          adjustmentsArray.push({
+            mod_index: modIndex,
+            min: adj.min ?? null,
+            max: adj.max ?? null,
+          });
+        }
+      });
+      console.log("Mod adjustments:", adjustmentsArray);
+
+      // Call Rust search_trade command with enabled mod indices and adjustments
+      const searchResult = await invoke<SearchResult>("search_trade", {
         item: item,
         league: league,
-        enabledModIndices: enabledModIndices
+        enabledModIndices: enabledModIndices,
+        modAdjustments: adjustmentsArray,
       });
 
-      console.log("Trade URL:", tradeUrl);
+      console.log("Trade URL:", searchResult.trade_url);
+      console.log("Query ID:", searchResult.query_id);
+      console.log("Total results:", searchResult.total);
+
+      setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total });
+
+      // Fetch first batch of results to display prices
+      if (searchResult.result_ids.length > 0) {
+        const results = await invoke<TradeResultItem[]>("fetch_results", {
+          queryId: searchResult.query_id,
+          resultIds: searchResult.result_ids.slice(0, 10),
+          league: league,
+        });
+        console.log("Fetched results:", results);
+        setTradeResults(results);
+      }
 
       // Open URL in default browser
-      await invoke("open_url", { url: tradeUrl });
+      await invoke("open_url", { url: searchResult.trade_url });
 
     } catch (e) {
       console.error("Trade search failed:", e);
@@ -331,13 +579,55 @@ function App() {
     }
   };
 
+  // Format price for display
+  const formatPrice = (price: number): string => {
+    if (price >= 1000) return `${(price / 1000).toFixed(1)}k`;
+    if (price >= 100) return price.toFixed(0);
+    if (price >= 10) return price.toFixed(1);
+    return price.toFixed(2);
+  };
+
+  // Get currency abbreviation
+  const getCurrencyAbbrev = (currency: string): string => {
+    const abbrevs: Record<string, string> = {
+      'chaos': 'c',
+      'divine': 'div',
+      'exalted': 'ex',
+      'mirror': 'mir',
+      'vaal': 'vaal',
+      'alchemy': 'alch',
+      'regal': 'regal',
+      'annulment': 'ann',
+      'chance': 'chance',
+    };
+    return abbrevs[currency.toLowerCase()] || currency.slice(0, 4);
+  };
+
+  // Get frame type class for item name coloring
+  const getFrameTypeClass = (frameType: number): string => {
+    switch (frameType) {
+      case 3: return 'rarity-unique';
+      case 2: return 'rarity-rare';
+      case 1: return 'rarity-magic';
+      default: return 'rarity-normal';
+    }
+  };
+
   return (
     <div class="app-container">
       {/* Window Chrome - draggable title bar */}
       <div class="window-chrome">
         <div class="flex items-center gap-2">
           <span class="text-poe-accent font-bold">Agora</span>
-          <span class="text-xs text-poe-muted">Tauri Prototype</span>
+          <span class="text-xs text-poe-muted">Tauri</span>
+          {/* Settings gear button */}
+          <button
+            class="w-6 h-6 flex items-center justify-center hover:bg-poe-hover rounded text-poe-muted hover:text-poe-accent transition-colors"
+            onClick={() => setCurrentView(currentView() === 'settings' ? 'item' : 'settings')}
+            title="Settings"
+          >
+            ⚙
+          </button>
         </div>
         <div class="flex items-center gap-2">
           <span class="text-xs text-poe-muted">{status()}</span>
@@ -350,9 +640,15 @@ function App() {
         </div>
       </div>
 
-      {/* Main Content - interactive area */}
-      <div class="flex-1 p-4 overflow-auto">
-        <Show when={parsedItem()} fallback={
+      {/* Settings Panel */}
+      <Show when={currentView() === 'settings'}>
+        <SettingsPanel onClose={() => setCurrentView('item')} />
+      </Show>
+
+      {/* Item View - Main Content */}
+      <Show when={currentView() === 'item'}>
+        <div class="flex-1 p-4 overflow-auto">
+          <Show when={parsedItem()} fallback={
           /* Placeholder when no item is loaded */
           <div class="text-center text-poe-muted py-8">
             <p class="text-lg mb-2">No item loaded</p>
@@ -575,13 +871,36 @@ function App() {
                 <div class="space-y-2 mb-4">
                   <h3 class="text-poe-accent font-bold text-sm">
                     Modifiers ({enabledMods().size}/{item().all_mods.length} enabled)
+                    <Show when={showTierHighlight()}>
+                      <span class="text-poe-muted text-xs font-normal ml-2">
+                        (Click to cycle tier)
+                      </span>
+                    </Show>
                   </h3>
                   <For each={item().all_mods}>
                     {(mod, index) => {
                       const badge = getModTypeBadge(mod);
                       const enabled = () => isModEnabled(index());
+                      const adjustment = () => modAdjustments().get(index());
+                      const tier = () => modTiers().get(index()) ?? ModHighlightTier.None;
+                      const canHighlight = showTierHighlight();
+
                       return (
-                        <div class={`flex items-center gap-2 py-1 px-2 rounded transition-opacity ${mod.is_negative ? 'bg-red-900/30' : 'bg-poe-hover'} ${!enabled() ? 'opacity-50' : ''}`}>
+                        <div
+                          class={`flex items-center gap-2 py-1 px-2 rounded transition-opacity
+                            ${mod.is_negative ? 'bg-red-900/30' : 'bg-poe-hover'}
+                            ${!enabled() ? 'opacity-50' : ''}
+                            ${canHighlight ? getTierClass(tier()) : ''}
+                            ${canHighlight ? 'cursor-pointer' : ''}`}
+                          onClick={() => canHighlight && cycleTier(index())}
+                          title={canHighlight ? "Click to cycle highlight tier" : undefined}
+                        >
+                          {/* Tier icon for waystones/maps */}
+                          <Show when={canHighlight && tier() !== ModHighlightTier.None}>
+                            <span class={`tier-icon ${getTierClass(tier())}`}>
+                              {getTierIcon(tier())}
+                            </span>
+                          </Show>
                           <span class={`tier-badge ${badge.class}`}>{badge.text}</span>
                           <span class={`flex-1 text-sm ${mod.is_negative ? 'text-red-400' : ''}`}>
                             {mod.parsed_text || mod.raw_text}
@@ -591,7 +910,31 @@ function App() {
                               ({mod.tier_min}-{mod.tier_max})
                             </span>
                           </Show>
-                          <label class="toggle-switch">
+                          {/* Min/Max inputs for mods with numeric values */}
+                          <Show when={enabled() && mod.values.length > 0}>
+                            <div class="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                              <input
+                                type="number"
+                                class="mod-value-input"
+                                placeholder={mod.values[0]?.toString() ?? ''}
+                                value={adjustment()?.min ?? ''}
+                                onInput={(e) => updateModAdjustment(index(), 'min', e.currentTarget.value)}
+                                title="Min value for search"
+                              />
+                              <Show when={mod.values.length > 1}>
+                                <span class="text-poe-muted text-xs">-</span>
+                                <input
+                                  type="number"
+                                  class="mod-value-input"
+                                  placeholder={mod.values[1]?.toString() ?? ''}
+                                  value={adjustment()?.max ?? ''}
+                                  onInput={(e) => updateModAdjustment(index(), 'max', e.currentTarget.value)}
+                                  title="Max value for search"
+                                />
+                              </Show>
+                            </div>
+                          </Show>
+                          <label class="toggle-switch" onClick={(e) => e.stopPropagation()}>
                             <input
                               type="checkbox"
                               checked={enabled()}
@@ -603,6 +946,33 @@ function App() {
                       );
                     }}
                   </For>
+                </div>
+              </Show>
+
+              {/* Trade Results Display */}
+              <Show when={tradeResults().length > 0}>
+                <div class="trade-results mb-4">
+                  <h3 class="text-poe-accent font-bold text-sm mb-2">
+                    Results ({searchInfo()?.total ?? 0} total)
+                  </h3>
+                  <div class="space-y-1">
+                    <For each={tradeResults()}>
+                      {(result) => (
+                        <div class="trade-result-row">
+                          <span class={`result-name ${getFrameTypeClass(result.frame_type)}`}>
+                            {result.name || result.type_line}
+                          </span>
+                          <span class="result-price">
+                            <Show when={result.price_amount !== null} fallback={
+                              <span class="text-poe-muted">No price</span>
+                            }>
+                              {formatPrice(result.price_amount!)} {getCurrencyAbbrev(result.price_currency!)}
+                            </Show>
+                          </span>
+                        </div>
+                      )}
+                    </For>
+                  </div>
                 </div>
               </Show>
 
@@ -700,6 +1070,7 @@ function App() {
             </button>
           </div>
         </div>
+      </Show>
       </Show>
     </div>
   );

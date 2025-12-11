@@ -107,44 +107,69 @@ fn set_click_through(window: Window, enabled: bool) -> Result<(), String> {
 }
 
 /// Tauri command: Show window without stealing focus
-/// Also registers ESC hotkey so it can close the window
+/// Also registers close hotkey so it can close the window
+/// Note: Opacity is now CSS-based, no Win32 API calls needed
 #[tauri::command]
 fn show_without_focus(app: tauri::AppHandle, window: Window) -> Result<(), String> {
+    // Show via Tauri to update internal window state (required for close hotkey to work)
+    window.show().map_err(|e| e.to_string())?;
+
+    // On Windows, also use SetWindowPos to ensure no focus stealing
     #[cfg(windows)]
     {
         let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
         win32::show_without_focus(hwnd)?;
     }
 
-    window.show().map_err(|e| e.to_string())?;
-
-    // Register ESC hotkey when window is shown
-    register_esc_hotkey_internal(&app);
+    // Defer close hotkey registration to avoid potential deadlock
+    let app_for_register = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(tokio::time::Duration::from_millis(10)).await;
+        register_close_hotkey_internal(&app_for_register);
+    });
 
     Ok(())
 }
 
 /// Tauri command: Hide the window
-/// Also unregisters ESC hotkey so game receives it
+/// Also unregisters close hotkey so game receives it
 #[tauri::command]
 fn hide_window(app: tauri::AppHandle, window: Window) -> Result<(), String> {
-    // Unregister ESC hotkey before hiding so game can use ESC
-    unregister_esc_hotkey_internal(&app);
+    // Unregister close hotkey before hiding so game can use it
+    unregister_close_hotkey_internal(&app);
 
     window.hide().map_err(|e| e.to_string())
 }
 
-/// Internal: Register ESC hotkey
-fn register_esc_hotkey_internal(app: &tauri::AppHandle) {
-    let esc = Shortcut::new(None, Code::Escape);
+/// Internal: Get the close hotkey shortcut from config
+fn get_close_shortcut() -> Option<Shortcut> {
+    let hotkeys = config_service::get_hotkeys();
+    let close_hk = hotkeys.into_iter().find(|h| h.fonction == "close")?;
+
+    if !close_hk.enabled || close_hk.keycode == 0 {
+        return None;
+    }
+
+    let code = keycode_to_code(close_hk.keycode)?;
+    let modifiers = modifier_to_modifiers(close_hk.modifier);
+    Some(Shortcut::new(modifiers, code))
+}
+
+/// Internal: Register the close hotkey (from config, not hardcoded ESC)
+fn register_close_hotkey_internal(app: &tauri::AppHandle) {
+    let shortcut = match get_close_shortcut() {
+        Some(s) => s,
+        None => return, // No close hotkey configured
+    };
 
     // Check if already registered to avoid errors
-    if app.global_shortcut().is_registered(esc.clone()) {
+    if app.global_shortcut().is_registered(shortcut.clone()) {
         return;
     }
 
     let app_handle = app.clone();
-    let _ = app.global_shortcut().on_shortcut(esc, move |_app, _shortcut, event| {
+    let shortcut_for_unregister = shortcut.clone();
+    let _ = app.global_shortcut().on_shortcut(shortcut, move |_app, _shortcut, event| {
         if event.state == ShortcutState::Pressed {
             // Hide window first
             if let Some(window) = app_handle.get_webview_window("main") {
@@ -153,20 +178,21 @@ fn register_esc_hotkey_internal(app: &tauri::AppHandle) {
 
             // Defer unregistration to avoid deadlock (can't unregister from within handler)
             let app_for_unregister = app_handle.clone();
+            let shortcut_to_unregister = shortcut_for_unregister.clone();
             tauri::async_runtime::spawn(async move {
                 // Small delay to ensure we're out of the handler
                 tokio::time::sleep(tokio::time::Duration::from_millis(10)).await;
-                let esc = Shortcut::new(None, Code::Escape);
-                let _ = app_for_unregister.global_shortcut().unregister(esc);
+                let _ = app_for_unregister.global_shortcut().unregister(shortcut_to_unregister);
             });
         }
     });
 }
 
-/// Internal: Unregister ESC hotkey (safe to call from outside handler)
-fn unregister_esc_hotkey_internal(app: &tauri::AppHandle) {
-    let esc = Shortcut::new(None, Code::Escape);
-    let _ = app.global_shortcut().unregister(esc);
+/// Internal: Unregister the close hotkey (safe to call from outside handler)
+fn unregister_close_hotkey_internal(app: &tauri::AppHandle) {
+    if let Some(shortcut) = get_close_shortcut() {
+        let _ = app.global_shortcut().unregister(shortcut);
+    }
 }
 
 /// Tauri command: Get current click-through state from mouse tracker
@@ -207,19 +233,37 @@ async fn load_filters() -> Result<String, String> {
 
 /// Tauri command: Search trade for an item
 /// enabled_mod_indices: Optional list of mod indices to include in search (default: all mods)
+/// mod_adjustments: Optional user-provided min/max overrides for specific mods
+/// Returns SearchResult with trade URL and query info for fetching item details
 #[tauri::command]
 async fn search_trade(
     item: ItemData,
     league: String,
     enabled_mod_indices: Option<Vec<usize>>,
-) -> Result<String, String> {
+    mod_adjustments: Option<Vec<trade_api::ModAdjustment>>,
+) -> Result<trade_api::SearchResult, String> {
     // Ensure filters are loaded
     if filter_service::get_cached_filter_data().is_none() {
         filter_service::load_filter_data().await?;
     }
 
-    // Search trade API with optional mod filtering
-    trade_api::search_trade(&item, &league, enabled_mod_indices.as_deref()).await
+    // Search trade API with optional mod filtering and adjustments
+    trade_api::search_trade(
+        &item,
+        &league,
+        enabled_mod_indices.as_deref(),
+        mod_adjustments.as_deref(),
+    ).await
+}
+
+/// Tauri command: Fetch item details for trade results
+#[tauri::command]
+async fn fetch_results(
+    query_id: String,
+    result_ids: Vec<String>,
+    league: String,
+) -> Result<Vec<trade_api::TradeResultItem>, String> {
+    trade_api::fetch_trade_results(&query_id, &result_ids, &league).await
 }
 
 /// Tauri command: Open URL in default browser
@@ -252,6 +296,168 @@ fn get_default_league(is_poe2: bool) -> String {
     league_service::get_default_league(is_poe2)
 }
 
+/// Tauri command: Get the highlight tier for a mod
+/// Returns tier as u8: 0=None, 1=Good, 2=Warning, 3=Dangerous
+#[tauri::command]
+fn get_mod_tier(stat_id: String, mod_text: String, is_poe1_map: bool) -> u8 {
+    config_service::get_mod_tier(&stat_id, &mod_text, is_poe1_map) as u8
+}
+
+/// Tauri command: Set the highlight tier for a mod
+/// tier: 0=None, 1=Good, 2=Warning, 3=Dangerous
+#[tauri::command]
+fn set_mod_tier(stat_id: String, mod_text: String, tier: u8, is_poe1_map: bool) -> Result<(), String> {
+    let tier_enum = match tier {
+        1 => config_service::ModHighlightTier::Good,
+        2 => config_service::ModHighlightTier::Warning,
+        3 => config_service::ModHighlightTier::Dangerous,
+        _ => config_service::ModHighlightTier::None,
+    };
+    config_service::set_mod_tier(&stat_id, &mod_text, tier_enum, is_poe1_map)
+}
+
+/// Tauri command: Get all configured mod tiers for a game version
+#[tauri::command]
+fn get_all_mod_tiers(is_poe1_map: bool) -> Vec<config_service::TieredModConfig> {
+    config_service::get_all_mod_tiers(is_poe1_map)
+}
+
+/// Tauri command: Get all hotkey configurations
+#[tauri::command]
+fn get_hotkeys() -> Vec<config_service::HotkeyConfig> {
+    config_service::get_hotkeys()
+}
+
+/// Tauri command: Set a hotkey configuration
+#[tauri::command]
+fn set_hotkey(fonction: String, enabled: bool, modifier: u8, keycode: u32) -> Result<(), String> {
+    config_service::set_hotkey(&fonction, enabled, modifier, keycode)
+}
+
+/// Tauri command: Apply hotkeys from config (re-register all hotkeys)
+/// Call this after changing hotkey settings to apply changes immediately
+#[tauri::command]
+fn apply_hotkeys(app: tauri::AppHandle) -> Result<(), String> {
+    apply_hotkeys_internal(&app)
+}
+
+/// Tauri command: Get the current background opacity setting (0-100)
+#[tauri::command]
+fn get_background_opacity() -> f64 {
+    config_service::get_background_opacity()
+}
+
+/// Tauri command: Set the background opacity (0-100)
+/// CSS-based - no Win32 API, frontend applies via CSS variables
+#[tauri::command]
+fn set_background_opacity(opacity: f64) -> Result<(), String> {
+    config_service::set_background_opacity(opacity)
+}
+
+/// Tauri command: Get the current text opacity setting (0-100)
+#[tauri::command]
+fn get_text_opacity() -> f64 {
+    config_service::get_text_opacity()
+}
+
+/// Tauri command: Set the text opacity (0-100)
+/// CSS-based - no Win32 API, frontend applies via CSS variables
+#[tauri::command]
+fn set_text_opacity(opacity: f64) -> Result<(), String> {
+    config_service::set_text_opacity(opacity)
+}
+
+/// Internal function to apply hotkeys from config
+fn apply_hotkeys_internal(app: &tauri::AppHandle) -> Result<(), String> {
+    // First, unregister all existing hotkeys except ESC (which is managed separately)
+    // We use unregister_all and then re-register ESC if window is visible
+    let _ = app.global_shortcut().unregister_all();
+
+    // Re-register hotkeys from config
+    let hotkeys = config_service::get_hotkeys();
+
+    for hk in hotkeys {
+        // Skip disabled hotkeys or those without a keycode
+        if !hk.enabled || hk.keycode == 0 {
+            continue;
+        }
+
+        // Skip ESC - it's handled dynamically based on window visibility
+        if hk.keycode == 27 {
+            continue;
+        }
+
+        // Convert keycode to Code enum
+        let code = match keycode_to_code(hk.keycode) {
+            Some(c) => c,
+            None => {
+                eprintln!("Unknown keycode {} for hotkey '{}'", hk.keycode, hk.fonction);
+                continue;
+            }
+        };
+
+        // Convert modifier
+        let modifiers = modifier_to_modifiers(hk.modifier);
+
+        // Create shortcut
+        let shortcut = Shortcut::new(modifiers, code);
+
+        // Check if shortcut is already registered (duplicate detection)
+        if app.global_shortcut().is_registered(shortcut.clone()) {
+            eprintln!("Shortcut {:?} already registered, skipping", shortcut);
+            continue;
+        }
+
+        // Register based on fonction
+        let app_handle = app.clone();
+        let fonction = hk.fonction.clone();
+
+        let result = match fonction.as_str() {
+            "run" => {
+                app.global_shortcut().on_shortcut(shortcut.clone(), move |_app, _shortcut, event| {
+                    if event.state == ShortcutState::Pressed {
+                        handle_item_lookup(app_handle.clone(), "run");
+                    }
+                })
+            }
+            "mapcheck" => {
+                let app_handle = app.clone();
+                app.global_shortcut().on_shortcut(shortcut.clone(), move |_app, _shortcut, event| {
+                    if event.state == ShortcutState::Pressed {
+                        handle_item_lookup(app_handle.clone(), "mapcheck");
+                    }
+                })
+            }
+            "config" => {
+                let app_handle = app.clone();
+                app.global_shortcut().on_shortcut(shortcut.clone(), move |_app, _shortcut, event| {
+                    if event.state == ShortcutState::Pressed {
+                        handle_open_settings(app_handle.clone());
+                    }
+                })
+            }
+            _ => {
+                eprintln!("Unknown hotkey fonction: {}", fonction);
+                continue;
+            }
+        };
+
+        match result {
+            Ok(_) => println!("Registered hotkey for '{}': {:?}", fonction, shortcut),
+            Err(e) => eprintln!("Failed to register hotkey for '{}': {}", fonction, e),
+        }
+    }
+
+    // Re-register close hotkey if window is visible
+    if let Some(window) = app.get_webview_window("main") {
+        if window.is_visible().unwrap_or(false) {
+            register_close_hotkey_internal(app);
+        }
+    }
+
+    Ok(())
+}
+
 /// Payload for item-copied event
 #[derive(Clone, serde::Serialize)]
 struct ItemCopiedPayload {
@@ -261,36 +467,177 @@ struct ItemCopiedPayload {
     item: Option<ItemData>, // Parsed item data
 }
 
-/// Setup global hotkeys for item lookup
+/// Convert virtual keycode to tauri Code enum
+fn keycode_to_code(keycode: u32) -> Option<Code> {
+    match keycode {
+        // Letters A-Z (65-90)
+        65 => Some(Code::KeyA), 66 => Some(Code::KeyB), 67 => Some(Code::KeyC),
+        68 => Some(Code::KeyD), 69 => Some(Code::KeyE), 70 => Some(Code::KeyF),
+        71 => Some(Code::KeyG), 72 => Some(Code::KeyH), 73 => Some(Code::KeyI),
+        74 => Some(Code::KeyJ), 75 => Some(Code::KeyK), 76 => Some(Code::KeyL),
+        77 => Some(Code::KeyM), 78 => Some(Code::KeyN), 79 => Some(Code::KeyO),
+        80 => Some(Code::KeyP), 81 => Some(Code::KeyQ), 82 => Some(Code::KeyR),
+        83 => Some(Code::KeyS), 84 => Some(Code::KeyT), 85 => Some(Code::KeyU),
+        86 => Some(Code::KeyV), 87 => Some(Code::KeyW), 88 => Some(Code::KeyX),
+        89 => Some(Code::KeyY), 90 => Some(Code::KeyZ),
+        // Numbers 0-9 (48-57)
+        48 => Some(Code::Digit0), 49 => Some(Code::Digit1), 50 => Some(Code::Digit2),
+        51 => Some(Code::Digit3), 52 => Some(Code::Digit4), 53 => Some(Code::Digit5),
+        54 => Some(Code::Digit6), 55 => Some(Code::Digit7), 56 => Some(Code::Digit8),
+        57 => Some(Code::Digit9),
+        // Function keys F1-F12 (112-123)
+        112 => Some(Code::F1), 113 => Some(Code::F2), 114 => Some(Code::F3),
+        115 => Some(Code::F4), 116 => Some(Code::F5), 117 => Some(Code::F6),
+        118 => Some(Code::F7), 119 => Some(Code::F8), 120 => Some(Code::F9),
+        121 => Some(Code::F10), 122 => Some(Code::F11), 123 => Some(Code::F12),
+        // Special keys
+        27 => Some(Code::Escape),
+        13 => Some(Code::Enter),
+        9 => Some(Code::Tab),
+        32 => Some(Code::Space),
+        8 => Some(Code::Backspace),
+        46 => Some(Code::Delete),
+        45 => Some(Code::Insert),
+        36 => Some(Code::Home),
+        35 => Some(Code::End),
+        33 => Some(Code::PageUp),
+        34 => Some(Code::PageDown),
+        // Arrow keys
+        37 => Some(Code::ArrowLeft),
+        38 => Some(Code::ArrowUp),
+        39 => Some(Code::ArrowRight),
+        40 => Some(Code::ArrowDown),
+        // Punctuation
+        186 => Some(Code::Semicolon),    // ;
+        187 => Some(Code::Equal),        // =
+        188 => Some(Code::Comma),        // ,
+        189 => Some(Code::Minus),        // -
+        190 => Some(Code::Period),       // .
+        191 => Some(Code::Slash),        // /
+        192 => Some(Code::Backquote),    // `
+        219 => Some(Code::BracketLeft),  // [
+        220 => Some(Code::Backslash),    // \
+        221 => Some(Code::BracketRight), // ]
+        222 => Some(Code::Quote),        // '
+        _ => None,
+    }
+}
+
+/// Convert modifier byte to tauri Modifiers
+fn modifier_to_modifiers(modifier: u8) -> Option<Modifiers> {
+    let mut mods = Modifiers::empty();
+
+    if modifier & 0x2 != 0 { mods |= Modifiers::CONTROL; }
+    if modifier & 0x1 != 0 { mods |= Modifiers::ALT; }
+    if modifier & 0x4 != 0 { mods |= Modifiers::SHIFT; }
+
+    if mods.is_empty() {
+        None
+    } else {
+        Some(mods)
+    }
+}
+
+/// Setup global hotkeys from config
 fn setup_hotkeys(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    // CTRL+D - Item lookup (price check)
-    let ctrl_d = Shortcut::new(Some(Modifiers::CONTROL), Code::KeyD);
+    let hotkeys = config_service::get_hotkeys();
 
-    // CTRL+X - Map check (waystones/maps only)
-    let ctrl_x = Shortcut::new(Some(Modifiers::CONTROL), Code::KeyX);
-
-    // NOTE: ESC is dynamically registered/unregistered based on window visibility.
-    // - When window is shown: ESC is registered to close the window
-    // - When window is hidden: ESC is unregistered so game receives it
-    // See: register_esc_hotkey_internal() and unregister_esc_hotkey_internal()
-
-    // Register CTRL+D handler
-    let app_handle = app.handle().clone();
-    app.global_shortcut().on_shortcut(ctrl_d, move |_app, _shortcut, event| {
-        if event.state == ShortcutState::Pressed {
-            handle_item_lookup(app_handle.clone(), "ctrl+d");
+    for hk in hotkeys {
+        // Skip disabled hotkeys or those without a keycode
+        if !hk.enabled || hk.keycode == 0 {
+            continue;
         }
-    })?;
 
-    // Register CTRL+X handler
-    let app_handle = app.handle().clone();
-    app.global_shortcut().on_shortcut(ctrl_x, move |_app, _shortcut, event| {
-        if event.state == ShortcutState::Pressed {
-            handle_item_lookup(app_handle.clone(), "ctrl+x");
+        // Skip ESC - it's handled dynamically based on window visibility
+        if hk.keycode == 27 {
+            continue;
         }
-    })?;
+
+        // Convert keycode to Code enum
+        let code = match keycode_to_code(hk.keycode) {
+            Some(c) => c,
+            None => {
+                eprintln!("Unknown keycode {} for hotkey '{}'", hk.keycode, hk.fonction);
+                continue;
+            }
+        };
+
+        // Convert modifier
+        let modifiers = modifier_to_modifiers(hk.modifier);
+
+        // Create shortcut
+        let shortcut = Shortcut::new(modifiers, code);
+
+        // Register based on fonction
+        let app_handle = app.handle().clone();
+        let fonction = hk.fonction.clone();
+
+        match fonction.as_str() {
+            "run" => {
+                app.global_shortcut().on_shortcut(shortcut, move |_app, _shortcut, event| {
+                    if event.state == ShortcutState::Pressed {
+                        handle_item_lookup(app_handle.clone(), "run");
+                    }
+                })?;
+                println!("Registered hotkey for 'run': {:?}", shortcut);
+            }
+            "mapcheck" => {
+                app.global_shortcut().on_shortcut(shortcut, move |_app, _shortcut, event| {
+                    if event.state == ShortcutState::Pressed {
+                        handle_item_lookup(app_handle.clone(), "mapcheck");
+                    }
+                })?;
+                println!("Registered hotkey for 'mapcheck': {:?}", shortcut);
+            }
+            "config" => {
+                app.global_shortcut().on_shortcut(shortcut, move |_app, _shortcut, event| {
+                    if event.state == ShortcutState::Pressed {
+                        handle_open_settings(app_handle.clone());
+                    }
+                })?;
+                println!("Registered hotkey for 'config': {:?}", shortcut);
+            }
+            _ => {
+                eprintln!("Unknown hotkey fonction: {}", fonction);
+            }
+        }
+    }
 
     Ok(())
+}
+
+/// Handle opening settings panel
+/// Note: Opacity is now CSS-based, no Win32 API calls needed
+fn handle_open_settings(app: tauri::AppHandle) {
+    // Check if PoE is focused
+    let game_state = detect_games();
+
+    if !game_state.is_any_poe_focused() {
+        return;
+    }
+
+    // Show window and emit event to switch to settings view
+    if let Some(window) = app.get_webview_window("main") {
+        // Show via Tauri to update internal window state (required for close hotkey to work)
+        let _ = window.show();
+
+        // On Windows, also use SetWindowPos to ensure no focus stealing
+        #[cfg(windows)]
+        {
+            if let Ok(hwnd) = window.hwnd() {
+                let _ = win32::show_without_focus(hwnd.0 as isize);
+            }
+        }
+
+        // Defer close hotkey registration to avoid deadlock (we're inside a hotkey callback)
+        let app_for_register = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(tokio::time::Duration::from_millis(10)).await;
+            register_close_hotkey_internal(&app_for_register);
+        });
+        // Emit event to frontend to open settings
+        let _ = app.emit("open-settings", ());
+    }
 }
 
 /// Handle item lookup hotkey (CTRL+D or CTRL+X)
@@ -371,8 +718,8 @@ pub fn run() {
                     }
                 }
 
-                // Show the window
-                let _ = window.show();
+                // Note: Opacity is now CSS-based - frontend loads and applies via CSS variables
+                // Window stays hidden - will be shown via hotkey (show_without_focus)
             }
 
             // Register global hotkeys
@@ -389,11 +736,22 @@ pub fn run() {
             parse_item,
             load_filters,
             search_trade,
+            fetch_results,
             open_url,
             get_leagues,
             get_selected_league,
             set_selected_league,
-            get_default_league
+            get_default_league,
+            get_mod_tier,
+            set_mod_tier,
+            get_all_mod_tiers,
+            get_hotkeys,
+            set_hotkey,
+            apply_hotkeys,
+            get_background_opacity,
+            set_background_opacity,
+            get_text_opacity,
+            set_text_opacity
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

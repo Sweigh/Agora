@@ -363,6 +363,86 @@ pub struct TradeResponse {
     pub total: i32,
 }
 
+/// Search result returned to frontend (includes query info for fetching)
+#[derive(Debug, Clone, Serialize)]
+pub struct SearchResult {
+    pub trade_url: String,
+    pub query_id: String,
+    pub result_ids: Vec<String>,
+    pub total: i32,
+}
+
+/// Response from trade fetch API (getting item details)
+#[derive(Debug, Clone, Deserialize)]
+pub struct FetchResponse {
+    pub result: Vec<FetchResultItem>,
+}
+
+/// Individual item result from fetch API
+#[derive(Debug, Clone, Deserialize)]
+pub struct FetchResultItem {
+    pub id: String,
+    pub listing: FetchListing,
+    pub item: FetchItemData,
+}
+
+/// Listing info (price, seller, time)
+#[derive(Debug, Clone, Deserialize)]
+pub struct FetchListing {
+    pub price: Option<FetchPrice>,
+    pub account: FetchAccount,
+    pub indexed: String,
+}
+
+/// Price info
+#[derive(Debug, Clone, Deserialize)]
+pub struct FetchPrice {
+    #[serde(rename = "type")]
+    pub price_type: String,
+    pub amount: f64,
+    pub currency: String,
+}
+
+/// Account/seller info
+#[derive(Debug, Clone, Deserialize)]
+pub struct FetchAccount {
+    pub name: String,
+    #[serde(default)]
+    pub online: Option<OnlineStatus>,
+}
+
+/// Online status (can be bool or object with "league" field)
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum OnlineStatus {
+    Bool(bool),
+    Object { league: Option<String> },
+}
+
+/// Item data from fetch API
+#[derive(Debug, Clone, Deserialize)]
+pub struct FetchItemData {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(rename = "typeLine")]
+    pub type_line: String,
+    #[serde(rename = "frameType")]
+    pub frame_type: i32,
+}
+
+/// Simplified result item for frontend display
+#[derive(Debug, Clone, Serialize)]
+pub struct TradeResultItem {
+    pub id: String,
+    pub name: String,
+    pub type_line: String,
+    pub price_amount: Option<f64>,
+    pub price_currency: Option<String>,
+    pub seller: String,
+    pub listed_time: String,
+    pub frame_type: i32,
+}
+
 // ============================================================================
 // Mod Matching Result
 // ============================================================================
@@ -391,6 +471,14 @@ impl ModMatchResult {
     }
 }
 
+/// User adjustment for a mod's min/max search values
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModAdjustment {
+    pub mod_index: usize,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+}
+
 // ============================================================================
 // Core Functions
 // ============================================================================
@@ -398,7 +486,13 @@ impl ModMatchResult {
 /// Build a trade request from parsed item data
 /// Ports JsonDataTwo constructor logic
 /// enabled_mod_indices: Optional list of mod indices to include (None = all mods)
-pub fn build_trade_request(item: &ItemData, league: &str, enabled_mod_indices: Option<&[usize]>) -> TradeRequest {
+/// mod_adjustments: Optional user-provided min/max overrides for specific mods
+pub fn build_trade_request(
+    item: &ItemData,
+    league: &str,
+    enabled_mod_indices: Option<&[usize]>,
+    mod_adjustments: Option<&[ModAdjustment]>,
+) -> TradeRequest {
     let mut request = TradeRequest {
         query: TradeQuery::default(),
         sort: TradeSort::ascending(),
@@ -418,7 +512,7 @@ pub fn build_trade_request(item: &ItemData, league: &str, enabled_mod_indices: O
 
     // Build stat filters from mods (only enabled mods)
     if let Some(filter_data) = get_cached_filter_data() {
-        let stat_filters = build_stat_filters(item, &filter_data, enabled_mod_indices);
+        let stat_filters = build_stat_filters(item, &filter_data, enabled_mod_indices, mod_adjustments);
         if !stat_filters.is_empty() {
             request.query.stats.push(StatGroup {
                 group_type: "and".to_string(),
@@ -526,7 +620,13 @@ pub fn build_trade_request(item: &ItemData, league: &str, enabled_mod_indices: O
 /// Build stat filters from item mods
 /// Matches mods against filter database and extracts min/max values
 /// enabled_mod_indices: Optional list of mod indices to include (None = all mods)
-fn build_stat_filters(item: &ItemData, filter_data: &FilterData, enabled_mod_indices: Option<&[usize]>) -> Vec<StatFilter> {
+/// mod_adjustments: Optional user-provided min/max overrides for specific mods
+fn build_stat_filters(
+    item: &ItemData,
+    filter_data: &FilterData,
+    enabled_mod_indices: Option<&[usize]>,
+    mod_adjustments: Option<&[ModAdjustment]>,
+) -> Vec<StatFilter> {
     let mut filters = Vec::new();
 
     log_to_file("--- Building Stat Filters ---");
@@ -558,12 +658,27 @@ fn build_stat_filters(item: &ItemData, filter_data: &FilterData, enabled_mod_ind
 
         if let Some(result) = match_mod_to_filter(&item_mod.parsed_text, affix_type, item, filter_data) {
             if result.is_fetched {
-                log_to_file(&format!("         MATCHED: id='{}', min={:?}, max={:?}", result.id, result.min, result.max));
+                // Check if user provided an adjustment for this mod
+                let (final_min, final_max) = if let Some(adjustments) = mod_adjustments {
+                    if let Some(adj) = adjustments.iter().find(|a| a.mod_index == i) {
+                        // User provided adjustment - use their values (if specified)
+                        let min = if adj.min.is_some() { adj.min } else { result.min };
+                        let max = if adj.max.is_some() { adj.max } else { result.max };
+                        log_to_file(&format!("         USER ADJUSTMENT: min={:?}, max={:?}", adj.min, adj.max));
+                        (min, max)
+                    } else {
+                        (result.min, result.max)
+                    }
+                } else {
+                    (result.min, result.max)
+                };
+
+                log_to_file(&format!("         MATCHED: id='{}', min={:?}, max={:?}", result.id, final_min, final_max));
                 filters.push(StatFilter {
                     id: result.id,
                     value: Some(MinMax {
-                        min: result.min,
-                        max: result.max,
+                        min: final_min,
+                        max: final_max,
                         option: None,
                     }),
                     disabled: None,
@@ -808,9 +923,15 @@ fn switch_poe2_entry_id(id: &str, flag: &crate::parser::ItemFlag) -> String {
     result
 }
 
-/// Send trade search request and return the trade URL
+/// Send trade search request and return SearchResult with URL and query info
 /// enabled_mod_indices: Optional list of mod indices to include in search (None = all mods)
-pub async fn search_trade(item: &ItemData, league: &str, enabled_mod_indices: Option<&[usize]>) -> Result<String, String> {
+/// mod_adjustments: Optional user-provided min/max overrides for specific mods
+pub async fn search_trade(
+    item: &ItemData,
+    league: &str,
+    enabled_mod_indices: Option<&[usize]>,
+    mod_adjustments: Option<&[ModAdjustment]>,
+) -> Result<SearchResult, String> {
     // Clear log at the start of each search
     clear_log();
     log_to_file("==================== NEW TRADE SEARCH ====================");
@@ -833,7 +954,7 @@ pub async fn search_trade(item: &ItemData, league: &str, enabled_mod_indices: Op
     log_to_file("--- End Item Mods ---");
 
     // Build the request
-    let request = build_trade_request(item, league, enabled_mod_indices);
+    let request = build_trade_request(item, league, enabled_mod_indices, mod_adjustments);
 
     // Serialize for debugging
     let json = serde_json::to_string_pretty(&request)
@@ -874,7 +995,92 @@ pub async fn search_trade(item: &ItemData, league: &str, enabled_mod_indices: Op
     );
 
     println!("[TradeAPI] Trade URL: {}", trade_url);
-    Ok(trade_url)
+    println!("[TradeAPI] Total results: {}, returned IDs: {}", result.total, result.result.len());
+    log_to_file(&format!("--- Trade API Response ---"));
+    log_to_file(&format!("Trade URL: {}", trade_url));
+    log_to_file(&format!("Query ID: {}", result.id));
+    log_to_file(&format!("Total results: {}", result.total));
+    log_to_file(&format!("Result IDs returned: {}", result.result.len()));
+    if !result.result.is_empty() {
+        log_to_file(&format!("First 5 IDs: {:?}", result.result.iter().take(5).collect::<Vec<_>>()));
+    }
+    log_to_file(&format!("--- End Trade API Response ---"));
+
+    Ok(SearchResult {
+        trade_url,
+        query_id: result.id,
+        result_ids: result.result,
+        total: result.total,
+    })
+}
+
+/// Fetch item details for a list of result IDs
+pub async fn fetch_trade_results(
+    query_id: &str,
+    result_ids: &[String],
+    _league: &str,
+) -> Result<Vec<TradeResultItem>, String> {
+    log_to_file(&format!("--- fetch_trade_results called ---"));
+    log_to_file(&format!("Query ID: {}", query_id));
+    log_to_file(&format!("Result IDs count: {}", result_ids.len()));
+
+    if result_ids.is_empty() {
+        log_to_file("No result IDs provided, returning empty");
+        return Ok(Vec::new());
+    }
+
+    // Fetch up to 10 items at a time (API limit)
+    let ids_to_fetch: Vec<&String> = result_ids.iter().take(10).collect();
+    let ids_param = ids_to_fetch.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(",");
+
+    let url = format!(
+        "https://www.pathofexile.com/api/trade2/fetch/{}?query={}",
+        ids_param, query_id
+    );
+
+    log_to_file(&format!("--- Fetching item details ---"));
+    log_to_file(&format!("URL: {}", url));
+
+    let client = reqwest::Client::new();
+    let response = client
+        .get(&url)
+        .header("User-Agent", "AgoraTauri/0.1")
+        .send()
+        .await
+        .map_err(|e| format!("Fetch failed: {}", e))?;
+
+    let status = response.status();
+    if !status.is_success() {
+        let body = response.text().await.unwrap_or_default();
+        return Err(format!("Fetch API error {}: {}", status, body));
+    }
+
+    let fetch_data: FetchResponse = response
+        .json()
+        .await
+        .map_err(|e| format!("Parse failed: {}", e))?;
+
+    // Convert to simplified format
+    let results: Vec<TradeResultItem> = fetch_data.result.into_iter().map(|item| {
+        TradeResultItem {
+            id: item.id,
+            name: item.item.name.unwrap_or_default(),
+            type_line: item.item.type_line,
+            price_amount: item.listing.price.as_ref().map(|p| p.amount),
+            price_currency: item.listing.price.as_ref().map(|p| p.currency.clone()),
+            seller: item.listing.account.name,
+            listed_time: item.listing.indexed,
+            frame_type: item.item.frame_type,
+        }
+    }).collect();
+
+    log_to_file(&format!("Fetched {} items", results.len()));
+    for (i, r) in results.iter().take(3).enumerate() {
+        log_to_file(&format!("  [{}] {} - {:?} {:?}", i, r.type_line, r.price_amount, r.price_currency));
+    }
+    log_to_file(&format!("--- End fetch_trade_results ---"));
+
+    Ok(results)
 }
 
 #[cfg(test)]

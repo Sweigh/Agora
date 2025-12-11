@@ -15,6 +15,7 @@ dependencies = [
  "chrono",
  "dashmap",
  "dirs 5.0.1",
+ "lazy_static",
  "once_cell",
  "open",
  "regex",

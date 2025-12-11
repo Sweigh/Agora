@@ -1,5 +1,7 @@
 - always publish new builds to "C:\Users\user\projects\New folder\Agora\publish"
 - Document the known bug so we can avoid replicating it in the future.
+- Do NOT attempt to kill running processes - ask the user to close the application instead
+- Do NOT attempt to start the application after building - ask the user to launch it instead
 
 ## Development Priority
 
@@ -18,23 +20,22 @@ Migrate functionality from C#/Blazor to Rust/Tauri one feature at a time:
 | Mod toggle (enable/disable) | Complete | Complete |
 | League selection | Complete | Complete |
 | Mod text normalization | Complete | Complete |
-| Min/Max value inputs | Complete | **TODO** |
-| Price display from results | Complete | **TODO** |
-| Hotkey configuration | Complete | **TODO** |
+| Min/Max value inputs | Complete | Complete |
+| Price display from results | Complete | Complete |
+| Dangerous mod highlighting | Complete | Complete |
+| Settings panel | Complete | Complete |
+| Hotkey configuration | Complete | Complete |
 | Window position memory | Complete | **TODO** |
-| Opacity control | Complete | **TODO** |
+| Opacity control | Complete | Complete |
 | Pseudo-mod calculation | Complete | **TODO** |
-| Dangerous mod highlighting | Complete | **TODO** |
 | Currency tab view | Complete | **TODO** |
-| Settings panel | Complete | **TODO** |
 | Data file auto-update | Complete | **TODO** |
 
 ### Next Priority Features (Tauri)
 
-1. **Min/Max value inputs** - Allow users to adjust search ranges for each mod
-2. **Price display** - Show listing prices from trade API results
-3. **Dangerous mod highlighting** - Highlight dangerous/warning mods on waystones/maps
-4. **Settings panel** - Hotkey config, opacity, window behavior
+1. **Window position memory** - Remember window position between sessions
+2. **Pseudo-mod calculation** - Total life, total resists, etc.
+3. **Currency tab view** - Display currency prices and rates
 
 ---
 
@@ -868,6 +869,31 @@ All Tauri code is in the `tauri/` directory.
 - **Backend:** Rust + Tauri v2 (`tauri/src-tauri/`)
 - **Build:** `cd tauri && npm run tauri build` → `tauri/src-tauri/target/release/agoratauri.exe`
 
+## Tauri v2 Styling Guidelines
+
+**All visual styling must use CSS/HTML** - not Win32 API or other native APIs.
+
+**Rationale:**
+- CSS provides full customizability and is more nimble/modern
+- Separates visual styling from native window behavior
+- Easier to maintain and extend
+- Matches web development best practices
+
+**CSS Variables for Dynamic Styling:**
+- `--opacity-background` (0.1-1.0): Controls transparency of containers, panels, backgrounds
+- `--opacity-text` (0.1-1.0): Controls transparency of all text elements
+- Update via: `document.documentElement.style.setProperty('--variable-name', value)`
+
+**Native Win32 API is ONLY used for:**
+- Window behavior (click-through mode via `WS_EX_TRANSPARENT`)
+- Focus management (`SetWindowPos` with `SWP_NOACTIVATE`)
+- Overlay mode (`WS_EX_TOOLWINDOW`, `WS_EX_LAYERED`)
+
+**Native Win32 API is NOT used for:**
+- Visual styling (colors, opacity, borders, etc.) - use CSS
+- Text rendering - use CSS
+- Layout - use CSS/HTML
+
 ## Key Files
 
 ### Frontend
@@ -916,6 +942,61 @@ All Tauri code is in the `tauri/` directory.
 **Trade API URL Format:**
 - PoE2: `https://www.pathofexile.com/api/trade2/search/poe2/{league}`
 - PoE1: `https://www.pathofexile.com/api/trade2/search/{league}`
+
+### Settings Panel & Hotkey Configuration (Implemented)
+
+**Feature:** Settings panel with vertical navigation sidebar for configuring hotkeys. Users can customize all keyboard shortcuts with immediate effect.
+
+**UI Structure:**
+- Settings gear icon in window chrome toggles settings view
+- Vertical navigation sidebar on the left (currently only "Hotkeys" section)
+- Content panel shows selected section
+- Back button returns to item view
+- Hotkey capture: click field, press desired key combination
+
+**Available Hotkeys:**
+| Function | Default | Description |
+|----------|---------|-------------|
+| `run` | Ctrl+D | Price Check - copies item and searches trade API |
+| `mapcheck` | Ctrl+X | Map/Waystone Check - shows dangerous mod highlighting |
+| `config` | Ctrl+O | Open Settings panel |
+| `close` | Escape | Close/hide the overlay window |
+
+**Modifier Encoding:**
+- Ctrl = 0x2
+- Alt = 0x1
+- Shift = 0x4
+- Combined via bitwise OR (e.g., Ctrl+Shift = 0x6)
+
+**Frontend (`SettingsPanel.tsx`):**
+- `hotkeys` signal holds current configuration
+- `capturingHotkey` tracks which hotkey is being captured
+- Click-to-capture keyboard input with live preview
+- Calls `apply_hotkeys` after save for immediate effect
+
+**Backend (`lib.rs`):**
+- `get_hotkeys()` - Returns all configured hotkeys
+- `set_hotkey(fonction, enabled, modifier, keycode)` - Saves hotkey to config
+- `apply_hotkeys()` - Re-registers all hotkeys from config immediately
+- `get_close_shortcut()` - Reads close hotkey from config (not hardcoded)
+- `register_close_hotkey_internal()` - Dynamically registers close hotkey
+
+**Config Persistence (`config_service.rs`):**
+- `HotkeyConfig` struct: `{ enabled, modifier, keycode, fonction, value }`
+- Stored in `%APPDATA%\Agora\AgoraTauri.json`
+- Default hotkeys created on first run
+
+**Deadlock Prevention:**
+- Hotkey registration from within a hotkey callback causes deadlock
+- All close hotkey registrations deferred to async tasks with 10ms delay
+- Pattern: `tauri::async_runtime::spawn(async move { sleep(10ms); register(); })`
+
+**Key Files:**
+- `tauri/src/components/SettingsPanel.tsx` - Settings UI component
+- `tauri/src/App.tsx` - View navigation (item ↔ settings)
+- `tauri/src-tauri/src/lib.rs` - Hotkey commands and registration
+- `tauri/src-tauri/src/services/config_service.rs` - HotkeyConfig persistence
+- `tauri/src/App.css` - Settings panel styling
 
 ---
 

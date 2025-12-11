@@ -2,14 +2,83 @@
 // Stores config in %APPDATA%\Agora\AgoraTauri.json (separate from C# Agora's Config.json)
 
 use once_cell::sync::Lazy;
+use regex::Regex;
 use serde::{Deserialize, Serialize};
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::RwLock;
 use std::fs;
 
+/// Tier for mod highlighting (matches C# ModHighlightTier)
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub enum ModHighlightTier {
+    #[default]
+    None = 0,
+    Good = 1,
+    Warning = 2,
+    Dangerous = 3,
+}
+
+/// A mod with its highlight tier (matches C# TieredModConfig)
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TieredModConfig {
+    pub id: String,
+    pub text: String,
+    pub tier: ModHighlightTier,
+}
+
+/// Hotkey shortcut configuration (matches C# ConfigShortcut)
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HotkeyConfig {
+    pub enabled: bool,
+    pub modifier: u8,      // Ctrl=0x2, Alt=0x1, Shift=0x4
+    pub keycode: u32,      // Virtual key code
+    pub fonction: String,  // Identifier: "run", "mapcheck", "config", "close"
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,  // Optional custom URL for link hotkeys
+}
+
+impl Default for HotkeyConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            modifier: 0,
+            keycode: 0,
+            fonction: String::new(),
+            value: None,
+        }
+    }
+}
+
+/// Default hotkeys for new installations
+fn default_hotkeys() -> Vec<HotkeyConfig> {
+    vec![
+        HotkeyConfig { enabled: true, modifier: 0x2, keycode: 68, fonction: "run".into(), value: None },      // Ctrl+D
+        HotkeyConfig { enabled: true, modifier: 0x2, keycode: 88, fonction: "mapcheck".into(), value: None }, // Ctrl+X
+        HotkeyConfig { enabled: true, modifier: 0x2, keycode: 79, fonction: "config".into(), value: None },   // Ctrl+O
+        HotkeyConfig { enabled: true, modifier: 0, keycode: 27, fonction: "close".into(), value: None },       // Escape
+    ]
+}
+
+/// Default opacity (100%)
+fn default_opacity() -> f64 {
+    100.0
+}
+
+/// Default background opacity (100%)
+fn default_background_opacity() -> f64 {
+    100.0
+}
+
+/// Default text opacity (100%)
+fn default_text_opacity() -> f64 {
+    100.0
+}
+
 /// Configuration for AgoraTauri
 /// Stored separately from C# Agora to avoid conflicts
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgoraTauriConfig {
     /// Selected league for PoE1 (e.g., "Standard", "Hardcore")
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -18,6 +87,45 @@ pub struct AgoraTauriConfig {
     /// Selected league for PoE2 (e.g., "Standard", "Hardcore")
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selected_league_poe2: Option<String>,
+
+    /// PoE2 waystone mod highlighting tiers
+    #[serde(default)]
+    pub poe2_waystone_mods: Vec<TieredModConfig>,
+
+    /// PoE1 map mod highlighting tiers (dangerous mods)
+    #[serde(default)]
+    pub dangerous_map_mods: Vec<TieredModConfig>,
+
+    /// Hotkey shortcuts
+    #[serde(default = "default_hotkeys")]
+    pub hotkeys: Vec<HotkeyConfig>,
+
+    /// Window opacity (0-100 percent) - LEGACY: kept for backward compat, migrated to background_opacity
+    #[serde(default = "default_opacity", skip_serializing)]
+    pub opacity: f64,
+
+    /// Background opacity (0-100 percent) - affects containers, panels, backgrounds
+    #[serde(default = "default_background_opacity")]
+    pub background_opacity: f64,
+
+    /// Text opacity (0-100 percent) - affects all text elements
+    #[serde(default = "default_text_opacity")]
+    pub text_opacity: f64,
+}
+
+impl Default for AgoraTauriConfig {
+    fn default() -> Self {
+        Self {
+            selected_league_poe1: None,
+            selected_league_poe2: None,
+            poe2_waystone_mods: Vec::new(),
+            dangerous_map_mods: Vec::new(),
+            hotkeys: default_hotkeys(),
+            opacity: default_opacity(),
+            background_opacity: default_background_opacity(),
+            text_opacity: default_text_opacity(),
+        }
+    }
 }
 
 /// Cached config - loaded once and updated as needed
@@ -106,6 +214,178 @@ pub fn set_selected_league(league: &str, is_poe2: bool) -> Result<(), String> {
     save_config(&config)
 }
 
+/// Normalize mod text for comparison (replace numbers with #)
+fn normalize_mod_text(text: &str) -> String {
+    lazy_static::lazy_static! {
+        static ref NUM_RE: Regex = Regex::new(r"\d+(\.\d+)?").unwrap();
+    }
+    NUM_RE.replace_all(text, "#").to_lowercase()
+}
+
+/// Generate a text-based ID for mods without stat IDs
+fn generate_text_id(mod_text: &str) -> String {
+    let normalized = normalize_mod_text(mod_text);
+    let mut hasher = DefaultHasher::new();
+    normalized.hash(&mut hasher);
+    format!("text_{:x}", hasher.finish())
+}
+
+/// Get the tier for a mod by stat ID or text
+pub fn get_mod_tier(stat_id: &str, mod_text: &str, is_poe1_map: bool) -> ModHighlightTier {
+    let config = get_config();
+    let mods = if is_poe1_map {
+        &config.dangerous_map_mods
+    } else {
+        &config.poe2_waystone_mods
+    };
+
+    // Try stat ID first
+    if !stat_id.is_empty() {
+        if let Some(found) = mods.iter().find(|m| m.id.contains(stat_id)) {
+            return found.tier;
+        }
+    }
+
+    // Fallback to text match (normalized)
+    let normalized = normalize_mod_text(mod_text);
+    mods.iter()
+        .find(|m| normalize_mod_text(&m.text) == normalized)
+        .map(|m| m.tier)
+        .unwrap_or(ModHighlightTier::None)
+}
+
+/// Set the tier for a mod
+pub fn set_mod_tier(
+    stat_id: &str,
+    mod_text: &str,
+    tier: ModHighlightTier,
+    is_poe1_map: bool,
+) -> Result<(), String> {
+    let mut config = get_config();
+    let mods = if is_poe1_map {
+        &mut config.dangerous_map_mods
+    } else {
+        &mut config.poe2_waystone_mods
+    };
+
+    let id = if stat_id.is_empty() {
+        generate_text_id(mod_text)
+    } else {
+        stat_id.to_string()
+    };
+
+    let normalized = normalize_mod_text(mod_text);
+
+    // Remove existing entry if any (by ID or normalized text)
+    mods.retain(|m| m.id != id && normalize_mod_text(&m.text) != normalized);
+
+    // Add new entry if tier is not None
+    if tier != ModHighlightTier::None {
+        mods.push(TieredModConfig {
+            id,
+            text: mod_text.to_string(),
+            tier,
+        });
+    }
+
+    save_config(&config)
+}
+
+/// Get all mod tiers for a game version
+pub fn get_all_mod_tiers(is_poe1_map: bool) -> Vec<TieredModConfig> {
+    let config = get_config();
+    if is_poe1_map {
+        config.dangerous_map_mods
+    } else {
+        config.poe2_waystone_mods
+    }
+}
+
+// ============================================
+// Hotkey Configuration Functions
+// ============================================
+
+/// Get all configured hotkeys
+pub fn get_hotkeys() -> Vec<HotkeyConfig> {
+    get_config().hotkeys
+}
+
+/// Set a hotkey configuration by fonction identifier
+pub fn set_hotkey(fonction: &str, enabled: bool, modifier: u8, keycode: u32) -> Result<(), String> {
+    let mut config = get_config();
+
+    if let Some(hk) = config.hotkeys.iter_mut().find(|h| h.fonction == fonction) {
+        hk.enabled = enabled;
+        hk.modifier = modifier;
+        hk.keycode = keycode;
+    } else {
+        // Add new hotkey if not found
+        config.hotkeys.push(HotkeyConfig {
+            enabled,
+            modifier,
+            keycode,
+            fonction: fonction.to_string(),
+            value: None,
+        });
+    }
+
+    save_config(&config)
+}
+
+/// Get a specific hotkey by fonction identifier
+pub fn get_hotkey(fonction: &str) -> Option<HotkeyConfig> {
+    get_config().hotkeys.into_iter().find(|h| h.fonction == fonction)
+}
+
+// ============================================
+// Opacity Configuration Functions
+// ============================================
+
+/// Get the current opacity setting (0-100) - LEGACY, returns background_opacity
+pub fn get_opacity() -> f64 {
+    get_config().background_opacity
+}
+
+/// Set the opacity (0-100) - LEGACY, sets background_opacity
+/// Clamps to valid range (10-100) to ensure window remains visible
+pub fn set_opacity(opacity: f64) -> Result<(), String> {
+    let mut config = get_config();
+    config.background_opacity = opacity.clamp(10.0, 100.0);
+    save_config(&config)
+}
+
+/// Get the background opacity setting (0-100)
+pub fn get_background_opacity() -> f64 {
+    let config = get_config();
+    // Migrate from legacy opacity if background_opacity is default and opacity was set
+    if config.background_opacity == 100.0 && config.opacity != 100.0 {
+        config.opacity
+    } else {
+        config.background_opacity
+    }
+}
+
+/// Set the background opacity (0-100)
+/// Clamps to valid range (10-100) to ensure window remains visible
+pub fn set_background_opacity(opacity: f64) -> Result<(), String> {
+    let mut config = get_config();
+    config.background_opacity = opacity.clamp(10.0, 100.0);
+    save_config(&config)
+}
+
+/// Get the text opacity setting (0-100)
+pub fn get_text_opacity() -> f64 {
+    get_config().text_opacity
+}
+
+/// Set the text opacity (0-100)
+/// Clamps to valid range (10-100) to ensure text remains readable
+pub fn set_text_opacity(opacity: f64) -> Result<(), String> {
+    let mut config = get_config();
+    config.text_opacity = opacity.clamp(10.0, 100.0);
+    save_config(&config)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,6 +402,12 @@ mod tests {
         let config = AgoraTauriConfig {
             selected_league_poe1: Some("Standard".to_string()),
             selected_league_poe2: Some("Hardcore".to_string()),
+            poe2_waystone_mods: vec![],
+            dangerous_map_mods: vec![],
+            hotkeys: default_hotkeys(),
+            opacity: 100.0,
+            background_opacity: 80.0,
+            text_opacity: 100.0,
         };
 
         let json = serde_json::to_string(&config).unwrap();
@@ -129,5 +415,30 @@ mod tests {
 
         assert_eq!(parsed.selected_league_poe1, Some("Standard".to_string()));
         assert_eq!(parsed.selected_league_poe2, Some("Hardcore".to_string()));
+        assert_eq!(parsed.hotkeys.len(), 4);
+        assert_eq!(parsed.background_opacity, 80.0);
+        assert_eq!(parsed.text_opacity, 100.0);
+    }
+
+    #[test]
+    fn test_normalize_mod_text() {
+        assert_eq!(
+            normalize_mod_text("Monsters deal 150% extra Damage as Fire"),
+            "#% extra damage as fire"
+        );
+        assert_eq!(
+            normalize_mod_text("+25% to Monster Physical Damage Reduction"),
+            "+#% to monster physical damage reduction"
+        );
+    }
+
+    #[test]
+    fn test_mod_highlight_tier_serialization() {
+        let good = ModHighlightTier::Good;
+        let json = serde_json::to_string(&good).unwrap();
+        assert_eq!(json, "\"Good\"");
+
+        let parsed: ModHighlightTier = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed, ModHighlightTier::Good);
     }
 }
