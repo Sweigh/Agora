@@ -351,3 +351,10 @@ MigrationBackup/
 
 # Claude settings
 .claude/settings.local.json
+
+# Rust/Tauri (tauri/ subdirectory)
+tauri/node_modules/
+tauri/dist/
+tauri/src-tauri/target/
+tauri/src-tauri/gen/
+*.rs.bk

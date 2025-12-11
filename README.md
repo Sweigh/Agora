@@ -36,6 +36,24 @@ Please check if the **issue** has already been reported. If so, feel free to pro
 This is a **standalone desktop application** developed using latest Microsoft **.NET** SDK.
 
 If you want to share your ideas, you can contribute as a developer by following our [contributing guide](https://github.com/maxensas/Agora/blob/master/CONTRIBUTING.md).
+
+### Development Versions
+
+Agora has two implementations:
+
+| Version | Stack | Status | Directory |
+|---------|-------|--------|-----------|
+| **Blazor** | C# + WPF + Blazor WebView2 | Production | `src/` |
+| **Tauri** | Rust + SolidJS + Tauri v2 | In Development | `tauri/` |
+
+#### Building Tauri Version
+```bash
+cd tauri
+npm install
+npm run tauri build
+```
+
+See [tauri/README.md](tauri/README.md) for more details.
  
 | Project | License |
 |---------|---------|

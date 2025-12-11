@@ -1,0 +1,1013 @@
+// Main item data parser - parses clipboard text into structured item data
+// Ports ItemData.cs logic
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
+
+use super::item_flag::ItemFlag;
+use super::item_modifier::{parse_mod_section, ItemModifier};
+
+/// Delimiter between sections in PoE clipboard format
+const SECTION_DELIMITER: &str = "--------";
+
+/// Regex for extracting numeric property values
+static PROP_VALUE_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r":\s*([+-]?\d+(?:\.\d+)?%?)").unwrap()
+});
+
+/// Regex for extracting level requirements
+static LEVEL_REQ_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"Level:\s*(\d+)").unwrap()
+});
+
+/// Check if a section is flavor text or usage instructions (should skip entirely)
+/// Based on C# FormViewModel.IsFlavorOrUsageSection()
+/// Key insight: Real mods almost always have numbers. Flavor text doesn't.
+fn is_flavor_section(section: &str) -> bool {
+    let lines: Vec<&str> = section
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty())
+        .collect();
+
+    if lines.is_empty() {
+        return true; // Empty section = flavor
+    }
+
+    let mut has_numbers = false;
+    let mut has_mod_indicator = false;
+    let mut has_influence_marker = false;
+
+    for (i, line) in lines.iter().enumerate() {
+        let line_lower = line.to_lowercase();
+
+        // First line special checks (quick flavor detection)
+        if i == 0 {
+            // Starts with quote (straight or curly)
+            if line.starts_with('"') || line.starts_with('"') || line.starts_with('\'') {
+                return true;
+            }
+            // Attribution line: "- Author Name" (dash + space + non-digit)
+            if line.starts_with("- ") {
+                if let Some(c) = line.chars().nth(2) {
+                    if !c.is_ascii_digit() {
+                        return true;
+                    }
+                }
+            }
+            // Usage instructions
+            if line_lower.starts_with("right click to")
+                || line_lower.starts_with("place into")
+                || line_lower.starts_with("this is a support gem")
+                || line_lower.starts_with("combine this with")
+                || line_lower.starts_with("can be used in a map device")
+                || line_lower.starts_with("used automatically when")
+                || line_lower.starts_with("can only hold charges")
+                || line_lower.starts_with("refill at")
+            {
+                return true;
+            }
+        }
+
+        // Check for ANY digit in the line
+        if !has_numbers {
+            for c in line.chars() {
+                if c.is_ascii_digit() {
+                    has_numbers = true;
+                    break;
+                }
+            }
+        }
+
+        // Check for mod indicators (parenthetical suffixes)
+        if !has_mod_indicator {
+            if line_lower.contains("(enchant)")
+                || line_lower.contains("(implicit)")
+                || line_lower.contains("(crafted)")
+                || line_lower.contains("(fractured)")
+                || line_lower.contains("(scourge)")
+                || line_lower.contains("(rune)")
+                || line_lower.contains("(desecrated)")
+                || line_lower.contains("(augmented)")
+            {
+                has_mod_indicator = true;
+            }
+        }
+
+        // Check for influence markers
+        if !has_influence_marker {
+            if line_lower.contains("shaper item")
+                || line_lower.contains("elder item")
+                || line_lower.contains("crusader item")
+                || line_lower.contains("redeemer item")
+                || line_lower.contains("hunter item")
+                || line_lower.contains("warlord item")
+                || line_lower.contains("searing exarch item")
+                || line_lower.contains("eater of worlds item")
+                || line_lower.contains("synthesised item")
+            {
+                has_influence_marker = true;
+            }
+        }
+
+        // Early exit: if we have numbers OR mod indicators, this is NOT flavor
+        if has_numbers || has_mod_indicator {
+            return false;
+        }
+    }
+
+    // No numbers AND no mod indicators = probably flavor text
+    // (unless it has influence markers, which should be kept for detection)
+    !has_influence_marker
+}
+
+/// Parsed item data from clipboard
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ItemData {
+    /// Raw clipboard text
+    pub raw_text: String,
+
+    /// Whether this is from PoE2
+    pub is_poe2: bool,
+
+    /// Item class (e.g., "Body Armours", "Waystones")
+    pub item_class: String,
+
+    /// Item rarity (Normal, Magic, Rare, Unique)
+    pub rarity: String,
+
+    /// Item name (for Rare/Unique items)
+    pub name: String,
+
+    /// Item base type (e.g., "Heavy Belt", "Leather Belt")
+    pub type_line: String,
+
+    /// Item flags (rarity, type, influences, etc.)
+    pub flag: ItemFlag,
+
+    /// Item level
+    pub item_level: Option<u32>,
+
+    /// Quality (0-30 typically)
+    pub quality: Option<u32>,
+
+    /// Armour value
+    pub armour: Option<u32>,
+
+    /// Energy Shield value
+    pub energy_shield: Option<u32>,
+
+    /// Evasion Rating value
+    pub evasion: Option<u32>,
+
+    /// Ward value (PoE1 only)
+    pub ward: Option<u32>,
+
+    /// Spirit value (PoE2 only)
+    pub spirit: Option<u32>,
+
+    /// Block chance (shields)
+    pub block: Option<u32>,
+
+    /// Granted skill (e.g., "Raise Shield" for shields)
+    pub granted_skill: Option<String>,
+
+    /// Physical damage (min-max)
+    pub physical_damage: Option<(u32, u32)>,
+
+    /// Critical strike chance
+    pub crit_chance: Option<f64>,
+
+    /// Attacks per second
+    pub attack_speed: Option<f64>,
+
+    /// Weapon range
+    pub weapon_range: Option<f64>,
+
+    /// Reload time (crossbows in PoE2)
+    pub reload_time: Option<f64>,
+
+    /// Map/Waystone tier
+    pub map_tier: Option<u32>,
+
+    /// Area level
+    pub area_level: Option<u32>,
+
+    // Waystone-specific stats (PoE2) - matching C# Option dictionary keys
+    /// Monster pack size bonus (%) - C# General138_MonsterPackSize
+    pub monster_pack_size: Option<i32>,
+
+    /// Magic monsters bonus (%) - C# General160_MagicMonsters
+    pub magic_monsters: Option<i32>,
+
+    /// Rare monsters bonus (%) - C# General161_RareMonsters
+    pub rare_monsters: Option<i32>,
+
+    /// Item rarity bonus (%) - C# General137_ItemRarity
+    pub item_rarity_bonus: Option<i32>,
+
+    /// Waystone drop chance bonus (%) - C# General162_WaystoneDropChance
+    pub waystone_drop_chance: Option<i32>,
+
+    /// Required level
+    pub required_level: Option<u32>,
+
+    /// Gem level (for skill gems)
+    pub gem_level: Option<u32>,
+
+    /// Stack size (for currency/cards)
+    pub stack_size: Option<String>,
+
+    /// Sockets (e.g., "R-G-B")
+    pub sockets: Option<String>,
+
+    /// Implicit mods
+    pub implicits: Vec<ItemModifier>,
+
+    /// Explicit mods
+    pub explicits: Vec<ItemModifier>,
+
+    /// Enchantments
+    pub enchants: Vec<ItemModifier>,
+
+    /// Crafted mods
+    pub crafted: Vec<ItemModifier>,
+
+    /// Fractured mods
+    pub fractured: Vec<ItemModifier>,
+
+    /// All mods combined (for display)
+    pub all_mods: Vec<ItemModifier>,
+
+    /// Sections of the clipboard text
+    sections: Vec<String>,
+}
+
+impl Default for ItemData {
+    fn default() -> Self {
+        ItemData {
+            raw_text: String::new(),
+            is_poe2: false,
+            item_class: String::new(),
+            rarity: String::new(),
+            name: String::new(),
+            type_line: String::new(),
+            flag: ItemFlag::default(),
+            item_level: None,
+            quality: None,
+            armour: None,
+            energy_shield: None,
+            evasion: None,
+            ward: None,
+            spirit: None,
+            block: None,
+            granted_skill: None,
+            physical_damage: None,
+            crit_chance: None,
+            attack_speed: None,
+            weapon_range: None,
+            reload_time: None,
+            map_tier: None,
+            area_level: None,
+            monster_pack_size: None,
+            magic_monsters: None,
+            rare_monsters: None,
+            item_rarity_bonus: None,
+            waystone_drop_chance: None,
+            required_level: None,
+            gem_level: None,
+            stack_size: None,
+            sockets: None,
+            implicits: Vec::new(),
+            explicits: Vec::new(),
+            enchants: Vec::new(),
+            crafted: Vec::new(),
+            fractured: Vec::new(),
+            all_mods: Vec::new(),
+            sections: Vec::new(),
+        }
+    }
+}
+
+impl ItemData {
+    /// Parse clipboard text into structured item data
+    pub fn parse(clipboard_text: &str, is_poe2: bool) -> Self {
+        let mut item = ItemData::default();
+        item.raw_text = clipboard_text.to_string();
+        item.is_poe2 = is_poe2;
+
+        // Normalize line endings
+        let normalized = clipboard_text.replace("\r\n", "\n");
+
+        // Split into sections
+        item.sections = normalized
+            .split(SECTION_DELIMITER)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+
+        if item.sections.is_empty() {
+            return item;
+        }
+
+        // Parse header (first section)
+        item.parse_header();
+
+        // Parse item flags
+        item.flag = ItemFlag::parse(clipboard_text, is_poe2);
+        item.rarity = item.flag.get_rarity_name().to_string();
+
+        // Parse properties and mods from remaining sections
+        item.parse_sections();
+
+        // Categorize mods by type
+        item.categorize_mods();
+
+        item
+    }
+
+    /// Parse the header section (Class, Rarity, Name, Type)
+    fn parse_header(&mut self) {
+        let header = &self.sections[0];
+        let lines: Vec<&str> = header.lines().collect();
+
+        for (i, line) in lines.iter().enumerate() {
+            let line = line.trim();
+
+            // Parse Item Class
+            if line.starts_with("Item Class:") {
+                self.item_class = line
+                    .strip_prefix("Item Class:")
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+            } else if line.starts_with("Class:") {
+                // PoE2 format
+                self.item_class = line.strip_prefix("Class:").unwrap_or("").trim().to_string();
+            }
+
+            // Parse Rarity
+            if line.starts_with("Rarity:") {
+                self.rarity = line
+                    .strip_prefix("Rarity:")
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+            }
+
+            // Name is typically line 2 (index 2) for Rare/Unique
+            // Type is typically line 3 (index 3) for Rare/Unique
+            // For Normal/Magic, type is line 2 (index 2)
+            if i == 2 && lines.len() > 3 {
+                // Rare/Unique: this is the name
+                self.name = line.to_string();
+            } else if i == 2 && lines.len() == 3 {
+                // Normal/Magic: this is the type
+                self.type_line = line.to_string();
+            }
+
+            if i == 3 {
+                // For Rare/Unique: this is the type
+                self.type_line = line.to_string();
+            }
+        }
+
+        // Fallback: if no name but we have type, display name = type
+        if self.name.is_empty() && !self.type_line.is_empty() {
+            self.name = self.type_line.clone();
+        }
+    }
+
+    /// Parse remaining sections for properties and mods
+    fn parse_sections(&mut self) {
+        // Clone sections to avoid borrow checker issues
+        let sections: Vec<String> = self.sections.iter().skip(1).cloned().collect();
+        for section in sections {
+            self.parse_section_content(&section);
+        }
+    }
+
+    /// Parse a single section's content
+    fn parse_section_content(&mut self, section: &str) {
+        let section_lower = section.to_lowercase();
+
+        // Check for property sections
+        if section_lower.contains("item level:") {
+            self.parse_item_level(section);
+        }
+
+        if section_lower.contains("quality:") {
+            self.parse_quality(section);
+        }
+
+        if section_lower.contains("armour:") {
+            self.parse_armour(section);
+        }
+
+        if section_lower.contains("energy shield:") {
+            self.parse_energy_shield(section);
+        }
+
+        if section_lower.contains("evasion") {
+            self.parse_evasion(section);
+        }
+
+        if section_lower.contains("ward:") {
+            self.parse_ward(section);
+        }
+
+        if section_lower.contains("spirit:") {
+            self.parse_spirit(section);
+        }
+
+        if section_lower.contains("block:") || section_lower.contains("block chance:") {
+            self.parse_block(section);
+        }
+
+        if section_lower.contains("grants skill:") {
+            self.parse_granted_skill(section);
+        }
+
+        if section_lower.contains("physical damage:") {
+            self.parse_physical_damage(section);
+        }
+
+        if section_lower.contains("critical strike chance:") {
+            self.parse_crit_chance(section);
+        }
+
+        if section_lower.contains("attacks per second:") {
+            self.parse_attack_speed(section);
+        }
+
+        if section_lower.contains("reload time:") {
+            self.parse_reload_time(section);
+        }
+
+        if section_lower.contains("map tier:") || section_lower.contains("waystone tier:") {
+            self.parse_map_tier(section);
+        }
+
+        if section_lower.contains("area level:") {
+            self.parse_area_level(section);
+        }
+
+        // Waystone properties - matching C# Option dictionary keys exactly
+        if section_lower.contains("monster pack size:") {
+            self.parse_monster_pack_size(section);
+        }
+        if section_lower.contains("magic monsters:") {
+            self.parse_magic_monsters(section);
+        }
+        if section_lower.contains("rare monsters:") {
+            self.parse_rare_monsters(section);
+        }
+        if section_lower.contains("item rarity:") {
+            self.parse_item_rarity_bonus(section);
+        }
+        if section_lower.contains("waystone drop chance:") {
+            self.parse_waystone_drop_chance(section);
+        }
+
+        if section_lower.contains("sockets:") {
+            self.parse_sockets(section);
+        }
+
+        if section_lower.contains("requirements:") {
+            self.parse_requirements(section);
+        }
+
+        // Parse mod lines - but skip flavor text sections entirely
+        // This catches unquoted flavor text like "Kulemak sat triumphant, raising the crown."
+        // which has no numbers and no mod indicators
+        if !is_flavor_section(section) {
+            let mods = parse_mod_section(section);
+            self.all_mods.extend(mods);
+        }
+    }
+
+    fn parse_item_level(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Item Level:") {
+                if let Some(caps) = PROP_VALUE_REGEX.captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.item_level = val.as_str().trim_end_matches('%').parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_quality(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Quality:") {
+                // Quality often shown as "+20% (augmented)" - extract the number
+                if let Some(caps) = Regex::new(r"\+?(\d+)%").unwrap().captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.quality = val.as_str().parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_armour(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Armour:") {
+                if let Some(caps) = PROP_VALUE_REGEX.captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.armour = val.as_str().trim_end_matches('%').parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_energy_shield(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Energy Shield:") {
+                if let Some(caps) = PROP_VALUE_REGEX.captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.energy_shield = val.as_str().trim_end_matches('%').parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_evasion(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Evasion") {
+                if let Some(caps) = PROP_VALUE_REGEX.captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.evasion = val.as_str().trim_end_matches('%').parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_ward(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Ward:") {
+                if let Some(caps) = PROP_VALUE_REGEX.captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.ward = val.as_str().trim_end_matches('%').parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_spirit(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Spirit:") {
+                if let Some(caps) = PROP_VALUE_REGEX.captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.spirit = val.as_str().trim_end_matches('%').parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_block(&mut self, section: &str) {
+        for line in section.lines() {
+            // Handle multiple formats: "Block:", "Block chance:", "Chance to Block:"
+            if line.contains("Block") && (line.contains(":") || line.contains("chance")) {
+                if let Some(caps) = Regex::new(r"(\d+)%").unwrap().captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.block = val.as_str().parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_granted_skill(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Grants Skill:") {
+                // Extract skill name after "Grants Skill: "
+                if let Some(skill) = line.split(':').nth(1) {
+                    self.granted_skill = Some(skill.trim().to_string());
+                }
+            }
+        }
+    }
+
+    fn parse_physical_damage(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Physical Damage:") {
+                if let Some(caps) = Regex::new(r"(\d+)-(\d+)").unwrap().captures(line) {
+                    let min: Option<u32> = caps.get(1).and_then(|m| m.as_str().parse().ok());
+                    let max: Option<u32> = caps.get(2).and_then(|m| m.as_str().parse().ok());
+                    if let (Some(min), Some(max)) = (min, max) {
+                        self.physical_damage = Some((min, max));
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_crit_chance(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Critical Strike Chance:") {
+                if let Some(caps) = Regex::new(r"(\d+(?:\.\d+)?)%").unwrap().captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.crit_chance = val.as_str().parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_attack_speed(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Attacks per Second:") {
+                if let Some(caps) = Regex::new(r"(\d+(?:\.\d+)?)").unwrap().captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.attack_speed = val.as_str().parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_reload_time(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Reload Time:") {
+                // Reload Time format: "Reload Time: 0.80 sec" or just "Reload Time: 0.80"
+                if let Some(caps) = Regex::new(r"(\d+(?:\.\d+)?)").unwrap().captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.reload_time = val.as_str().parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_map_tier(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Map Tier:") || line.contains("Waystone Tier:") {
+                if let Some(caps) = PROP_VALUE_REGEX.captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.map_tier = val.as_str().trim_end_matches('%').parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_area_level(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Area Level:") {
+                if let Some(caps) = PROP_VALUE_REGEX.captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.area_level = val.as_str().trim_end_matches('%').parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    // Waystone stat parsing - matching C# UpdateOption() logic
+    // These properties appear as "Property: +X% (augmented)"
+    fn parse_monster_pack_size(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Monster Pack Size:") {
+                // Extract value like "+20%" or "-10%"
+                if let Some(caps) = Regex::new(r"([+-]?\d+)%").unwrap().captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.monster_pack_size = val.as_str().parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_magic_monsters(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Magic Monsters:") {
+                if let Some(caps) = Regex::new(r"([+-]?\d+)%").unwrap().captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.magic_monsters = val.as_str().parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_rare_monsters(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Rare Monsters:") {
+                if let Some(caps) = Regex::new(r"([+-]?\d+)%").unwrap().captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.rare_monsters = val.as_str().parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_item_rarity_bonus(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Item Rarity:") {
+                if let Some(caps) = Regex::new(r"([+-]?\d+)%").unwrap().captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.item_rarity_bonus = val.as_str().parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_waystone_drop_chance(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Waystone Drop Chance:") {
+                if let Some(caps) = Regex::new(r"([+-]?\d+)%").unwrap().captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.waystone_drop_chance = val.as_str().parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_sockets(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Sockets:") {
+                self.sockets = line
+                    .split(':')
+                    .nth(1)
+                    .map(|s| s.trim().to_string());
+            }
+        }
+    }
+
+    fn parse_requirements(&mut self, section: &str) {
+        for line in section.lines() {
+            if let Some(caps) = LEVEL_REQ_REGEX.captures(line) {
+                if let Some(val) = caps.get(1) {
+                    self.required_level = val.as_str().parse().ok();
+                }
+            }
+        }
+    }
+
+    /// Categorize all mods by their affix type
+    fn categorize_mods(&mut self) {
+        for modifier in &self.all_mods {
+            if modifier.affix_flag.implicit {
+                self.implicits.push(modifier.clone());
+            } else if modifier.affix_flag.enchant {
+                self.enchants.push(modifier.clone());
+            } else if modifier.affix_flag.crafted {
+                self.crafted.push(modifier.clone());
+            } else if modifier.affix_flag.fractured {
+                self.fractured.push(modifier.clone());
+            } else {
+                self.explicits.push(modifier.clone());
+            }
+        }
+    }
+
+    /// Get display name (name for Rare/Unique, type for Normal/Magic)
+    pub fn display_name(&self) -> &str {
+        if !self.name.is_empty() {
+            &self.name
+        } else {
+            &self.type_line
+        }
+    }
+
+    /// Check if this is a valid parsed item
+    pub fn is_valid(&self) -> bool {
+        !self.item_class.is_empty() || !self.type_line.is_empty()
+    }
+
+    /// Get calculated DPS for weapons
+    pub fn calculate_pdps(&self) -> Option<f64> {
+        if let (Some((min, max)), Some(aps)) = (self.physical_damage, self.attack_speed) {
+            Some(((min + max) as f64 / 2.0) * aps)
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_rare_armour() {
+        let clipboard = r#"Item Class: Body Armours
+Rarity: Rare
+Doom Shroud
+Vaal Regalia
+--------
+Quality: +20% (augmented)
+Energy Shield: 450 (augmented)
+--------
+Requirements:
+Level: 68
+Int: 194
+--------
+Item Level: 86
+--------
++45 to maximum Life
++120 to maximum Energy Shield (35-45)
++42% to Fire Resistance (crafted)
+--------
+Corrupted"#;
+
+        let item = ItemData::parse(clipboard, false);
+
+        assert_eq!(item.item_class, "Body Armours");
+        assert_eq!(item.rarity, "Rare");
+        assert_eq!(item.name, "Doom Shroud");
+        assert_eq!(item.type_line, "Vaal Regalia");
+        assert_eq!(item.quality, Some(20));
+        assert_eq!(item.energy_shield, Some(450));
+        assert_eq!(item.item_level, Some(86));
+        assert!(item.flag.corrupted);
+        assert!(item.flag.rare);
+        assert!(!item.all_mods.is_empty());
+    }
+
+    #[test]
+    fn test_parse_unique_belt() {
+        let clipboard = r#"Item Class: Belts
+Rarity: Unique
+Headhunter
+Leather Belt
+--------
+Item Level: 43
+--------
++40 to maximum Life (implicit)
+--------
++60 to Strength
++70 to Dexterity
++50 to maximum Life"#;
+
+        let item = ItemData::parse(clipboard, false);
+
+        assert!(item.flag.unique);
+        assert_eq!(item.name, "Headhunter");
+        assert_eq!(item.type_line, "Leather Belt");
+        assert_eq!(item.implicits.len(), 1);
+    }
+
+    #[test]
+    fn test_parse_waystone() {
+        let clipboard = r#"Item Class: Waystones
+Rarity: Rare
+Vaal Waystone
+--------
+Waystone Tier: 10
+Area Level: 75
+--------
+Monsters deal 80% extra Physical Damage as Fire
+Players are cursed with Temporal Chains — Unscalable Value"#;
+
+        let item = ItemData::parse(clipboard, true);
+
+        assert!(item.flag.waystones);
+        assert_eq!(item.map_tier, Some(10));
+        assert_eq!(item.area_level, Some(75));
+    }
+
+    #[test]
+    fn test_parse_normal_item() {
+        let clipboard = r#"Item Class: Helmets
+Rarity: Normal
+Iron Hat
+--------
+Armour: 15
+--------
+Item Level: 5"#;
+
+        let item = ItemData::parse(clipboard, false);
+
+        assert!(item.flag.normal);
+        assert_eq!(item.name, "Iron Hat"); // Falls back to type_line
+        assert_eq!(item.type_line, "Iron Hat");
+        assert_eq!(item.armour, Some(15));
+    }
+
+    // Tests for is_flavor_section() - Bug 6 fix
+
+    #[test]
+    fn test_unquoted_flavor_section() {
+        // Darkness Enthroned flavor text - no numbers, no mod indicators
+        let flavor = "Kulemak sat triumphant, raising the crown.\n\
+                      Darkness coiled the world in eternal night.\n\
+                      Victory, a mere moment, came crashing down.\n\
+                      No conqueror, no conquered, only searing Light.";
+        assert!(is_flavor_section(flavor));
+    }
+
+    #[test]
+    fn test_mod_section_with_numbers() {
+        // Real mod section - has numbers
+        let mods = "+40 to maximum Life\n\
+                    +30% to Fire Resistance";
+        assert!(!is_flavor_section(mods));
+    }
+
+    #[test]
+    fn test_mod_section_with_indicators() {
+        // Has (implicit) indicator
+        let mods = "Flasks gain some charges per Second (implicit)";
+        assert!(!is_flavor_section(mods));
+    }
+
+    #[test]
+    fn test_influence_section() {
+        // Influence marker should NOT be treated as flavor
+        let influence = "Shaper Item";
+        assert!(!is_flavor_section(influence));
+    }
+
+    #[test]
+    fn test_quoted_flavor_text() {
+        // Quoted flavor text - starts with quote
+        let flavor = "\"A man's soul rules from a cavern of bone,\n\
+                      from a throne of blood and marrow.\"";
+        assert!(is_flavor_section(flavor));
+    }
+
+    #[test]
+    fn test_usage_instructions() {
+        // Usage instruction - should be treated as flavor
+        let usage = "Right click to drink. Can only hold charges while in belt.";
+        assert!(is_flavor_section(usage));
+    }
+
+    #[test]
+    fn test_map_usage_instruction() {
+        // Map/waystone usage instruction
+        let usage = "Can be used in a Map Device, allowing you to enter a Map.";
+        assert!(is_flavor_section(usage));
+    }
+
+    #[test]
+    fn test_attribution_line() {
+        // Attribution line "- Author Name"
+        let flavor = "- Lavianga, Advisor to Kaom";
+        assert!(is_flavor_section(flavor));
+    }
+
+    #[test]
+    fn test_empty_section() {
+        // Empty section = flavor
+        let empty = "";
+        assert!(is_flavor_section(empty));
+    }
+
+    #[test]
+    fn test_crafted_mod_indicator() {
+        // Crafted mod indicator should not be flavor
+        let mods = "+42% to Fire Resistance (crafted)";
+        assert!(!is_flavor_section(mods));
+    }
+
+    #[test]
+    fn test_rune_mod_indicator() {
+        // PoE2 rune mod indicator should not be flavor
+        let mods = "Gain some effect (rune)";
+        assert!(!is_flavor_section(mods));
+    }
+
+    #[test]
+    fn test_darkness_enthroned_full_item() {
+        // Full Darkness Enthroned unique item - flavor should NOT appear in mods
+        let clipboard = r#"Item Class: Belts
+Rarity: Unique
+Darkness Enthroned
+Stygian Vise
+--------
+Has 2 Abyssal Sockets
+--------
+75% increased Effect of Socketed Abyss Jewels
+--------
+Kulemak sat triumphant, raising the crown.
+Darkness coiled the world in eternal night.
+Victory, a mere moment, came crashing down.
+No conqueror, no conquered, only searing Light."#;
+
+        let item = ItemData::parse(clipboard, false);
+
+        assert!(item.flag.unique);
+        assert_eq!(item.name, "Darkness Enthroned");
+
+        // The flavor text should NOT be in the mods list
+        for mod_item in &item.all_mods {
+            assert!(!mod_item.raw_text.contains("Kulemak"),
+                "Flavor text 'Kulemak sat triumphant...' should not be in mods");
+            assert!(!mod_item.raw_text.contains("Darkness coiled"),
+                "Flavor text 'Darkness coiled...' should not be in mods");
+        }
+    }
+}

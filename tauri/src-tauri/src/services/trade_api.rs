@@ -1,0 +1,965 @@
+// Trade API service - builds and sends search requests to PoE Trade API
+// Ports JsonDataTwo.cs and NetService.cs logic
+
+use regex::Regex;
+use once_cell::sync::Lazy;
+use serde::{Deserialize, Serialize};
+use std::fs::{File, OpenOptions};
+use std::io::Write;
+use std::path::PathBuf;
+
+use crate::parser::ItemData;
+use crate::services::filter_service::{FilterData, get_cached_filter_data};
+
+/// Get the log file path in AppData
+fn get_log_path() -> PathBuf {
+    let appdata = dirs::data_dir().unwrap_or_else(|| PathBuf::from("."));
+    appdata.join("Agora").join("api_trade_log.txt")
+}
+
+/// Write a line to the API log file
+fn log_to_file(message: &str) {
+    let path = get_log_path();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
+        let timestamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f");
+        let _ = writeln!(file, "[{}] {}", timestamp, message);
+    }
+}
+
+/// Clear the log file at the start of a new search
+fn clear_log() {
+    let path = get_log_path();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = File::create(&path);
+}
+
+/// Regex to match decimal numbers for normalization
+static DECIMAL_PATTERN: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"[+-]?\d+(?:\.\d+)?").unwrap()
+});
+
+/// Regex to find # placeholders in filter text
+static HASH_PATTERN: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"#").unwrap()
+});
+
+/// Regex to strip inline tier ranges: "10(9-10)" → "10"
+/// Matches: number followed by (min-max) or (value)
+static TIER_RANGE_PATTERN: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(\d+(?:\.\d+)?)\s*\([\d.]+\s*[-–—]\s*[\d.]+\)").unwrap()
+});
+
+/// Regex to strip single-value tier: "10(10)" → "10"
+static TIER_SINGLE_PATTERN: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(\d+(?:\.\d+)?)\s*\([\d.]+\)").unwrap()
+});
+
+// ============================================================================
+// MOD TEXT NORMALIZATION
+// ============================================================================
+// PoE uses the same stat ID for opposite modifier variants (increased/reduced, more/less).
+// The filter database only stores one variant (typically "increased" or "more").
+// When PoE displays the negative form, we need to normalize it for matching.
+//
+// HOW TO ADD NEW PATTERNS:
+// 1. When you encounter a mod that fails to match, check the api_trade_log.txt
+// 2. Search FiltersTwo.json for similar mods to find the canonical wording
+// 3. Add a new entry to the appropriate array below
+// 4. Format: ("display_text_variant", "canonical_filter_text")
+//
+// Example: If "reduced Mana Cost" fails to match but "increased Mana Cost" exists:
+//   Add: ("reduced Mana Cost", "increased Mana Cost")
+// ============================================================================
+
+/// Patterns where "reduced" in display text should match "increased" in filter DB
+/// These are additive modifiers that share the same stat ID
+static REDUCED_TO_INCREASED: &[(&str, &str)] = &[
+    ("reduced Attribute Requirements", "increased Attribute Requirements"),
+    // ADD NEW PATTERNS HERE as they are discovered
+    // ("reduced X", "increased X"),
+];
+
+/// Patterns where "less" in display text should match "more" in filter DB
+/// These are multiplicative modifiers (less common, usually on skill gems)
+static LESS_TO_MORE: &[(&str, &str)] = &[
+    // ADD PATTERNS HERE as they are discovered
+    // ("less X", "more X"),
+];
+
+/// Patterns where "decreased" in display text should match "increased" in filter DB
+/// Some mods use "decreased" instead of "reduced"
+static DECREASED_TO_INCREASED: &[(&str, &str)] = &[
+    // ADD PATTERNS HERE as they are discovered
+    // ("decreased X", "increased X"),
+];
+
+/// Normalize mod text to match filter database patterns.
+///
+/// PoE uses the same stat ID for opposite modifier variants:
+/// - "increased" ↔ "reduced" (additive)
+/// - "more" ↔ "less" (multiplicative)
+///
+/// The filter database typically only stores the positive variant.
+/// This function converts display text to the canonical form for matching.
+fn normalize_mod_text_for_matching(text: &str) -> String {
+    let mut normalized = text.to_string();
+
+    // Try reduced → increased
+    for (from, to) in REDUCED_TO_INCREASED {
+        if normalized.contains(*from) {
+            normalized = normalized.replace(*from, *to);
+            return normalized;
+        }
+    }
+
+    // Try less → more
+    for (from, to) in LESS_TO_MORE {
+        if normalized.contains(*from) {
+            normalized = normalized.replace(*from, *to);
+            return normalized;
+        }
+    }
+
+    // Try decreased → increased
+    for (from, to) in DECREASED_TO_INCREASED {
+        if normalized.contains(*from) {
+            normalized = normalized.replace(*from, *to);
+            return normalized;
+        }
+    }
+
+    normalized
+}
+
+// ============================================================================
+// Trade Request Structures (matching PoE Trade API format)
+// ============================================================================
+
+/// Top-level trade request
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct TradeRequest {
+    pub query: TradeQuery,
+    pub sort: TradeSort,
+}
+
+/// Query section of trade request
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct TradeQuery {
+    pub status: StatusOption,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "type")]
+    pub item_type: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stats: Vec<StatGroup>,
+    pub filters: TradeFilters,
+}
+
+/// Status option (online/any)
+#[derive(Debug, Clone, Serialize)]
+pub struct StatusOption {
+    pub option: String,
+}
+
+impl Default for StatusOption {
+    fn default() -> Self {
+        Self {
+            option: "online".to_string(),
+        }
+    }
+}
+
+/// Sort options
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct TradeSort {
+    pub price: String,
+}
+
+impl TradeSort {
+    fn ascending() -> Self {
+        Self {
+            price: "asc".to_string(),
+        }
+    }
+}
+
+/// Group of stat filters
+#[derive(Debug, Clone, Serialize)]
+pub struct StatGroup {
+    #[serde(rename = "type")]
+    pub group_type: String, // "and", "or", "count", "weight2"
+    pub filters: Vec<StatFilter>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<MinMax>,
+}
+
+/// Individual stat filter
+#[derive(Debug, Clone, Serialize)]
+pub struct StatFilter {
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disabled: Option<bool>,
+}
+
+/// Min/max values for filters
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct MinMax {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub option: Option<String>,
+}
+
+/// All filter categories
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct TradeFilters {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trade_filters: Option<TradeFilterGroup>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub type_filters: Option<TypeFilterGroup>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub equipment_filters: Option<EquipmentFilterGroup>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub map_filters: Option<MapFilterGroup>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub misc_filters: Option<MiscFilterGroup>,
+}
+
+/// Trade filters (indexed, price)
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct TradeFilterGroup {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disabled: Option<bool>,
+    pub filters: TradeFilterOptions,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct TradeFilterOptions {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub indexed: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sale_type: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub price: Option<MinMax>,
+}
+
+/// Type filters (rarity, category, ilvl, quality)
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct TypeFilterGroup {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disabled: Option<bool>,
+    pub filters: TypeFilterOptions,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct TypeFilterOptions {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rarity: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ilvl: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quality: Option<MinMax>,
+}
+
+/// Equipment filters (armour, es, evasion, dps)
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct EquipmentFilterGroup {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disabled: Option<bool>,
+    pub filters: EquipmentFilterOptions,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct EquipmentFilterOptions {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ar: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub es: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ev: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dps: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pdps: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edps: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub crit: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub block: Option<MinMax>,
+}
+
+/// Map/Waystone filters
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct MapFilterGroup {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disabled: Option<bool>,
+    pub filters: MapFilterOptions,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct MapFilterOptions {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub map_tier: Option<MinMax>,
+}
+
+/// Misc filters
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct MiscFilterGroup {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disabled: Option<bool>,
+    pub filters: MiscFilterOptions,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct MiscFilterOptions {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gem_level: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub area_level: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub corrupted: Option<OptionTxt>,
+}
+
+/// Simple option text wrapper
+#[derive(Debug, Clone, Serialize)]
+pub struct OptionTxt {
+    pub option: String,
+}
+
+impl OptionTxt {
+    pub fn new(s: &str) -> Self {
+        Self {
+            option: s.to_string(),
+        }
+    }
+}
+
+// ============================================================================
+// Trade Response Structures
+// ============================================================================
+
+/// Response from trade search API
+#[derive(Debug, Clone, Deserialize)]
+pub struct TradeResponse {
+    pub id: String,
+    #[serde(default)]
+    pub complexity: i32,
+    #[serde(default)]
+    pub result: Vec<String>,
+    #[serde(default)]
+    pub total: i32,
+}
+
+// ============================================================================
+// Mod Matching Result
+// ============================================================================
+
+/// Result of matching a mod against the filter database
+#[derive(Debug, Clone)]
+pub struct ModMatchResult {
+    pub id: String,
+    pub affix_type: String, // "explicit", "implicit", "rune", etc.
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub is_fetched: bool,
+    pub original_text: String,
+}
+
+impl ModMatchResult {
+    fn unfetched(text: &str) -> Self {
+        Self {
+            id: String::new(),
+            affix_type: String::new(),
+            min: None,
+            max: None,
+            is_fetched: false,
+            original_text: text.to_string(),
+        }
+    }
+}
+
+// ============================================================================
+// Core Functions
+// ============================================================================
+
+/// Build a trade request from parsed item data
+/// Ports JsonDataTwo constructor logic
+/// enabled_mod_indices: Optional list of mod indices to include (None = all mods)
+pub fn build_trade_request(item: &ItemData, league: &str, enabled_mod_indices: Option<&[usize]>) -> TradeRequest {
+    let mut request = TradeRequest {
+        query: TradeQuery::default(),
+        sort: TradeSort::ascending(),
+    };
+
+    // Set status to online
+    request.query.status = StatusOption::default();
+
+    // Set name/type based on rarity
+    if item.flag.unique {
+        request.query.name = Some(item.name.clone());
+        request.query.item_type = Some(item.type_line.clone());
+    } else if !item.type_line.is_empty() && !item.flag.waystones {
+        // For waystones, don't set type - let map_tier filter handle it
+        request.query.item_type = Some(item.type_line.clone());
+    }
+
+    // Build stat filters from mods (only enabled mods)
+    if let Some(filter_data) = get_cached_filter_data() {
+        let stat_filters = build_stat_filters(item, &filter_data, enabled_mod_indices);
+        if !stat_filters.is_empty() {
+            request.query.stats.push(StatGroup {
+                group_type: "and".to_string(),
+                filters: stat_filters,
+                value: None,
+            });
+        }
+    }
+
+    // Type filters
+    let mut type_filters = TypeFilterOptions::default();
+    let mut has_type_filter = false;
+
+    // Rarity filter (skip for unique since we use name)
+    if !item.flag.unique {
+        let rarity = if item.flag.rare {
+            Some("rare")
+        } else if item.flag.magic {
+            Some("magic")
+        } else if item.flag.normal {
+            Some("normal")
+        } else {
+            None
+        };
+        if let Some(r) = rarity {
+            type_filters.rarity = Some(OptionTxt::new(r));
+            has_type_filter = true;
+        }
+    }
+
+    // Item level filter for equipment
+    if item.flag.weapon || item.flag.armour || item.flag.accessory {
+        if let Some(ilvl) = item.item_level {
+            type_filters.ilvl = Some(MinMax {
+                min: Some(ilvl as f64),
+                max: None,
+                option: None,
+            });
+            has_type_filter = true;
+        }
+    }
+
+    if has_type_filter {
+        request.query.filters.type_filters = Some(TypeFilterGroup {
+            disabled: Some(false),
+            filters: type_filters,
+        });
+    }
+
+    // Equipment filters
+    let mut equip_filters = EquipmentFilterOptions::default();
+    let mut has_equip_filter = false;
+
+    if let Some(armour) = item.armour {
+        equip_filters.ar = Some(MinMax {
+            min: Some(armour as f64),
+            max: None,
+            option: None,
+        });
+        has_equip_filter = true;
+    }
+    if let Some(es) = item.energy_shield {
+        equip_filters.es = Some(MinMax {
+            min: Some(es as f64),
+            max: None,
+            option: None,
+        });
+        has_equip_filter = true;
+    }
+    if let Some(eva) = item.evasion {
+        equip_filters.ev = Some(MinMax {
+            min: Some(eva as f64),
+            max: None,
+            option: None,
+        });
+        has_equip_filter = true;
+    }
+
+    if has_equip_filter {
+        request.query.filters.equipment_filters = Some(EquipmentFilterGroup {
+            disabled: Some(false),
+            filters: equip_filters,
+        });
+    }
+
+    // Map/Waystone filters
+    if item.flag.waystones {
+        if let Some(tier) = item.map_tier {
+            request.query.filters.map_filters = Some(MapFilterGroup {
+                disabled: Some(false),
+                filters: MapFilterOptions {
+                    map_tier: Some(MinMax {
+                        min: Some(tier as f64),
+                        max: Some(tier as f64),
+                        option: None,
+                    }),
+                },
+            });
+        }
+    }
+
+    request
+}
+
+/// Build stat filters from item mods
+/// Matches mods against filter database and extracts min/max values
+/// enabled_mod_indices: Optional list of mod indices to include (None = all mods)
+fn build_stat_filters(item: &ItemData, filter_data: &FilterData, enabled_mod_indices: Option<&[usize]>) -> Vec<StatFilter> {
+    let mut filters = Vec::new();
+
+    log_to_file("--- Building Stat Filters ---");
+    log_to_file(&format!("Filter database loaded: {} categories", filter_data.result.len()));
+    for cat in &filter_data.result {
+        log_to_file(&format!("  Category '{}': {} entries", cat.label, cat.entries.len()));
+    }
+
+    // Log enabled mod indices
+    match enabled_mod_indices {
+        Some(indices) => log_to_file(&format!("Enabled mod indices: {:?}", indices)),
+        None => log_to_file("Enabled mod indices: ALL"),
+    }
+
+    for (i, item_mod) in item.all_mods.iter().enumerate() {
+        // Skip mods that are not enabled
+        if let Some(indices) = enabled_mod_indices {
+            if !indices.contains(&i) {
+                log_to_file(&format!("[Mod {}] SKIPPED (disabled by user)", i));
+                continue;
+            }
+        }
+
+        // Determine affix type from affix_flag
+        let affix_type = item_mod.affix_flag.get_type_name();
+
+        log_to_file(&format!("[Mod {}] Attempting to match: '{}'", i, item_mod.parsed_text));
+        log_to_file(&format!("         Affix type: {}", affix_type));
+
+        if let Some(result) = match_mod_to_filter(&item_mod.parsed_text, affix_type, item, filter_data) {
+            if result.is_fetched {
+                log_to_file(&format!("         MATCHED: id='{}', min={:?}, max={:?}", result.id, result.min, result.max));
+                filters.push(StatFilter {
+                    id: result.id,
+                    value: Some(MinMax {
+                        min: result.min,
+                        max: result.max,
+                        option: None,
+                    }),
+                    disabled: None,
+                });
+            } else {
+                log_to_file(&format!("         NO MATCH FOUND"));
+            }
+        } else {
+            log_to_file(&format!("         NO RESULT RETURNED"));
+        }
+    }
+
+    log_to_file(&format!("--- Total stat filters built: {} ---", filters.len()));
+    filters
+}
+
+/// Match a mod text against the filter database
+/// Ports ModFilter.cs GetEntrieList and GetMinMaxEntrie logic
+///
+/// IMPORTANT: The C# code builds a regex FROM each filter entry (replacing # with number pattern)
+/// and matches it against the mod text. NOT the other way around!
+fn match_mod_to_filter(
+    mod_text: &str,
+    affix_type: &str,
+    item: &ItemData,
+    filter_data: &FilterData,
+) -> Option<ModMatchResult> {
+    // Normalize the mod text to match filter database patterns
+    // (e.g., "reduced Attribute Requirements" → "increased Attribute Requirements")
+    let normalized_text = normalize_mod_text_for_matching(mod_text);
+
+    // Log normalization if it occurred
+    if normalized_text != mod_text {
+        log_to_file(&format!("         Normalized: '{}' → '{}'", mod_text, normalized_text));
+    }
+
+    log_to_file(&format!("         Mod text to match: '{}'", normalized_text));
+    println!("[ModMatch] Input: '{}'", normalized_text);
+
+    // Get the label for this affix type
+    let label = get_affix_label(affix_type);
+    log_to_file(&format!("         Looking in category: '{}'", if label.is_empty() { "all" } else { label }));
+
+    // Search in matching category first, then all categories
+    let categories_to_search: Vec<&str> = if !label.is_empty() {
+        vec![label, ""] // Search matching label first, then all
+    } else {
+        vec![""] // Search all
+    };
+
+    let mut entries_checked = 0;
+    for search_label in categories_to_search {
+        for filter_result in &filter_data.result {
+            // Skip if we're looking for a specific label and this isn't it
+            if !search_label.is_empty() && !filter_result.label.eq_ignore_ascii_case(search_label) {
+                continue;
+            }
+
+            // Find matching entries
+            // For each filter entry, build a regex from its text (replacing # with number pattern)
+            // Then match that regex against our mod_text
+            for entry in &filter_result.entries {
+                entries_checked += 1;
+
+                // Build regex from FILTER entry text (e.g., "+# to maximum Life" -> regex pattern)
+                let pattern = build_filter_regex(&entry.text);
+                let regex = match Regex::new(&pattern) {
+                    Ok(r) => r,
+                    Err(_) => continue, // Skip invalid patterns
+                };
+
+                // Match regex against the NORMALIZED MOD TEXT (not the entry text!)
+                if regex.is_match(&normalized_text) {
+                    log_to_file(&format!("         FOUND in '{}' after checking {} entries", filter_result.label, entries_checked));
+                    log_to_file(&format!("         Filter entry text: '{}'", entry.text));
+                    log_to_file(&format!("         Filter entry id: '{}'", entry.id));
+                    log_to_file(&format!("         Regex pattern: '{}'", pattern));
+
+                    // Apply context-dependent ID switching
+                    let final_id = switch_poe2_entry_id(&entry.id, &item.flag);
+                    if final_id != entry.id {
+                        log_to_file(&format!("         ID switched: '{}' -> '{}'", entry.id, final_id));
+                    }
+
+                    // Extract min/max values from the ORIGINAL mod text (has actual numbers)
+                    let (min, max) = extract_min_max(mod_text, &entry.text);
+                    log_to_file(&format!("         Extracted values: min={:?}, max={:?}", min, max));
+
+                    return Some(ModMatchResult {
+                        id: final_id,
+                        affix_type: entry.entry_type.clone(),
+                        min,
+                        max,
+                        is_fetched: true,
+                        original_text: mod_text.to_string(),
+                    });
+                }
+            }
+        }
+
+        // If we found nothing with the specific label, continue to search all
+        if !search_label.is_empty() {
+            log_to_file(&format!("         Not found in '{}', trying all categories...", label));
+            continue;
+        }
+    }
+
+    log_to_file(&format!("         NOT FOUND after checking {} entries", entries_checked));
+    Some(ModMatchResult::unfetched(mod_text))
+}
+
+/// Build a regex pattern from a filter entry text
+/// Filter entries use # as placeholder for numbers (e.g., "+# to maximum Life")
+/// This builds a regex that will match actual mod text with numbers
+fn build_filter_regex(filter_text: &str) -> String {
+    // Escape special regex chars first
+    let escaped = regex::escape(filter_text);
+    // Replace escaped \# with number pattern that matches actual values
+    let pattern = escaped.replace("\\#", r"[+-]?\d+(?:\.\d+)?");
+    // Case-insensitive matching
+    format!("(?i)^{}$", pattern)
+}
+
+/// Normalize mod text by replacing numbers with #
+/// First strips inline tier ranges like "10(9-10)" → "10"
+fn normalize_mod_text(text: &str) -> String {
+    // Step 1: Strip inline tier ranges "10(9-10)" → "10"
+    let stripped = TIER_RANGE_PATTERN.replace_all(text, "$1");
+    // Step 2: Strip single-value tiers "10(10)" → "10"
+    let stripped = TIER_SINGLE_PATTERN.replace_all(&stripped, "$1");
+    // Step 3: Replace all numbers with #
+    DECIMAL_PATTERN.replace_all(&stripped, "#").to_string()
+}
+
+/// Build regex pattern from normalized text
+/// Ports ModFilter.GetInputRegex logic
+/// Uses case-insensitive matching like C# (RegexOptions.IgnoreCase)
+fn build_match_regex(normalized: &str) -> String {
+    // Escape special regex chars
+    let escaped = regex::escape(normalized);
+    // Replace escaped # with number pattern
+    let pattern = escaped.replace("\\#", r"[+-]?\d+(?:\.\d+)?");
+    // Add (?i) for case-insensitive matching (like C# RegexOptions.IgnoreCase)
+    format!("(?i)^{}$", pattern)
+}
+
+/// Get the filter label for an affix type
+fn get_affix_label(affix_type: &str) -> &'static str {
+    match affix_type.to_lowercase().as_str() {
+        "explicit" => "Explicit",
+        "implicit" => "Implicit",
+        "enchant" => "Enchant",
+        "crafted" => "Crafted",
+        "fractured" => "Fractured",
+        "rune" => "Rune",
+        "desecrated" => "Desecrated",
+        "scourge" => "Scourge",
+        _ => "",
+    }
+}
+
+/// Extract min/max values from mod text based on filter pattern
+/// Ports ModFilter.GetMinMaxEntrie logic
+fn extract_min_max(mod_text: &str, filter_text: &str) -> (Option<f64>, Option<f64>) {
+    // First strip tier ranges to get clean values
+    let stripped = TIER_RANGE_PATTERN.replace_all(mod_text, "$1");
+    let stripped = TIER_SINGLE_PATTERN.replace_all(&stripped, "$1");
+
+    let mod_numbers: Vec<f64> = DECIMAL_PATTERN
+        .find_iter(&stripped)
+        .filter_map(|m| m.as_str().parse().ok())
+        .collect();
+
+    let hash_count = HASH_PATTERN.find_iter(filter_text).count();
+
+    if mod_numbers.is_empty() {
+        return (None, None);
+    }
+
+    // Single value - use as min
+    if hash_count == 1 || mod_numbers.len() == 1 {
+        return (Some(mod_numbers[0].abs()), None);
+    }
+
+    // Two values - first is min, second is max (for range mods)
+    if hash_count >= 2 && mod_numbers.len() >= 2 {
+        let min = mod_numbers[0].abs();
+        let max = mod_numbers[1].abs();
+        // If it looks like a range (min <= max), use both
+        if min <= max {
+            return (Some(min), Some(max));
+        }
+    }
+
+    // Default to first value as min
+    (Some(mod_numbers[0].abs()), None)
+}
+
+/// Context-dependent stat ID switching for PoE2
+/// Ports ModFilter.SwitchPoe2EntrieId logic
+fn switch_poe2_entry_id(id: &str, flag: &crate::parser::ItemFlag) -> String {
+    let mut result = id.to_string();
+
+    // Weapon-specific IDs
+    if flag.weapon {
+        result = match id {
+            "explicit.stat_681332047" => "explicit.stat_210067635".to_string(), // IncAs2 -> IncAs1
+            "explicit.stat_803737631" => "explicit.stat_691932474".to_string(), // AccuracyRating2 -> AccuracyRating1
+            "explicit.stat_1509134228" => "explicit.stat_2154246560".to_string(), // ChancePoison2 -> ChancePoison1
+            _ => result,
+        };
+    } else {
+        result = match id {
+            "explicit.stat_210067635" => "explicit.stat_681332047".to_string(), // IncAs1 -> IncAs2
+            "explicit.stat_691932474" => "explicit.stat_803737631".to_string(), // AccuracyRating1 -> AccuracyRating2
+            "explicit.stat_2154246560" => "explicit.stat_1509134228".to_string(), // ChancePoison1 -> ChancePoison2
+            _ => result,
+        };
+    }
+
+    // Armour-specific IDs
+    if flag.armour {
+        result = match result.as_str() {
+            "explicit.stat_1062208444" => "explicit.stat_809229260".to_string(), // IncArmour2 -> IncArmour1
+            "explicit.stat_2106365538" => "explicit.stat_2144192055".to_string(), // IncEvasion2 -> IncEvasion1
+            "explicit.stat_53045048" => "explicit.stat_2451402625".to_string(), // EvasionRating1 -> EvasionRating2
+            "explicit.stat_3299347043" => "explicit.stat_809229260".to_string(), // Armour2 -> Armour1
+            "explicit.stat_4015621042" => "explicit.stat_3489782002".to_string(), // EnergyShield1 -> EnergyShield2
+            _ => result,
+        };
+    }
+
+    // Waystones/Tablets use different IDs
+    if flag.waystones || flag.tablet {
+        result = match result.as_str() {
+            "explicit.stat_4291461939" => "explicit.stat_1434822733".to_string(), // IncXpGain1 -> IncXpGain2
+            "explicit.stat_2141756032" => "explicit.stat_2141756033".to_string(), // DeliFog1 -> DeliFog2 (example)
+            _ => result,
+        };
+    }
+
+    result
+}
+
+/// Send trade search request and return the trade URL
+/// enabled_mod_indices: Optional list of mod indices to include in search (None = all mods)
+pub async fn search_trade(item: &ItemData, league: &str, enabled_mod_indices: Option<&[usize]>) -> Result<String, String> {
+    // Clear log at the start of each search
+    clear_log();
+    log_to_file("==================== NEW TRADE SEARCH ====================");
+    log_to_file(&format!("Item Name: {}", item.name));
+    log_to_file(&format!("Item Type: {}", item.type_line));
+    log_to_file(&format!("League: {}", league));
+    log_to_file(&format!("Total Mods: {}", item.all_mods.len()));
+
+    // Log all mods
+    log_to_file("--- Item Mods ---");
+    for (i, m) in item.all_mods.iter().enumerate() {
+        let enabled = match enabled_mod_indices {
+            Some(indices) => if indices.contains(&i) { "ENABLED" } else { "DISABLED" },
+            None => "ENABLED",
+        };
+        log_to_file(&format!("  [{}] ({}) raw: '{}'", i, enabled, m.raw_text));
+        log_to_file(&format!("       parsed: '{}'", m.parsed_text));
+        log_to_file(&format!("       affix_type: {}", m.affix_flag.get_type_name()));
+    }
+    log_to_file("--- End Item Mods ---");
+
+    // Build the request
+    let request = build_trade_request(item, league, enabled_mod_indices);
+
+    // Serialize for debugging
+    let json = serde_json::to_string_pretty(&request)
+        .map_err(|e| format!("Failed to serialize request: {}", e))?;
+    log_to_file("--- Trade Request JSON ---");
+    log_to_file(&json);
+    log_to_file("--- End Trade Request JSON ---");
+    println!("[TradeAPI] Request JSON:\n{}", json);
+
+    // Send to API
+    let client = reqwest::Client::new();
+    let url = format!("https://www.pathofexile.com/api/trade2/search/{}", league);
+
+    let response = client
+        .post(&url)
+        .header("Content-Type", "application/json")
+        .header("User-Agent", "AgoraTauri/0.1")
+        .json(&request)
+        .send()
+        .await
+        .map_err(|e| format!("Failed to send request: {}", e))?;
+
+    let status = response.status();
+    if !status.is_success() {
+        let body = response.text().await.unwrap_or_default();
+        return Err(format!("API error {}: {}", status, body));
+    }
+
+    let result: TradeResponse = response
+        .json()
+        .await
+        .map_err(|e| format!("Failed to parse response: {}", e))?;
+
+    // Build trade URL
+    let trade_url = format!(
+        "https://www.pathofexile.com/trade2/search/{}/{}",
+        league, result.id
+    );
+
+    println!("[TradeAPI] Trade URL: {}", trade_url);
+    Ok(trade_url)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_normalize_mod_text() {
+        assert_eq!(normalize_mod_text("+40 to maximum Life"), "# to maximum Life");
+        assert_eq!(normalize_mod_text("Adds 10 to 20 Physical Damage"), "Adds # to # Physical Damage");
+        assert_eq!(normalize_mod_text("+15.5% increased Attack Speed"), "#% increased Attack Speed");
+    }
+
+    #[test]
+    fn test_normalize_with_tier_ranges() {
+        // Advanced mod descriptions show tier ranges inline
+        assert_eq!(
+            normalize_mod_text("Adds 10(9-10) to 15(15-17) Cold damage to Attacks"),
+            "Adds # to # Cold damage to Attacks"
+        );
+        assert_eq!(
+            normalize_mod_text("+33(33-41) to maximum Life"),
+            "# to maximum Life"
+        );
+        assert_eq!(
+            normalize_mod_text("37(33-38)% increased Armour"),
+            "#% increased Armour"
+        );
+        assert_eq!(
+            normalize_mod_text("+14(13-16) to Dexterity"),
+            "# to Dexterity"
+        );
+    }
+
+    #[test]
+    fn test_extract_min_max_with_tier_ranges() {
+        // Should extract the actual values, not the tier range values
+        let (min, max) = extract_min_max("Adds 10(9-10) to 15(15-17) Cold damage to Attacks", "Adds # to # Cold damage to Attacks");
+        assert_eq!(min, Some(10.0));
+        assert_eq!(max, Some(15.0));
+
+        let (min, max) = extract_min_max("+33(33-41) to maximum Life", "+# to maximum Life");
+        assert_eq!(min, Some(33.0));
+        assert_eq!(max, None);
+    }
+
+    #[test]
+    fn test_build_match_regex() {
+        let pattern = build_match_regex("# to maximum Life");
+        let regex = Regex::new(&pattern).unwrap();
+        assert!(regex.is_match("+40 to maximum Life"));
+        assert!(regex.is_match("-10 to maximum Life"));
+        assert!(!regex.is_match("+40 to maximum Mana"));
+    }
+
+    #[test]
+    fn test_build_match_regex_case_insensitive() {
+        // C# uses RegexOptions.IgnoreCase - verify our regex is case-insensitive
+        let pattern = build_match_regex("# to maximum Life");
+        let regex = Regex::new(&pattern).unwrap();
+        // Should match regardless of case
+        assert!(regex.is_match("+40 to MAXIMUM LIFE"));
+        assert!(regex.is_match("+40 TO MAXIMUM LIFE"));
+        assert!(regex.is_match("+40 to Maximum life"));
+    }
+
+    #[test]
+    fn test_extract_min_max_single() {
+        let (min, max) = extract_min_max("+40 to maximum Life", "+# to maximum Life");
+        assert_eq!(min, Some(40.0));
+        assert_eq!(max, None);
+    }
+
+    #[test]
+    fn test_extract_min_max_range() {
+        let (min, max) = extract_min_max("Adds 10 to 20 Physical Damage", "Adds # to # Physical Damage");
+        assert_eq!(min, Some(10.0));
+        assert_eq!(max, Some(20.0));
+    }
+
+    #[test]
+    fn test_get_affix_label() {
+        assert_eq!(get_affix_label("explicit"), "Explicit");
+        assert_eq!(get_affix_label("IMPLICIT"), "Implicit");
+        assert_eq!(get_affix_label("rune"), "Rune");
+        assert_eq!(get_affix_label("unknown"), "");
+    }
+}

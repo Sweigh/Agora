@@ -1,0 +1,389 @@
+// Item flag detection - determines item type from clipboard text
+// Ports ItemFlag.cs logic
+
+use serde::{Deserialize, Serialize};
+
+/// Item type flags determined from clipboard text
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ItemFlag {
+    // Rarity flags (mutually exclusive)
+    pub normal: bool,
+    pub magic: bool,
+    pub rare: bool,
+    pub unique: bool,
+    pub currency: bool,
+    pub gem: bool,
+    pub divination_card: bool,
+
+    // Item type flags
+    pub identified: bool,
+    pub corrupted: bool,
+    pub mirrored: bool,
+    pub unmodifiable: bool,
+    pub split: bool,
+    pub synthesised: bool,
+
+    // Equipment category flags
+    pub weapon: bool,
+    pub armour: bool,
+    pub accessory: bool,
+    pub jewel: bool,
+    pub flask: bool,
+
+    // Special item types
+    pub map: bool,           // PoE1 maps
+    pub waystones: bool,     // PoE2 waystones
+    pub expedition_logbook: bool,
+    pub sanctum_relic: bool,
+    pub tincture: bool,
+    pub corpse: bool,
+    pub tablet: bool,        // PoE2 tablets
+    pub soul_core: bool,     // PoE2 soul cores
+    pub rune: bool,          // PoE2 runes
+
+    // Influence flags (PoE1)
+    pub shaper: bool,
+    pub elder: bool,
+    pub crusader: bool,
+    pub redeemer: bool,
+    pub hunter: bool,
+    pub warlord: bool,
+    pub searing_exarch: bool,
+    pub eater_of_worlds: bool,
+
+    // Cluster jewel flags
+    pub cluster_jewel: bool,
+    pub large_cluster: bool,
+    pub medium_cluster: bool,
+    pub small_cluster: bool,
+
+    // Heist flags
+    pub heist_gear: bool,
+    pub heist_cloak: bool,
+    pub heist_tool: bool,
+    pub heist_brooch: bool,
+
+    // Item class (string for flexibility)
+    pub item_class: String,
+}
+
+impl ItemFlag {
+    /// Parse flags from clipboard text sections
+    pub fn parse(clipboard_text: &str, is_poe2: bool) -> Self {
+        let mut flag = ItemFlag::default();
+        let text = clipboard_text.to_lowercase();
+
+        // Parse header section for class and rarity
+        if let Some(header) = clipboard_text.split("--------").next() {
+            flag.parse_header(header);
+        }
+
+        // Rarity detection from header
+        flag.parse_rarity(&text);
+
+        // Status flags
+        flag.identified = !text.contains("unidentified");
+        flag.corrupted = text.contains("\ncorrupted\n") || text.ends_with("\ncorrupted");
+        flag.mirrored = text.contains("\nmirrored\n") || text.ends_with("\nmirrored");
+        flag.unmodifiable = text.contains("unmodifiable");
+        flag.split = text.contains("\nsplit\n") || text.ends_with("\nsplit");
+        flag.synthesised = text.contains("synthesised");
+
+        // Equipment category detection
+        flag.detect_equipment_category(&text, is_poe2);
+
+        // Special item types
+        flag.detect_special_types(&text, is_poe2);
+
+        // Influence detection (PoE1 only)
+        if !is_poe2 {
+            flag.detect_influences(&text);
+        }
+
+        flag
+    }
+
+    fn parse_header(&mut self, header: &str) {
+        // Extract item class from first line
+        // Format: "Item Class: <class>" or just "<class>"
+        for line in header.lines() {
+            let line = line.trim();
+            if line.starts_with("Item Class:") {
+                self.item_class = line
+                    .strip_prefix("Item Class:")
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                break;
+            } else if line.starts_with("Class:") {
+                // PoE2 format
+                self.item_class = line
+                    .strip_prefix("Class:")
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                break;
+            }
+        }
+    }
+
+    fn parse_rarity(&mut self, text: &str) {
+        // Check rarity line
+        if text.contains("rarity: unique") {
+            self.unique = true;
+        } else if text.contains("rarity: rare") {
+            self.rare = true;
+        } else if text.contains("rarity: magic") {
+            self.magic = true;
+        } else if text.contains("rarity: normal") {
+            self.normal = true;
+        } else if text.contains("rarity: currency") {
+            self.currency = true;
+        } else if text.contains("rarity: gem") {
+            self.gem = true;
+        } else if text.contains("rarity: divination card") {
+            self.divination_card = true;
+        }
+    }
+
+    fn detect_equipment_category(&mut self, text: &str, is_poe2: bool) {
+        let class_lower = self.item_class.to_lowercase();
+
+        // Weapons
+        let weapon_classes = [
+            "bow", "wand", "sceptre", "staff", "dagger", "claw",
+            "one hand mace", "two hand mace",
+            "one hand sword", "two hand sword",
+            "one hand axe", "two hand axe",
+            "thrusting one hand sword", "rune dagger",
+            "fishing rod", "warstaff",
+            // PoE2 weapon types
+            "crossbow", "flail", "spear", "quarterstaff", "trap",
+        ];
+        for w in &weapon_classes {
+            if class_lower.contains(w) {
+                self.weapon = true;
+                break;
+            }
+        }
+
+        // Armour
+        let armour_classes = [
+            "helmet", "body armour", "gloves", "boots", "shield",
+            "buckler", "focus", // PoE2 offhands
+        ];
+        for a in &armour_classes {
+            if class_lower.contains(a) {
+                self.armour = true;
+                break;
+            }
+        }
+
+        // Accessories
+        let accessory_classes = ["ring", "amulet", "belt"];
+        for a in &accessory_classes {
+            if class_lower.contains(a) {
+                self.accessory = true;
+                break;
+            }
+        }
+
+        // Jewels
+        if class_lower.contains("jewel") {
+            self.jewel = true;
+
+            // Cluster jewel detection
+            if text.contains("cluster jewel") {
+                self.cluster_jewel = true;
+                if text.contains("large cluster") {
+                    self.large_cluster = true;
+                } else if text.contains("medium cluster") {
+                    self.medium_cluster = true;
+                } else if text.contains("small cluster") {
+                    self.small_cluster = true;
+                }
+            }
+        }
+
+        // Flasks
+        if class_lower.contains("flask") {
+            self.flask = true;
+        }
+
+        // PoE2 specific
+        if is_poe2 {
+            if class_lower.contains("rune") {
+                self.rune = true;
+            }
+            if class_lower.contains("soul core") {
+                self.soul_core = true;
+            }
+        }
+    }
+
+    fn detect_special_types(&mut self, text: &str, is_poe2: bool) {
+        let class_lower = self.item_class.to_lowercase();
+
+        // Maps / Waystones
+        if is_poe2 {
+            if class_lower.contains("waystone") || text.contains("waystone") {
+                self.waystones = true;
+            }
+            if class_lower.contains("tablet") {
+                self.tablet = true;
+            }
+        } else {
+            if class_lower.contains("map") || text.contains("map tier:") {
+                self.map = true;
+            }
+        }
+
+        // Expedition Logbook
+        if class_lower.contains("logbook") || text.contains("expedition logbook") {
+            self.expedition_logbook = true;
+        }
+
+        // Sanctum Relic
+        if class_lower.contains("relic") && text.contains("sanctum") {
+            self.sanctum_relic = true;
+        }
+
+        // Tincture (PoE1 Settlers)
+        if class_lower.contains("tincture") {
+            self.tincture = true;
+        }
+
+        // Corpse (Necropolis)
+        if class_lower.contains("corpse") {
+            self.corpse = true;
+        }
+
+        // Heist gear
+        if class_lower.contains("heist") {
+            self.heist_gear = true;
+            if class_lower.contains("cloak") {
+                self.heist_cloak = true;
+            } else if class_lower.contains("tool") {
+                self.heist_tool = true;
+            } else if class_lower.contains("brooch") {
+                self.heist_brooch = true;
+            }
+        }
+    }
+
+    fn detect_influences(&mut self, text: &str) {
+        // Influence markers appear as "Shaper Item", "Elder Item", etc.
+        self.shaper = text.contains("shaper item");
+        self.elder = text.contains("elder item");
+        self.crusader = text.contains("crusader item");
+        self.redeemer = text.contains("redeemer item");
+        self.hunter = text.contains("hunter item");
+        self.warlord = text.contains("warlord item");
+        self.searing_exarch = text.contains("searing exarch item");
+        self.eater_of_worlds = text.contains("eater of worlds item");
+    }
+
+    /// Check if item has any influence
+    pub fn has_influence(&self) -> bool {
+        self.shaper
+            || self.elder
+            || self.crusader
+            || self.redeemer
+            || self.hunter
+            || self.warlord
+            || self.searing_exarch
+            || self.eater_of_worlds
+    }
+
+    /// Get the rarity as a string for display
+    pub fn get_rarity_name(&self) -> &str {
+        if self.unique {
+            "Unique"
+        } else if self.rare {
+            "Rare"
+        } else if self.magic {
+            "Magic"
+        } else if self.normal {
+            "Normal"
+        } else if self.currency {
+            "Currency"
+        } else if self.gem {
+            "Gem"
+        } else if self.divination_card {
+            "Divination Card"
+        } else {
+            "Unknown"
+        }
+    }
+
+    /// Check if this is a searchable equipment item
+    pub fn is_equipment(&self) -> bool {
+        self.weapon || self.armour || self.accessory || self.jewel || self.flask
+    }
+
+    /// Check if this is a map-type item (map or waystone)
+    pub fn is_map_type(&self) -> bool {
+        self.map || self.waystones
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_rare_item() {
+        let clipboard = r#"Item Class: Body Armours
+Rarity: Rare
+Doom Twine
+Heavy Belt
+--------
++40 to maximum Life
+--------
+Corrupted"#;
+        let flag = ItemFlag::parse(clipboard, false);
+        assert!(flag.rare);
+        assert!(flag.corrupted);
+        // Items without "Unidentified" marker are identified by default
+        assert!(flag.identified);
+    }
+
+    #[test]
+    fn test_unique_item() {
+        let clipboard = r#"Item Class: Belts
+Rarity: Unique
+Headhunter
+Leather Belt
+--------
+Identified"#;
+        let flag = ItemFlag::parse(clipboard, false);
+        assert!(flag.unique);
+        assert!(flag.identified);
+        assert_eq!(flag.item_class, "Belts");
+    }
+
+    #[test]
+    fn test_waystone_poe2() {
+        let clipboard = r#"Item Class: Waystones
+Rarity: Rare
+Vaal Waystone
+--------
+Waystone Tier: 10"#;
+        let flag = ItemFlag::parse(clipboard, true);
+        assert!(flag.waystones);
+        assert!(flag.rare);
+    }
+
+    #[test]
+    fn test_influenced_item() {
+        let clipboard = r#"Item Class: Boots
+Rarity: Rare
+Storm Stride
+Sorcerer Boots
+--------
+Shaper Item"#;
+        let flag = ItemFlag::parse(clipboard, false);
+        assert!(flag.shaper);
+        assert!(flag.has_influence());
+    }
+}

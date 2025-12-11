@@ -817,3 +817,148 @@ private string GetCurrentAffixName()
 
 ### PoE1 and PoE2 Now Use Same Dat Extension
 Both PoE1 and PoE2 now use `.datc64` extension (as of PoE1 3.25+). The `GameStrings.GetDatExtension()` method was updated to return `.datc64` for both games.
+
+---
+
+# Tauri Version (Rust + SolidJS)
+
+## Location
+All Tauri code is in the `tauri/` directory.
+
+## Architecture
+
+- **Frontend:** SolidJS + TypeScript + TailwindCSS (`tauri/src/`)
+- **Backend:** Rust + Tauri v2 (`tauri/src-tauri/`)
+- **Build:** `cd tauri && npm run tauri build` → `tauri/src-tauri/target/release/agoratauri.exe`
+
+## Key Files
+
+### Frontend
+- `tauri/src/App.tsx` - Main UI component, handles item display, mod toggles, trade search
+
+### Backend (Rust)
+- `tauri/src-tauri/src/lib.rs` - Tauri commands, hotkey setup, window management
+- `tauri/src-tauri/src/parser/` - Item parsing (ItemData, ItemModifier, AffixFlag)
+- `tauri/src-tauri/src/services/trade_api.rs` - Trade API request building and mod matching
+- `tauri/src-tauri/src/services/filter_service.rs` - Filter database loading from FiltersTwo.json
+- `tauri/src-tauri/src/services/league_service.rs` - League data loading from LeaguesTwo.json
+- `tauri/src-tauri/src/services/config_service.rs` - Config persistence (AgoraTauri.json)
+
+## Data Files
+
+- Filter database: `%APPDATA%\Agora\Data\FiltersTwo.json`
+- League data: `%APPDATA%\Agora\Data\LeaguesTwo.json` (PoE2), `Leagues.json` (PoE1)
+- AgoraTauri config: `%APPDATA%\Agora\AgoraTauri.json`
+- API logs: `%APPDATA%\Agora\api_trade_log.txt`
+
+---
+
+## Tauri Features
+
+### League Selection (Implemented)
+
+**Feature:** Users can select which league to search in (Standard, Hardcore, temp leagues).
+
+**Frontend (`App.tsx`):**
+- `leagues` signal holds available leagues from API
+- `selectedLeague` signal tracks current selection
+- Dropdown in footer next to Search Trade button
+- Persists selection between sessions
+- Automatically switches league list when game version changes (PoE1 ↔ PoE2)
+
+**Backend Services:**
+- `tauri/src-tauri/src/services/league_service.rs` - League data loading from JSON
+- `tauri/src-tauri/src/services/config_service.rs` - Config persistence to `AgoraTauri.json`
+
+**Tauri Commands:**
+- `get_leagues(is_poe2: bool)` - Get available leagues for a game version
+- `get_selected_league(is_poe2: bool)` - Get saved league preference
+- `set_selected_league(league, is_poe2)` - Save league preference
+- `get_default_league(is_poe2)` - Get default league (respects saved preference)
+
+**Trade API URL Format:**
+- PoE2: `https://www.pathofexile.com/api/trade2/search/poe2/{league}`
+- PoE1: `https://www.pathofexile.com/api/trade2/search/{league}`
+
+---
+
+## Tauri Fixed Issues
+
+### Mod Text Normalization: "reduced" ↔ "increased" (Fixed)
+
+**Issue:** Mods like "20% reduced Attribute Requirements" don't match the filter database.
+
+**Root Cause:** PoE uses the same stat ID for both "increased" and "reduced" variants. The filter database (`FiltersTwo.json`) only stores the "increased" form. When the value is negative, PoE displays "reduced" instead.
+
+**Solution:** Implemented extensible normalization in `trade_api.rs`:
+
+```rust
+// Static arrays define text substitutions
+static REDUCED_TO_INCREASED: &[(&str, &str)] = &[
+    ("reduced Attribute Requirements", "increased Attribute Requirements"),
+    // ADD NEW PATTERNS HERE as they are discovered
+];
+```
+
+**How it works:**
+1. `normalize_mod_text_for_matching()` converts display text to canonical form
+2. Matching uses normalized text; original preserved for display
+3. Log shows: `Normalized: '20% reduced ...' → '20% increased ...'`
+
+**Adding New Patterns:**
+1. Check `%APPDATA%\Agora\api_trade_log.txt` for "NOT FOUND" entries
+2. Search `FiltersTwo.json` for the canonical wording (usually "increased" or "more")
+3. Add tuple to appropriate static array in `trade_api.rs`
+4. Rebuild with `npm run tauri build`
+
+**Key File:** `tauri/src-tauri/src/services/trade_api.rs`
+
+### League Dropdown Only Shows One Option (Fixed)
+
+**Issue:** League dropdown only showed "Standard" even though both Standard and Hardcore were in the JSON file.
+
+**Root Causes:**
+1. BOM character (`\u{feff}`) in `LeaguesTwo.json` causing JSON parse failure
+2. CSS `overflow: hidden` on parent elements clipping the upward-opening dropdown menu
+
+**Fix Applied:**
+1. Added BOM stripping in `league_service.rs`: `contents.trim_start_matches('\u{feff}')`
+2. Changed CSS to `overflow: visible` on `html, body, #root` and `.app-container`
+
+**Key Files:**
+- `tauri/src-tauri/src/services/league_service.rs` - BOM stripping
+- `tauri/src/App.css` - overflow: visible
+
+---
+
+## Tauri Development Commands
+
+```bash
+# Navigate to tauri directory first
+cd tauri
+
+# Development mode (hot reload)
+npm run tauri dev
+
+# Production build
+npm run tauri build
+
+# Check Rust compilation only
+cargo check --manifest-path src-tauri/Cargo.toml
+
+# Run Rust tests
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+## Tauri Debugging
+
+**API Log:** Check `%APPDATA%\Agora\api_trade_log.txt` for:
+- Mod parsing details
+- Filter matching attempts
+- Final JSON request sent to trade API
+
+**League Debug Log:** Check `%APPDATA%\Agora\league_debug.txt` for:
+- League loading diagnostics
+- JSON parsing issues
+
+**Console:** Rust prints to stdout, visible in terminal during `npm run tauri dev`

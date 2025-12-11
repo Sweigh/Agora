@@ -1,0 +1,145 @@
+// Mouse position tracker for click-through toggling
+//
+// CRITICAL: Browser mouse events (mouseenter/mouseleave) DO NOT WORK when
+// WS_EX_TRANSPARENT is enabled because mouse events pass through the window.
+// This module polls the mouse position directly via Win32 API to detect
+// when the cursor enters/leaves the window bounds.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+use tauri::{AppHandle, Emitter};
+
+#[cfg(windows)]
+use windows::Win32::Foundation::{HWND, POINT, RECT};
+#[cfg(windows)]
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetCursorPos, GetWindowLongPtrW, GetWindowRect, SetWindowLongPtrW,
+    GWL_EXSTYLE, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+};
+
+/// Mouse tracker that polls cursor position and toggles click-through
+pub struct MouseTracker {
+    hwnd: isize,
+    is_click_through: Arc<AtomicBool>,
+    shutdown: Arc<AtomicBool>,
+}
+
+impl MouseTracker {
+    /// Create a new mouse tracker for the given window handle
+    pub fn new(hwnd: isize) -> Self {
+        Self {
+            hwnd,
+            is_click_through: Arc::new(AtomicBool::new(true)),
+            shutdown: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Start the mouse tracking loop
+    /// This spawns a background thread that polls every ~16ms
+    pub fn start(&mut self, app: AppHandle) {
+        let hwnd = self.hwnd;
+        let is_click_through = Arc::clone(&self.is_click_through);
+        let shutdown = Arc::clone(&self.shutdown);
+
+        thread::spawn(move || {
+            let mut was_inside = false;
+
+            while !shutdown.load(Ordering::SeqCst) {
+                let is_inside = Self::is_cursor_in_window(hwnd);
+
+                if is_inside != was_inside {
+                    was_inside = is_inside;
+
+                    // Toggle click-through based on cursor position
+                    // Inside window -> disable click-through (interactive)
+                    // Outside window -> enable click-through (passthrough)
+                    let click_through_enabled = !is_inside;
+
+                    if click_through_enabled {
+                        Self::enable_click_through(hwnd);
+                    } else {
+                        Self::disable_click_through(hwnd);
+                    }
+
+                    is_click_through.store(click_through_enabled, Ordering::SeqCst);
+
+                    // Emit event to frontend
+                    let _ = app.emit("click-through-changed", click_through_enabled);
+                }
+
+                // Sleep for ~16ms (~60fps polling)
+                thread::sleep(Duration::from_millis(16));
+            }
+        });
+    }
+
+    /// Stop the mouse tracking loop
+    pub fn stop(&mut self) {
+        self.shutdown.store(true, Ordering::SeqCst);
+    }
+
+    /// Get current click-through state
+    pub fn is_click_through(&self) -> bool {
+        self.is_click_through.load(Ordering::SeqCst)
+    }
+
+    /// Check if cursor is within window bounds
+    #[cfg(windows)]
+    fn is_cursor_in_window(hwnd: isize) -> bool {
+        unsafe {
+            let handle = HWND(hwnd as *mut core::ffi::c_void);
+            let mut cursor = POINT::default();
+            let mut rect = RECT::default();
+
+            if GetCursorPos(&mut cursor).is_ok() && GetWindowRect(handle, &mut rect).is_ok() {
+                cursor.x >= rect.left
+                    && cursor.x <= rect.right
+                    && cursor.y >= rect.top
+                    && cursor.y <= rect.bottom
+            } else {
+                false
+            }
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn is_cursor_in_window(_hwnd: isize) -> bool {
+        false
+    }
+
+    /// Enable click-through (WS_EX_TRANSPARENT) - mouse events pass through
+    #[cfg(windows)]
+    fn enable_click_through(hwnd: isize) {
+        unsafe {
+            let handle = HWND(hwnd as *mut core::ffi::c_void);
+            let style = GetWindowLongPtrW(handle, GWL_EXSTYLE);
+            let new_style = style | WS_EX_TRANSPARENT.0 as isize | WS_EX_LAYERED.0 as isize;
+            SetWindowLongPtrW(handle, GWL_EXSTYLE, new_style);
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn enable_click_through(_hwnd: isize) {}
+
+    /// Disable click-through (remove WS_EX_TRANSPARENT) - window captures events
+    #[cfg(windows)]
+    fn disable_click_through(hwnd: isize) {
+        unsafe {
+            let handle = HWND(hwnd as *mut core::ffi::c_void);
+            let style = GetWindowLongPtrW(handle, GWL_EXSTYLE);
+            let new_style = (style & !(WS_EX_TRANSPARENT.0 as isize)) | WS_EX_LAYERED.0 as isize;
+            SetWindowLongPtrW(handle, GWL_EXSTYLE, new_style);
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn disable_click_through(_hwnd: isize) {}
+}
+
+impl Drop for MouseTracker {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}

@@ -1,0 +1,268 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* PoE-themed base styles */
+:root {
+  --poe-opacity: 1;
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  /* NOTE: Changed from hidden to visible to allow dropdown menus to render properly */
+  overflow: visible;
+}
+
+body {
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #c8c8c8;
+  background: transparent;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+/* Main app container - this is what receives mouse events */
+.app-container {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: rgba(12, 12, 12, var(--poe-opacity));
+  border: 1px solid #3a3a3a;
+  border-radius: 8px;
+  /* NOTE: overflow: visible needed for dropdown menus to render outside container */
+  overflow: visible;
+}
+
+/* Window chrome / title bar */
+.window-chrome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: rgba(8, 8, 8, 0.95);
+  border-bottom: 1px solid #3a3a3a;
+  cursor: move;
+  -webkit-app-region: drag;
+}
+
+.window-chrome button {
+  -webkit-app-region: no-drag;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #1a1a1a;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #3a3a3a;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #4a4a4a;
+}
+
+/* Item rarity colors */
+.rarity-unique { color: #af6025; }
+.rarity-rare { color: #ffff77; }
+.rarity-magic { color: #8888ff; }
+.rarity-normal { color: #c8c8c8; }
+.rarity-currency { color: #aa9e82; }
+.rarity-gem { color: #1ba29b; }
+.rarity-divination { color: #0ebaff; }
+
+/* Mod highlighting */
+.mod-dangerous { color: #ff4444; }
+.mod-warning { color: #ffaa00; }
+.mod-good { color: #44ff44; }
+
+/* Corrupted text */
+.corrupted { color: #d20000; }
+
+/* Crafted mod */
+.crafted { color: #b4b4ff; }
+
+/* Fractured mod */
+.fractured { color: #a29162; }
+
+/* Toggle switch */
+.toggle-switch {
+  position: relative;
+  width: 32px;
+  height: 18px;
+}
+
+.toggle-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.toggle-slider {
+  position: absolute;
+  cursor: pointer;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: #333;
+  transition: 0.2s;
+  border-radius: 18px;
+}
+
+.toggle-slider:before {
+  position: absolute;
+  content: "";
+  height: 14px;
+  width: 14px;
+  left: 2px;
+  bottom: 2px;
+  background-color: #888;
+  transition: 0.2s;
+  border-radius: 50%;
+}
+
+input:checked + .toggle-slider {
+  background-color: #af6025;
+}
+
+input:checked + .toggle-slider:before {
+  transform: translateX(14px);
+  background-color: #fff;
+}
+
+/* Range slider styling */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  background: #333;
+  border-radius: 2px;
+  outline: none;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  background: #af6025;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-thumb:hover {
+  background: #cf7035;
+}
+
+/* Tier badges */
+.tier-badge {
+  display: inline-block;
+  padding: 1px 4px;
+  font-size: 10px;
+  font-weight: 600;
+  border-radius: 3px;
+}
+
+.tier-prefix { background: #2a4a6a; }
+.tier-suffix { background: #4a6a2a; }
+.tier-implicit { background: #4a4a2a; }
+.tier-crafted { background: #4a2a6a; }
+.tier-enchant { background: #2a6a6a; }
+.tier-fractured { background: #6a5a2a; color: #a29162; }
+.tier-augmented { background: #2a5a4a; }
+.tier-rune { background: #5a3a5a; }
+.tier-desecrated { background: #6a2a4a; color: #d02090; }
+.tier-scourge { background: #4a2a2a; color: #ff6666; }
+
+/* Rarity chip */
+.rarity-chip {
+  display: inline-block;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 4px;
+  text-transform: uppercase;
+}
+
+.rarity-chip.unique { background: rgba(175, 96, 37, 0.3); border: 1px solid #af6025; }
+.rarity-chip.rare { background: rgba(255, 255, 119, 0.15); border: 1px solid #ffff77; color: #ffff77; }
+.rarity-chip.magic { background: rgba(136, 136, 255, 0.15); border: 1px solid #8888ff; color: #8888ff; }
+.rarity-chip.normal { background: rgba(200, 200, 200, 0.1); border: 1px solid #808080; color: #c8c8c8; }
+
+/* Custom league dropdown (native select doesn't work in WebView2 overlays) */
+.league-dropdown {
+  position: relative;
+}
+
+.league-dropdown-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background-color: #1a1a1a;
+  color: #c8c8c8;
+  border: 1px solid #3a3a3a;
+  border-radius: 4px;
+  padding: 6px 10px;
+  font-size: 13px;
+  cursor: pointer;
+  min-width: 110px;
+  text-align: left;
+}
+
+.league-dropdown-button:hover {
+  border-color: #af6025;
+}
+
+.league-dropdown-arrow {
+  width: 12px;
+  height: 12px;
+  color: #888;
+  flex-shrink: 0;
+}
+
+.league-dropdown-menu {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  margin-bottom: 4px;
+  background-color: #1a1a1a;
+  border: 1px solid #3a3a3a;
+  border-radius: 4px;
+  max-height: 200px;
+  overflow-y: auto;
+  z-index: 9999;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+}
+
+.league-dropdown-option {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: #c8c8c8;
+  background: transparent;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.league-dropdown-option:hover {
+  background-color: #2a2a2a;
+}
+
+.league-dropdown-option.selected {
+  background-color: rgba(175, 96, 37, 0.3);
+  color: #af6025;
+}

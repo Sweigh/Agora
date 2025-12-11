@@ -1,0 +1,801 @@
+// Item modifier parsing - extracts mod text and tier values
+// Ports ItemModifier.cs logic
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
+
+use super::affix_flag::AffixFlag;
+
+/// Regex patterns for tier value extraction
+static TIER_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    // Matches (min-max) or (value) at end of line
+    Regex::new(r"\((-?\d+(?:\.\d+)?)\s*[-–—]\s*(-?\d+(?:\.\d+)?)\)$").unwrap()
+});
+
+static SINGLE_TIER_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    // Matches (value) at end of line (single value, not a range)
+    Regex::new(r"\((-?\d+(?:\.\d+)?)\)$").unwrap()
+});
+
+static NUMERIC_VALUE_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    // Matches numeric values in mod text: +10, 15%, 1.5, etc.
+    Regex::new(r"[+-]?\d+(?:\.\d+)?%?").unwrap()
+});
+
+/// Regex to strip ALL inline tier ranges: "10(9-10)" → "10"
+/// This handles ranges like (min-max) with various dash types (-, –, —)
+static INLINE_TIER_RANGE_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    // Match: number followed by (number-number) where number can have decimals
+    // Captures the number before the parentheses
+    Regex::new(r"(-?\d+(?:\.\d+)?)\s*\([\d.]+\s*[-–—]\s*[\d.]+\)").unwrap()
+});
+
+/// Regex to strip single-value inline tiers: "10(10)" → "10"
+static INLINE_TIER_SINGLE_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    // Match: number followed by (same number) - single value, not a range
+    Regex::new(r"(-?\d+(?:\.\d+)?)\s*\([\d.]+\)").unwrap()
+});
+
+/// Parsed modifier from clipboard
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ItemModifier {
+    /// Original raw text from clipboard
+    pub raw_text: String,
+
+    /// Cleaned mod text (markers and tier values removed)
+    pub parsed_text: String,
+
+    /// Affix type flags (crafted, enchant, implicit, etc.)
+    pub affix_flag: AffixFlag,
+
+    /// Tier minimum value (from tier range like "(8-12)")
+    pub tier_min: Option<f64>,
+
+    /// Tier maximum value (from tier range like "(8-12)")
+    pub tier_max: Option<f64>,
+
+    /// Extracted numeric values from mod text
+    pub values: Vec<f64>,
+
+    /// Whether this mod has negative effect (e.g., "-10% Fire Resistance")
+    pub is_negative: bool,
+
+    /// Whether this is an unscalable value (has em-dash separator)
+    pub is_unscalable: bool,
+}
+
+impl ItemModifier {
+    /// Parse a single mod line from clipboard
+    pub fn parse(line: &str) -> Self {
+        let mut modifier = ItemModifier {
+            raw_text: line.to_string(),
+            parsed_text: String::new(),
+            affix_flag: AffixFlag::default(),
+            tier_min: None,
+            tier_max: None,
+            values: Vec::new(),
+            is_negative: false,
+            is_unscalable: false,
+        };
+
+        // First, parse affix flags (crafted, implicit, etc.)
+        modifier.affix_flag = AffixFlag::parse(line);
+        let mut text = modifier.affix_flag.parsed_data.clone();
+
+        // Check for unscalable value (em-dash separator: U+2014)
+        if let Some(idx) = text.find('—') {
+            modifier.is_unscalable = true;
+            text = text[..idx].trim().to_string();
+        }
+
+        // Extract tier values from parentheses at end (for backward compat)
+        modifier.extract_tier_values(&mut text);
+
+        // Strip ALL inline tier ranges: "10(9-10)" → "10", "15(15-17)" → "15"
+        // This is critical for mod matching - the filter database expects clean text like "Adds # to # Cold damage"
+        // but clipboard text with Advanced Mod Descriptions enabled shows "Adds 10(9-10) to 15(15-17) Cold damage"
+        text = modifier.strip_inline_tier_values(&text);
+
+        // Extract numeric values from the CLEANED text (after tier stripping)
+        modifier.extract_numeric_values(&text);
+
+        // Detect negative mod
+        modifier.is_negative = modifier.detect_negative(&text);
+
+        modifier.parsed_text = text;
+        modifier
+    }
+
+    /// Extract tier range values like (8-12) from end of text
+    fn extract_tier_values(&mut self, text: &mut String) {
+        // Try range format first: (min-max)
+        if let Some(caps) = TIER_REGEX.captures(text) {
+            if let (Some(min_match), Some(max_match)) = (caps.get(1), caps.get(2)) {
+                self.tier_min = min_match.as_str().parse().ok();
+                self.tier_max = max_match.as_str().parse().ok();
+
+                // Remove the tier range from text
+                if let Some(start) = caps.get(0) {
+                    *text = text[..start.start()].trim().to_string();
+                }
+                return;
+            }
+        }
+
+        // Try single value format: (value)
+        if let Some(caps) = SINGLE_TIER_REGEX.captures(text) {
+            if let Some(val_match) = caps.get(1) {
+                let val: Option<f64> = val_match.as_str().parse().ok();
+                self.tier_min = val;
+                self.tier_max = val;
+
+                // Remove the tier value from text
+                if let Some(start) = caps.get(0) {
+                    *text = text[..start.start()].trim().to_string();
+                }
+            }
+        }
+    }
+
+    /// Strip ALL inline tier values from text
+    /// Converts "Adds 10(9-10) to 15(15-17) Cold damage" → "Adds 10 to 15 Cold damage"
+    /// This matches the C# ItemModifier.ParseTierValues() behavior
+    fn strip_inline_tier_values(&self, text: &str) -> String {
+        // First strip ranges: "10(9-10)" → "10"
+        let stripped = INLINE_TIER_RANGE_REGEX.replace_all(text, "$1");
+        // Then strip single values: "10(10)" → "10"
+        let stripped = INLINE_TIER_SINGLE_REGEX.replace_all(&stripped, "$1");
+        stripped.to_string()
+    }
+
+    /// Extract all numeric values from mod text
+    fn extract_numeric_values(&mut self, text: &str) {
+        for mat in NUMERIC_VALUE_REGEX.find_iter(text) {
+            let val_str = mat.as_str().trim_end_matches('%');
+            if let Ok(val) = val_str.parse::<f64>() {
+                self.values.push(val);
+            }
+        }
+    }
+
+    /// Detect if this is a negative mod (detrimental to player)
+    fn detect_negative(&self, text: &str) -> bool {
+        let text_lower = text.to_lowercase();
+
+        // Common negative mod patterns
+        let negative_patterns = [
+            "reduced",
+            "less ",
+            "-% to",
+            "enemies have",
+            "monsters ",
+            "players are cursed",
+            "players have",
+            "cannot ",
+            "deal no ",
+            "reflect ",
+            "you take ",
+            "you lose ",
+            "your hits",
+            "area contains",
+        ];
+
+        for pattern in &negative_patterns {
+            if text_lower.contains(pattern) {
+                return true;
+            }
+        }
+
+        // Check for explicit negative values at start
+        if text.starts_with('-') && !text.starts_with("--") {
+            return true;
+        }
+
+        false
+    }
+
+    /// Get the primary value of this mod (first extracted value)
+    pub fn primary_value(&self) -> Option<f64> {
+        self.values.first().copied()
+    }
+
+    /// Get the mod value to use for trade search
+    /// Returns tier_min if available, otherwise primary value
+    pub fn search_value(&self) -> Option<f64> {
+        self.tier_min.or_else(|| self.primary_value())
+    }
+
+    /// Check if this mod has tier information
+    pub fn has_tier(&self) -> bool {
+        self.tier_min.is_some() || self.tier_max.is_some()
+    }
+
+    /// Get display text for the mod type
+    pub fn get_type_display(&self) -> &str {
+        self.affix_flag.get_type_name()
+    }
+}
+
+/// Parse multiple mod lines from a section
+pub fn parse_mod_section(section: &str) -> Vec<ItemModifier> {
+    section
+        .lines()
+        .map(|line| line.trim())
+        .filter(|line| !line.is_empty())
+        .filter(|line| !is_property_line(line))
+        .map(ItemModifier::parse)
+        .collect()
+}
+
+/// Check if a line is NOT a mod (should be filtered out)
+/// Comprehensive filtering based on C# implementation in FormViewModel.cs
+fn is_property_line(line: &str) -> bool {
+    let line_lower = line.to_lowercase();
+
+    // ========================================
+    // Category 1: Affix Descriptor Lines
+    // ========================================
+    // { Prefix Modifier "Name" (Tier: X) — Tags }
+    if line.starts_with('{') && line.ends_with('}') {
+        return true;
+    }
+    if line.starts_with("{ Prefix Modifier") || line.starts_with("{ Suffix Modifier") {
+        return true;
+    }
+
+    // ========================================
+    // Category 2: Flavor Text / Lore
+    // ========================================
+    // Quoted text (starts with quotation mark)
+    if line.starts_with('"') || line.starts_with('"') || line.starts_with('\'') {
+        return true;
+    }
+    // Attribution lines: "- Author Name" (dash + space + non-digit)
+    if line.starts_with("- ") {
+        if let Some(c) = line.chars().nth(2) {
+            if !c.is_ascii_digit() {
+                return true;
+            }
+        }
+    }
+
+    // ========================================
+    // Category 3: Usage Instructions
+    // ========================================
+    if line_lower.starts_with("right click to") ||
+       line_lower.starts_with("place into") ||
+       line_lower.starts_with("this is a support gem") ||
+       line_lower.starts_with("combine this with") ||
+       line_lower.starts_with("can be used in a map device") ||
+       line_lower.starts_with("used automatically when") ||
+       line_lower.starts_with("can only hold charges") ||
+       line_lower.starts_with("refill at") ||
+       line_lower.contains("can only be used once") {
+        return true;
+    }
+
+    // ========================================
+    // Category 4: Status Lines (exact match)
+    // ========================================
+    let status_lines = [
+        "corrupted",
+        "mirrored",
+        "split",
+        "unidentified",
+        "scourged",
+        "fractured",
+        "crucible",
+        "foreseeing",
+        "transfigured",
+    ];
+    if status_lines.contains(&line_lower.as_str()) {
+        return true;
+    }
+    // Special status checks
+    if line_lower.contains("foulborn") ||
+       line_lower.starts_with("veiled") ||
+       line_lower.starts_with("foil unique") {
+        return true;
+    }
+
+    // ========================================
+    // Category 5: Influence Markers
+    // ========================================
+    let influence_markers = [
+        "shaper item",
+        "elder item",
+        "crusader item",
+        "redeemer item",
+        "hunter item",
+        "warlord item",
+        "searing exarch item",
+        "eater of worlds item",
+        "synthesised item",
+    ];
+    if influence_markers.iter().any(|m| line_lower.contains(m)) {
+        return true;
+    }
+
+    // ========================================
+    // Category 6: Bracket-Enclosed Lines
+    // ========================================
+    // Lines fully enclosed in parentheses (gem tags, etc.)
+    if line.starts_with('(') && line.ends_with(')') {
+        return true;
+    }
+
+    // ========================================
+    // Category 7: Property Lines (colon-prefixed)
+    // ========================================
+    let property_prefixes = [
+        // Core properties
+        "quality:",
+        "armour:",
+        "energy shield:",
+        "evasion rating:",
+        "evasion:",
+        "ward:",
+        "spirit:",
+        "block:",
+        "block chance:",
+        "chance to block:",
+        // Weapon properties
+        "physical damage:",
+        "elemental damage:",
+        "chaos damage:",
+        "fire damage:",
+        "cold damage:",
+        "lightning damage:",
+        "critical strike chance:",
+        "critical hit chance:",
+        "attacks per second:",
+        "weapon range:",
+        "reload time:",
+        // Granted skills (base item property)
+        "grants skill:",
+        // Gem/Skill properties
+        "level:",
+        "mana cost:",
+        "cooldown time:",
+        "cast time:",
+        "cost:",
+        "reservation:",
+        "attack time:",
+        // Requirements
+        "requirements:",
+        "requires:",
+        "str:",
+        "dex:",
+        "int:",
+        // Item info
+        "sockets:",
+        "item level:",
+        "map tier:",
+        "waystone tier:",
+        "area level:",
+        "stack size:",
+        "radius:",
+        "talisman tier:",
+        // Waystone/Map properties (PoE2)
+        "revives available:",
+        "monster pack size:",
+        "magic monsters:",
+        "rare monsters:",
+        "item rarity:",
+        "waystone drop chance:",
+        // Sanctum properties
+        "resolve:",
+        "inspiration:",
+        "aureus:",
+        // Expedition/Logbook
+        "area contains:",
+    ];
+    if property_prefixes.iter().any(|p| line_lower.starts_with(p)) {
+        return true;
+    }
+
+    // ========================================
+    // Category 8: Weapon Type Lines (bare)
+    // ========================================
+    // These appear as standalone lines in weapon items
+    let weapon_types = [
+        "sceptre", "wand", "bow", "staff", "dagger", "claw",
+        "one handed mace", "two handed mace",
+        "one handed sword", "two handed sword",
+        "one handed axe", "two handed axe",
+        "thrusting one handed sword",
+        "rune dagger", "fishing rod",
+        // PoE2 weapon types
+        "crossbow", "trap", "flail", "spear",
+        "quarterstaff",
+    ];
+    if weapon_types.contains(&line_lower.as_str()) {
+        return true;
+    }
+
+    // ========================================
+    // Category 9: Logbook Locations/Factions
+    // ========================================
+    let logbook_entries = [
+        // PoE2 Expedition locations
+        "abandoned excavation",
+        "barren atoll",
+        "craggy peninsula",
+        "lush isle",
+        "frigid bluffs",
+        // PoE2 Expedition factions
+        "knights of the sun",
+        "druids of the broken circle",
+        "order of the chalice",
+        "black scythe mercenaries",
+    ];
+    if logbook_entries.contains(&line_lower.as_str()) {
+        return true;
+    }
+
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_basic_mod() {
+        let modifier = ItemModifier::parse("+40 to maximum Life");
+        assert_eq!(modifier.parsed_text, "+40 to maximum Life");
+        assert_eq!(modifier.values, vec![40.0]);
+        assert!(!modifier.is_negative);
+    }
+
+    #[test]
+    fn test_tier_range() {
+        let modifier = ItemModifier::parse("+40 to maximum Life (35-45)");
+        assert_eq!(modifier.parsed_text, "+40 to maximum Life");
+        assert_eq!(modifier.tier_min, Some(35.0));
+        assert_eq!(modifier.tier_max, Some(45.0));
+        assert_eq!(modifier.values, vec![40.0]);
+    }
+
+    #[test]
+    fn test_crafted_mod() {
+        let modifier = ItemModifier::parse("+30% to Fire Resistance (crafted)");
+        assert!(modifier.affix_flag.crafted);
+        assert_eq!(modifier.parsed_text, "+30% to Fire Resistance");
+    }
+
+    #[test]
+    fn test_implicit_mod() {
+        let modifier = ItemModifier::parse("+1 to Level of Socketed Gems (implicit)");
+        assert!(modifier.affix_flag.implicit);
+    }
+
+    #[test]
+    fn test_negative_mod() {
+        let modifier = ItemModifier::parse("-10% to Fire Resistance");
+        assert!(modifier.is_negative);
+        assert_eq!(modifier.values, vec![-10.0]);
+    }
+
+    #[test]
+    fn test_unscalable_value() {
+        let modifier = ItemModifier::parse("Players are cursed with Temporal Chains — Unscalable Value");
+        assert!(modifier.is_unscalable);
+        assert_eq!(modifier.parsed_text, "Players are cursed with Temporal Chains");
+    }
+
+    #[test]
+    fn test_augmented_mod() {
+        let modifier = ItemModifier::parse("+15% increased Movement Speed (augmented)");
+        assert!(modifier.affix_flag.augmented);
+        // Augmented strips % and +, so parsed_data in affix_flag has them removed
+        assert!(modifier.affix_flag.parsed_data.contains("15"));
+    }
+
+    #[test]
+    fn test_multiple_values() {
+        let modifier = ItemModifier::parse("Adds 10 to 20 Physical Damage");
+        assert_eq!(modifier.values, vec![10.0, 20.0]);
+    }
+
+    #[test]
+    fn test_inline_tier_ranges_stripped() {
+        // This is the critical test - mods with inline tier values from Advanced Mod Descriptions
+        let modifier = ItemModifier::parse("Adds 10(9-10) to 15(15-17) Cold damage to Attacks");
+        // Inline tier values should be stripped, leaving clean text for trade API matching
+        assert_eq!(modifier.parsed_text, "Adds 10 to 15 Cold damage to Attacks");
+        assert_eq!(modifier.values, vec![10.0, 15.0]);
+    }
+
+    #[test]
+    fn test_inline_single_tier_stripped() {
+        // Single tier value format: 33(33-41) or 33(33)
+        let modifier = ItemModifier::parse("+33(33-41) to maximum Life");
+        assert_eq!(modifier.parsed_text, "+33 to maximum Life");
+        assert_eq!(modifier.values, vec![33.0]);
+    }
+
+    #[test]
+    fn test_percentage_value() {
+        let modifier = ItemModifier::parse("+25% increased Attack Speed");
+        assert_eq!(modifier.values, vec![25.0]);
+    }
+
+    #[test]
+    fn test_descriptor_lines_filtered() {
+        // These should be filtered as property lines (not parsed as mods)
+        assert!(is_property_line("{ Prefix Modifier \"Freezing\" (Tier: 5) — Damage, Elemental, Cold, Attack }"));
+        assert!(is_property_line("{ Suffix Modifier \"of the Kiln\" (Tier: 5) — Elemental, Fire, Resistance }"));
+        assert!(is_property_line("{ Prefix Modifier \"Tempered\" (Tier: 2) — Damage, Physical, Attack }"));
+
+        // These should NOT be filtered (actual mods)
+        assert!(!is_property_line("+14% to Lightning Resistance (rune)"));
+        assert!(!is_property_line("Adds 10(9-10) to 15(15-17) Cold damage to Attacks"));
+        assert!(!is_property_line("+33(33-41) to maximum Life"));
+    }
+
+    // ========================================
+    // Category 2: Flavor Text / Lore Tests
+    // ========================================
+    #[test]
+    fn test_flavor_text_filtered() {
+        // Quoted flavor text (double quotes)
+        assert!(is_property_line("\"To touch the clouds is to know true freedom.\""));
+        assert!(is_property_line("\"to scrap the sky, to touch the clouds themselves, is to know true freedom.\""));
+
+        // Smart quotes (curly quotes) - use raw string literal
+        assert!(is_property_line(r#""A man's soul rules from a cavern of bone.""#));
+
+        // Single quotes
+        assert!(is_property_line("'Ancient wisdom speaks through the ages.'"));
+    }
+
+    #[test]
+    fn test_attribution_lines_filtered() {
+        // Attribution lines: "- Author Name" (dash + space + non-digit)
+        assert!(is_property_line("- Mutewind saying"));
+        assert!(is_property_line("- Lavianga, Advisor to Kaom"));
+        assert!(is_property_line("- The Vaal"));
+
+        // Should NOT filter if third char is a digit (this could be a negative mod range)
+        assert!(!is_property_line("- 10% to Fire Resistance"));
+    }
+
+    // ========================================
+    // Category 3: Usage Instructions Tests
+    // ========================================
+    #[test]
+    fn test_usage_instructions_filtered() {
+        // Common usage instructions
+        assert!(is_property_line("Right click to drink. Can only hold charges while in belt."));
+        assert!(is_property_line("Place into an item socket of the right colour to gain this skill."));
+        assert!(is_property_line("This is a Support Gem."));
+        assert!(is_property_line("Combine this with a rare item to apply its mods."));
+        assert!(is_property_line("Can be used in a Map Device, allowing you to enter a Map."));
+        assert!(is_property_line("Can be used in a Map Device, allowing you to enter a Map. Waystones can only be used once."));
+        assert!(is_property_line("Used automatically when condition is met."));
+        assert!(is_property_line("Can only hold charges while in belt."));
+        assert!(is_property_line("Refill at Wells or by killing monsters"));
+
+        // Contains check
+        assert!(is_property_line("This item can only be used once."));
+    }
+
+    // ========================================
+    // Category 4: Status Lines Tests
+    // ========================================
+    #[test]
+    fn test_status_lines_filtered() {
+        // Exact match status lines (case insensitive)
+        assert!(is_property_line("Corrupted"));
+        assert!(is_property_line("corrupted"));
+        assert!(is_property_line("Mirrored"));
+        assert!(is_property_line("Split"));
+        assert!(is_property_line("Unidentified"));
+        assert!(is_property_line("Scourged"));
+        assert!(is_property_line("Fractured"));
+        assert!(is_property_line("Crucible"));
+        assert!(is_property_line("Foreseeing"));
+        assert!(is_property_line("Transfigured"));
+
+        // Contains check
+        assert!(is_property_line("Foulborn Item"));
+
+        // StartsWith checks
+        assert!(is_property_line("Veiled Prefix"));
+        assert!(is_property_line("Foil Unique"));
+    }
+
+    // ========================================
+    // Category 5: Influence Markers Tests
+    // ========================================
+    #[test]
+    fn test_influence_markers_filtered() {
+        assert!(is_property_line("Shaper Item"));
+        assert!(is_property_line("Elder Item"));
+        assert!(is_property_line("Crusader Item"));
+        assert!(is_property_line("Redeemer Item"));
+        assert!(is_property_line("Hunter Item"));
+        assert!(is_property_line("Warlord Item"));
+        assert!(is_property_line("Searing Exarch Item"));
+        assert!(is_property_line("Eater of Worlds Item"));
+        assert!(is_property_line("Synthesised Item"));
+    }
+
+    // ========================================
+    // Category 6: Bracket-Enclosed Lines Tests
+    // ========================================
+    #[test]
+    fn test_bracket_enclosed_filtered() {
+        // Lines fully enclosed in parentheses (gem tags, etc.)
+        assert!(is_property_line("(Projectile, Attack, Physical)"));
+        assert!(is_property_line("(Support)"));
+        assert!(is_property_line("(Aura, Spell, AoE, Physical)"));
+
+        // Should NOT filter partial brackets
+        assert!(!is_property_line("(10-15) to maximum Life"));
+        assert!(!is_property_line("+40 to maximum Life (35-45)"));
+    }
+
+    // ========================================
+    // Category 7: Property Lines Tests
+    // ========================================
+    #[test]
+    fn test_property_lines_filtered() {
+        // Core properties
+        assert!(is_property_line("Quality: +20%"));
+        assert!(is_property_line("Armour: 450"));
+        assert!(is_property_line("Energy Shield: 120"));
+        assert!(is_property_line("Evasion Rating: 300"));
+        assert!(is_property_line("Evasion: 300"));
+        assert!(is_property_line("Ward: 50"));
+        assert!(is_property_line("Spirit: 100"));
+        assert!(is_property_line("Block: 30%"));
+        assert!(is_property_line("Block chance: 26%"));
+        assert!(is_property_line("Chance to Block: 30%"));
+
+        // Weapon properties
+        assert!(is_property_line("Physical Damage: 50-100"));
+        assert!(is_property_line("Elemental Damage: 10-20"));
+        assert!(is_property_line("Chaos Damage: 5-10"));
+        assert!(is_property_line("Fire Damage: 15-25"));
+        assert!(is_property_line("Cold Damage: 10-20"));
+        assert!(is_property_line("Lightning Damage: 5-30"));
+        assert!(is_property_line("Critical Strike Chance: 6.50%"));
+        assert!(is_property_line("Critical Hit Chance: 6.50%"));
+        assert!(is_property_line("Attacks per Second: 1.50"));
+        assert!(is_property_line("Weapon Range: 1.3 metres"));
+
+        // Gem/Skill properties
+        assert!(is_property_line("Level: 20"));
+        assert!(is_property_line("Mana Cost: 25"));
+        assert!(is_property_line("Cooldown Time: 3.00 sec"));
+        assert!(is_property_line("Cast Time: 0.75 sec"));
+        assert!(is_property_line("Cost: 15 Mana"));
+        assert!(is_property_line("Reservation: 35% Mana"));
+        assert!(is_property_line("Attack Time: 1.00 sec"));
+        assert!(is_property_line("Reload Time: 0.80 sec"));
+        assert!(is_property_line("Reload Time: 0.80"));
+
+        // Granted skills
+        assert!(is_property_line("Grants Skill: Raise Shield"));
+        assert!(is_property_line("Grants Skill: Whirling Assault"));
+
+        // Requirements
+        assert!(is_property_line("Requirements:"));
+        assert!(is_property_line("Requires: Level 70, 100 Str"));
+        assert!(is_property_line("Str: 100"));
+        assert!(is_property_line("Dex: 80"));
+        assert!(is_property_line("Int: 60"));
+
+        // Item info
+        assert!(is_property_line("Sockets: R-R-R-R"));
+        assert!(is_property_line("Item Level: 86"));
+        assert!(is_property_line("Map Tier: 16"));
+        assert!(is_property_line("Waystone Tier: 3"));
+        assert!(is_property_line("Area Level: 83"));
+        assert!(is_property_line("Stack Size: 20/40"));
+        assert!(is_property_line("Radius: Medium"));
+        assert!(is_property_line("Talisman Tier: 3"));
+
+        // Waystone/Map properties (PoE2)
+        assert!(is_property_line("Revives Available: 6"));
+        assert!(is_property_line("Monster Pack Size: +20%"));
+        assert!(is_property_line("Magic Monsters: +30%"));
+        assert!(is_property_line("Rare Monsters: +40%"));
+        assert!(is_property_line("Item Rarity: +50%"));
+        assert!(is_property_line("Waystone Drop Chance: +180% (augmented)"));
+
+        // Sanctum properties
+        assert!(is_property_line("Resolve: 100"));
+        assert!(is_property_line("Inspiration: 50"));
+        assert!(is_property_line("Aureus: 1000"));
+
+        // Expedition/Logbook
+        assert!(is_property_line("Area contains: Runic Monster Markers"));
+    }
+
+    // ========================================
+    // Category 8: Weapon Type Lines Tests
+    // ========================================
+    #[test]
+    fn test_weapon_types_filtered() {
+        // PoE1 weapon types
+        assert!(is_property_line("Sceptre"));
+        assert!(is_property_line("Wand"));
+        assert!(is_property_line("Bow"));
+        assert!(is_property_line("Staff"));
+        assert!(is_property_line("Dagger"));
+        assert!(is_property_line("Claw"));
+        assert!(is_property_line("One Handed Mace"));
+        assert!(is_property_line("Two Handed Mace"));
+        assert!(is_property_line("One Handed Sword"));
+        assert!(is_property_line("Two Handed Sword"));
+        assert!(is_property_line("One Handed Axe"));
+        assert!(is_property_line("Two Handed Axe"));
+        assert!(is_property_line("Thrusting One Handed Sword"));
+        assert!(is_property_line("Rune Dagger"));
+        assert!(is_property_line("Fishing Rod"));
+
+        // PoE2 weapon types
+        assert!(is_property_line("Crossbow"));
+        assert!(is_property_line("Trap"));
+        assert!(is_property_line("Flail"));
+        assert!(is_property_line("Spear"));
+        assert!(is_property_line("Quarterstaff"));
+    }
+
+    // ========================================
+    // Category 9: Logbook Locations/Factions Tests
+    // ========================================
+    #[test]
+    fn test_logbook_entries_filtered() {
+        // PoE2 Expedition locations
+        assert!(is_property_line("Abandoned Excavation"));
+        assert!(is_property_line("Barren Atoll"));
+        assert!(is_property_line("Craggy Peninsula"));
+        assert!(is_property_line("Lush Isle"));
+        assert!(is_property_line("Frigid Bluffs"));
+
+        // PoE2 Expedition factions
+        assert!(is_property_line("Knights of the Sun"));
+        assert!(is_property_line("Druids of the Broken Circle"));
+        assert!(is_property_line("Order of the Chalice"));
+        assert!(is_property_line("Black Scythe Mercenaries"));
+    }
+
+    // ========================================
+    // Actual Mods Should NOT Be Filtered
+    // ========================================
+    #[test]
+    fn test_actual_mods_not_filtered() {
+        // Basic mods
+        assert!(!is_property_line("+40 to maximum Life"));
+        assert!(!is_property_line("+30% to Fire Resistance"));
+        assert!(!is_property_line("Adds 10 to 20 Physical Damage"));
+
+        // Waystone/Map mods
+        assert!(!is_property_line("Monsters are Armoured"));
+        assert!(!is_property_line("Monsters have 52% increased Ailment Threshold"));
+        assert!(!is_property_line("Players are periodically Cursed with Temporal Chains"));
+        assert!(!is_property_line("Monsters deal 28% of Damage as Extra Cold"));
+        assert!(!is_property_line("10% increased Quantity of Items found in this Area"));
+        assert!(!is_property_line("85% increased Rarity of Items found in this Area"));
+        assert!(!is_property_line("51% increased number of Rare Monsters"));
+        assert!(!is_property_line("Monsters have 100% increased Stun Buildup"));
+        assert!(!is_property_line("Monsters have 53% increased Stun Threshold"));
+
+        // Mods with tier values
+        assert!(!is_property_line("+33(33-41) to maximum Life"));
+        assert!(!is_property_line("Adds 10(9-10) to 15(15-17) Cold damage to Attacks"));
+
+        // Mods with affix markers
+        assert!(!is_property_line("+14% to Lightning Resistance (rune)"));
+        assert!(!is_property_line("+25 to Strength (crafted)"));
+        assert!(!is_property_line("+1 to Level of all Skill Gems (implicit)"));
+
+        // Negative mods (starts with - but followed by number)
+        assert!(!is_property_line("-10% to Fire Resistance"));
+    }
+}
