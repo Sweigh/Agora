@@ -1,6 +1,43 @@
 - always publish new builds to "C:\Users\user\projects\New folder\Agora\publish"
 - Document the known bug so we can avoid replicating it in the future.
 
+## Development Priority
+
+**Primary Focus: Rust/Tauri Version (`tauri/`)**
+
+All new development should focus on the Rust/Tauri version. The C#/Blazor version (`src/`) is feature-complete and in maintenance mode.
+
+### Migration Strategy
+
+Migrate functionality from C#/Blazor to Rust/Tauri one feature at a time:
+
+| Feature | C#/Blazor Status | Tauri Status |
+|---------|------------------|--------------|
+| Item parsing | Complete | Complete |
+| Trade API search | Complete | Complete |
+| Mod toggle (enable/disable) | Complete | Complete |
+| League selection | Complete | Complete |
+| Mod text normalization | Complete | Complete |
+| Min/Max value inputs | Complete | **TODO** |
+| Price display from results | Complete | **TODO** |
+| Hotkey configuration | Complete | **TODO** |
+| Window position memory | Complete | **TODO** |
+| Opacity control | Complete | **TODO** |
+| Pseudo-mod calculation | Complete | **TODO** |
+| Dangerous mod highlighting | Complete | **TODO** |
+| Currency tab view | Complete | **TODO** |
+| Settings panel | Complete | **TODO** |
+| Data file auto-update | Complete | **TODO** |
+
+### Next Priority Features (Tauri)
+
+1. **Min/Max value inputs** - Allow users to adjust search ranges for each mod
+2. **Price display** - Show listing prices from trade API results
+3. **Dangerous mod highlighting** - Highlight dangerous/warning mods on waystones/maps
+4. **Settings panel** - Hotkey config, opacity, window behavior
+
+---
+
 ## UI Architecture
 
 **`Agora.UI.Blazor`** (WPF + Blazor WebView2)
