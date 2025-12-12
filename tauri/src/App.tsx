@@ -71,6 +71,32 @@ interface PseudoModFilters {
   total_energy_shield_max: number | null;
 }
 
+// Single stat filter for trade search
+interface StatFilter {
+  enabled: boolean;
+  min: number | null;
+  max: number | null;
+}
+
+// All stat filters for trade search (equipment_filters + misc_filters)
+interface StatFilters {
+  item_level: StatFilter;
+  quality: StatFilter;
+  armour: StatFilter;
+  energy_shield: StatFilter;
+  evasion: StatFilter;
+  spirit: StatFilter;
+  block: StatFilter;
+  physical_dps: StatFilter;
+  crit_chance: StatFilter;
+  attack_speed: StatFilter;
+  map_tier: StatFilter;
+  area_level: StatFilter;
+}
+
+// Stat filter field key type
+type StatFilterField = keyof StatFilters;
+
 interface ItemData {
   raw_text: string;
   is_poe2: boolean;
@@ -230,6 +256,22 @@ function App() {
     total_energy_shield_max: null,
   });
 
+  // Stat filter settings for trade search
+  const [statFilters, setStatFilters] = createSignal<StatFilters>({
+    item_level: { enabled: false, min: null, max: null },
+    quality: { enabled: false, min: null, max: null },
+    armour: { enabled: false, min: null, max: null },
+    energy_shield: { enabled: false, min: null, max: null },
+    evasion: { enabled: false, min: null, max: null },
+    spirit: { enabled: false, min: null, max: null },
+    block: { enabled: false, min: null, max: null },
+    physical_dps: { enabled: false, min: null, max: null },
+    crit_chance: { enabled: false, min: null, max: null },
+    attack_speed: { enabled: false, min: null, max: null },
+    map_tier: { enabled: false, min: null, max: null },
+    area_level: { enabled: false, min: null, max: null },
+  });
+
   // Store unlisten functions for cleanup
   let unlistenClickThrough: UnlistenFn | null = null;
   let unlistenItemCopied: UnlistenFn | null = null;
@@ -387,6 +429,10 @@ function App() {
             total_energy_shield_max: null,
           });
         }
+        // Initialize stat filters from item values
+        if (item) {
+          initStatFiltersFromItem(item);
+        }
         // Load mod tiers for waystone/map highlighting
         if (item) {
           loadModTiers(item);
@@ -493,6 +539,12 @@ function App() {
       const newSet = new Set(prev);
       if (newSet.has(index)) {
         newSet.delete(index);
+        // Clear the adjustment when disabling - reset to original value on re-enable
+        setModAdjustments(prevAdj => {
+          const newMap = new Map(prevAdj);
+          newMap.delete(index);
+          return newMap;
+        });
       } else {
         newSet.add(index);
       }
@@ -658,6 +710,77 @@ function App() {
     }
   };
 
+  // Toggle a stat filter's enabled state
+  const toggleStatFilter = (field: StatFilterField) => {
+    setStatFilters(prev => ({
+      ...prev,
+      [field]: { ...prev[field], enabled: !prev[field].enabled },
+    }));
+  };
+
+  // Update a stat filter's min value
+  const updateStatMin = (field: StatFilterField, value: string) => {
+    const numValue = value === '' ? null : parseFloat(value);
+    if (numValue === null || !isNaN(numValue)) {
+      setStatFilters(prev => ({
+        ...prev,
+        [field]: { ...prev[field], min: numValue },
+      }));
+    }
+  };
+
+  // Update a stat filter's max value
+  const updateStatMax = (field: StatFilterField, value: string) => {
+    const numValue = value === '' ? null : parseFloat(value);
+    if (numValue === null || !isNaN(numValue)) {
+      setStatFilters(prev => ({
+        ...prev,
+        [field]: { ...prev[field], max: numValue },
+      }));
+    }
+  };
+
+  // Handle scroll wheel on stat filter input - increment/decrement value
+  const handleStatWheel = (
+    e: WheelEvent,
+    field: StatFilterField,
+    currentValue: number | null,
+    increment: number = 1
+  ) => {
+    // Only work when filter is enabled
+    if (!statFilters()[field].enabled) return;
+    e.preventDefault();
+
+    const delta = e.deltaY < 0 ? increment : -increment;
+    const baseValue = statFilters()[field].min ?? currentValue ?? 0;
+    const newValue = Math.max(0, baseValue + delta);
+    updateStatMin(field, String(newValue));
+  };
+
+  // Initialize stat filters from item values
+  const initStatFiltersFromItem = (item: ItemData) => {
+    setStatFilters({
+      item_level: { enabled: false, min: item.item_level, max: null },
+      quality: { enabled: false, min: item.quality, max: null },
+      armour: { enabled: false, min: item.armour, max: null },
+      energy_shield: { enabled: false, min: item.energy_shield, max: null },
+      evasion: { enabled: false, min: item.evasion, max: null },
+      spirit: { enabled: false, min: item.spirit, max: null },
+      block: { enabled: false, min: item.block, max: null },
+      physical_dps: { enabled: false, min: null, max: null }, // Calculated separately
+      crit_chance: { enabled: false, min: item.crit_chance, max: null },
+      attack_speed: { enabled: false, min: item.attack_speed, max: null },
+      map_tier: { enabled: false, min: item.map_tier, max: null },
+      area_level: { enabled: false, min: item.area_level, max: null },
+    });
+  };
+
+  // Check if any stat filters are enabled (for trade search)
+  const hasStatFilters = (): boolean => {
+    const sf = statFilters();
+    return Object.values(sf).some(filter => filter.enabled);
+  };
+
   // Search trade API and open results in browser
   const handleSearchTrade = async () => {
     const item = parsedItem();
@@ -697,13 +820,19 @@ function App() {
       const hasPseudo = pf.total_life_enabled || pf.total_resistance_enabled || pf.total_energy_shield_enabled;
       console.log("Pseudo filters:", pf, "Has pseudo:", hasPseudo);
 
-      // Call Rust search_trade command with enabled mod indices, adjustments, and pseudo filters
+      // Build stat filters if any are enabled
+      const sf = statFilters();
+      const hasStats = hasStatFilters();
+      console.log("Stat filters:", sf, "Has stats:", hasStats);
+
+      // Call Rust search_trade command with enabled mod indices, adjustments, pseudo filters, and stat filters
       const searchResult = await invoke<SearchResult>("search_trade", {
         item: item,
         league: league,
         enabledModIndices: enabledModIndices,
         modAdjustments: adjustmentsArray,
         pseudoFilters: hasPseudo ? pf : null,
+        statFilters: hasStats ? sf : null,
       });
 
       console.log("Trade URL:", searchResult.trade_url);
@@ -890,129 +1019,355 @@ function App() {
               {/* Item Stats - hidden in mapcheck mode */}
               <Show when={!mapCheckMode()}>
                 <div class="bg-poe-bg-dark rounded p-3 mb-4 border border-poe-border">
+                  {/* Item Level - toggleable */}
                   <Show when={item().item_level}>
-                  <div class="flex justify-between text-sm mb-1">
-                    <span class="text-poe-muted">Item Level:</span>
-                    <span class="text-poe-text">{item().item_level}</span>
-                  </div>
-                </Show>
-                <Show when={item().quality}>
-                  <div class="flex justify-between text-sm mb-1">
-                    <span class="text-poe-muted">Quality:</span>
-                    <span class="text-poe-text">+{item().quality}%</span>
-                  </div>
-                </Show>
-                <Show when={item().armour}>
-                  <div class="flex justify-between text-sm mb-1">
-                    <span class="text-poe-muted">Armour:</span>
-                    <span class="text-poe-text">{item().armour}</span>
-                  </div>
-                </Show>
-                <Show when={item().energy_shield}>
-                  <div class="flex justify-between text-sm mb-1">
-                    <span class="text-poe-muted">Energy Shield:</span>
-                    <span class="text-poe-text">{item().energy_shield}</span>
-                  </div>
-                </Show>
-                <Show when={item().evasion}>
-                  <div class="flex justify-between text-sm mb-1">
-                    <span class="text-poe-muted">Evasion:</span>
-                    <span class="text-poe-text">{item().evasion}</span>
-                  </div>
-                </Show>
-                <Show when={item().spirit}>
-                  <div class="flex justify-between text-sm mb-1">
-                    <span class="text-poe-muted">Spirit:</span>
-                    <span class="text-poe-text">{item().spirit}</span>
-                  </div>
-                </Show>
-                <Show when={item().block}>
-                  <div class="flex justify-between text-sm mb-1">
-                    <span class="text-poe-muted">Block:</span>
-                    <span class="text-poe-text">{item().block}%</span>
-                  </div>
-                </Show>
-                <Show when={item().granted_skill}>
-                  <div class="flex justify-between text-sm mb-1">
-                    <span class="text-poe-muted">Grants Skill:</span>
-                    <span class="text-poe-accent">{item().granted_skill}</span>
-                  </div>
-                </Show>
-                <Show when={item().physical_damage}>
-                  <div class="flex justify-between text-sm mb-1">
-                    <span class="text-poe-muted">Physical Damage:</span>
-                    <span class="text-poe-text">{item().physical_damage![0]}-{item().physical_damage![1]}</span>
-                  </div>
-                </Show>
-                <Show when={item().crit_chance}>
-                  <div class="flex justify-between text-sm mb-1">
-                    <span class="text-poe-muted">Crit Chance:</span>
-                    <span class="text-poe-text">{item().crit_chance}%</span>
-                  </div>
-                </Show>
-                <Show when={item().attack_speed}>
-                  <div class="flex justify-between text-sm mb-1">
-                    <span class="text-poe-muted">Attack Speed:</span>
-                    <span class="text-poe-text">{item().attack_speed}</span>
-                  </div>
-                </Show>
-                <Show when={item().reload_time}>
-                  <div class="flex justify-between text-sm mb-1">
-                    <span class="text-poe-muted">Reload Time:</span>
-                    <span class="text-poe-text">{item().reload_time}s</span>
-                  </div>
-                </Show>
-                <Show when={item().map_tier}>
-                  <div class="flex justify-between text-sm mb-1">
-                    <span class="text-poe-muted">{item().is_poe2 ? 'Waystone' : 'Map'} Tier:</span>
-                    <span class="text-poe-text">{item().map_tier}</span>
-                  </div>
-                </Show>
-                  <Show when={item().area_level}>
-                    <div class="flex justify-between text-sm mb-1">
-                      <span class="text-poe-muted">Area Level:</span>
-                      <span class="text-poe-text">{item().area_level}</span>
+                    <div class={`stat-row ${!statFilters().item_level.enabled ? 'stat-row--disabled' : ''}`}>
+                      <span class="stat-row__label">Item Level</span>
+                      <div class="stat-row__controls">
+                        <input
+                          type="number"
+                          class="stat-row__input"
+                          placeholder={String(item().item_level)}
+                          value={statFilters().item_level.min ?? ''}
+                          onInput={(e) => updateStatMin('item_level', e.currentTarget.value)}
+                          onWheel={(e) => handleStatWheel(e, 'item_level', item().item_level)}
+                          disabled={!statFilters().item_level.enabled}
+                        />
+                        <label class="toggle-switch toggle-switch--small">
+                          <input
+                            type="checkbox"
+                            checked={statFilters().item_level.enabled}
+                            onChange={() => toggleStatFilter('item_level')}
+                          />
+                          <span class="toggle-slider"></span>
+                        </label>
+                      </div>
                     </div>
                   </Show>
 
-                  {/* Waystone Stats - show for waystones */}
+                  {/* Quality - toggleable */}
+                  <Show when={item().quality}>
+                    <div class={`stat-row ${!statFilters().quality.enabled ? 'stat-row--disabled' : ''}`}>
+                      <span class="stat-row__label">Quality</span>
+                      <div class="stat-row__controls">
+                        <input
+                          type="number"
+                          class="stat-row__input"
+                          placeholder={`+${item().quality}%`}
+                          value={statFilters().quality.min ?? ''}
+                          onInput={(e) => updateStatMin('quality', e.currentTarget.value)}
+                          onWheel={(e) => handleStatWheel(e, 'quality', item().quality)}
+                          disabled={!statFilters().quality.enabled}
+                        />
+                        <label class="toggle-switch toggle-switch--small">
+                          <input
+                            type="checkbox"
+                            checked={statFilters().quality.enabled}
+                            onChange={() => toggleStatFilter('quality')}
+                          />
+                          <span class="toggle-slider"></span>
+                        </label>
+                      </div>
+                    </div>
+                  </Show>
+
+                  {/* Armour - toggleable */}
+                  <Show when={item().armour}>
+                    <div class={`stat-row ${!statFilters().armour.enabled ? 'stat-row--disabled' : ''}`}>
+                      <span class="stat-row__label">Armour</span>
+                      <div class="stat-row__controls">
+                        <input
+                          type="number"
+                          class="stat-row__input"
+                          placeholder={String(item().armour)}
+                          value={statFilters().armour.min ?? ''}
+                          onInput={(e) => updateStatMin('armour', e.currentTarget.value)}
+                          onWheel={(e) => handleStatWheel(e, 'armour', item().armour)}
+                          disabled={!statFilters().armour.enabled}
+                        />
+                        <label class="toggle-switch toggle-switch--small">
+                          <input
+                            type="checkbox"
+                            checked={statFilters().armour.enabled}
+                            onChange={() => toggleStatFilter('armour')}
+                          />
+                          <span class="toggle-slider"></span>
+                        </label>
+                      </div>
+                    </div>
+                  </Show>
+
+                  {/* Energy Shield - toggleable */}
+                  <Show when={item().energy_shield}>
+                    <div class={`stat-row ${!statFilters().energy_shield.enabled ? 'stat-row--disabled' : ''}`}>
+                      <span class="stat-row__label">Energy Shield</span>
+                      <div class="stat-row__controls">
+                        <input
+                          type="number"
+                          class="stat-row__input"
+                          placeholder={String(item().energy_shield)}
+                          value={statFilters().energy_shield.min ?? ''}
+                          onInput={(e) => updateStatMin('energy_shield', e.currentTarget.value)}
+                          onWheel={(e) => handleStatWheel(e, 'energy_shield', item().energy_shield)}
+                          disabled={!statFilters().energy_shield.enabled}
+                        />
+                        <label class="toggle-switch toggle-switch--small">
+                          <input
+                            type="checkbox"
+                            checked={statFilters().energy_shield.enabled}
+                            onChange={() => toggleStatFilter('energy_shield')}
+                          />
+                          <span class="toggle-slider"></span>
+                        </label>
+                      </div>
+                    </div>
+                  </Show>
+
+                  {/* Evasion - toggleable */}
+                  <Show when={item().evasion}>
+                    <div class={`stat-row ${!statFilters().evasion.enabled ? 'stat-row--disabled' : ''}`}>
+                      <span class="stat-row__label">Evasion</span>
+                      <div class="stat-row__controls">
+                        <input
+                          type="number"
+                          class="stat-row__input"
+                          placeholder={String(item().evasion)}
+                          value={statFilters().evasion.min ?? ''}
+                          onInput={(e) => updateStatMin('evasion', e.currentTarget.value)}
+                          onWheel={(e) => handleStatWheel(e, 'evasion', item().evasion)}
+                          disabled={!statFilters().evasion.enabled}
+                        />
+                        <label class="toggle-switch toggle-switch--small">
+                          <input
+                            type="checkbox"
+                            checked={statFilters().evasion.enabled}
+                            onChange={() => toggleStatFilter('evasion')}
+                          />
+                          <span class="toggle-slider"></span>
+                        </label>
+                      </div>
+                    </div>
+                  </Show>
+
+                  {/* Spirit - toggleable */}
+                  <Show when={item().spirit}>
+                    <div class={`stat-row ${!statFilters().spirit.enabled ? 'stat-row--disabled' : ''}`}>
+                      <span class="stat-row__label">Spirit</span>
+                      <div class="stat-row__controls">
+                        <input
+                          type="number"
+                          class="stat-row__input"
+                          placeholder={String(item().spirit)}
+                          value={statFilters().spirit.min ?? ''}
+                          onInput={(e) => updateStatMin('spirit', e.currentTarget.value)}
+                          onWheel={(e) => handleStatWheel(e, 'spirit', item().spirit)}
+                          disabled={!statFilters().spirit.enabled}
+                        />
+                        <label class="toggle-switch toggle-switch--small">
+                          <input
+                            type="checkbox"
+                            checked={statFilters().spirit.enabled}
+                            onChange={() => toggleStatFilter('spirit')}
+                          />
+                          <span class="toggle-slider"></span>
+                        </label>
+                      </div>
+                    </div>
+                  </Show>
+
+                  {/* Block - toggleable */}
+                  <Show when={item().block}>
+                    <div class={`stat-row ${!statFilters().block.enabled ? 'stat-row--disabled' : ''}`}>
+                      <span class="stat-row__label">Block</span>
+                      <div class="stat-row__controls">
+                        <input
+                          type="number"
+                          class="stat-row__input"
+                          placeholder={`${item().block}%`}
+                          value={statFilters().block.min ?? ''}
+                          onInput={(e) => updateStatMin('block', e.currentTarget.value)}
+                          onWheel={(e) => handleStatWheel(e, 'block', item().block)}
+                          disabled={!statFilters().block.enabled}
+                        />
+                        <label class="toggle-switch toggle-switch--small">
+                          <input
+                            type="checkbox"
+                            checked={statFilters().block.enabled}
+                            onChange={() => toggleStatFilter('block')}
+                          />
+                          <span class="toggle-slider"></span>
+                        </label>
+                      </div>
+                    </div>
+                  </Show>
+
+                  {/* Granted Skill - display only */}
+                  <Show when={item().granted_skill}>
+                    <div class="stat-row">
+                      <span class="stat-row__label">Grants Skill</span>
+                      <span class="text-poe-accent text-sm">{item().granted_skill}</span>
+                    </div>
+                  </Show>
+
+                  {/* Physical Damage - display only (could be extended later) */}
+                  <Show when={item().physical_damage}>
+                    <div class="stat-row">
+                      <span class="stat-row__label">Physical Damage</span>
+                      <span class="stat-row__value">{item().physical_damage![0]}-{item().physical_damage![1]}</span>
+                    </div>
+                  </Show>
+
+                  {/* Crit Chance - toggleable */}
+                  <Show when={item().crit_chance}>
+                    <div class={`stat-row ${!statFilters().crit_chance.enabled ? 'stat-row--disabled' : ''}`}>
+                      <span class="stat-row__label">Crit Chance</span>
+                      <div class="stat-row__controls">
+                        <input
+                          type="number"
+                          class="stat-row__input"
+                          placeholder={`${item().crit_chance}%`}
+                          value={statFilters().crit_chance.min ?? ''}
+                          onInput={(e) => updateStatMin('crit_chance', e.currentTarget.value)}
+                          onWheel={(e) => handleStatWheel(e, 'crit_chance', item().crit_chance, 0.5)}
+                          disabled={!statFilters().crit_chance.enabled}
+                        />
+                        <label class="toggle-switch toggle-switch--small">
+                          <input
+                            type="checkbox"
+                            checked={statFilters().crit_chance.enabled}
+                            onChange={() => toggleStatFilter('crit_chance')}
+                          />
+                          <span class="toggle-slider"></span>
+                        </label>
+                      </div>
+                    </div>
+                  </Show>
+
+                  {/* Attack Speed - toggleable */}
+                  <Show when={item().attack_speed}>
+                    <div class={`stat-row ${!statFilters().attack_speed.enabled ? 'stat-row--disabled' : ''}`}>
+                      <span class="stat-row__label">Attack Speed</span>
+                      <div class="stat-row__controls">
+                        <input
+                          type="number"
+                          class="stat-row__input"
+                          placeholder={String(item().attack_speed)}
+                          value={statFilters().attack_speed.min ?? ''}
+                          onInput={(e) => updateStatMin('attack_speed', e.currentTarget.value)}
+                          onWheel={(e) => handleStatWheel(e, 'attack_speed', item().attack_speed, 0.05)}
+                          disabled={!statFilters().attack_speed.enabled}
+                          step="0.01"
+                        />
+                        <label class="toggle-switch toggle-switch--small">
+                          <input
+                            type="checkbox"
+                            checked={statFilters().attack_speed.enabled}
+                            onChange={() => toggleStatFilter('attack_speed')}
+                          />
+                          <span class="toggle-slider"></span>
+                        </label>
+                      </div>
+                    </div>
+                  </Show>
+
+                  {/* Reload Time - display only */}
+                  <Show when={item().reload_time}>
+                    <div class="stat-row">
+                      <span class="stat-row__label">Reload Time</span>
+                      <span class="stat-row__value">{item().reload_time}s</span>
+                    </div>
+                  </Show>
+
+                  {/* Map/Waystone Tier - toggleable */}
+                  <Show when={item().map_tier}>
+                    <div class={`stat-row ${!statFilters().map_tier.enabled ? 'stat-row--disabled' : ''}`}>
+                      <span class="stat-row__label">{item().is_poe2 ? 'Waystone' : 'Map'} Tier</span>
+                      <div class="stat-row__controls">
+                        <input
+                          type="number"
+                          class="stat-row__input"
+                          placeholder={String(item().map_tier)}
+                          value={statFilters().map_tier.min ?? ''}
+                          onInput={(e) => updateStatMin('map_tier', e.currentTarget.value)}
+                          onWheel={(e) => handleStatWheel(e, 'map_tier', item().map_tier)}
+                          disabled={!statFilters().map_tier.enabled}
+                        />
+                        <label class="toggle-switch toggle-switch--small">
+                          <input
+                            type="checkbox"
+                            checked={statFilters().map_tier.enabled}
+                            onChange={() => toggleStatFilter('map_tier')}
+                          />
+                          <span class="toggle-slider"></span>
+                        </label>
+                      </div>
+                    </div>
+                  </Show>
+
+                  {/* Area Level - toggleable */}
+                  <Show when={item().area_level}>
+                    <div class={`stat-row ${!statFilters().area_level.enabled ? 'stat-row--disabled' : ''}`}>
+                      <span class="stat-row__label">Area Level</span>
+                      <div class="stat-row__controls">
+                        <input
+                          type="number"
+                          class="stat-row__input"
+                          placeholder={String(item().area_level)}
+                          value={statFilters().area_level.min ?? ''}
+                          onInput={(e) => updateStatMin('area_level', e.currentTarget.value)}
+                          onWheel={(e) => handleStatWheel(e, 'area_level', item().area_level)}
+                          disabled={!statFilters().area_level.enabled}
+                        />
+                        <label class="toggle-switch toggle-switch--small">
+                          <input
+                            type="checkbox"
+                            checked={statFilters().area_level.enabled}
+                            onChange={() => toggleStatFilter('area_level')}
+                          />
+                          <span class="toggle-slider"></span>
+                        </label>
+                      </div>
+                    </div>
+                  </Show>
+
+                  {/* Waystone Stats - display only (percentage bonuses, not typical trade filters) */}
                   <Show when={item().flag.waystones}>
                     <Show when={item().waystone_drop_chance !== null}>
-                      <div class="flex justify-between text-sm mb-1">
-                        <span class="text-poe-muted">Drop Chance:</span>
-                        <span class={item().waystone_drop_chance! >= 0 ? "text-green-400" : "text-red-400"}>
+                      <div class="stat-row">
+                        <span class="stat-row__label">Drop Chance</span>
+                        <span class={`stat-row__value ${item().waystone_drop_chance! >= 0 ? 'text-green-400' : 'text-red-400'}`}>
                           {item().waystone_drop_chance! >= 0 ? '+' : ''}{item().waystone_drop_chance}%
                         </span>
                       </div>
                     </Show>
                     <Show when={item().monster_pack_size !== null}>
-                      <div class="flex justify-between text-sm mb-1">
-                        <span class="text-poe-muted">Pack Size:</span>
-                        <span class={item().monster_pack_size! >= 0 ? "text-green-400" : "text-red-400"}>
+                      <div class="stat-row">
+                        <span class="stat-row__label">Pack Size</span>
+                        <span class={`stat-row__value ${item().monster_pack_size! >= 0 ? 'text-green-400' : 'text-red-400'}`}>
                           {item().monster_pack_size! >= 0 ? '+' : ''}{item().monster_pack_size}%
                         </span>
                       </div>
                     </Show>
                     <Show when={item().magic_monsters !== null}>
-                      <div class="flex justify-between text-sm mb-1">
-                        <span class="text-poe-muted">Magic Monsters:</span>
-                        <span class={item().magic_monsters! >= 0 ? "text-green-400" : "text-red-400"}>
+                      <div class="stat-row">
+                        <span class="stat-row__label">Magic Monsters</span>
+                        <span class={`stat-row__value ${item().magic_monsters! >= 0 ? 'text-green-400' : 'text-red-400'}`}>
                           {item().magic_monsters! >= 0 ? '+' : ''}{item().magic_monsters}%
                         </span>
                       </div>
                     </Show>
                     <Show when={item().rare_monsters !== null}>
-                      <div class="flex justify-between text-sm mb-1">
-                        <span class="text-poe-muted">Rare Monsters:</span>
-                        <span class={item().rare_monsters! >= 0 ? "text-green-400" : "text-red-400"}>
+                      <div class="stat-row">
+                        <span class="stat-row__label">Rare Monsters</span>
+                        <span class={`stat-row__value ${item().rare_monsters! >= 0 ? 'text-green-400' : 'text-red-400'}`}>
                           {item().rare_monsters! >= 0 ? '+' : ''}{item().rare_monsters}%
                         </span>
                       </div>
                     </Show>
                     <Show when={item().item_rarity_bonus !== null}>
-                      <div class="flex justify-between text-sm mb-1">
-                        <span class="text-poe-muted">Item Rarity:</span>
-                        <span class={item().item_rarity_bonus! >= 0 ? "text-green-400" : "text-red-400"}>
+                      <div class="stat-row">
+                        <span class="stat-row__label">Item Rarity</span>
+                        <span class={`stat-row__value ${item().item_rarity_bonus! >= 0 ? 'text-green-400' : 'text-red-400'}`}>
                           {item().item_rarity_bonus! >= 0 ? '+' : ''}{item().item_rarity_bonus}%
                         </span>
                       </div>

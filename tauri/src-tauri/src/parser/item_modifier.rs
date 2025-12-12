@@ -197,6 +197,12 @@ impl ItemModifier {
         // Extract tier values from parentheses at end (for backward compat)
         modifier.extract_tier_values(&mut text);
 
+        // Extract tier values from INLINE ranges BEFORE stripping them
+        // This captures (26-30) from "28(26-30)%" before it gets stripped
+        if modifier.tier_min.is_none() {
+            modifier.extract_inline_tier_values(&text);
+        }
+
         // Strip ALL inline tier ranges: "10(9-10)" → "10", "15(15-17)" → "15"
         // This is critical for mod matching - the filter database expects clean text like "Adds # to # Cold damage"
         // but clipboard text with Advanced Mod Descriptions enabled shows "Adds 10(9-10) to 15(15-17) Cold damage"
@@ -204,9 +210,6 @@ impl ItemModifier {
 
         // Extract numeric values from the CLEANED text (after tier stripping)
         modifier.extract_numeric_values(&text);
-
-        // Detect negative mod
-        modifier.is_negative = modifier.detect_negative(&text);
 
         modifier.parsed_text = text;
         modifier
@@ -243,6 +246,23 @@ impl ItemModifier {
         }
     }
 
+    /// Extract tier min/max from the FIRST inline tier range in text
+    /// "28(26-30)%" → tier_min=26, tier_max=30
+    fn extract_inline_tier_values(&mut self, text: &str) {
+        // Look for the first inline range pattern: number(min-max)
+        // Using a regex that captures the min and max values
+        static EXTRACT_INLINE_TIER: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"\d+(?:\.\d+)?\s*\((-?\d+(?:\.\d+)?)\s*[-–—]\s*(-?\d+(?:\.\d+)?)\)").unwrap()
+        });
+
+        if let Some(caps) = EXTRACT_INLINE_TIER.captures(text) {
+            if let (Some(min_match), Some(max_match)) = (caps.get(1), caps.get(2)) {
+                self.tier_min = min_match.as_str().parse().ok();
+                self.tier_max = max_match.as_str().parse().ok();
+            }
+        }
+    }
+
     /// Strip ALL inline tier values from text
     /// Converts "Adds 10(9-10) to 15(15-17) Cold damage" → "Adds 10 to 15 Cold damage"
     /// This matches the C# ItemModifier.ParseTierValues() behavior
@@ -262,42 +282,6 @@ impl ItemModifier {
                 self.values.push(val);
             }
         }
-    }
-
-    /// Detect if this is a negative mod (detrimental to player)
-    fn detect_negative(&self, text: &str) -> bool {
-        let text_lower = text.to_lowercase();
-
-        // Common negative mod patterns
-        let negative_patterns = [
-            "reduced",
-            "less ",
-            "-% to",
-            "enemies have",
-            "monsters ",
-            "players are cursed",
-            "players have",
-            "cannot ",
-            "deal no ",
-            "reflect ",
-            "you take ",
-            "you lose ",
-            "your hits",
-            "area contains",
-        ];
-
-        for pattern in &negative_patterns {
-            if text_lower.contains(pattern) {
-                return true;
-            }
-        }
-
-        // Check for explicit negative values at start
-        if text.starts_with('-') && !text.starts_with("--") {
-            return true;
-        }
-
-        false
     }
 
     /// Get the primary value of this mod (first extracted value)
@@ -630,7 +614,6 @@ mod tests {
         let modifier = ItemModifier::parse("+40 to maximum Life");
         assert_eq!(modifier.parsed_text, "+40 to maximum Life");
         assert_eq!(modifier.values, vec![40.0]);
-        assert!(!modifier.is_negative);
     }
 
     #[test]
@@ -653,13 +636,6 @@ mod tests {
     fn test_implicit_mod() {
         let modifier = ItemModifier::parse("+1 to Level of Socketed Gems (implicit)");
         assert!(modifier.affix_flag.implicit);
-    }
-
-    #[test]
-    fn test_negative_mod() {
-        let modifier = ItemModifier::parse("-10% to Fire Resistance");
-        assert!(modifier.is_negative);
-        assert_eq!(modifier.values, vec![-10.0]);
     }
 
     #[test]

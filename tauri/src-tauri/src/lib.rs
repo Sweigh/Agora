@@ -528,6 +528,7 @@ async fn load_filters() -> Result<String, String> {
 /// enabled_mod_indices: Optional list of mod indices to include in search (default: all mods)
 /// mod_adjustments: Optional user-provided min/max overrides for specific mods
 /// pseudo_filters: Optional pseudo-mod filter settings (total life, total res, etc.)
+/// stat_filters: Optional item stat filter settings (iLvl, quality, armour, ES, etc.)
 /// Returns SearchResult with trade URL and query info for fetching item details
 #[tauri::command]
 async fn search_trade(
@@ -536,19 +537,21 @@ async fn search_trade(
     enabled_mod_indices: Option<Vec<usize>>,
     mod_adjustments: Option<Vec<trade_api::ModAdjustment>>,
     pseudo_filters: Option<trade_api::PseudoModFilters>,
+    stat_filters: Option<trade_api::ItemStatFilters>,
 ) -> Result<trade_api::SearchResult, String> {
     // Ensure filters are loaded
     if filter_service::get_cached_filter_data().is_none() {
         filter_service::load_filter_data().await?;
     }
 
-    // Search trade API with optional mod filtering, adjustments, and pseudo-mods
+    // Search trade API with optional mod filtering, adjustments, pseudo-mods, and stat filters
     trade_api::search_trade(
         &item,
         &league,
         enabled_mod_indices.as_deref(),
         mod_adjustments.as_deref(),
         pseudo_filters.as_ref(),
+        stat_filters.as_ref(),
     ).await
 }
 

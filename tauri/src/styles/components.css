@@ -182,6 +182,27 @@ input:checked + .toggle-slider::before {
   background: white;
 }
 
+/* Small toggle variant for stat filters */
+.toggle-switch--small {
+  width: 28px;
+  height: 16px;
+}
+
+.toggle-switch--small .toggle-slider {
+  border-radius: 16px;
+}
+
+.toggle-switch--small .toggle-slider::before {
+  height: 12px;
+  width: 12px;
+  left: 2px;
+  bottom: 2px;
+}
+
+.toggle-switch--small input:checked + .toggle-slider::before {
+  transform: translateX(12px);
+}
+
 /* =========================================
    TIER BADGES
    ========================================= */
@@ -394,7 +415,10 @@ input:checked + .toggle-slider::before {
 .mod-row__text {
   flex: 1;
   font-size: var(--font-size-sm);
-  color: var(--color-text-primary);
+  font-family: var(--font-family-poe);
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  color: rgba(255, 255, 255, var(--opacity-text));
 }
 
 .mod-row__text--negative {
@@ -439,10 +463,13 @@ input:checked + .toggle-slider::before {
 }
 
 .mod-list__header {
+  margin-bottom: var(--spacing-sm);
+}
+
+.mod-list__header-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: var(--spacing-sm);
 }
 
 .mod-list__title {
@@ -475,6 +502,210 @@ input:checked + .toggle-slider::before {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-xs);
+}
+
+/* =========================================
+   TIER COUNTS SUMMARY
+   ========================================= */
+
+.tier-counts {
+  display: flex;
+  gap: var(--spacing-md);
+  font-size: var(--font-size-xs);
+  margin-top: var(--spacing-xs);
+  padding-top: var(--spacing-xs);
+}
+
+.tier-count {
+  font-weight: 600;
+  font-family: var(--font-mono);
+}
+
+.tier-count--t1 {
+  color: #32cd32; /* Green for T1 */
+}
+
+.tier-count--mid {
+  color: #ffa500; /* Orange for T2-T3 */
+}
+
+.tier-count--low {
+  color: var(--color-text-muted); /* Gray for T4+ */
+}
+
+/* =========================================
+   TIER LABEL BADGE (P5, S2, I, etc.)
+   ========================================= */
+
+.tier-label-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 18px;
+  padding: 0 4px;
+  font-size: 10px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  background: rgba(60, 60, 60, 0.8);
+  border-radius: 3px;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.tier-label-badge--prefix {
+  background: rgba(42, 74, 106, 0.8);
+  color: #6baed6;
+}
+
+.tier-label-badge--suffix {
+  background: rgba(74, 106, 42, 0.8);
+  color: #a6d96a;
+}
+
+.tier-label-badge--implicit {
+  background: rgba(106, 42, 106, 0.8);
+  color: #d6a6d6;
+}
+
+.tier-label-badge--crafted {
+  background: rgba(106, 90, 42, 0.8);
+  color: #d4af37;
+}
+
+.tier-label-badge--enchant {
+  background: rgba(42, 106, 90, 0.8);
+  color: #66cdaa;
+}
+
+.tier-label-badge--rune {
+  background: rgba(80, 80, 100, 0.8);
+  color: #9999cc;
+}
+
+.tier-label-badge--fractured {
+  background: rgba(90, 70, 50, 0.8);
+  color: #c4a35a;
+}
+
+/* =========================================
+   MOD SLIDER
+   ========================================= */
+
+.mod-slider {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  min-width: 120px;
+  flex-shrink: 0;
+}
+
+/* Min/max labels on either end */
+.mod-slider__min,
+.mod-slider__max {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  color: var(--color-text-muted);
+  min-width: 24px;
+  text-align: center;
+}
+
+.mod-slider__min {
+  text-align: right;
+}
+
+.mod-slider__max {
+  text-align: left;
+}
+
+/* Wrapper for the track and thumb value */
+.mod-slider__track-wrapper {
+  position: relative;
+  flex: 1;
+  min-width: 60px;
+  padding-top: 16px; /* Space for the value label above */
+}
+
+.mod-slider__range {
+  width: 100%;
+  height: 6px;
+  -webkit-appearance: none;
+  appearance: none;
+  background: linear-gradient(
+    to right,
+    var(--color-accent) 0%,
+    var(--color-accent) var(--fill-percent, 50%),
+    rgba(60, 60, 60, 0.8) var(--fill-percent, 50%),
+    rgba(60, 60, 60, 0.8) 100%
+  );
+  border-radius: 3px;
+  cursor: pointer;
+  margin: 0;
+}
+
+.mod-slider__range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  background: linear-gradient(135deg, #d4a84b 0%, #af6025 100%);
+  border: 2px solid #d4a84b;
+  border-radius: 50%;
+  cursor: pointer;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
+  transition: transform 0.1s ease;
+}
+
+.mod-slider__range::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+
+.mod-slider__range::-webkit-slider-thumb:active {
+  transform: scale(0.95);
+}
+
+.mod-slider__range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  background: linear-gradient(135deg, #d4a84b 0%, #af6025 100%);
+  border: 2px solid #d4a84b;
+  border-radius: 50%;
+  cursor: pointer;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
+}
+
+.mod-slider__range::-moz-range-track {
+  height: 6px;
+  background: rgba(60, 60, 60, 0.8);
+  border-radius: 3px;
+}
+
+/* Value displayed above the thumb - follows thumb position */
+.mod-slider__thumb-value {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  font-size: 10px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  color: var(--color-accent-bright);
+  background: rgba(0, 0, 0, 0.7);
+  padding: 1px 4px;
+  border-radius: var(--radius-sm);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* Legacy value class - kept for compatibility */
+.mod-slider__value {
+  min-width: 32px;
+  text-align: center;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  font-family: var(--font-mono);
+  color: var(--color-accent-bright);
+  background: rgba(0, 0, 0, 0.3);
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
 }
 
 /* =========================================
@@ -514,15 +745,20 @@ input:checked + .toggle-slider::before {
    ========================================= */
 
 .trade-results {
-  background: var(--color-bg-dark);
-  border: 1px solid var(--color-border);
+  background: rgba(12, 12, 12, var(--opacity-background));
+  border: 1px solid rgba(42, 42, 42, var(--opacity-background));
   border-radius: var(--radius-md);
-  padding: var(--spacing-sm);
+  padding: var(--spacing-md);
   margin-bottom: var(--spacing-lg);
 }
 
 .trade-results__header {
-  margin-bottom: var(--spacing-sm);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--spacing-md);
+  padding-bottom: var(--spacing-sm);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
 
 .trade-results__title {
@@ -533,14 +769,14 @@ input:checked + .toggle-slider::before {
 
 .trade-results__count {
   font-weight: normal;
-  color: var(--color-text-muted);
-  margin-left: var(--spacing-xs);
+  color: rgba(180, 180, 180, var(--opacity-text));
+  font-size: var(--font-size-xs);
 }
 
 .trade-results__list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
 }
 
 .trade-results__loading,
@@ -580,65 +816,93 @@ input:checked + .toggle-slider::before {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: var(--spacing-xs) var(--spacing-sm);
+  padding: var(--spacing-sm) var(--spacing-sm);
   border-radius: var(--radius-sm);
-  transition: var(--transition-fast);
+  transition: all 0.15s ease;
+  border: 1px solid transparent;
 }
 
 .trade-result-row:hover {
-  background: var(--color-bg-hover);
+  background: rgba(255, 255, 255, 0.03);
+  border-color: rgba(175, 96, 37, 0.3);
+}
+
+/* Subtle separator between rows */
+.trade-result-row + .trade-result-row {
+  border-top: 1px solid rgba(255, 255, 255, 0.03);
 }
 
 .trade-result-row__name {
   font-size: var(--font-size-sm);
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 200px;
+  padding-right: var(--spacing-md);
 }
 
-.trade-result-row__name--unique { color: var(--poe-rarity-unique); }
-.trade-result-row__name--rare { color: var(--poe-rarity-rare); }
-.trade-result-row__name--magic { color: var(--poe-rarity-magic); }
-.trade-result-row__name--normal { color: var(--poe-rarity-normal); }
+/* Brighter rarity colors for better contrast */
+.trade-result-row__name--unique { color: #d4a453; }
+.trade-result-row__name--rare { color: #f4d05c; }
+.trade-result-row__name--magic { color: #8888ff; }
+.trade-result-row__name--normal { color: #c8c8c8; }
 
 .trade-result-row__price {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
   font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--poe-rarity-currency);
+  white-space: nowrap;
+  min-width: 70px;
+  justify-content: flex-end;
   flex-shrink: 0;
-  margin-left: var(--spacing-sm);
 }
 
-.trade-result-row__price--none {
-  color: var(--color-text-muted);
-  font-weight: normal;
+.trade-result-row__price-amount {
+  font-weight: 600;
+  color: rgba(212, 175, 55, var(--opacity-text));
 }
 
 .trade-result-row__price-currency {
-  margin-left: 2px;
-  opacity: 0.8;
+  font-weight: 400;
+  color: rgba(180, 180, 180, var(--opacity-text));
+  font-size: var(--font-size-xs);
+}
+
+.trade-result-row__price--none {
+  color: rgba(120, 120, 120, var(--opacity-text));
+  font-style: italic;
+  font-weight: normal;
 }
 
 .trade-result-row__details-btn {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
+  margin-left: var(--spacing-sm);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--font-size-xs);
-  font-weight: bold;
-  color: var(--color-text-muted);
-  background: var(--color-bg-elevated);
-  border: 1px solid var(--color-border);
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 50%;
-  margin-left: var(--spacing-sm);
-  transition: var(--transition-fast);
+  color: rgba(180, 180, 180, var(--opacity-text));
+  font-size: 11px;
+  font-weight: 600;
+  font-style: italic;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  flex-shrink: 0;
 }
 
 .trade-result-row__details-btn:hover {
-  color: var(--color-accent);
+  background: rgba(175, 96, 37, 0.2);
   border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.trade-result-row__details-btn:active {
+  transform: scale(0.95);
 }
 
 /* =========================================

@@ -23,12 +23,10 @@ export function TradeResults(props: TradeResultsProps) {
   return (
     <div class="trade-results">
       <div class="trade-results__header">
-        <h3 class="trade-results__title">
-          Results
-          <Show when={props.totalCount > 0}>
-            <span class="trade-results__count">({props.totalCount} total)</span>
-          </Show>
-        </h3>
+        <span class="trade-results__title">Results</span>
+        <Show when={props.totalCount > 0}>
+          <span class="trade-results__count">{props.totalCount} total</span>
+        </Show>
       </div>
 
       {/* Error Display */}

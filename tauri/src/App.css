@@ -145,6 +145,92 @@ input:checked + .toggle-slider:before {
   background-color: #fff;
 }
 
+/* Small toggle switch variant */
+.toggle-switch--small {
+  width: 28px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.toggle-switch--small .toggle-slider {
+  border-radius: 16px;
+}
+
+.toggle-switch--small .toggle-slider:before {
+  height: 12px;
+  width: 12px;
+}
+
+.toggle-switch--small input:checked + .toggle-slider:before {
+  transform: translateX(12px);
+}
+
+/* ===========================================
+   Stat Row (toggleable item stats)
+   =========================================== */
+
+.stat-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 0;
+  font-size: 13px;
+  transition: opacity 0.15s;
+}
+
+.stat-row--disabled {
+  opacity: 0.5;
+}
+
+.stat-row__label {
+  color: rgba(200, 200, 200, var(--opacity-text));
+  flex: 1;
+}
+
+.stat-row__value {
+  color: rgba(200, 200, 200, var(--opacity-text));
+  font-size: 13px;
+}
+
+.stat-row__controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stat-row__input {
+  width: 60px;
+  padding: 3px 6px;
+  font-size: 12px;
+  background: rgba(26, 26, 26, var(--opacity-background));
+  border: 1px solid rgba(58, 58, 58, var(--opacity-background));
+  border-radius: 3px;
+  color: rgba(200, 200, 200, var(--opacity-text));
+  text-align: right;
+}
+
+.stat-row__input:focus {
+  border-color: rgba(175, 96, 37, var(--opacity-background));
+  outline: none;
+}
+
+.stat-row__input:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.stat-row__input::placeholder {
+  color: rgba(102, 102, 102, var(--opacity-text));
+  opacity: 0.8;
+}
+
+/* Hide number input spinners for stat inputs */
+.stat-row__input::-webkit-outer-spin-button,
+.stat-row__input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
 /* Range slider styling */
 input[type="range"] {
   -webkit-appearance: none;

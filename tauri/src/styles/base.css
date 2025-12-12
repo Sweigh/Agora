@@ -3,6 +3,43 @@
  * Reset, typography, and fundamental styling
  */
 
+/* =========================================
+   FONT FACES
+   ========================================= */
+
+/* Fontin font - PoE-style serif font */
+@font-face {
+  font-family: 'Fontin';
+  src: url('/fonts/Fontin-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Fontin';
+  src: url('/fonts/Fontin-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Fontin';
+  src: url('/fonts/Fontin-Italic.ttf') format('truetype');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Fontin SmallCaps';
+  src: url('/fonts/Fontin-SmallCaps.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* Box sizing reset */
 *,
 *::before,

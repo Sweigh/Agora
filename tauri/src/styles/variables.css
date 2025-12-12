@@ -117,6 +117,7 @@
      TYPOGRAPHY
      ========================================= */
   --font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-family-poe: 'Fontin', Georgia, 'Times New Roman', serif;
   --font-mono: 'Consolas', 'Monaco', 'Courier New', monospace;
 
   --font-size-xs: 10px;

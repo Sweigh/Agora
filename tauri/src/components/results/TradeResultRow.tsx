@@ -43,10 +43,10 @@ function getCurrencyAbbrev(currency: string): string {
 /** Get frame type class for item name coloring */
 function getFrameTypeClass(frameType: number): string {
   switch (frameType) {
-    case 3: return 'result-name--unique';
-    case 2: return 'result-name--rare';
-    case 1: return 'result-name--magic';
-    default: return 'result-name--normal';
+    case 3: return 'trade-result-row__name--unique';
+    case 2: return 'trade-result-row__name--rare';
+    case 1: return 'trade-result-row__name--magic';
+    default: return 'trade-result-row__name--normal';
   }
 }
 

@@ -676,6 +676,36 @@ pub const PSEUDO_TOTAL_LIFE: &str = "pseudo.pseudo_total_life";
 pub const PSEUDO_TOTAL_RESISTANCE: &str = "pseudo.pseudo_total_resistance";
 pub const PSEUDO_TOTAL_ENERGY_SHIELD: &str = "pseudo.pseudo_total_energy_shield";
 
+/// Single stat filter value
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ItemStatFilter {
+    pub enabled: bool,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+}
+
+/// Item stat filters for trade search (equipment_filters + misc_filters)
+/// These are the toggleable item stats that the user can include in searches
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ItemStatFilters {
+    // misc_filters
+    pub item_level: ItemStatFilter,
+    pub quality: ItemStatFilter,
+    // equipment_filters - defensive
+    pub armour: ItemStatFilter,
+    pub energy_shield: ItemStatFilter,
+    pub evasion: ItemStatFilter,
+    pub spirit: ItemStatFilter,
+    pub block: ItemStatFilter,
+    // equipment_filters - weapon
+    pub physical_dps: ItemStatFilter,
+    pub crit_chance: ItemStatFilter,
+    pub attack_speed: ItemStatFilter,
+    // map filters
+    pub map_tier: ItemStatFilter,
+    pub area_level: ItemStatFilter,
+}
+
 // ============================================================================
 // Core Functions
 // ============================================================================
@@ -685,12 +715,14 @@ pub const PSEUDO_TOTAL_ENERGY_SHIELD: &str = "pseudo.pseudo_total_energy_shield"
 /// enabled_mod_indices: Optional list of mod indices to include (None = all mods)
 /// mod_adjustments: Optional user-provided min/max overrides for specific mods
 /// pseudo_filters: Optional pseudo-mod filter settings
+/// stat_filters: Optional item stat filter settings (equipment/misc filters)
 pub fn build_trade_request(
     item: &ItemData,
     _league: &str,
     enabled_mod_indices: Option<&[usize]>,
     mod_adjustments: Option<&[ModAdjustment]>,
     pseudo_filters: Option<&PseudoModFilters>,
+    stat_filters: Option<&ItemStatFilters>,
 ) -> TradeRequest {
     let mut request = TradeRequest {
         query: TradeQuery::default(),
@@ -749,12 +781,22 @@ pub fn build_trade_request(
         }
     }
 
-    // Item level filter for equipment
-    if item.flag.weapon || item.flag.armour || item.flag.accessory {
-        if let Some(ilvl) = item.item_level {
+    // Item level filter - only if user enabled it
+    if let Some(sf) = stat_filters {
+        if sf.item_level.enabled {
+            let min_val = sf.item_level.min.or(item.item_level.map(|v| v as f64));
             type_filters.ilvl = Some(MinMax {
-                min: Some(ilvl as f64),
-                max: None,
+                min: min_val,
+                max: sf.item_level.max,
+                option: None,
+            });
+            has_type_filter = true;
+        }
+        if sf.quality.enabled {
+            let min_val = sf.quality.min.or(item.quality.map(|v| v as f64));
+            type_filters.quality = Some(MinMax {
+                min: min_val,
+                max: sf.quality.max,
                 option: None,
             });
             has_type_filter = true;
@@ -768,33 +810,58 @@ pub fn build_trade_request(
         });
     }
 
-    // Equipment filters
+    // Equipment filters - only add if user explicitly enabled them
     let mut equip_filters = EquipmentFilterOptions::default();
     let mut has_equip_filter = false;
 
-    if let Some(armour) = item.armour {
-        equip_filters.ar = Some(MinMax {
-            min: Some(armour as f64),
-            max: None,
-            option: None,
-        });
-        has_equip_filter = true;
-    }
-    if let Some(es) = item.energy_shield {
-        equip_filters.es = Some(MinMax {
-            min: Some(es as f64),
-            max: None,
-            option: None,
-        });
-        has_equip_filter = true;
-    }
-    if let Some(eva) = item.evasion {
-        equip_filters.ev = Some(MinMax {
-            min: Some(eva as f64),
-            max: None,
-            option: None,
-        });
-        has_equip_filter = true;
+    if let Some(sf) = stat_filters {
+        if sf.armour.enabled {
+            let min_val = sf.armour.min.or(item.armour.map(|v| v as f64));
+            equip_filters.ar = Some(MinMax {
+                min: min_val,
+                max: sf.armour.max,
+                option: None,
+            });
+            has_equip_filter = true;
+        }
+        if sf.energy_shield.enabled {
+            let min_val = sf.energy_shield.min.or(item.energy_shield.map(|v| v as f64));
+            equip_filters.es = Some(MinMax {
+                min: min_val,
+                max: sf.energy_shield.max,
+                option: None,
+            });
+            has_equip_filter = true;
+        }
+        if sf.evasion.enabled {
+            let min_val = sf.evasion.min.or(item.evasion.map(|v| v as f64));
+            equip_filters.ev = Some(MinMax {
+                min: min_val,
+                max: sf.evasion.max,
+                option: None,
+            });
+            has_equip_filter = true;
+        }
+        if sf.block.enabled {
+            let min_val = sf.block.min.or(item.block.map(|v| v as f64));
+            equip_filters.block = Some(MinMax {
+                min: min_val,
+                max: sf.block.max,
+                option: None,
+            });
+            has_equip_filter = true;
+        }
+        if sf.crit_chance.enabled {
+            let min_val = sf.crit_chance.min.or(item.crit_chance);
+            equip_filters.crit = Some(MinMax {
+                min: min_val,
+                max: sf.crit_chance.max,
+                option: None,
+            });
+            has_equip_filter = true;
+        }
+        // Note: attack_speed and physical_dps would need additional EquipmentFilterOptions fields
+        // Spirit is not a standard trade API filter
     }
 
     if has_equip_filter {
@@ -804,17 +871,37 @@ pub fn build_trade_request(
         });
     }
 
-    // Map/Waystone filters
-    if item.flag.waystones {
-        if let Some(tier) = item.map_tier {
+    // Map/Waystone filters - only if user enabled them
+    if let Some(sf) = stat_filters {
+        if sf.map_tier.enabled && item.map_tier.is_some() {
+            let min_val = sf.map_tier.min.or(item.map_tier.map(|v| v as f64));
             request.query.filters.map_filters = Some(MapFilterGroup {
                 disabled: Some(false),
                 filters: MapFilterOptions {
                     map_tier: Some(MinMax {
-                        min: Some(tier as f64),
-                        max: Some(tier as f64),
+                        min: min_val,
+                        max: sf.map_tier.max,
                         option: None,
                     }),
+                },
+            });
+        }
+    }
+
+    // Misc filters - area_level
+    if let Some(sf) = stat_filters {
+        if sf.area_level.enabled && item.area_level.is_some() {
+            let min_val = sf.area_level.min.or(item.area_level.map(|v| v as f64));
+            request.query.filters.misc_filters = Some(MiscFilterGroup {
+                disabled: Some(false),
+                filters: MiscFilterOptions {
+                    gem_level: None,
+                    area_level: Some(MinMax {
+                        min: min_val,
+                        max: sf.area_level.max,
+                        option: None,
+                    }),
+                    corrupted: None,
                 },
             });
         }
@@ -1196,12 +1283,14 @@ fn switch_poe2_entry_id(id: &str, flag: &crate::parser::ItemFlag) -> String {
 /// enabled_mod_indices: Optional list of mod indices to include in search (None = all mods)
 /// mod_adjustments: Optional user-provided min/max overrides for specific mods
 /// pseudo_filters: Optional pseudo-mod filter settings
+/// stat_filters: Optional item stat filter settings
 pub async fn search_trade(
     item: &ItemData,
     league: &str,
     enabled_mod_indices: Option<&[usize]>,
     mod_adjustments: Option<&[ModAdjustment]>,
     pseudo_filters: Option<&PseudoModFilters>,
+    stat_filters: Option<&ItemStatFilters>,
 ) -> Result<SearchResult, String> {
     // Clear log at the start of each search
     clear_log();
@@ -1234,7 +1323,7 @@ pub async fn search_trade(
     log_to_file("--- End Item Mods ---");
 
     // Build the request
-    let request = build_trade_request(item, league, enabled_mod_indices, mod_adjustments, pseudo_filters);
+    let request = build_trade_request(item, league, enabled_mod_indices, mod_adjustments, pseudo_filters, stat_filters);
 
     // Serialize for debugging
     let json = serde_json::to_string_pretty(&request)

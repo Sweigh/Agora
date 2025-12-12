@@ -4,7 +4,7 @@
  */
 
 import { Show } from "solid-js";
-import type { ItemData, TradeResultItem, LeagueResult, ModHighlightTierType, PseudoModFilters } from "../../types";
+import type { ItemData, TradeResultItem, LeagueResult, ModHighlightTierType, PseudoModFilters, StatFilters } from "../../types";
 import type { PseudoField } from "../../context";
 import { ItemHeader } from "../item";
 import { ModList, PseudoModList } from "../mods";
@@ -22,6 +22,9 @@ interface TradeViewProps {
   // Pseudo-mod state
   pseudoFilters: PseudoModFilters;
 
+  // Stat filter state
+  statFilters: StatFilters;
+
   // Trade state
   leagues: LeagueResult[];
   selectedLeague: string;
@@ -38,6 +41,9 @@ interface TradeViewProps {
   onTogglePseudoFilter: (field: PseudoField) => void;
   onUpdatePseudoMin: (field: PseudoField, value: string) => void;
   onUpdatePseudoMax: (field: PseudoField, value: string) => void;
+  onToggleStatFilter: (field: keyof StatFilters) => void;
+  onUpdateStatMin: (field: keyof StatFilters, value: string) => void;
+  onUpdateStatMax: (field: keyof StatFilters, value: string) => void;
   onLeagueChange: (league: string) => void;
   onSearch: () => void;
   // Item popup callbacks
@@ -47,9 +53,8 @@ interface TradeViewProps {
 }
 
 export function TradeView(props: TradeViewProps) {
-  const showTierHighlight = () => {
-    return props.item ? (props.item.flag.waystones || props.item.flag.map) : false;
-  };
+  // Tier highlighting is only shown in mapcheck view and Mods tab, not on Trade tab
+  const showTierHighlight = () => false;
 
   const hasPseudoStats = () => {
     if (!props.item || !props.item.pseudo_stats) return false;
@@ -83,7 +88,13 @@ export function TradeView(props: TradeViewProps) {
         {(item) => (
           <>
             {/* Item Header */}
-            <ItemHeader item={item()} />
+            <ItemHeader
+              item={item()}
+              statFilters={props.statFilters}
+              onToggleStatFilter={props.onToggleStatFilter}
+              onUpdateStatMin={props.onUpdateStatMin}
+              onUpdateStatMax={props.onUpdateStatMax}
+            />
 
             {/* Mod List */}
             <Show when={item().all_mods.length > 0}>

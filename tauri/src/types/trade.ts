@@ -23,6 +23,33 @@ export interface PseudoModFilters {
   total_energy_shield_max: number | null;
 }
 
+/** Single stat filter for trade search */
+export interface StatFilter {
+  enabled: boolean;
+  min: number | null;
+  max: number | null;
+}
+
+/** All stat filters for trade search (equipment_filters + misc_filters) */
+export interface StatFilters {
+  // misc_filters
+  item_level: StatFilter;
+  quality: StatFilter;
+  // equipment_filters - defensive
+  armour: StatFilter;
+  energy_shield: StatFilter;
+  evasion: StatFilter;
+  spirit: StatFilter;
+  block: StatFilter;
+  // equipment_filters - weapon
+  physical_dps: StatFilter;
+  crit_chance: StatFilter;
+  attack_speed: StatFilter;
+  // map/waystone filters
+  map_tier: StatFilter;
+  area_level: StatFilter;
+}
+
 /** Search result from trade API (includes query info for fetching) */
 export interface SearchResult {
   trade_url: string;

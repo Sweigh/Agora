@@ -3,7 +3,7 @@
  */
 
 import { Show } from "solid-js";
-import type { ItemData } from "../../types";
+import type { ItemData, StatFilters } from "../../types";
 import { RarityChip } from "./RarityChip";
 import { InfluenceChip } from "./InfluenceChip";
 import { ItemStats } from "./ItemStats";
@@ -11,6 +11,11 @@ import { ItemStats } from "./ItemStats";
 interface ItemHeaderProps {
   item: ItemData;
   mapCheckMode?: boolean;
+  // Stat filter props
+  statFilters?: StatFilters;
+  onToggleStatFilter?: (field: keyof StatFilters) => void;
+  onUpdateStatMin?: (field: keyof StatFilters, value: string) => void;
+  onUpdateStatMax?: (field: keyof StatFilters, value: string) => void;
 }
 
 export function ItemHeader(props: ItemHeaderProps) {
@@ -43,20 +48,33 @@ export function ItemHeader(props: ItemHeaderProps) {
       {/* Normal header (hidden in mapcheck mode) */}
       <Show when={!props.mapCheckMode}>
         <div class="item-header">
-          <div class="item-header__badges">
+          {/* Row 1: Rarity + Name + Influences on same line */}
+          <div class="item-header__main-row">
             <RarityChip rarity={item().rarity} />
+            <h2 class={`item-header__name ${getRarityClass(item().rarity)}`}>
+              {item().name || item().type_line}
+            </h2>
             <InfluenceChip flag={item().flag} />
           </div>
-          <h2 class={`item-header__name ${getRarityClass(item().rarity)}`}>
-            {item().name || item().type_line}
-          </h2>
-          <Show when={item().name && item().type_line !== item().name}>
-            <p class="item-header__type">{item().type_line}</p>
+          {/* Row 2: Item Class - Base Type */}
+          <Show when={item().item_class}>
+            <p class="item-header__type-row">
+              <span class="item-header__class">{item().item_class}</span>
+              <Show when={item().name && item().type_line && item().type_line !== item().name}>
+                <span class="item-header__separator"> - </span>
+                <span class="item-header__base">{item().type_line}</span>
+              </Show>
+            </p>
           </Show>
-          <p class="item-header__class">{item().item_class}</p>
         </div>
 
-        <ItemStats item={item()} />
+        <ItemStats
+          item={item()}
+          statFilters={props.statFilters}
+          onToggleStatFilter={props.onToggleStatFilter}
+          onUpdateStatMin={props.onUpdateStatMin}
+          onUpdateStatMax={props.onUpdateStatMax}
+        />
       </Show>
 
       {/* Mapcheck mode header */}

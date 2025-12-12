@@ -6,6 +6,7 @@ import { Show } from "solid-js";
 import type { ItemModifier, ModHighlightTierType } from "../../types";
 import { ModHighlightTier } from "../../types";
 import { TierBadge } from "./TierBadge";
+import { ModSlider } from "./ModSlider";
 
 interface ModRowProps {
   mod: ItemModifier;
@@ -50,7 +51,6 @@ export function ModRow(props: ModRowProps) {
     <div
       class="mod-row"
       classList={{
-        'mod-row--negative': props.mod.is_negative,
         'mod-row--disabled': !props.enabled,
         'mod-row--clickable': props.showTierHighlight,
         [getTierClass(tier())]: props.showTierHighlight,
@@ -65,44 +65,39 @@ export function ModRow(props: ModRowProps) {
         </span>
       </Show>
 
-      {/* Mod type badge */}
-      <TierBadge mod={props.mod} />
-
-      {/* Mod text */}
-      <span class="mod-row__text" classList={{ 'mod-row__text--negative': props.mod.is_negative }}>
-        {props.mod.parsed_text || props.mod.raw_text}
-      </span>
-
-      {/* Tier range display */}
-      <Show when={props.mod.tier_min !== null && props.mod.tier_max !== null}>
-        <span class="mod-row__range">
-          ({props.mod.tier_min}-{props.mod.tier_max})
+      {/* Tier label badge (P5, S2, I, etc.) */}
+      <Show when={props.mod.tier_label}>
+        <span class={`tier-label-badge tier-label-badge--${props.mod.mod_kind}`}>
+          {props.mod.tier_label}
         </span>
       </Show>
 
-      {/* Min/Max value inputs */}
+      {/* Mod type badge (Exp, Craft, Imp, etc.) - show only if no tier_label */}
+      <Show when={!props.mod.tier_label}>
+        <TierBadge mod={props.mod} />
+      </Show>
+
+      {/* Mod text */}
+      <span class="mod-row__text">
+        {props.mod.parsed_text || props.mod.raw_text}
+      </span>
+
+      {/* Value adjustment slider - shown when mod has numeric values and is enabled */}
       <Show when={props.enabled && props.mod.values.length > 0}>
-        <div class="mod-row__inputs" onClick={(e) => e.stopPropagation()}>
-          <input
-            type="number"
-            class="mod-value-input"
-            placeholder={props.mod.values[0]?.toString() ?? ''}
-            value={props.adjustment?.min ?? ''}
-            onInput={(e) => props.onAdjustmentChange('min', e.currentTarget.value)}
-            title="Min value for search"
-          />
-          <Show when={props.mod.values.length > 1}>
-            <span class="mod-row__inputs-separator">-</span>
-            <input
-              type="number"
-              class="mod-value-input"
-              placeholder={props.mod.values[1]?.toString() ?? ''}
-              value={props.adjustment?.max ?? ''}
-              onInput={(e) => props.onAdjustmentChange('max', e.currentTarget.value)}
-              title="Max value for search"
-            />
-          </Show>
-        </div>
+        <ModSlider
+          currentValue={props.adjustment?.min ?? props.mod.values[0] ?? 0}
+          originalValue={props.mod.values[0] ?? 0}
+          tierMin={props.mod.tier_min}
+          tierMax={props.mod.tier_max}
+          onValueChange={(value) => props.onAdjustmentChange('min', String(value))}
+        />
+      </Show>
+
+      {/* Tier range display (shown when mod is disabled but has tier range) */}
+      <Show when={!props.enabled && props.mod.tier_min !== null && props.mod.tier_max !== null}>
+        <span class="mod-row__range">
+          ({props.mod.tier_min}-{props.mod.tier_max})
+        </span>
       </Show>
 
       {/* Toggle switch */}

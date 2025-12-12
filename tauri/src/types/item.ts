@@ -16,6 +16,9 @@ export interface AffixFlag {
   parsed_data: string;
 }
 
+/** Modifier kind (prefix, suffix, implicit, etc.) */
+export type ModKind = 'prefix' | 'suffix' | 'implicit' | 'rune' | 'unique' | 'crafted' | 'enchant' | 'fractured' | 'desecrated' | 'scourge' | 'unknown';
+
 /** Single modifier on an item */
 export interface ItemModifier {
   raw_text: string;
@@ -26,6 +29,12 @@ export interface ItemModifier {
   values: number[];
   is_negative: boolean;
   is_unscalable: boolean;
+  /** Modifier kind (prefix, suffix, implicit, etc.) - from descriptor line */
+  mod_kind: ModKind;
+  /** Tier number (1-7) from descriptor line "(Tier: 6)" */
+  tier: number | null;
+  /** Combined tier label for display: "P5", "S2", "I", etc. */
+  tier_label: string | null;
 }
 
 /** Item type/state flags */

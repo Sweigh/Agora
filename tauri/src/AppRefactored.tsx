@@ -30,6 +30,8 @@ import type {
   SearchResult,
   ModAdjustment,
   PseudoModFilters,
+  StatFilter,
+  StatFilters,
   ModHighlightTierType,
   StartupNotificationPayload,
   ViewType,
@@ -83,6 +85,53 @@ function AppRefactored() {
     total_energy_shield_min: null,
     total_energy_shield_max: null,
   });
+
+  // Stat filter state - helper functions
+  const createDefaultStatFilter = (): StatFilter => ({
+    enabled: false,
+    min: null,
+    max: null,
+  });
+
+  const createDefaultStatFilters = (): StatFilters => ({
+    item_level: createDefaultStatFilter(),
+    quality: createDefaultStatFilter(),
+    armour: createDefaultStatFilter(),
+    energy_shield: createDefaultStatFilter(),
+    evasion: createDefaultStatFilter(),
+    spirit: createDefaultStatFilter(),
+    block: createDefaultStatFilter(),
+    physical_dps: createDefaultStatFilter(),
+    crit_chance: createDefaultStatFilter(),
+    attack_speed: createDefaultStatFilter(),
+    map_tier: createDefaultStatFilter(),
+    area_level: createDefaultStatFilter(),
+  });
+
+  const initStatFiltersFromItem = (item: ItemData): StatFilters => {
+    const filters = createDefaultStatFilters();
+    // Pre-populate min values from item stats (user can adjust)
+    if (item.item_level) filters.item_level.min = item.item_level;
+    if (item.quality) filters.quality.min = item.quality;
+    if (item.armour) filters.armour.min = item.armour;
+    if (item.energy_shield) filters.energy_shield.min = item.energy_shield;
+    if (item.evasion) filters.evasion.min = item.evasion;
+    if (item.spirit) filters.spirit.min = item.spirit;
+    if (item.block) filters.block.min = item.block;
+    if (item.crit_chance) filters.crit_chance.min = item.crit_chance;
+    if (item.attack_speed) filters.attack_speed.min = item.attack_speed;
+    if (item.map_tier) filters.map_tier.min = item.map_tier;
+    if (item.area_level) filters.area_level.min = item.area_level;
+    // Physical DPS needs calculation from physical_damage
+    if (item.physical_damage && item.attack_speed) {
+      const avgPhys = (item.physical_damage[0] + item.physical_damage[1]) / 2;
+      filters.physical_dps.min = Math.round(avgPhys * item.attack_speed);
+    }
+    return filters;
+  };
+
+  // Stat filter state signal
+  const [statFilters, setStatFilters] = createSignal<StatFilters>(createDefaultStatFilters());
 
   // League state
   const [leagues, setLeagues] = createSignal<LeagueResult[]>([]);
@@ -278,6 +327,13 @@ function AppRefactored() {
       });
     }
 
+    // Initialize stat filters from item values
+    if (item) {
+      setStatFilters(initStatFiltersFromItem(item));
+    } else {
+      setStatFilters(createDefaultStatFilters());
+    }
+
     // Load mod tiers for waystones/maps
     if (item) {
       await loadModTiers(item);
@@ -425,6 +481,34 @@ function AppRefactored() {
     }
   };
 
+  // Stat filter actions
+  const toggleStatFilter = (field: keyof StatFilters) => {
+    setStatFilters(prev => ({
+      ...prev,
+      [field]: { ...prev[field], enabled: !prev[field].enabled },
+    }));
+  };
+
+  const updateStatMin = (field: keyof StatFilters, value: string) => {
+    const numValue = value === '' ? null : parseFloat(value);
+    if (numValue === null || !isNaN(numValue)) {
+      setStatFilters(prev => ({
+        ...prev,
+        [field]: { ...prev[field], min: numValue },
+      }));
+    }
+  };
+
+  const updateStatMax = (field: keyof StatFilters, value: string) => {
+    const numValue = value === '' ? null : parseFloat(value);
+    if (numValue === null || !isNaN(numValue)) {
+      setStatFilters(prev => ({
+        ...prev,
+        [field]: { ...prev[field], max: numValue },
+      }));
+    }
+  };
+
   // Search trade
   const handleSearch = async () => {
     const item = parsedItem();
@@ -456,12 +540,17 @@ function AppRefactored() {
       const pf = pseudoFilters();
       const hasPseudo = pf.total_life_enabled || pf.total_resistance_enabled || pf.total_energy_shield_enabled;
 
+      // Check if any stat filters are enabled
+      const sf = statFilters();
+      const hasStatFilters = Object.values(sf).some(f => f.enabled);
+
       const searchResult = await invoke<SearchResult>("search_trade", {
         item: item,
         league: league,
         enabledModIndices: enabledModIndices,
         modAdjustments: adjustmentsArray,
         pseudoFilters: hasPseudo ? pf : null,
+        statFilters: hasStatFilters ? sf : null,
       });
 
       setTotalResults(searchResult.total);
@@ -667,6 +756,7 @@ function AppRefactored() {
                   modAdjustments={modAdjustments()}
                   modTiers={modTiers()}
                   pseudoFilters={pseudoFilters()}
+                  statFilters={statFilters()}
                   leagues={leagues()}
                   selectedLeague={selectedLeague()}
                   isSearching={isSearching()}
@@ -680,6 +770,9 @@ function AppRefactored() {
                   onTogglePseudoFilter={togglePseudoFilter}
                   onUpdatePseudoMin={updatePseudoMin}
                   onUpdatePseudoMax={updatePseudoMax}
+                  onToggleStatFilter={toggleStatFilter}
+                  onUpdateStatMin={updateStatMin}
+                  onUpdateStatMax={updateStatMax}
                   onLeagueChange={handleLeagueChange}
                   onSearch={handleSearch}
                   onInfoMouseEnter={handleInfoMouseEnter}

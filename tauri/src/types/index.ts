@@ -17,6 +17,8 @@ export type {
 export type {
   ModAdjustment,
   PseudoModFilters,
+  StatFilter,
+  StatFilters,
   SearchResult,
   TradeResultItem,
   ModWithTier,
