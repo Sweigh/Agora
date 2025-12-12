@@ -25,17 +25,65 @@
       -webkit-app-region: drag;
     }
 
-    /* 3. Logo styling - CSS animation starts IMMEDIATELY (no JS needed) */
+    /* 3. Logo container with rotating glow */
+    .logo-container {
+      position: relative;
+      width: 225px;
+      height: 225px;
+      animation: fadeIn 0.4s ease-out forwards;
+    }
+
+    .logo-container.closing {
+      animation: fadeOut 0.4s ease-in forwards;
+    }
+
+    /* Base ambient glow - always visible around entire logo */
+    .logo-container::before {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 260px;
+      height: 260px;
+      transform: translate(-50%, -50%);
+      background: radial-gradient(
+        circle,
+        rgba(64, 196, 255, 0.4) 0%,
+        rgba(64, 196, 255, 0.2) 40%,
+        transparent 70%
+      );
+      border-radius: 50%;
+      z-index: -2;
+    }
+
+    /* Ripple rings - emanate outward from logo center */
+    .ripple {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 200px;
+      height: 200px;
+      border: 2px solid rgba(64, 196, 255, 0.6);
+      border-radius: 50%;
+      transform: translate(-50%, -50%) scale(0.8);
+      opacity: 0;
+      z-index: -1;
+      animation: ripple 3s ease-out infinite;
+    }
+
+    .ripple-1 { animation-delay: 0s; }
+    .ripple-2 { animation-delay: 1s; }
+    .ripple-3 { animation-delay: 2s; }
+
+    /* Ripples inherit parent's closing animation - no separate rule needed */
+
+    /* Logo styling */
     .splash-logo {
       width: 225px;
       height: 225px;
       object-fit: contain;
-      /* Fade in immediately via CSS, then pulse continuously */
-      animation: fadeIn 0.4s ease-out forwards, pulse 2s ease-in-out 0.4s infinite;
-    }
-
-    .splash-logo.closing {
-      animation: fadeOut 0.4s ease-in forwards;
+      position: relative;
+      z-index: 1;
     }
 
     @keyframes fadeIn {
@@ -48,44 +96,19 @@
       to { opacity: 0; transform: scale(0.9); }
     }
 
-    @keyframes pulse {
-      0%, 100% {
-        filter: drop-shadow(0 0 10px rgba(64, 196, 255, 0.6))
-                drop-shadow(0 0 20px rgba(64, 196, 255, 0.4));
+    /* Ripple expansion - rings grow outward and fade */
+    @keyframes ripple {
+      0% {
+        transform: translate(-50%, -50%) scale(0.8);
+        opacity: 0.6;
       }
-      50% {
-        filter: drop-shadow(0 0 15px rgba(64, 196, 255, 0.8))
-                drop-shadow(0 0 30px rgba(64, 196, 255, 0.5));
+      100% {
+        transform: translate(-50%, -50%) scale(1.6);
+        opacity: 0;
       }
     }
 
-    /* 4. Loader styling - CSS animation starts IMMEDIATELY */
-    .spinner {
-      margin-top: 20px;
-      width: 40px;
-      height: 40px;
-      border: 4px solid rgba(255, 255, 255, 0.3);
-      border-radius: 50%;
-      border-top: 4px solid #40c4ff;
-      /* Fade in, then spin continuously */
-      animation: fadeInSpinner 0.4s ease-out forwards, spin 1s linear 0.4s infinite;
-    }
-
-    .spinner.closing {
-      animation: fadeOut 0.4s ease-in forwards;
-    }
-
-    @keyframes fadeInSpinner {
-      from { opacity: 0; }
-      to { opacity: 1; }
-    }
-
-    @keyframes spin {
-      0% { transform: rotate(0deg); }
-      100% { transform: rotate(360deg); }
-    }
-
-    /* 5. Status text styling - CSS animation starts IMMEDIATELY */
+    /* 4. Status text styling - CSS animation starts IMMEDIATELY */
     .status-text {
       margin-top: 16px;
       font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -97,7 +120,7 @@
       text-transform: uppercase;
       text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
       /* Fade in immediately */
-      animation: fadeInSpinner 0.4s ease-out forwards;
+      animation: fadeIn 0.4s ease-out forwards;
     }
 
     .status-text.closing {
@@ -106,8 +129,12 @@
   </style>
 </head>
 <body>
-  <img src="splash.png" class="splash-logo" id="logo" alt="Agora" />
-  <div class="spinner" id="spinner"></div>
+  <div class="logo-container" id="logo-container">
+    <div class="ripple ripple-1"></div>
+    <div class="ripple ripple-2"></div>
+    <div class="ripple ripple-3"></div>
+    <img src="splash.png" class="splash-logo" alt="Agora" />
+  </div>
   <p class="status-text" id="status">Initializing...</p>
 
   <script>
@@ -119,8 +146,7 @@
     }
 
     function closeSplash() {
-      document.getElementById('logo').classList.add('closing');
-      document.getElementById('spinner').classList.add('closing');
+      document.getElementById('logo-container').classList.add('closing');
       document.getElementById('status').classList.add('closing');
     }
   </script>
