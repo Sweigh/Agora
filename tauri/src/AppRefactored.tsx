@@ -1,0 +1,722 @@
+/**
+ * App - Refactored Version
+ * Demonstrates the new component architecture with theming
+ *
+ * NOTE: This is the target architecture. The existing App.tsx still works.
+ * To switch to this version:
+ * 1. Update index.tsx to import AppRefactored instead of App
+ * 2. Update App.css import to styles/index.css
+ */
+
+import { createSignal, onMount, onCleanup, Show, createEffect } from "solid-js";
+import { invoke } from "@tauri-apps/api/core";
+import { listen, UnlistenFn } from "@tauri-apps/api/event";
+
+// New styles system - import each CSS file directly for proper Vite handling
+import "./styles/variables.css";
+import "./styles/base.css";
+import "./styles/layout.css";
+import "./styles/components.css";
+import "./styles/views.css";
+import "./styles/settings.css";
+import "./styles/toast.css";
+
+// Types
+import type {
+  ItemData,
+  ItemCopiedPayload,
+  LeagueResult,
+  TradeResultItem,
+  SearchResult,
+  ModAdjustment,
+  PseudoModFilters,
+  ModHighlightTierType,
+  StartupNotificationPayload,
+  ViewType,
+  ThemeId,
+} from "./types";
+import { ModHighlightTier } from "./types";
+
+// Contexts
+import type { PseudoField } from "./context";
+
+// Theme system
+import { applyThemeById } from "./themes";
+import { useThemeInit } from "./hooks";
+
+// Components
+import { WindowChrome, Navigation, AppShell } from "./components/layout";
+import { TradeView, ModsView, CurrencyView, HistoryView } from "./components/views";
+import { SettingsPanel } from "./components/SettingsPanel";
+import { ToastContainer, showToast } from "./components/Toast";
+
+function AppRefactored() {
+  // Window state
+  const [isClickThrough, setIsClickThrough] = createSignal(true);
+  const [status, setStatus] = createSignal("Click-through: ON");
+
+  // View navigation
+  const [currentView, setCurrentView] = createSignal<ViewType>('trade');
+  const [showSettings, setShowSettings] = createSignal(false);
+
+  // Theme state
+  const [currentTheme, setCurrentTheme] = createSignal<ThemeId>('agora-dark');
+
+  // Item state
+  const [parsedItem, setParsedItem] = createSignal<ItemData | null>(null);
+  const [mapCheckMode, setMapCheckMode] = createSignal(false);
+
+  // Mod state
+  const [enabledMods, setEnabledMods] = createSignal<Set<number>>(new Set());
+  const [modAdjustments, setModAdjustments] = createSignal<Map<number, { min?: number; max?: number }>>(new Map());
+  const [modTiers, setModTiers] = createSignal<Map<number, ModHighlightTierType>>(new Map());
+
+  // Pseudo-mod state
+  const [pseudoFilters, setPseudoFilters] = createSignal<PseudoModFilters>({
+    total_life_enabled: false,
+    total_life_min: null,
+    total_life_max: null,
+    total_resistance_enabled: false,
+    total_resistance_min: null,
+    total_resistance_max: null,
+    total_energy_shield_enabled: false,
+    total_energy_shield_min: null,
+    total_energy_shield_max: null,
+  });
+
+  // League state
+  const [leagues, setLeagues] = createSignal<LeagueResult[]>([]);
+  const [selectedLeague, setSelectedLeague] = createSignal("Standard");
+  const [currentGameIsPoe2, setCurrentGameIsPoe2] = createSignal(true);
+
+  // Trade state
+  const [isSearching, setIsSearching] = createSignal(false);
+  const [searchError, setSearchError] = createSignal<string | null>(null);
+  const [tradeResults, setTradeResults] = createSignal<TradeResultItem[]>([]);
+  const [totalResults, setTotalResults] = createSignal(0);
+
+  // Item popup state - hover timeout for mouse leave delay
+  let hoverHideTimeout: ReturnType<typeof setTimeout> | null = null;
+  // Track last hover item and position for pinning
+  let lastHoverItem: TradeResultItem | null = null;
+  let lastHoverPosition: { x: number; y: number } = { x: 0, y: 0 };
+  // Track pinned window labels - when a window is pinned, we need a new one for future hovers
+  let pinnedWindowLabels: Set<string> = new Set();
+  let hoverWindowCounter = 0;
+  // Track whether popup is ready (show_popup completed) - prevents race condition on quick clicks
+  let popupReady = false;
+  // Track if we're currently showing a popup (to prevent overlapping show calls)
+  let showPopupInProgress = false;
+
+  // Unlisten functions
+  let unlistenClickThrough: UnlistenFn | null = null;
+  let unlistenItemCopied: UnlistenFn | null = null;
+  let unlistenOpenSettings: UnlistenFn | null = null;
+  let unlistenWindowMove: UnlistenFn | null = null;
+  let unlistenStartupNotification: UnlistenFn | null = null;
+  let savePositionTimeout: ReturnType<typeof setTimeout> | null = null;
+
+  // Initialize theme
+  useThemeInit(currentTheme, setCurrentTheme);
+
+  // Apply theme changes
+  createEffect(() => {
+    applyThemeById(currentTheme());
+  });
+
+  // Load leagues
+  const loadLeagues = async (isPoe2: boolean) => {
+    try {
+      const leagueData = await invoke<LeagueResult[]>("get_leagues", { isPoe2 });
+      setLeagues(leagueData);
+      setCurrentGameIsPoe2(isPoe2);
+
+      const savedLeague = await invoke<string | null>("get_selected_league", { isPoe2 });
+      if (savedLeague && leagueData.some(l => l.id === savedLeague)) {
+        setSelectedLeague(savedLeague);
+      } else if (leagueData.length > 0) {
+        setSelectedLeague(leagueData[0].id);
+      }
+    } catch (e) {
+      console.error("Failed to load leagues:", e);
+      setLeagues([{ id: "Standard", text: "Standard" }]);
+      setSelectedLeague("Standard");
+    }
+  };
+
+  // Handle league change
+  const handleLeagueChange = async (newLeague: string) => {
+    setSelectedLeague(newLeague);
+    try {
+      await invoke("set_selected_league", { league: newLeague, isPoe2: currentGameIsPoe2() });
+    } catch (e) {
+      console.error("Failed to save league selection:", e);
+    }
+  };
+
+  // Apply opacity CSS
+  const applyOpacityCSS = (backgroundOpacity: number, textOpacity: number) => {
+    document.documentElement.style.setProperty('--opacity-background', String(backgroundOpacity / 100));
+    document.documentElement.style.setProperty('--opacity-text', String(textOpacity / 100));
+  };
+
+  // Initialize
+  onMount(async () => {
+    try {
+      // Load opacity settings
+      try {
+        const bgOpacity = await invoke<number>("get_background_opacity");
+        const txtOpacity = await invoke<number>("get_text_opacity");
+        applyOpacityCSS(bgOpacity, txtOpacity);
+      } catch (e) {
+        applyOpacityCSS(100, 100);
+      }
+
+      // Load leagues
+      await loadLeagues(true);
+
+      // Get initial click-through state
+      const state = await invoke<boolean>("get_click_through_state");
+      setIsClickThrough(state);
+      setStatus(state ? "Click-through: ON" : "Click-through: OFF");
+
+      // Setup event listeners
+      unlistenClickThrough = await listen<boolean>("click-through-changed", (event) => {
+        setIsClickThrough(event.payload);
+        setStatus(event.payload ? "Click-through: ON" : "Click-through: OFF");
+      });
+
+      unlistenItemCopied = await listen<ItemCopiedPayload>("item-copied", async (event) => {
+        await handleItemCopied(event.payload);
+      });
+
+      unlistenOpenSettings = await listen("open-settings", () => {
+        setShowSettings(true);
+      });
+
+      unlistenWindowMove = await listen("tauri://move", () => {
+        if (savePositionTimeout) clearTimeout(savePositionTimeout);
+        savePositionTimeout = setTimeout(async () => {
+          try {
+            await invoke("save_window_position");
+          } catch (e) {
+            console.error('Failed to save window position:', e);
+          }
+        }, 500);
+      });
+
+      unlistenStartupNotification = await listen<StartupNotificationPayload>("startup-notification", (event) => {
+        const { title, message, notification_type } = event.payload;
+        showToast({ title, message, type: notification_type, duration: 5000 });
+      });
+
+    } catch (e) {
+      console.error("Failed to initialize:", e);
+    }
+  });
+
+  // Cleanup
+  onCleanup(() => {
+    unlistenClickThrough?.();
+    unlistenItemCopied?.();
+    unlistenOpenSettings?.();
+    unlistenWindowMove?.();
+    unlistenStartupNotification?.();
+    if (savePositionTimeout) clearTimeout(savePositionTimeout);
+  });
+
+  // Handle item copied event
+  const handleItemCopied = async (payload: ItemCopiedPayload) => {
+    const { clipboard_text, game_version, hotkey, item } = payload;
+    const isPoe2 = game_version === 1;
+    const isMapCheckMode = hotkey === "ctrl+x" || hotkey === "mapcheck";
+
+    // Mapcheck mode validation
+    if (isMapCheckMode) {
+      if (!item || (!item.flag.map && !item.flag.waystones)) {
+        return;
+      }
+    }
+
+    // Reload leagues if game changed
+    if (isPoe2 !== currentGameIsPoe2()) {
+      await loadLeagues(isPoe2);
+    }
+
+    // Update state
+    setParsedItem(item);
+    setMapCheckMode(isMapCheckMode);
+
+    // Enable all mods by default
+    if (item && item.all_mods.length > 0) {
+      const allEnabled = new Set<number>();
+      for (let i = 0; i < item.all_mods.length; i++) {
+        allEnabled.add(i);
+      }
+      setEnabledMods(allEnabled);
+    } else {
+      setEnabledMods(new Set());
+    }
+
+    // Reset adjustments and results
+    setModAdjustments(new Map());
+    setTradeResults([]);
+    setTotalResults(0);
+
+    // Initialize pseudo filters
+    if (item?.pseudo_stats) {
+      setPseudoFilters({
+        total_life_enabled: false,
+        total_life_min: item.pseudo_stats.total_life > 0 ? Math.floor(item.pseudo_stats.total_life) : null,
+        total_life_max: null,
+        total_resistance_enabled: false,
+        total_resistance_min: item.pseudo_stats.total_resistance > 0 ? item.pseudo_stats.total_resistance : null,
+        total_resistance_max: null,
+        total_energy_shield_enabled: false,
+        total_energy_shield_min: item.pseudo_stats.total_energy_shield > 0 ? item.pseudo_stats.total_energy_shield : null,
+        total_energy_shield_max: null,
+      });
+    }
+
+    // Load mod tiers for waystones/maps
+    if (item) {
+      await loadModTiers(item);
+    }
+
+    // Show window
+    try {
+      await invoke("show_without_focus");
+    } catch (e) {
+      console.error("Failed to show window:", e);
+    }
+  };
+
+  // Load mod tiers
+  const loadModTiers = async (item: ItemData) => {
+    if (!item.flag.waystones && !item.flag.map) {
+      setModTiers(new Map());
+      return;
+    }
+
+    const isPoe1Map = item.flag.map && !item.is_poe2;
+    const newTiers = new Map<number, ModHighlightTierType>();
+
+    for (let i = 0; i < item.all_mods.length; i++) {
+      const mod = item.all_mods[i];
+      const modText = mod.parsed_text || mod.raw_text;
+
+      try {
+        const tier = await invoke<number>("get_mod_tier", {
+          statId: "",
+          modText: modText,
+          isPoe1Map: isPoe1Map,
+        });
+
+        if (tier !== ModHighlightTier.None) {
+          newTiers.set(i, tier as ModHighlightTierType);
+        }
+      } catch (e) {
+        console.error(`Failed to get tier for mod ${i}:`, e);
+      }
+    }
+
+    setModTiers(newTiers);
+  };
+
+  // Mod actions
+  const toggleMod = (index: number) => {
+    setEnabledMods(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(index)) {
+        newSet.delete(index);
+      } else {
+        newSet.add(index);
+      }
+      return newSet;
+    });
+  };
+
+  const toggleAllMods = () => {
+    const item = parsedItem();
+    if (!item) return;
+
+    const allEnabled = enabledMods().size === item.all_mods.length;
+    if (allEnabled) {
+      setEnabledMods(new Set());
+    } else {
+      const all = new Set<number>();
+      for (let i = 0; i < item.all_mods.length; i++) {
+        all.add(i);
+      }
+      setEnabledMods(all);
+    }
+  };
+
+  const updateModAdjustment = (index: number, field: 'min' | 'max', value: string) => {
+    setModAdjustments(prev => {
+      const newMap = new Map(prev);
+      const current = newMap.get(index) || {};
+      const numValue = value === '' ? undefined : parseFloat(value);
+      if (!isNaN(numValue as number) || value === '') {
+        newMap.set(index, { ...current, [field]: numValue });
+      }
+      return newMap;
+    });
+  };
+
+  const cycleTier = async (index: number) => {
+    const item = parsedItem();
+    if (!item || (!item.flag.waystones && !item.flag.map)) return;
+
+    const isPoe1Map = item.flag.map && !item.is_poe2;
+    const currentTier = modTiers().get(index) ?? ModHighlightTier.None;
+    const nextTier = ((currentTier + 1) % 4) as ModHighlightTierType;
+
+    const mod = item.all_mods[index];
+    const modText = mod.parsed_text || mod.raw_text;
+
+    try {
+      await invoke("set_mod_tier", {
+        statId: "",
+        modText: modText,
+        tier: nextTier,
+        isPoe1Map: isPoe1Map,
+      });
+
+      setModTiers(prev => {
+        const newMap = new Map(prev);
+        if (nextTier === ModHighlightTier.None) {
+          newMap.delete(index);
+        } else {
+          newMap.set(index, nextTier);
+        }
+        return newMap;
+      });
+    } catch (e) {
+      console.error("Failed to save mod tier:", e);
+    }
+  };
+
+  // Pseudo filter actions
+  const togglePseudoFilter = (field: PseudoField) => {
+    setPseudoFilters(prev => ({
+      ...prev,
+      [`${field}_enabled`]: !prev[`${field}_enabled` as keyof PseudoModFilters],
+    }));
+  };
+
+  const updatePseudoMin = (field: PseudoField, value: string) => {
+    const numValue = value === '' ? null : parseFloat(value);
+    if (numValue === null || !isNaN(numValue)) {
+      setPseudoFilters(prev => ({
+        ...prev,
+        [`${field}_min`]: numValue,
+      }));
+    }
+  };
+
+  const updatePseudoMax = (field: PseudoField, value: string) => {
+    const numValue = value === '' ? null : parseFloat(value);
+    if (numValue === null || !isNaN(numValue)) {
+      setPseudoFilters(prev => ({
+        ...prev,
+        [`${field}_max`]: numValue,
+      }));
+    }
+  };
+
+  // Search trade
+  const handleSearch = async () => {
+    const item = parsedItem();
+    if (!item) return;
+
+    setIsSearching(true);
+    setSearchError(null);
+    setTradeResults([]);
+    setTotalResults(0);
+
+    try {
+      const league = item.is_poe2
+        ? `poe2/${selectedLeague()}`
+        : selectedLeague();
+
+      const enabledModIndices = Array.from(enabledMods()).sort((a, b) => a - b);
+
+      const adjustmentsArray: ModAdjustment[] = [];
+      modAdjustments().forEach((adj, modIndex) => {
+        if (adj.min !== undefined || adj.max !== undefined) {
+          adjustmentsArray.push({
+            mod_index: modIndex,
+            min: adj.min ?? null,
+            max: adj.max ?? null,
+          });
+        }
+      });
+
+      const pf = pseudoFilters();
+      const hasPseudo = pf.total_life_enabled || pf.total_resistance_enabled || pf.total_energy_shield_enabled;
+
+      const searchResult = await invoke<SearchResult>("search_trade", {
+        item: item,
+        league: league,
+        enabledModIndices: enabledModIndices,
+        modAdjustments: adjustmentsArray,
+        pseudoFilters: hasPseudo ? pf : null,
+      });
+
+      setTotalResults(searchResult.total);
+
+      if (searchResult.result_ids.length > 0) {
+        const results = await invoke<TradeResultItem[]>("fetch_results", {
+          queryId: searchResult.query_id,
+          resultIds: searchResult.result_ids.slice(0, 10),
+          league: league,
+        });
+        setTradeResults(results);
+      }
+
+      await invoke("open_url", { url: searchResult.trade_url });
+
+    } catch (e) {
+      console.error("Trade search failed:", e);
+      setSearchError(String(e));
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  // Navigation
+  const handleNavChange = (view: ViewType) => {
+    setCurrentView(view);
+  };
+
+  // Item popup handlers - Using separate Tauri windows
+  // Track the current hover popup label for hide operations
+  let currentHoverLabel = "hover-popup";
+
+  const handleInfoMouseEnter = async (result: TradeResultItem, event: MouseEvent) => {
+    // Clear any pending hide timeout
+    if (hoverHideTimeout) {
+      clearTimeout(hoverHideTimeout);
+      hoverHideTimeout = null;
+    }
+
+    // Prevent overlapping show calls - if one is in progress, skip
+    if (showPopupInProgress) {
+      return;
+    }
+
+    // Mark popup as not ready until show completes
+    popupReady = false;
+    showPopupInProgress = true;
+
+    // Use screen coordinates for the popup window position
+    // Position popup so bottom-left corner is near cursor (popup above and to the right)
+    // Popup is ~480px tall, so place TOP at (cursor_y - popup_height + small_offset)
+    //
+    // IMPORTANT: DPI Scaling
+    // - JavaScript event.screenX/screenY returns LOGICAL (CSS) pixels
+    // - Tauri's PhysicalPosition expects PHYSICAL (device) pixels
+    // - Must multiply by devicePixelRatio to convert logical → physical
+    const scale = window.devicePixelRatio || 1;
+    const POPUP_HEIGHT = 480;
+
+    // Calculate position in logical pixels first
+    let logicalX = event.screenX + 15;  // Right of cursor
+    let logicalY = event.screenY - POPUP_HEIGHT + 20;  // Above cursor (bottom near cursor)
+
+    // Prevent popup going off top of screen (in logical pixels)
+    if (logicalY < 10) {
+      logicalY = event.screenY + 20;  // Flip to below cursor if would go off top
+    }
+
+    // Convert to physical pixels for Tauri
+    const x = Math.round(logicalX * scale);
+    const y = Math.round(logicalY * scale);
+
+    // Save for pinning later
+    lastHoverItem = result;
+    lastHoverPosition = { x, y };
+
+    // If current hover window is pinned, we need to create a new one
+    // Otherwise, reuse the existing hover-popup window
+    let windowLabel = currentHoverLabel;
+    if (pinnedWindowLabels.has(currentHoverLabel)) {
+      // Current window is pinned, create a new one for hover
+      hoverWindowCounter++;
+      windowLabel = `hover-popup-${hoverWindowCounter}`;
+    }
+
+    try {
+      // Show popup in separate Tauri window
+      const itemJson = JSON.stringify(result);
+      const label = await invoke<string>("show_popup", {
+        itemJson,
+        x,
+        y,
+        isPinned: false,
+        label: windowLabel,  // Pass the label to use
+      });
+      currentHoverLabel = label;
+      // Popup is now ready for pinning
+      popupReady = true;
+    } catch (err) {
+      console.error("Failed to show popup:", err);
+    } finally {
+      showPopupInProgress = false;
+    }
+  };
+
+  const handleInfoMouseLeave = async () => {
+    // Don't hide if the current window is pinned
+    if (pinnedWindowLabels.has(currentHoverLabel)) {
+      return;
+    }
+
+    // Delay hiding to allow mouse to move to popup window
+    hoverHideTimeout = setTimeout(async () => {
+      // Double-check it's not pinned (could have been pinned during delay)
+      if (pinnedWindowLabels.has(currentHoverLabel)) {
+        return;
+      }
+      try {
+        await invoke("hide_popup", { label: currentHoverLabel });
+        // Reset ready state when hidden
+        popupReady = false;
+      } catch (err) {
+        console.error("Failed to hide popup:", err);
+      }
+    }, 150);
+  };
+
+  // Note: Popup mouse events are now handled by the popup window itself (popup.html)
+
+  // Item popup handlers - Pin mode (converts hover popup to pinned in-place)
+  const handleInfoClick = async (_result: TradeResultItem, _event: MouseEvent) => {
+    // Clear any pending hide timeout
+    if (hoverHideTimeout) {
+      clearTimeout(hoverHideTimeout);
+      hoverHideTimeout = null;
+    }
+
+    // Don't allow pinning if popup isn't ready yet (show_popup hasn't completed)
+    // This prevents race conditions when clicking quickly before popup renders
+    if (!popupReady) {
+      console.log("Popup not ready yet, ignoring pin click");
+      return;
+    }
+
+    // Already pinned? Nothing to do
+    if (pinnedWindowLabels.has(currentHoverLabel)) {
+      return;
+    }
+
+    // Add to pinned set BEFORE the async call to prevent race conditions
+    // (handleInfoMouseLeave checks this set to decide whether to hide)
+    pinnedWindowLabels.add(currentHoverLabel);
+
+    try {
+      // Convert the current hover popup to pinned mode (no new window needed!)
+      // Just call JS to switch to pinned UI
+      await invoke("pin_popup_in_place", { label: currentHoverLabel });
+    } catch (err) {
+      console.error("Failed to pin popup:", err);
+      // Remove from set if pin failed
+      pinnedWindowLabels.delete(currentHoverLabel);
+    }
+  };
+
+  // Render
+  return (
+    <div class="app-shell">
+      {/* Window Chrome */}
+      <WindowChrome
+        title="Agora"
+        subtitle="Tauri"
+        status={status()}
+        onSettingsClick={() => setShowSettings(!showSettings())}
+        onCloseClick={() => invoke("hide_window")}
+      />
+
+      {/* Settings Panel */}
+      <Show when={showSettings()}>
+        <SettingsPanel
+          onClose={() => setShowSettings(false)}
+          currentTheme={currentTheme()}
+          onThemeChange={setCurrentTheme}
+        />
+      </Show>
+
+      {/* Main Content */}
+      <Show when={!showSettings()}>
+        <div class="app-shell__main">
+          {/* Navigation Rail */}
+          <Navigation
+            currentView={currentView()}
+            onViewChange={handleNavChange}
+          />
+
+          {/* View Content */}
+          <div class="app-shell__content">
+            <div class="app-shell__view">
+              {/* Trade View */}
+              <Show when={currentView() === 'trade' && !mapCheckMode()}>
+                <TradeView
+                  item={parsedItem()}
+                  enabledMods={enabledMods()}
+                  modAdjustments={modAdjustments()}
+                  modTiers={modTiers()}
+                  pseudoFilters={pseudoFilters()}
+                  leagues={leagues()}
+                  selectedLeague={selectedLeague()}
+                  isSearching={isSearching()}
+                  searchError={searchError()}
+                  tradeResults={tradeResults()}
+                  totalResults={totalResults()}
+                  onToggleMod={toggleMod}
+                  onToggleAllMods={toggleAllMods}
+                  onUpdateAdjustment={updateModAdjustment}
+                  onCycleTier={cycleTier}
+                  onTogglePseudoFilter={togglePseudoFilter}
+                  onUpdatePseudoMin={updatePseudoMin}
+                  onUpdatePseudoMax={updatePseudoMax}
+                  onLeagueChange={handleLeagueChange}
+                  onSearch={handleSearch}
+                  onInfoMouseEnter={handleInfoMouseEnter}
+                  onInfoMouseLeave={handleInfoMouseLeave}
+                  onInfoClick={handleInfoClick}
+                />
+              </Show>
+
+              {/* Mods View (Map Check) */}
+              <Show when={currentView() === 'mods' || mapCheckMode()}>
+                <ModsView
+                  item={parsedItem()}
+                  modTiers={modTiers()}
+                  onCycleTier={cycleTier}
+                />
+              </Show>
+
+              {/* Currency View (Placeholder) */}
+              <Show when={currentView() === 'currency'}>
+                <CurrencyView />
+              </Show>
+
+              {/* History View (Placeholder) */}
+              <Show when={currentView() === 'history'}>
+                <HistoryView />
+              </Show>
+            </div>
+          </div>
+        </div>
+      </Show>
+
+      {/* Toast Container */}
+      <ToastContainer />
+
+      {/* Note: Popups are now rendered in separate Tauri windows via show_popup command */}
+    </div>
+  );
+}
+
+export default AppRefactored;

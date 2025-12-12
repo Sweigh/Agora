@@ -7,10 +7,79 @@ use std::sync::LazyLock;
 
 use super::affix_flag::AffixFlag;
 
+/// Modifier kind (prefix, suffix, implicit, etc.)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ModKind {
+    Prefix,
+    Suffix,
+    Implicit,
+    Rune,
+    Unique,
+    Crafted,
+    Enchant,
+    Fractured,
+    Desecrated,
+    Scourge,
+    #[default]
+    Unknown,
+}
+
+impl ModKind {
+    /// Get the prefix letter for tier labels (P, S, I, R, U, C, E, F, D)
+    pub fn tier_prefix(&self) -> &'static str {
+        match self {
+            ModKind::Prefix => "P",
+            ModKind::Suffix => "S",
+            ModKind::Implicit => "I",
+            ModKind::Rune => "R",
+            ModKind::Unique => "U",
+            ModKind::Crafted => "C",
+            ModKind::Enchant => "E",
+            ModKind::Fractured => "F",
+            ModKind::Desecrated => "D",
+            ModKind::Scourge => "S", // Scourge uses S too
+            ModKind::Unknown => "M", // Generic mod
+        }
+    }
+
+    /// Parse ModKind from descriptor text
+    pub fn from_descriptor(text: &str) -> Self {
+        let text_lower = text.to_lowercase();
+        if text_lower.contains("prefix") {
+            ModKind::Prefix
+        } else if text_lower.contains("suffix") {
+            ModKind::Suffix
+        } else if text_lower.contains("implicit") {
+            ModKind::Implicit
+        } else if text_lower.contains("rune") {
+            ModKind::Rune
+        } else if text_lower.contains("unique") {
+            ModKind::Unique
+        } else if text_lower.contains("crafted") {
+            ModKind::Crafted
+        } else if text_lower.contains("enchant") {
+            ModKind::Enchant
+        } else {
+            ModKind::Unknown
+        }
+    }
+}
+
 /// Regex patterns for tier value extraction
 static TIER_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     // Matches (min-max) or (value) at end of line
     Regex::new(r"\((-?\d+(?:\.\d+)?)\s*[-–—]\s*(-?\d+(?:\.\d+)?)\)$").unwrap()
+});
+
+/// Regex to parse mod descriptor lines: { Prefix Modifier "Name" (Tier: 6) — Tags }
+static MOD_DESCRIPTOR_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\{\s*(Prefix|Suffix|Implicit|Rune|Unique|Crafted|Enchant)\s+Modifier").unwrap()
+});
+
+/// Regex to extract tier number from descriptor line
+static DESCRIPTOR_TIER_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\(Tier:\s*(\d+)\)").unwrap()
 });
 
 static SINGLE_TIER_REGEX: LazyLock<Regex> = LazyLock::new(|| {
@@ -63,11 +132,35 @@ pub struct ItemModifier {
 
     /// Whether this is an unscalable value (has em-dash separator)
     pub is_unscalable: bool,
+
+    /// Modifier kind (prefix, suffix, implicit, etc.) - parsed from descriptor line
+    pub mod_kind: ModKind,
+
+    /// Tier number (1-7) - parsed from descriptor line like "(Tier: 6)"
+    pub tier: Option<u32>,
+
+    /// Combined tier label like "P1", "S3", "I" - for display
+    pub tier_label: Option<String>,
 }
 
 impl ItemModifier {
     /// Parse a single mod line from clipboard
     pub fn parse(line: &str) -> Self {
+        Self::parse_with_descriptor(line, None)
+    }
+
+    /// Parse a mod line with optional descriptor info (for tier labels)
+    pub fn parse_with_descriptor(line: &str, descriptor: Option<&str>) -> Self {
+        // Parse tier info from descriptor if provided
+        let (mod_kind, tier) = if let Some(desc) = descriptor {
+            parse_descriptor_info(desc)
+        } else {
+            (ModKind::Unknown, None)
+        };
+
+        // Build tier label from kind and tier number
+        let tier_label = make_tier_label(mod_kind, tier);
+
         let mut modifier = ItemModifier {
             raw_text: line.to_string(),
             parsed_text: String::new(),
@@ -77,11 +170,23 @@ impl ItemModifier {
             values: Vec::new(),
             is_negative: false,
             is_unscalable: false,
+            mod_kind,
+            tier,
+            tier_label,
         };
 
         // First, parse affix flags (crafted, implicit, etc.)
         modifier.affix_flag = AffixFlag::parse(line);
         let mut text = modifier.affix_flag.parsed_data.clone();
+
+        // If mod_kind is still Unknown, try to infer from affix_flag
+        if modifier.mod_kind == ModKind::Unknown {
+            modifier.mod_kind = infer_mod_kind_from_affix(&modifier.affix_flag);
+            // Rebuild tier label with the inferred kind
+            if modifier.mod_kind != ModKind::Unknown {
+                modifier.tier_label = make_tier_label(modifier.mod_kind, modifier.tier);
+            }
+        }
 
         // Check for unscalable value (em-dash separator: U+2014)
         if let Some(idx) = text.find('—') {
@@ -217,15 +322,94 @@ impl ItemModifier {
     }
 }
 
+/// Parse descriptor line to extract mod kind and tier
+/// Input: "{ Prefix Modifier "Cruel" (Tier: 6) — Damage }"
+/// Output: (ModKind::Prefix, Some(6))
+fn parse_descriptor_info(descriptor: &str) -> (ModKind, Option<u32>) {
+    // Extract mod kind from descriptor
+    let mod_kind = if let Some(caps) = MOD_DESCRIPTOR_REGEX.captures(descriptor) {
+        if let Some(kind_match) = caps.get(1) {
+            ModKind::from_descriptor(kind_match.as_str())
+        } else {
+            ModKind::Unknown
+        }
+    } else {
+        ModKind::Unknown
+    };
+
+    // Extract tier number from "(Tier: X)"
+    let tier = DESCRIPTOR_TIER_REGEX.captures(descriptor)
+        .and_then(|c| c.get(1))
+        .and_then(|m| m.as_str().parse().ok());
+
+    (mod_kind, tier)
+}
+
+/// Build tier label from kind and tier number
+/// Examples: (Prefix, 1) -> "P1", (Suffix, 3) -> "S3", (Implicit, None) -> "I"
+fn make_tier_label(kind: ModKind, tier: Option<u32>) -> Option<String> {
+    if kind == ModKind::Unknown {
+        return None;
+    }
+
+    let prefix = kind.tier_prefix();
+    match tier {
+        Some(t) => Some(format!("{}{}", prefix, t)),
+        None => Some(prefix.to_string()),
+    }
+}
+
+/// Check if a line is a mod descriptor line (starts with { and ends with })
+fn is_descriptor_line(line: &str) -> bool {
+    line.starts_with('{') && line.ends_with('}')
+}
+
+/// Infer ModKind from AffixFlag when no descriptor line is available
+fn infer_mod_kind_from_affix(affix: &AffixFlag) -> ModKind {
+    if affix.implicit {
+        ModKind::Implicit
+    } else if affix.crafted {
+        ModKind::Crafted
+    } else if affix.enchant {
+        ModKind::Enchant
+    } else if affix.fractured {
+        ModKind::Fractured
+    } else if affix.rune {
+        ModKind::Rune
+    } else if affix.desecrated {
+        ModKind::Desecrated
+    } else if affix.scourged {
+        ModKind::Scourge
+    } else {
+        ModKind::Unknown
+    }
+}
+
 /// Parse multiple mod lines from a section
+/// Pairs descriptor lines with following mod lines for tier info
 pub fn parse_mod_section(section: &str) -> Vec<ItemModifier> {
-    section
+    let lines: Vec<&str> = section
         .lines()
         .map(|line| line.trim())
         .filter(|line| !line.is_empty())
-        .filter(|line| !is_property_line(line))
-        .map(ItemModifier::parse)
-        .collect()
+        .collect();
+
+    let mut modifiers = Vec::new();
+    let mut pending_descriptor: Option<&str> = None;
+
+    for line in lines {
+        if is_descriptor_line(line) {
+            // Store descriptor for next mod line
+            pending_descriptor = Some(line);
+        } else if !is_property_line(line) {
+            // This is a mod line - parse it with pending descriptor
+            let modifier = ItemModifier::parse_with_descriptor(line, pending_descriptor);
+            modifiers.push(modifier);
+            pending_descriptor = None;
+        }
+    }
+
+    modifiers
 }
 
 /// Check if a line is NOT a mod (should be filtered out)
@@ -797,5 +981,92 @@ mod tests {
 
         // Negative mods (starts with - but followed by number)
         assert!(!is_property_line("-10% to Fire Resistance"));
+    }
+
+    // ========================================
+    // Tier Label Parsing Tests
+    // ========================================
+    #[test]
+    fn test_tier_label_from_descriptor() {
+        // Test parse_mod_section with descriptor lines
+        let section = r#"{ Prefix Modifier "Freezing" (Tier: 5) — Damage, Elemental, Cold, Attack }
+Adds 10 to 20 Cold Damage to Attacks
+{ Suffix Modifier "of the Kiln" (Tier: 3) — Elemental, Fire, Resistance }
++30% to Fire Resistance"#;
+
+        let mods = parse_mod_section(section);
+        assert_eq!(mods.len(), 2);
+
+        // First mod should be Prefix Tier 5
+        assert_eq!(mods[0].mod_kind, ModKind::Prefix);
+        assert_eq!(mods[0].tier, Some(5));
+        assert_eq!(mods[0].tier_label, Some("P5".to_string()));
+        assert_eq!(mods[0].parsed_text, "Adds 10 to 20 Cold Damage to Attacks");
+
+        // Second mod should be Suffix Tier 3
+        assert_eq!(mods[1].mod_kind, ModKind::Suffix);
+        assert_eq!(mods[1].tier, Some(3));
+        assert_eq!(mods[1].tier_label, Some("S3".to_string()));
+        assert_eq!(mods[1].parsed_text, "+30% to Fire Resistance");
+    }
+
+    #[test]
+    fn test_tier_label_implicit() {
+        let section = r#"{ Implicit Modifier — Physical, Attack }
++10 to Accuracy Rating"#;
+
+        let mods = parse_mod_section(section);
+        assert_eq!(mods.len(), 1);
+
+        // Implicit mods don't have tier numbers
+        assert_eq!(mods[0].mod_kind, ModKind::Implicit);
+        assert_eq!(mods[0].tier, None);
+        assert_eq!(mods[0].tier_label, Some("I".to_string()));
+    }
+
+    #[test]
+    fn test_tier_label_from_affix_flag() {
+        // When no descriptor, infer from affix flag
+        let modifier = ItemModifier::parse("+30% to Fire Resistance (crafted)");
+        assert_eq!(modifier.mod_kind, ModKind::Crafted);
+        assert_eq!(modifier.tier_label, Some("C".to_string()));
+
+        let modifier = ItemModifier::parse("+1 to Level of Socketed Gems (implicit)");
+        assert_eq!(modifier.mod_kind, ModKind::Implicit);
+        assert_eq!(modifier.tier_label, Some("I".to_string()));
+
+        let modifier = ItemModifier::parse("+14% to Lightning Resistance (rune)");
+        assert_eq!(modifier.mod_kind, ModKind::Rune);
+        assert_eq!(modifier.tier_label, Some("R".to_string()));
+    }
+
+    #[test]
+    fn test_tier_label_unique() {
+        let section = r#"{ Unique Modifier — Unique }
++100% increased Physical Damage"#;
+
+        let mods = parse_mod_section(section);
+        assert_eq!(mods.len(), 1);
+        assert_eq!(mods[0].mod_kind, ModKind::Unique);
+        assert_eq!(mods[0].tier_label, Some("U".to_string()));
+    }
+
+    #[test]
+    fn test_tier_label_rune() {
+        let section = r#"{ Rune Modifier — Rune }
++14% to Lightning Resistance"#;
+
+        let mods = parse_mod_section(section);
+        assert_eq!(mods.len(), 1);
+        assert_eq!(mods[0].mod_kind, ModKind::Rune);
+        assert_eq!(mods[0].tier_label, Some("R".to_string()));
+    }
+
+    #[test]
+    fn test_no_tier_label_for_unknown() {
+        // Plain mods without descriptors or affix flags have no tier label
+        let modifier = ItemModifier::parse("+40 to maximum Life");
+        assert_eq!(modifier.mod_kind, ModKind::Unknown);
+        assert_eq!(modifier.tier_label, None);
     }
 }

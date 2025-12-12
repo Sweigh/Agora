@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Agora Item Popup</title>
+  <style>
+    /* Reset and transparent background */
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --color-bg-panel: #121214;
+      --color-bg-elevated: #1a1a1c;
+      --color-bg-hover: #222226;
+      --color-border: #2a2a2a;
+      --color-border-dark: #1a1a1a;
+      --color-border-accent: rgba(175, 96, 37, 0.6);
+      --color-text-primary: #e0e0e0;
+      --color-text-secondary: #a0a0a0;
+      --color-text-muted: #666666;
+      --color-accent: #af6025;
+      --color-accent-bright: #f0c674;
+      --color-error: #ef4444;
+
+      /* PoE Colors */
+      --poe-rarity-unique: #af6025;
+      --poe-rarity-rare: #ffff77;
+      --poe-rarity-magic: #8888ff;
+      --poe-rarity-normal: #c8c8c8;
+      --poe-rarity-currency: #aa9e82;
+      --poe-rarity-gem: #1ba29b;
+      --poe-rarity-divination: #0ebaff;
+      --poe-corrupted: #d20000;
+      --poe-crafted: #b4b4ff;
+      --poe-fractured: #a29162;
+      --poe-mirrored: #6baed6;
+      --poe-synthesised: #9090ff;
+
+      /* Tier Colors */
+      --poe-tier-prefix: #6baed6;
+      --poe-tier-suffix: #a6d96a;
+      --poe-tier-implicit: #9090ff;
+      --poe-tier-enchant: #b4b4ff;
+      --poe-tier-rune: #c4a46a;
+      --poe-tier-desecrated: #8a4a8a;
+      --poe-tier-scourge: #ff6666;
+
+      --spacing-xs: 4px;
+      --spacing-sm: 8px;
+      --spacing-md: 12px;
+      --font-size-xs: 10px;
+      --font-size-sm: 12px;
+      --font-size-base: 13px;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: transparent;
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    /* Item popup container */
+    .item-popup {
+      display: none;
+      flex-direction: column;
+      background: var(--color-bg-panel);
+      border: 1px solid var(--color-border);
+      border-radius: 6px;
+      box-shadow: 0 4px 24px rgba(0, 0, 0, 0.6);
+      max-width: 380px;
+      min-width: 280px;
+      max-height: 480px;
+      overflow-y: auto;
+      animation: popupFadeIn 0.1s ease-out;
+    }
+
+    .item-popup.visible {
+      display: flex;
+    }
+
+    @keyframes popupFadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Pinned popup has accent border */
+    .item-popup--pinned {
+      border-color: var(--color-accent);
+    }
+
+    /* Title bar for pinned popups */
+    .item-popup__title-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 10px;
+      background: var(--color-bg-elevated);
+      border-bottom: 1px solid var(--color-border);
+      cursor: move;
+      user-select: none;
+      -webkit-app-region: drag;  /* THIS enables window dragging in Chromium */
+    }
+
+    /* Buttons inside title bar should NOT be draggable */
+    .item-popup__title-bar button {
+      -webkit-app-region: no-drag;
+    }
+
+    .item-popup__title-bar--dragging {
+      cursor: grabbing;
+    }
+
+    .item-popup__title-text {
+      font-size: var(--font-size-xs);
+      font-weight: 600;
+      color: var(--color-accent-bright);
+    }
+
+    /* Header section */
+    .item-popup__header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: var(--spacing-sm) var(--spacing-md);
+      border-bottom: 1px solid var(--color-border-dark);
+    }
+
+    .item-popup__seller {
+      font-size: var(--font-size-xs);
+    }
+
+    .item-popup__seller-label {
+      color: var(--color-text-muted);
+      margin-right: var(--spacing-xs);
+    }
+
+    .item-popup__seller-name {
+      color: var(--color-text-secondary);
+    }
+
+    .item-popup__actions {
+      display: flex;
+      gap: var(--spacing-xs);
+      -webkit-app-region: no-drag;
+    }
+
+    .item-popup__btn {
+      width: 22px;
+      height: 22px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      color: var(--color-text-muted);
+      cursor: pointer;
+      transition: all 0.15s;
+      font-size: 14px;
+    }
+
+    .item-popup__btn:hover {
+      color: var(--color-text-primary);
+      background: var(--color-bg-hover);
+    }
+
+    .item-popup__btn--close:hover {
+      color: var(--color-error);
+      background: rgba(239, 68, 68, 0.2);
+    }
+
+    /* Listed time */
+    .item-popup__listed {
+      padding: var(--spacing-xs) var(--spacing-md);
+      font-size: var(--font-size-xs);
+      color: var(--color-text-muted);
+      border-bottom: 1px solid var(--color-border-dark);
+    }
+
+    /* Item info section */
+    .item-popup__item-info {
+      padding: var(--spacing-sm) var(--spacing-md);
+      border-bottom: 1px solid var(--color-border-dark);
+    }
+
+    .item-popup__item-name {
+      font-size: var(--font-size-base);
+      font-weight: 600;
+      line-height: 1.3;
+    }
+
+    .item-popup__item-type {
+      font-size: var(--font-size-sm);
+      color: var(--color-text-secondary);
+      margin-top: 2px;
+    }
+
+    .item-popup__item-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--spacing-sm);
+      margin-top: var(--spacing-xs);
+      font-size: var(--font-size-xs);
+      color: var(--color-text-muted);
+    }
+
+    .item-popup__corrupted { color: var(--poe-corrupted); font-weight: 600; }
+    .item-popup__mirrored { color: var(--poe-mirrored); font-weight: 600; }
+    .item-popup__synthesised { color: var(--poe-synthesised); font-weight: 600; }
+
+    /* Rarity colors */
+    .popup-item-name--unique { color: var(--poe-rarity-unique); }
+    .popup-item-name--rare { color: var(--poe-rarity-rare); }
+    .popup-item-name--magic { color: var(--poe-rarity-magic); }
+    .popup-item-name--normal { color: var(--poe-rarity-normal); }
+    .popup-item-name--currency { color: var(--poe-rarity-currency); }
+    .popup-item-name--gem { color: var(--poe-rarity-gem); }
+    .popup-item-name--divination { color: var(--poe-rarity-divination); }
+
+    /* Mod sections */
+    .item-popup__mod-section {
+      padding: var(--spacing-sm) var(--spacing-md);
+      border-bottom: 1px solid var(--color-border-dark);
+    }
+
+    .item-popup__mod-section:last-child {
+      border-bottom: none;
+    }
+
+    .item-popup__mod-section-title {
+      font-size: var(--font-size-xs);
+      font-weight: 600;
+      color: var(--color-accent);
+      margin-bottom: var(--spacing-xs);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .item-popup__mod-row {
+      display: flex;
+      align-items: flex-start;
+      gap: var(--spacing-sm);
+      padding: 2px 0;
+    }
+
+    .item-popup__mod-text {
+      flex: 1;
+      font-size: var(--font-size-sm);
+      color: var(--color-text-primary);
+      line-height: 1.4;
+    }
+
+    .item-popup__mod-text--implicit { color: var(--poe-tier-implicit); }
+    .item-popup__mod-text--crafted { color: var(--poe-crafted); }
+    .item-popup__mod-text--enchant { color: var(--poe-tier-enchant); }
+    .item-popup__mod-text--fractured { color: var(--poe-fractured); }
+    .item-popup__mod-text--rune { color: var(--poe-tier-rune); }
+    .item-popup__mod-text--desecrated { color: var(--poe-tier-desecrated); }
+    .item-popup__mod-text--scourge { color: var(--poe-tier-scourge); }
+
+    /* Tier badges */
+    .tier-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 22px;
+      height: 16px;
+      padding: 0 4px;
+      font-size: 9px;
+      font-weight: 600;
+      border-radius: 3px;
+      flex-shrink: 0;
+    }
+
+    .tier-badge--prefix {
+      background: rgba(42, 74, 106, 0.8);
+      color: var(--poe-tier-prefix);
+      border: 1px solid rgba(107, 174, 214, 0.4);
+    }
+
+    .tier-badge--suffix {
+      background: rgba(74, 106, 42, 0.8);
+      color: var(--poe-tier-suffix);
+      border: 1px solid rgba(166, 217, 106, 0.4);
+    }
+
+    .tier-badge--implicit {
+      background: rgba(74, 74, 106, 0.8);
+      color: var(--poe-tier-implicit);
+      border: 1px solid rgba(144, 144, 255, 0.4);
+    }
+
+    .tier-badge--crafted {
+      background: rgba(74, 74, 106, 0.8);
+      color: var(--poe-crafted);
+      border: 1px solid rgba(180, 180, 255, 0.4);
+    }
+
+    .tier-badge--enchant {
+      background: rgba(74, 74, 106, 0.8);
+      color: var(--poe-tier-enchant);
+      border: 1px solid rgba(180, 180, 255, 0.4);
+    }
+
+    .tier-badge--fractured {
+      background: rgba(106, 90, 50, 0.8);
+      color: var(--poe-fractured);
+      border: 1px solid rgba(162, 145, 98, 0.4);
+    }
+
+    .tier-badge--rune {
+      background: rgba(106, 90, 50, 0.8);
+      color: var(--poe-tier-rune);
+      border: 1px solid rgba(196, 164, 106, 0.4);
+    }
+
+    .tier-badge--desecrated {
+      background: rgba(90, 50, 90, 0.8);
+      color: var(--poe-tier-desecrated);
+      border: 1px solid rgba(138, 74, 138, 0.4);
+    }
+
+    .tier-badge--scourge {
+      background: rgba(106, 42, 42, 0.8);
+      color: var(--poe-tier-scourge);
+      border: 1px solid rgba(255, 102, 102, 0.4);
+    }
+
+    .tier-badge--explicit {
+      background: rgba(58, 58, 58, 0.8);
+      color: var(--color-text-secondary);
+      border: 1px solid rgba(100, 100, 100, 0.4);
+    }
+
+    /* Property rows */
+    .item-popup__property-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 2px 0;
+      font-size: var(--font-size-sm);
+    }
+
+    .item-popup__property-name {
+      color: var(--color-text-muted);
+    }
+
+    .item-popup__property-value {
+      color: var(--color-text-primary);
+      font-weight: 500;
+    }
+
+    /* Price display */
+    .item-popup__price {
+      display: flex;
+      align-items: center;
+      gap: var(--spacing-xs);
+      padding: var(--spacing-sm) var(--spacing-md);
+      background: var(--color-bg-elevated);
+      font-size: var(--font-size-base);
+      font-weight: 600;
+      color: var(--color-accent-bright);
+    }
+
+    .item-popup__price-currency {
+      font-weight: normal;
+      opacity: 0.8;
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: var(--color-bg-elevated);
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: var(--color-border);
+      border-radius: 3px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3a3a3a;
+    }
+  </style>
+</head>
+<body>
+  <div id="item-popup" class="item-popup">
+    <!-- Title bar (shown only for pinned popups) -->
+    <!-- data-tauri-drag-region enables native window dragging for this element -->
+    <div id="title-bar" class="item-popup__title-bar" style="display: none;" data-tauri-drag-region>
+      <span class="item-popup__title-text">Item Details</span>
+      <div class="item-popup__actions">
+        <button class="item-popup__btn item-popup__btn--close" id="btn-close" title="Close (ESC)">×</button>
+      </div>
+    </div>
+
+    <!-- Header with seller info -->
+    <div class="item-popup__header">
+      <div class="item-popup__seller">
+        <span class="item-popup__seller-label">Seller:</span>
+        <span class="item-popup__seller-name" id="seller-name">-</span>
+      </div>
+      <div class="item-popup__actions" id="hover-actions">
+        <button class="item-popup__btn" id="btn-pin" title="Pin popup">📌</button>
+      </div>
+    </div>
+
+    <!-- Listed time -->
+    <div class="item-popup__listed" id="listed-time">Listed: -</div>
+
+    <!-- Item name and type -->
+    <div class="item-popup__item-info">
+      <div class="item-popup__item-name" id="item-name">Item Name</div>
+      <div class="item-popup__item-type" id="item-type" style="display: none;"></div>
+      <div class="item-popup__item-meta" id="item-meta"></div>
+    </div>
+
+    <!-- Mod sections container -->
+    <div id="mod-sections"></div>
+
+    <!-- Price -->
+    <div class="item-popup__price" id="price-section" style="display: none;">
+      <span class="item-popup__price-amount" id="price-amount"></span>
+      <span class="item-popup__price-currency" id="price-currency"></span>
+    </div>
+  </div>
+
+  <script>
+    // State - explicitly on window object to ensure Rust's window.eval() can access them
+    window.currentItem = null;
+    window.isPinned = false;
+    window.justPinned = false;  // Flag to prevent race conditions during pin operation
+
+    // Helper function for Rust to set pinned state
+    window.setPinned = function(value) {
+      console.log('[popup] setPinned called with:', value);
+      window.isPinned = value;
+      const popup = document.getElementById('item-popup');
+      const titleBar = document.getElementById('title-bar');
+      const hoverActions = document.getElementById('hover-actions');
+      if (value) {
+        popup.classList.add('item-popup--pinned');
+        titleBar.style.display = 'flex';
+        hoverActions.style.display = 'none';
+      } else {
+        popup.classList.remove('item-popup--pinned');
+        titleBar.style.display = 'none';
+        hoverActions.style.display = 'flex';
+      }
+    };
+
+    // Rarity class mapping
+    const rarityClasses = {
+      3: 'popup-item-name--unique',
+      2: 'popup-item-name--rare',
+      1: 'popup-item-name--magic',
+      0: 'popup-item-name--normal',
+      5: 'popup-item-name--currency',
+      4: 'popup-item-name--gem',
+      6: 'popup-item-name--divination'
+    };
+
+    // Mod type to badge class mapping
+    const modBadgeClasses = {
+      'implicit': 'tier-badge--implicit',
+      'explicit': 'tier-badge--explicit',
+      'crafted': 'tier-badge--crafted',
+      'enchant': 'tier-badge--enchant',
+      'fractured': 'tier-badge--fractured',
+      'rune': 'tier-badge--rune',
+      'desecrated': 'tier-badge--desecrated',
+      'scourge': 'tier-badge--scourge',
+      'prefix': 'tier-badge--prefix',
+      'suffix': 'tier-badge--suffix'
+    };
+
+    // Format relative time
+    function formatListedTime(timeStr) {
+      try {
+        const date = new Date(timeStr);
+        const now = new Date();
+        const diffMs = now.getTime() - date.getTime();
+        const diffMins = Math.floor(diffMs / 60000);
+        const diffHours = Math.floor(diffMins / 60);
+        const diffDays = Math.floor(diffHours / 24);
+
+        if (diffMins < 1) return 'Just now';
+        if (diffMins < 60) return diffMins + 'm ago';
+        if (diffHours < 24) return diffHours + 'h ago';
+        if (diffDays < 7) return diffDays + 'd ago';
+        return date.toLocaleDateString();
+      } catch (e) {
+        return timeStr;
+      }
+    }
+
+    // Get tier badge label
+    function getTierBadgeLabel(modType, tierLabel) {
+      if (tierLabel) return tierLabel;
+      switch (modType) {
+        case 'implicit': return 'I';
+        case 'crafted': return 'C';
+        case 'enchant': return 'E';
+        case 'fractured': return 'F';
+        case 'rune': return 'R';
+        case 'desecrated': return 'D';
+        case 'scourge': return 'S';
+        default: return 'M';
+      }
+    }
+
+    // Create mod row HTML
+    function createModRow(mod, modType) {
+      const badgeClass = modBadgeClasses[modType] || 'tier-badge--explicit';
+      const textClass = modType !== 'explicit' ? 'item-popup__mod-text--' + modType : '';
+      const badgeLabel = getTierBadgeLabel(modType, mod.tier_label);
+
+      return `
+        <div class="item-popup__mod-row">
+          <span class="tier-badge ${badgeClass}">${badgeLabel}</span>
+          <span class="item-popup__mod-text ${textClass}">${mod.text || mod}</span>
+        </div>
+      `;
+    }
+
+    // Create mod section HTML
+    function createModSection(title, mods, modType) {
+      if (!mods || mods.length === 0) return '';
+
+      const rows = mods.map(mod => createModRow(mod, modType)).join('');
+      return `
+        <div class="item-popup__mod-section">
+          <div class="item-popup__mod-section-title">${title}</div>
+          ${rows}
+        </div>
+      `;
+    }
+
+    // Called from Rust via eval()
+    function showPopup(itemJson, pinned) {
+      console.log('[popup] showPopup called, pinned:', pinned);
+      try {
+        window.currentItem = typeof itemJson === 'string' ? JSON.parse(itemJson) : itemJson;
+        window.isPinned = pinned || false;
+      } catch (e) {
+        console.error('Failed to parse item JSON:', e);
+        return;
+      }
+
+      const popup = document.getElementById('item-popup');
+      const titleBar = document.getElementById('title-bar');
+      const hoverActions = document.getElementById('hover-actions');
+
+      // Update pinned state UI
+      if (window.isPinned) {
+        popup.classList.add('item-popup--pinned');
+        titleBar.style.display = 'flex';
+        hoverActions.style.display = 'none';
+      } else {
+        popup.classList.remove('item-popup--pinned');
+        titleBar.style.display = 'none';
+        hoverActions.style.display = 'flex';
+      }
+
+      // Seller and listing info
+      document.getElementById('seller-name').textContent = window.currentItem.seller || '-';
+      document.getElementById('listed-time').textContent = 'Listed: ' + formatListedTime(window.currentItem.listed_time);
+
+      // Item name and type
+      const nameEl = document.getElementById('item-name');
+      const displayName = window.currentItem.name || window.currentItem.type_line || 'Unknown Item';
+      nameEl.textContent = displayName;
+      nameEl.className = 'item-popup__item-name ' + (rarityClasses[window.currentItem.frame_type] || 'popup-item-name--normal');
+
+      const typeEl = document.getElementById('item-type');
+      if (window.currentItem.name && window.currentItem.type_line && window.currentItem.type_line !== window.currentItem.name) {
+        typeEl.textContent = window.currentItem.type_line;
+        typeEl.style.display = 'block';
+      } else {
+        typeEl.style.display = 'none';
+      }
+
+      // Item meta (iLvl, Quality, Corrupted, etc.)
+      const metaEl = document.getElementById('item-meta');
+      const metaParts = [];
+      if (window.currentItem.ilvl) metaParts.push('iLvl: ' + window.currentItem.ilvl);
+      if (window.currentItem.quality) metaParts.push('Quality: +' + window.currentItem.quality + '%');
+      if (window.currentItem.corrupted) metaParts.push('<span class="item-popup__corrupted">Corrupted</span>');
+      if (window.currentItem.mirrored) metaParts.push('<span class="item-popup__mirrored">Mirrored</span>');
+      if (window.currentItem.synthesised) metaParts.push('<span class="item-popup__synthesised">Synthesised</span>');
+      metaEl.innerHTML = metaParts.join(' <span style="color:#444;">|</span> ');
+
+      // Build mod sections
+      const sectionsHtml = [];
+
+      // Properties
+      if (window.currentItem.properties && window.currentItem.properties.length > 0) {
+        const propsHtml = window.currentItem.properties
+          .filter(p => p.name !== 'Quality')
+          .map(p => `
+            <div class="item-popup__property-row">
+              <span class="item-popup__property-name">${p.name}:</span>
+              <span class="item-popup__property-value">${p.values.map(v => v[0]).join(', ')}</span>
+            </div>
+          `).join('');
+        if (propsHtml) {
+          sectionsHtml.push(`<div class="item-popup__mod-section"><div class="item-popup__mod-section-title">Properties</div>${propsHtml}</div>`);
+        }
+      }
+
+      // Mod sections in order
+      sectionsHtml.push(createModSection('Enchant', window.currentItem.enchant_mods, 'enchant'));
+      sectionsHtml.push(createModSection('Implicit', window.currentItem.implicit_mods, 'implicit'));
+      sectionsHtml.push(createModSection('Explicit Mods', window.currentItem.explicit_mods, 'explicit'));
+      sectionsHtml.push(createModSection('Fractured', window.currentItem.fractured_mods, 'fractured'));
+      sectionsHtml.push(createModSection('Crafted', window.currentItem.crafted_mods, 'crafted'));
+      sectionsHtml.push(createModSection('Rune Mods', window.currentItem.rune_mods, 'rune'));
+      sectionsHtml.push(createModSection('Desecrated', window.currentItem.desecrated_mods, 'desecrated'));
+      sectionsHtml.push(createModSection('Scourge', window.currentItem.scourge_mods, 'scourge'));
+
+      document.getElementById('mod-sections').innerHTML = sectionsHtml.filter(s => s).join('');
+
+      // Price
+      const priceSection = document.getElementById('price-section');
+      if (window.currentItem.price_amount !== null && window.currentItem.price_amount !== undefined) {
+        document.getElementById('price-amount').textContent = window.currentItem.price_amount;
+        document.getElementById('price-currency').textContent = window.currentItem.price_currency || '';
+        priceSection.style.display = 'flex';
+      } else {
+        priceSection.style.display = 'none';
+      }
+
+      // Show popup
+      popup.classList.add('visible');
+    }
+
+    // Hide the popup (respects pinned state)
+    function hidePopup() {
+      // Don't hide if pinned - pinned popups must be explicitly closed
+      if (window.isPinned) {
+        console.log('[popup] hidePopup ignored - popup is pinned');
+        return;
+      }
+
+      console.log('[popup] hidePopup - hiding non-pinned popup');
+      const popup = document.getElementById('item-popup');
+      popup.classList.remove('visible');
+
+      // Try to hide window via Tauri API
+      if (window.__TAURI__ && window.__TAURI__.window) {
+        try {
+          window.__TAURI__.window.getCurrentWindow().hide();
+        } catch (e) {
+          // Ignore - Rust will handle it
+        }
+      }
+    }
+
+    // Force hide the popup (ignores pinned state - for internal use)
+    function forceHidePopup() {
+      console.log('[popup] forceHidePopup called');
+      window.isPinned = false;
+      window.justPinned = false;
+      const popup = document.getElementById('item-popup');
+      popup.classList.remove('visible');
+      popup.classList.remove('item-popup--pinned');
+
+      const titleBar = document.getElementById('title-bar');
+      const hoverActions = document.getElementById('hover-actions');
+      titleBar.style.display = 'none';
+      hoverActions.style.display = 'flex';
+
+      if (window.__TAURI__ && window.__TAURI__.window) {
+        try {
+          window.__TAURI__.window.getCurrentWindow().hide();
+        } catch (e) {
+          // Ignore
+        }
+      }
+    }
+
+    // Pin the current popup in place
+    // Uses the new window.setPinned() helper for consistent state management
+    async function pinPopup() {
+      console.log('[popup] Pinning popup in place');
+
+      if (!window.currentItem) {
+        console.error('[popup] No current item to pin');
+        return;
+      }
+
+      // Set justPinned flag to prevent race conditions
+      window.justPinned = true;
+
+      // Pin in place using the helper function
+      window.setPinned(true);
+
+      console.log('[popup] Popup pinned in place, isPinned:', window.isPinned);
+
+      // Clear justPinned after a short delay
+      setTimeout(function() {
+        window.justPinned = false;
+      }, 200);
+    }
+
+    // Close pinned popup (actually closes the window for pinned popups)
+    async function closePopup() {
+      console.log('[popup] Closing popup, isPinned:', window.isPinned);
+
+      if (window.__TAURI__ && window.__TAURI__.window) {
+        try {
+          const currentWindow = window.__TAURI__.window.getCurrentWindow();
+          const label = currentWindow.label;
+
+          // If this popup is pinned (regardless of window label), close it properly
+          if (window.isPinned) {
+            console.log('[popup] Closing pinned window:', label);
+            // Reset state first
+            window.isPinned = false;
+            window.justPinned = false;
+            // Close the window via Rust command
+            await window.__TAURI__.core.invoke('close_popup', { label: label });
+          } else {
+            // For non-pinned popup, just reset and hide
+            forceHidePopup();
+          }
+        } catch (e) {
+          console.error('[popup] Failed to close popup:', e);
+          // Fallback: just force hide
+          forceHidePopup();
+        }
+      } else {
+        forceHidePopup();
+      }
+    }
+
+    // Setup event handlers
+    document.addEventListener('DOMContentLoaded', function() {
+      // Pin button
+      document.getElementById('btn-pin').addEventListener('click', function(e) {
+        e.stopPropagation();
+        pinPopup();
+      });
+
+      // Close button (pinned popup)
+      document.getElementById('btn-close').addEventListener('click', function(e) {
+        e.stopPropagation();
+        closePopup();
+      });
+
+      // ESC to close
+      document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') {
+          if (window.isPinned) {
+            closePopup();
+          } else {
+            hidePopup();
+          }
+        }
+      });
+
+      // Mouse leave for hover popup
+      document.getElementById('item-popup').addEventListener('mouseleave', function() {
+        // Don't auto-hide if pinned or if we just pinned (race condition prevention)
+        if (!window.isPinned && !window.justPinned) {
+          // Small delay before hiding to allow moving to popup
+          setTimeout(function() {
+            // Check again - user might have pinned during the delay
+            if (window.isPinned || window.justPinned) return;
+            // Check if mouse is still outside
+            const popup = document.getElementById('item-popup');
+            if (!popup.matches(':hover')) {
+              hidePopup();
+            }
+          }, 100);
+        }
+      });
+
+      // Window dragging is handled by data-tauri-drag-region attribute on the title bar
+      // This backup uses startDragging() API as a fallback
+      const titleBar = document.getElementById('title-bar');
+
+      titleBar.addEventListener('mousedown', function(e) {
+        // Only process if pinned and not clicking on buttons
+        if (!window.isPinned || e.target.closest('button')) return;
+
+        console.log('[popup] titleBar mousedown, attempting startDragging');
+
+        // Trigger Tauri's native drag as a backup (data-tauri-drag-region should handle it)
+        if (window.__TAURI__ && window.__TAURI__.window) {
+          const currentWindow = window.__TAURI__.window.getCurrentWindow();
+          // Call without await to not block the event
+          currentWindow.startDragging().catch(err => {
+            console.error('[popup] startDragging failed:', err);
+          });
+        }
+      });
+    });
+  </script>
+</body>
+</html>

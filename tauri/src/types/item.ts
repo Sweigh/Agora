@@ -1,0 +1,112 @@
+/**
+ * Item-related type definitions
+ * Matches Rust parser structures from tauri/src-tauri/src/parser/
+ */
+
+/** Affix flags indicating mod type */
+export interface AffixFlag {
+  crafted: boolean;
+  enchant: boolean;
+  implicit: boolean;
+  fractured: boolean;
+  scourged: boolean;
+  augmented: boolean;
+  rune: boolean;
+  desecrated: boolean;
+  parsed_data: string;
+}
+
+/** Single modifier on an item */
+export interface ItemModifier {
+  raw_text: string;
+  parsed_text: string;
+  affix_flag: AffixFlag;
+  tier_min: number | null;
+  tier_max: number | null;
+  values: number[];
+  is_negative: boolean;
+  is_unscalable: boolean;
+}
+
+/** Item type/state flags */
+export interface ItemFlag {
+  normal: boolean;
+  magic: boolean;
+  rare: boolean;
+  unique: boolean;
+  currency: boolean;
+  gem: boolean;
+  divination_card: boolean;
+  identified: boolean;
+  corrupted: boolean;
+  mirrored: boolean;
+  synthesised: boolean;
+  weapon: boolean;
+  armour: boolean;
+  accessory: boolean;
+  jewel: boolean;
+  flask: boolean;
+  map: boolean;
+  waystones: boolean;
+  shaper: boolean;
+  elder: boolean;
+  item_class: string;
+}
+
+/** Calculated pseudo-stats from item mods */
+export interface PseudoStats {
+  total_life: number;
+  total_resistance: number;
+  total_energy_shield: number;
+}
+
+/** Full parsed item data */
+export interface ItemData {
+  raw_text: string;
+  is_poe2: boolean;
+  item_class: string;
+  rarity: string;
+  name: string;
+  type_line: string;
+  flag: ItemFlag;
+  item_level: number | null;
+  quality: number | null;
+  armour: number | null;
+  energy_shield: number | null;
+  evasion: number | null;
+  ward: number | null;
+  spirit: number | null;
+  block: number | null;
+  granted_skill: string | null;
+  physical_damage: [number, number] | null;
+  crit_chance: number | null;
+  attack_speed: number | null;
+  weapon_range: number | null;
+  reload_time: number | null;
+  map_tier: number | null;
+  area_level: number | null;
+  // Waystone-specific stats (PoE2)
+  monster_pack_size: number | null;
+  magic_monsters: number | null;
+  rare_monsters: number | null;
+  item_rarity_bonus: number | null;
+  waystone_drop_chance: number | null;
+  required_level: number | null;
+  sockets: string | null;
+  implicits: ItemModifier[];
+  explicits: ItemModifier[];
+  enchants: ItemModifier[];
+  crafted: ItemModifier[];
+  fractured: ItemModifier[];
+  all_mods: ItemModifier[];
+  // Calculated pseudo-stats
+  pseudo_stats: PseudoStats | null;
+}
+
+/** Payload from Rust item-copied event */
+export interface ItemCopiedPayload {
+  clipboard_text: string;
+  game_version: number; // 0 = PoE1, 1 = PoE2
+  hotkey: string;
+  item: ItemData | null;
+}

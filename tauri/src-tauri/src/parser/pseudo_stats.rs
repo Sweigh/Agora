@@ -85,11 +85,20 @@ impl PseudoStats {
             return false;
         }
 
-        // Must be a flat life grant, not percent based
+        // Exclude percent-based mods (e.g., "10% increased maximum Life")
+        if mod_lower.contains("%") || mod_lower.contains("increased") {
+            // Exception: strength mods without % are still valid
+            if mod_lower.contains("strength") && !mod_lower.contains("%") {
+                return true;
+            }
+            return false;
+        }
+
+        // Must be a flat life grant
         // Look for patterns like "+# to maximum life", "+# to life"
         mod_lower.contains("maximum life")
             || mod_lower.contains("to life")
-            || (mod_lower.contains("strength") && !mod_lower.contains("%"))
+            || mod_lower.contains("strength")
     }
 
     /// Calculate resistance contribution from a mod
@@ -172,6 +181,9 @@ mod tests {
             values,
             is_negative: false,
             is_unscalable: false,
+            mod_kind: super::super::item_modifier::ModKind::Unknown,
+            tier: None,
+            tier_label: None,
         }
     }
 

@@ -58,6 +58,22 @@
         "visible": false,
         "resizable": false,
         "url": "toast.html"
+      },
+      {
+        "label": "hover-popup",
+        "title": "",
+        "width": 400,
+        "height": 500,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "backgroundColor": "#00000000",
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "resizable": false,
+        "focus": false,
+        "url": "popup.html"
       }
     ],
     "security": {

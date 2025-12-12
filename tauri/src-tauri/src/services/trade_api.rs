@@ -383,7 +383,8 @@ pub struct FetchResponse {
 pub struct FetchResultItem {
     pub id: String,
     pub listing: FetchListing,
-    pub item: FetchItemData,
+    /// Item data as raw JSON - we'll extract fields manually for resilience
+    pub item: serde_json::Value,
 }
 
 /// Listing info (price, seller, time)
@@ -419,18 +420,148 @@ pub enum OnlineStatus {
     Object { league: Option<String> },
 }
 
-/// Item data from fetch API
-#[derive(Debug, Clone, Deserialize)]
-pub struct FetchItemData {
+/// Item property from fetch API (e.g., "Armour", "Quality")
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct ItemProperty {
+    pub name: String,
     #[serde(default)]
-    pub name: Option<String>,
-    #[serde(rename = "typeLine")]
-    pub type_line: String,
-    #[serde(rename = "frameType")]
-    pub frame_type: i32,
+    pub values: Vec<(String, i32)>,
+    #[serde(rename = "displayMode", default)]
+    pub display_mode: i32,
+    #[serde(rename = "type", default)]
+    pub property_type: Option<i32>,
 }
 
-/// Simplified result item for frontend display
+/// Item requirement from fetch API
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct ItemRequirement {
+    pub name: String,
+    #[serde(default)]
+    pub values: Vec<(String, i32)>,
+    #[serde(rename = "displayMode", default)]
+    pub display_mode: i32,
+}
+
+/// Item socket from fetch API
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct ItemSocket {
+    #[serde(default)]
+    pub group: i32,
+    #[serde(default)]
+    pub attr: Option<String>,
+    #[serde(rename = "sColour", default)]
+    pub s_colour: Option<String>,
+    /// Socket type (e.g., "rune" for PoE2)
+    #[serde(rename = "type", default)]
+    pub socket_type: Option<String>,
+    /// Item in socket (e.g., "rune" when a rune is socketed)
+    #[serde(default)]
+    pub item: Option<String>,
+}
+
+/// Item influences from fetch API
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct ItemInfluences {
+    #[serde(default)]
+    pub shaper: Option<bool>,
+    #[serde(default)]
+    pub elder: Option<bool>,
+    #[serde(default)]
+    pub crusader: Option<bool>,
+    #[serde(default)]
+    pub hunter: Option<bool>,
+    #[serde(default)]
+    pub redeemer: Option<bool>,
+    #[serde(default)]
+    pub warlord: Option<bool>,
+}
+
+/// Item data from fetch API (expanded for full details)
+/// Note: Uses serde(default) on all optional fields to handle missing/extra API fields gracefully
+#[derive(Debug, Clone, Deserialize)]
+pub struct FetchItemData {
+    // Basic item info
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(rename = "typeLine", default)]
+    pub type_line: String,
+    #[serde(rename = "baseType", default)]
+    pub base_type: Option<String>,
+    #[serde(rename = "frameType", default)]
+    pub frame_type: i32,
+    #[serde(default)]
+    pub ilvl: Option<i32>,
+
+    // Item dimensions and display
+    #[serde(default)]
+    pub w: Option<i32>,
+    #[serde(default)]
+    pub h: Option<i32>,
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub league: Option<String>,
+    #[serde(default)]
+    pub realm: Option<String>,
+
+    // Item flags
+    #[serde(default)]
+    pub verified: Option<bool>,
+    #[serde(default)]
+    pub corrupted: Option<bool>,
+    #[serde(default)]
+    pub mirrored: Option<bool>,
+    #[serde(default)]
+    pub identified: Option<bool>,
+    #[serde(default)]
+    pub synthesised: Option<bool>,
+    #[serde(default)]
+    pub duplicated: Option<bool>,
+    #[serde(default)]
+    pub split: Option<bool>,
+    #[serde(default)]
+    pub unmodifiable: Option<bool>,
+
+    // Notes
+    #[serde(default)]
+    pub note: Option<String>,
+
+    // Mods - all types
+    #[serde(rename = "implicitMods", default)]
+    pub implicit_mods: Option<Vec<String>>,
+    #[serde(rename = "explicitMods", default)]
+    pub explicit_mods: Option<Vec<String>>,
+    #[serde(rename = "craftedMods", default)]
+    pub crafted_mods: Option<Vec<String>>,
+    #[serde(rename = "enchantMods", default)]
+    pub enchant_mods: Option<Vec<String>>,
+    #[serde(rename = "fracturedMods", default)]
+    pub fractured_mods: Option<Vec<String>>,
+    #[serde(rename = "runeMods", default)]
+    pub rune_mods: Option<Vec<String>>,
+    #[serde(rename = "utilityMods", default)]
+    pub utility_mods: Option<Vec<String>>,
+    #[serde(rename = "desecrated", default)]
+    pub desecrated_mods: Option<Vec<String>>,
+    #[serde(rename = "scourgeMods", default)]
+    pub scourge_mods: Option<Vec<String>>,
+
+    // Properties, requirements, sockets
+    #[serde(default)]
+    pub properties: Option<Vec<ItemProperty>>,
+    #[serde(default)]
+    pub requirements: Option<Vec<ItemRequirement>>,
+    #[serde(default)]
+    pub sockets: Option<Vec<ItemSocket>>,
+    #[serde(default)]
+    pub influences: Option<ItemInfluences>,
+
+    // Socketed items (nested items like runes) - use Value to accept any structure
+    #[serde(rename = "socketedItems", default)]
+    pub socketed_items: Option<serde_json::Value>,
+}
+
+/// Enhanced result item for frontend display (includes full item details)
 #[derive(Debug, Clone, Serialize)]
 pub struct TradeResultItem {
     pub id: String,
@@ -441,6 +572,41 @@ pub struct TradeResultItem {
     pub seller: String,
     pub listed_time: String,
     pub frame_type: i32,
+    // Enhanced item fields
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ilvl: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub corrupted: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mirrored: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identified: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub synthesised: Option<bool>,
+    // Mod arrays
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub implicit_mods: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub explicit_mods: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub crafted_mods: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enchant_mods: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fractured_mods: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rune_mods: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub utility_mods: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub desecrated_mods: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scourge_mods: Option<Vec<String>>,
+    // Properties and influences
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub properties: Option<Vec<ItemProperty>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub influences: Option<ItemInfluences>,
 }
 
 // ============================================================================
@@ -1169,22 +1335,107 @@ pub async fn fetch_trade_results(
         return Err(format!("Fetch API error {}: {}", status, body));
     }
 
-    let fetch_data: FetchResponse = response
-        .json()
-        .await
-        .map_err(|e| format!("Parse failed: {}", e))?;
+    // Get response text first for debugging
+    let response_text = response.text().await.map_err(|e| format!("Failed to read response: {}", e))?;
+    log_to_file(&format!("--- Fetch API Response (total length: {} chars) ---", response_text.len()));
+    log_to_file(&response_text.chars().take(2000).collect::<String>());
+    // Log around various error positions
+    for pos in [5700, 9600, 12800] {
+        if response_text.len() > pos {
+            log_to_file(&format!("--- Response around column {} ({}-{}) ---", pos, pos - 100, pos + 200));
+            log_to_file(&response_text.chars().skip(pos - 100).take(300).collect::<String>());
+        }
+    }
+    log_to_file(&format!("--- End Fetch API Response ---"));
 
-    // Convert to simplified format
-    let results: Vec<TradeResultItem> = fetch_data.result.into_iter().map(|item| {
+    let fetch_data: FetchResponse = serde_json::from_str(&response_text)
+        .map_err(|e| format!("Parse failed: {} - Response: {}", e, &response_text.chars().take(500).collect::<String>()))?;
+
+    // Convert to enhanced format with full item details
+    // Using manual JSON extraction for resilience against API changes
+    let results: Vec<TradeResultItem> = fetch_data.result.into_iter().map(|result| {
+        let item = &result.item;
+
+        // Helper to extract string from JSON
+        let get_str = |key: &str| item.get(key).and_then(|v| v.as_str()).map(|s| s.to_string());
+        let get_str_or_default = |key: &str| get_str(key).unwrap_or_default();
+
+        // Helper to extract i32 from JSON
+        let get_i32 = |key: &str| item.get(key).and_then(|v| v.as_i64()).map(|n| n as i32);
+
+        // Helper to extract bool from JSON
+        let get_bool = |key: &str| item.get(key).and_then(|v| v.as_bool());
+
+        // Helper to extract string array from JSON
+        let get_str_array = |key: &str| -> Option<Vec<String>> {
+            item.get(key)
+                .and_then(|v| v.as_array())
+                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect())
+        };
+
+        // Extract properties array
+        let properties: Option<Vec<ItemProperty>> = item.get("properties")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter().filter_map(|p| {
+                    let name = p.get("name")?.as_str()?.to_string();
+                    let values: Vec<(String, i32)> = p.get("values")
+                        .and_then(|v| v.as_array())
+                        .map(|vals| {
+                            vals.iter().filter_map(|val| {
+                                let arr = val.as_array()?;
+                                let s = arr.get(0)?.as_str()?.to_string();
+                                let n = arr.get(1)?.as_i64().unwrap_or(0) as i32;
+                                Some((s, n))
+                            }).collect()
+                        })
+                        .unwrap_or_default();
+                    let display_mode = p.get("displayMode").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                    let property_type = p.get("type").and_then(|v| v.as_i64()).map(|n| n as i32);
+                    Some(ItemProperty { name, values, display_mode, property_type })
+                }).collect()
+            });
+
+        // Extract influences
+        let influences: Option<ItemInfluences> = item.get("influences")
+            .and_then(|v| v.as_object())
+            .map(|obj| ItemInfluences {
+                shaper: obj.get("shaper").and_then(|v| v.as_bool()),
+                elder: obj.get("elder").and_then(|v| v.as_bool()),
+                crusader: obj.get("crusader").and_then(|v| v.as_bool()),
+                hunter: obj.get("hunter").and_then(|v| v.as_bool()),
+                redeemer: obj.get("redeemer").and_then(|v| v.as_bool()),
+                warlord: obj.get("warlord").and_then(|v| v.as_bool()),
+            });
+
         TradeResultItem {
-            id: item.id,
-            name: item.item.name.unwrap_or_default(),
-            type_line: item.item.type_line,
-            price_amount: item.listing.price.as_ref().map(|p| p.amount),
-            price_currency: item.listing.price.as_ref().map(|p| p.currency.clone()),
-            seller: item.listing.account.name,
-            listed_time: item.listing.indexed,
-            frame_type: item.item.frame_type,
+            id: result.id,
+            name: get_str_or_default("name"),
+            type_line: get_str_or_default("typeLine"),
+            price_amount: result.listing.price.as_ref().map(|p| p.amount),
+            price_currency: result.listing.price.as_ref().map(|p| p.currency.clone()),
+            seller: result.listing.account.name,
+            listed_time: result.listing.indexed,
+            frame_type: get_i32("frameType").unwrap_or(0),
+            // Enhanced item fields
+            ilvl: get_i32("ilvl"),
+            corrupted: get_bool("corrupted"),
+            mirrored: get_bool("mirrored"),
+            identified: get_bool("identified"),
+            synthesised: get_bool("synthesised"),
+            // Mod arrays
+            implicit_mods: get_str_array("implicitMods"),
+            explicit_mods: get_str_array("explicitMods"),
+            crafted_mods: get_str_array("craftedMods"),
+            enchant_mods: get_str_array("enchantMods"),
+            fractured_mods: get_str_array("fracturedMods"),
+            rune_mods: get_str_array("runeMods"),
+            utility_mods: get_str_array("utilityMods"),
+            desecrated_mods: get_str_array("desecrated"),
+            scourge_mods: get_str_array("scourgeMods"),
+            // Properties and influences
+            properties,
+            influences,
         }
     }).collect();
 

@@ -1,0 +1,102 @@
+/**
+ * Trade-related type definitions
+ * Used for trade API interactions and search results
+ */
+
+/** User adjustment for a mod's min/max search values */
+export interface ModAdjustment {
+  mod_index: number;
+  min: number | null;
+  max: number | null;
+}
+
+/** Pseudo-mod filter settings for trade search */
+export interface PseudoModFilters {
+  total_life_enabled: boolean;
+  total_life_min: number | null;
+  total_life_max: number | null;
+  total_resistance_enabled: boolean;
+  total_resistance_min: number | null;
+  total_resistance_max: number | null;
+  total_energy_shield_enabled: boolean;
+  total_energy_shield_min: number | null;
+  total_energy_shield_max: number | null;
+}
+
+/** Search result from trade API (includes query info for fetching) */
+export interface SearchResult {
+  trade_url: string;
+  query_id: string;
+  result_ids: string[];
+  total: number;
+}
+
+/** Item property from fetch API (e.g., "Armour", "Quality") */
+export interface ItemProperty {
+  name: string;
+  values: [string, number][];
+  display_mode: number;
+  property_type?: number;
+}
+
+/** Item influences from fetch API */
+export interface ItemInfluences {
+  shaper?: boolean;
+  elder?: boolean;
+  crusader?: boolean;
+  hunter?: boolean;
+  redeemer?: boolean;
+  warlord?: boolean;
+}
+
+/** Individual trade result item from fetch API (includes full item details) */
+export interface TradeResultItem {
+  id: string;
+  name: string;
+  type_line: string;
+  price_amount: number | null;
+  price_currency: string | null;
+  seller: string;
+  listed_time: string;
+  frame_type: number;
+  // Enhanced item fields
+  ilvl?: number;
+  corrupted?: boolean;
+  mirrored?: boolean;
+  identified?: boolean;
+  synthesised?: boolean;
+  // Mod arrays
+  implicit_mods?: string[];
+  explicit_mods?: string[];
+  crafted_mods?: string[];
+  enchant_mods?: string[];
+  fractured_mods?: string[];
+  rune_mods?: string[];
+  utility_mods?: string[];
+  desecrated_mods?: string[];
+  scourge_mods?: string[];
+  // Properties and influences
+  properties?: ItemProperty[];
+  influences?: ItemInfluences;
+}
+
+/** Mod with tier information for display */
+export interface ModWithTier {
+  text: string;
+  tier: number | null;
+  tier_label: string; // "P1", "S2", "I", etc.
+  is_prefix: boolean;
+}
+
+/** Position for popup placement */
+export interface PopupPosition {
+  x: number;
+  y: number;
+}
+
+/** Pinned popup state */
+export interface PinnedPopup {
+  id: string;
+  item: TradeResultItem;
+  position: PopupPosition;
+}

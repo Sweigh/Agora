@@ -1,6 +1,8 @@
 import { createSignal, For, Show, onMount } from 'solid-js';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
+import type { ThemeId } from '../types';
+import { availableThemes } from '../themes';
 
 // Settings section type
 type SettingsSection = 'hotkeys' | 'display' | 'paths';
@@ -16,6 +18,8 @@ interface HotkeyConfig {
 
 interface Props {
   onClose: () => void;
+  currentTheme?: ThemeId;
+  onThemeChange?: (theme: ThemeId) => void;
 }
 
 // Format modifier + keycode to display string
@@ -497,14 +501,48 @@ export function SettingsPanel(props: Props) {
                 </p>
               </div>
 
+              {/* Theme Selector */}
+              <div class="mb-6">
+                <div class="flex items-center justify-between mb-2">
+                  <label class="text-sm text-poe-text">Theme</label>
+                </div>
+                <div class="space-y-2">
+                  <For each={availableThemes}>
+                    {(theme) => (
+                      <label
+                        class={`flex items-center gap-3 p-3 rounded border cursor-pointer transition-colors
+                          ${props.currentTheme === theme.id
+                            ? 'border-poe-accent bg-poe-accent/10'
+                            : 'border-poe-border bg-poe-bg-dark hover:border-poe-border-light'}`}
+                      >
+                        <input
+                          type="radio"
+                          name="theme"
+                          checked={props.currentTheme === theme.id}
+                          onChange={() => props.onThemeChange?.(theme.id)}
+                          class="accent-poe-accent"
+                        />
+                        <div>
+                          <span class="text-sm text-poe-text block">{theme.name}</span>
+                          <span class="text-xs text-poe-muted block">{theme.description}</span>
+                        </div>
+                      </label>
+                    )}
+                  </For>
+                </div>
+                <p class="text-xs text-poe-muted mt-2">
+                  More themes coming soon!
+                </p>
+              </div>
+
               {/* Info box */}
               <div class="mt-6 p-3 rounded border border-poe-border bg-poe-bg-dark">
-                <h4 class="text-poe-accent text-sm font-semibold mb-2">About Opacity</h4>
+                <h4 class="text-poe-accent text-sm font-semibold mb-2">About Display</h4>
                 <ul class="text-xs text-poe-muted space-y-1">
                   <li>• Background opacity lets you see the game through the overlay</li>
                   <li>• Text opacity controls readability - keep higher for better visibility</li>
                   <li>• Minimum 10% to ensure elements remain usable</li>
-                  <li>• Changes apply immediately via CSS</li>
+                  <li>• Theme changes apply immediately</li>
                 </ul>
               </div>
             </div>

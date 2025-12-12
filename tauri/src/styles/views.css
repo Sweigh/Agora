@@ -1,0 +1,340 @@
+/**
+ * View Styles
+ * TradeView, ModsView, CurrencyView, HistoryView
+ */
+
+/* =========================================
+   TRADE VIEW
+   ========================================= */
+
+.trade-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.trade-view__empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: var(--spacing-xl);
+}
+
+.trade-view__empty-title {
+  font-size: var(--font-size-lg);
+  color: var(--color-text-secondary);
+  margin-bottom: var(--spacing-sm);
+}
+
+.trade-view__empty-hint {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.trade-view__footer {
+  padding: var(--spacing-md);
+  border-top: 1px solid var(--color-border);
+  background: var(--color-bg-dark);
+  flex-shrink: 0;
+}
+
+.trade-view__footer-error {
+  padding: var(--spacing-sm);
+  margin-bottom: var(--spacing-sm);
+  background: rgba(239, 68, 68, 0.1);
+  border-radius: var(--radius-sm);
+  color: var(--color-error);
+  font-size: var(--font-size-xs);
+}
+
+.trade-view__footer-controls {
+  display: flex;
+  gap: var(--spacing-sm);
+}
+
+.trade-view__search-btn {
+  flex: 1;
+  padding: var(--spacing-sm) var(--spacing-lg);
+  background: var(--color-accent);
+  color: white;
+  font-weight: 600;
+  border-radius: var(--radius-md);
+  transition: var(--transition-fast);
+}
+
+.trade-view__search-btn:hover:not(:disabled) {
+  background: #c46a2a;
+}
+
+.trade-view__search-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* =========================================
+   LEAGUE SELECTOR
+   ========================================= */
+
+.league-selector {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.league-selector__select {
+  padding: var(--spacing-sm) var(--spacing-md);
+  padding-right: 28px;
+  background: var(--color-bg-dark);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  min-width: 110px;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23888' d='M6 8L2 4h8z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+}
+
+.league-selector__select:hover {
+  border-color: var(--color-accent);
+}
+
+.league-selector__select:focus {
+  border-color: var(--color-accent);
+  outline: none;
+}
+
+/* =========================================
+   MODS VIEW (Map Check)
+   ========================================= */
+
+.mods-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.mods-view__empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: var(--spacing-xl);
+}
+
+.mods-view__empty-title {
+  font-size: var(--font-size-lg);
+  color: var(--color-text-secondary);
+  margin-bottom: var(--spacing-sm);
+}
+
+.mods-view__empty-hint {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.mods-view__header {
+  margin-bottom: var(--spacing-lg);
+}
+
+.mods-view__title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  margin-bottom: var(--spacing-sm);
+}
+
+.mods-view__label {
+  font-weight: 600;
+  color: var(--color-accent);
+}
+
+.mods-view__name {
+  color: var(--color-text-primary);
+}
+
+.mods-view__tier {
+  color: var(--color-text-muted);
+}
+
+.mods-view__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-md);
+  font-size: var(--font-size-xs);
+}
+
+.mods-view__stat {
+  color: var(--color-text-secondary);
+}
+
+.mods-view__stat--positive {
+  color: var(--color-success);
+}
+
+.mods-view__stat--negative {
+  color: var(--color-error);
+}
+
+.mods-view__mods {
+  flex: 1;
+}
+
+/* =========================================
+   CURRENCY VIEW (Placeholder)
+   ========================================= */
+
+.currency-view {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: var(--spacing-xl);
+}
+
+.currency-view__placeholder {
+  text-align: center;
+  max-width: 280px;
+}
+
+.currency-view__icon {
+  font-size: 48px;
+  margin-bottom: var(--spacing-lg);
+}
+
+.currency-view__title {
+  font-size: var(--font-size-xl);
+  font-weight: 600;
+  color: var(--color-text-primary);
+  margin-bottom: var(--spacing-sm);
+}
+
+.currency-view__description {
+  color: var(--color-text-secondary);
+  margin-bottom: var(--spacing-md);
+}
+
+.currency-view__hint {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+/* =========================================
+   HISTORY VIEW (Placeholder)
+   ========================================= */
+
+.history-view {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: var(--spacing-xl);
+}
+
+.history-view__placeholder {
+  text-align: center;
+  max-width: 280px;
+}
+
+.history-view__icon {
+  font-size: 48px;
+  margin-bottom: var(--spacing-lg);
+}
+
+.history-view__title {
+  font-size: var(--font-size-xl);
+  font-weight: 600;
+  color: var(--color-text-primary);
+  margin-bottom: var(--spacing-sm);
+}
+
+.history-view__description {
+  color: var(--color-text-secondary);
+  margin-bottom: var(--spacing-md);
+}
+
+.history-view__hint {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+/* =========================================
+   ITEM HEADER (Within Views)
+   ========================================= */
+
+.item-header {
+  margin-bottom: var(--spacing-lg);
+}
+
+.item-header__badges {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  flex-wrap: wrap;
+  margin-bottom: var(--spacing-sm);
+}
+
+.item-header__name {
+  font-size: var(--font-size-xl);
+  font-weight: 600;
+  margin-bottom: var(--spacing-xs);
+}
+
+.item-header__type {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.item-header__class {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  margin-top: var(--spacing-xs);
+}
+
+/* =========================================
+   ITEM STATS PANEL
+   ========================================= */
+
+.item-stats {
+  background: var(--color-bg-dark);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-md);
+  margin-bottom: var(--spacing-lg);
+}
+
+.item-stats__row {
+  display: flex;
+  justify-content: space-between;
+  padding: var(--spacing-xs) 0;
+}
+
+.item-stats__label {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.item-stats__value {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+}
+
+.item-stats__value--positive {
+  color: var(--color-success);
+}
+
+.item-stats__value--negative {
+  color: var(--color-error);
+}
+
+.item-stats__value--accent {
+  color: var(--color-accent);
+}

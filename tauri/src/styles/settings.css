@@ -1,0 +1,351 @@
+/**
+ * Settings Panel Styles
+ */
+
+/* =========================================
+   SETTINGS PANEL
+   ========================================= */
+
+.settings-panel {
+  display: flex;
+  height: 100%;
+  background: rgba(12, 12, 12, var(--opacity-background));
+}
+
+.settings-panel__sidebar {
+  width: 160px;
+  min-width: 160px;
+  background: var(--color-bg-panel);
+  border-right: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-panel__header {
+  padding: var(--spacing-md);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.settings-panel__back-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  transition: var(--transition-fast);
+}
+
+.settings-panel__back-btn:hover {
+  color: var(--color-accent);
+}
+
+.settings-nav {
+  padding: var(--spacing-sm) 0;
+  flex: 1;
+}
+
+.settings-nav-btn {
+  display: block;
+  width: 100%;
+  padding: var(--spacing-sm) var(--spacing-md);
+  text-align: left;
+  color: var(--color-text-muted);
+  background: transparent;
+  border: none;
+  border-left: 3px solid transparent;
+  cursor: pointer;
+  font-size: var(--font-size-sm);
+  transition: var(--transition-normal);
+}
+
+.settings-nav-btn:hover {
+  color: var(--color-text-primary);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.settings-nav-btn.active {
+  color: var(--color-accent);
+  border-left-color: var(--color-accent);
+  background: rgba(175, 96, 37, 0.1);
+}
+
+.settings-panel__content {
+  flex: 1;
+  padding: var(--spacing-lg);
+  background: rgba(0, 0, 0, 0.2);
+  overflow-y: auto;
+}
+
+/* =========================================
+   SETTINGS SECTIONS
+   ========================================= */
+
+.settings-section {
+  margin-bottom: var(--spacing-xl);
+}
+
+.settings-section__title {
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  color: var(--color-text-primary);
+  margin-bottom: var(--spacing-md);
+  padding-bottom: var(--spacing-sm);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.settings-section__description {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  margin-bottom: var(--spacing-md);
+}
+
+/* =========================================
+   HOTKEY CONFIGURATION
+   ========================================= */
+
+.hotkey-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--color-border-dark);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.hotkey-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: var(--color-bg-elevated);
+}
+
+.hotkey-row__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hotkey-row__name {
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  color: var(--color-text-primary);
+}
+
+.hotkey-row__description {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.hotkey-row__controls {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.hotkey-input {
+  width: 100px;
+  padding: var(--spacing-xs) var(--spacing-sm);
+  background: var(--color-bg-dark);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  text-align: center;
+  cursor: pointer;
+}
+
+.hotkey-input:focus {
+  border-color: var(--color-accent);
+  outline: none;
+}
+
+.hotkey-input--capturing {
+  border-color: var(--color-warning);
+  animation: pulse 1s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.4); }
+  50% { box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.1); }
+}
+
+.hotkey-input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* =========================================
+   OPACITY SLIDERS
+   ========================================= */
+
+.opacity-control {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  margin-bottom: var(--spacing-md);
+}
+
+.opacity-control__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.opacity-control__label {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+}
+
+.opacity-control__value {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+}
+
+.opacity-control__slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  background: var(--color-border);
+  border-radius: 2px;
+  outline: none;
+}
+
+.opacity-control__slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  background: var(--color-accent);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: var(--transition-fast);
+}
+
+.opacity-control__slider::-webkit-slider-thumb:hover {
+  background: var(--color-accent-light);
+  transform: scale(1.1);
+}
+
+/* =========================================
+   THEME SELECTOR
+   ========================================= */
+
+.theme-selector {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--spacing-sm);
+}
+
+.theme-option {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-md);
+  background: var(--color-bg-elevated);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: var(--transition-normal);
+}
+
+.theme-option:hover {
+  border-color: var(--color-border-light);
+}
+
+.theme-option--selected {
+  border-color: var(--color-accent);
+  background: rgba(175, 96, 37, 0.1);
+}
+
+.theme-option__preview {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+}
+
+.theme-option__info {
+  display: flex;
+  flex-direction: column;
+}
+
+.theme-option__name {
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  color: var(--color-text-primary);
+}
+
+.theme-option__desc {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+/* =========================================
+   MOD TIER CONFIGURATION
+   ========================================= */
+
+.mod-tier-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.mod-tier-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-sm);
+  background: var(--color-bg-elevated);
+  border-radius: var(--radius-sm);
+}
+
+.mod-tier-row__text {
+  flex: 1;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+}
+
+.mod-tier-row__tier {
+  display: flex;
+  gap: var(--spacing-xs);
+}
+
+.mod-tier-btn {
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-xs);
+  font-weight: bold;
+  transition: var(--transition-fast);
+}
+
+.mod-tier-btn--good {
+  background: var(--poe-tier-good-bg);
+  color: var(--poe-tier-good);
+  border: 1px solid var(--poe-tier-good);
+}
+
+.mod-tier-btn--warning {
+  background: var(--poe-tier-warning-bg);
+  color: var(--poe-tier-warning);
+  border: 1px solid var(--poe-tier-warning);
+}
+
+.mod-tier-btn--dangerous {
+  background: var(--poe-tier-dangerous-bg);
+  color: var(--poe-tier-dangerous);
+  border: 1px solid var(--poe-tier-dangerous);
+}
+
+.mod-tier-btn--inactive {
+  background: transparent;
+  color: var(--color-text-muted);
+  border: 1px solid var(--color-border);
+}

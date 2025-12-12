@@ -1,0 +1,18 @@
+/**
+ * Main Styles Entry Point
+ * CSS @import must come BEFORE any other statements (including @tailwind)
+ */
+
+/* CSS imports (must be first!) */
+@import './variables.css';
+@import './base.css';
+@import './layout.css';
+@import './components.css';
+@import './views.css';
+@import './settings.css';
+@import './toast.css';
+
+/* Tailwind directives (after imports) */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

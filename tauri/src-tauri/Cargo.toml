@@ -42,6 +42,7 @@ open = "5"              # Open URLs in default browser
 dirs = "5"              # Cross-platform app directories
 chrono = "0.4"          # Timestamps for logging
 sysinfo = "0.32"        # Process enumeration for game detection
+uuid = { version = "1", features = ["v4"] }  # UUID generation for popup window labels
 
 # Win32 API for click-through and window management
 [target.'cfg(windows)'.dependencies]

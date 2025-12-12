@@ -1,0 +1,146 @@
+/**
+ * CSS Custom Properties (Variables)
+ * Theme-aware variables that change based on active theme
+ *
+ * Usage: var(--color-bg-panel) or var(--poe-rarity-unique)
+ */
+
+/* Tailwind CSS directives */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* =========================================
+     OPACITY CONTROLS (User-adjustable)
+     ========================================= */
+  --opacity-background: 1;    /* 0.1 to 1.0 - affects containers, panels */
+  --opacity-text: 1;          /* 0.1 to 1.0 - affects all text */
+
+  /* =========================================
+     APP COLORS (Themeable)
+     ========================================= */
+
+  /* Backgrounds - darkest to lightest */
+  --color-bg-deepest: #050505;
+  --color-bg-dark: #0c0c0c;
+  --color-bg-panel: #121214;
+  --color-bg-elevated: #1a1a1c;
+  --color-bg-hover: #222226;
+  --color-bg-active: #2a2a30;
+
+  /* Borders */
+  --color-border-dark: #1a1a1a;
+  --color-border: #2a2a2a;
+  --color-border-light: #3a3a3a;
+  --color-border-accent: rgba(175, 96, 37, 0.6);
+
+  /* Text */
+  --color-text-primary: #e0e0e0;
+  --color-text-secondary: #a0a0a0;
+  --color-text-muted: #666666;
+
+  /* Accent (brand color - Agora gold) */
+  --color-accent: #af6025;
+  --color-accent-light: #d4a84b;
+  --color-accent-bright: #f0c674;
+
+  /* Semantic colors */
+  --color-success: #22c55e;
+  --color-warning: #f97316;
+  --color-error: #ef4444;
+
+  /* =========================================
+     POE COLORS (Fixed - Game Accurate)
+     ========================================= */
+
+  /* Rarity colors */
+  --poe-rarity-unique: #af6025;
+  --poe-rarity-rare: #ffff77;
+  --poe-rarity-magic: #8888ff;
+  --poe-rarity-normal: #c8c8c8;
+  --poe-rarity-currency: #aa9e82;
+  --poe-rarity-gem: #1ba29b;
+  --poe-rarity-divination: #0ebaff;
+
+  /* Item status colors */
+  --poe-corrupted: #d20000;
+  --poe-crafted: #b4b4ff;
+  --poe-fractured: #a29162;
+  --poe-synthesised: #88d;
+  --poe-mirrored: #d4a84b;
+
+  /* Tier badge backgrounds */
+  --poe-tier-prefix-bg: rgba(42, 74, 106, 0.8);
+  --poe-tier-prefix: #6baed6;
+  --poe-tier-suffix-bg: rgba(74, 106, 42, 0.8);
+  --poe-tier-suffix: #a6d96a;
+  --poe-tier-implicit-bg: rgba(74, 74, 106, 0.8);
+  --poe-tier-implicit: #9090ff;
+  --poe-tier-crafted-bg: rgba(74, 42, 106, 0.8);
+  --poe-tier-enchant-bg: rgba(42, 106, 106, 0.8);
+  --poe-tier-enchant: #2eb8b8;
+  --poe-tier-fractured-bg: rgba(106, 90, 42, 0.8);
+  --poe-tier-augmented-bg: rgba(42, 90, 74, 0.8);
+  --poe-tier-rune-bg: rgba(90, 58, 90, 0.8);
+  --poe-tier-rune: #b080b0;
+  --poe-tier-desecrated-bg: rgba(106, 42, 74, 0.8);
+  --poe-tier-desecrated: #d02090;
+  --poe-tier-scourge-bg: rgba(74, 42, 42, 0.8);
+  --poe-tier-scourge: #ff6666;
+  --poe-tier-pseudo-bg: rgba(90, 90, 140, 0.8);
+  --poe-tier-pseudo: #b4b4ff;
+
+  /* Mod highlight colors */
+  --poe-tier-good: #32cd32;
+  --poe-tier-good-bg: rgba(50, 205, 50, 0.15);
+  --poe-tier-warning: #ffa500;
+  --poe-tier-warning-bg: rgba(255, 165, 0, 0.15);
+  --poe-tier-dangerous: #ff4444;
+  --poe-tier-dangerous-bg: rgba(255, 0, 0, 0.2);
+
+  /* =========================================
+     SPACING & SIZING
+     ========================================= */
+  --spacing-xs: 4px;
+  --spacing-sm: 8px;
+  --spacing-md: 12px;
+  --spacing-lg: 16px;
+  --spacing-xl: 24px;
+
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
+
+  /* =========================================
+     TYPOGRAPHY
+     ========================================= */
+  --font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'Consolas', 'Monaco', 'Courier New', monospace;
+
+  --font-size-xs: 10px;
+  --font-size-sm: 11px;
+  --font-size-base: 13px;
+  --font-size-lg: 15px;
+  --font-size-xl: 18px;
+
+  --line-height-tight: 1.2;
+  --line-height-normal: 1.4;
+  --line-height-relaxed: 1.6;
+
+  /* =========================================
+     TRANSITIONS
+     ========================================= */
+  --transition-fast: 0.1s ease;
+  --transition-normal: 0.15s ease;
+  --transition-slow: 0.3s ease;
+
+  /* =========================================
+     Z-INDEX LAYERS
+     ========================================= */
+  --z-dropdown: 100;
+  --z-modal: 200;
+  --z-tooltip: 300;
+  --z-toast: 400;
+}

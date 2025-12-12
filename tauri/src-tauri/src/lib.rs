@@ -735,6 +735,232 @@ fn validate_install_path(path: String, is_poe2: bool) -> Result<bool, String> {
     Ok(false)
 }
 
+// =============================================================================
+// Popup Window Management Commands
+// =============================================================================
+
+/// Tauri command: Show the item popup window at specified position
+/// Creates or reuses the hover-popup window and displays item data
+#[tauri::command]
+async fn show_popup(
+    app: tauri::AppHandle,
+    item_json: String,
+    x: i32,
+    y: i32,
+    is_pinned: bool,
+    label: Option<String>,  // Optional label - if not provided, uses default logic
+) -> Result<String, String> {
+    use tauri::WebviewWindowBuilder;
+    use tauri::WebviewUrl;
+
+    // Use provided label, or generate one based on pinned state
+    let popup_label = label.unwrap_or_else(|| {
+        if is_pinned {
+            format!("pinned-popup-{}", uuid::Uuid::new_v4())
+        } else {
+            "hover-popup".to_string()
+        }
+    });
+
+    // Get or create the popup window
+    let window = if let Some(w) = app.get_webview_window(&popup_label) {
+        w
+    } else {
+        // Build new popup window
+        let builder = WebviewWindowBuilder::new(
+            &app,
+            &popup_label,
+            WebviewUrl::App("popup.html".into())
+        )
+        .title("")
+        .inner_size(400.0, 500.0)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(false)
+        .resizable(false)
+        .focused(false);
+
+        builder.build().map_err(|e| format!("Failed to create popup window: {}", e))?
+    };
+
+    // Position the window
+    window.set_position(tauri::Position::Physical(
+        tauri::PhysicalPosition::new(x, y)
+    )).map_err(|e| format!("Failed to set popup position: {}", e))?;
+
+    // Show the window
+    window.show().map_err(|e| format!("Failed to show popup: {}", e))?;
+
+    // On Windows, ensure popup is on top and doesn't steal focus
+    #[cfg(windows)]
+    {
+        if let Ok(hwnd) = window.hwnd() {
+            use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SWP_SHOWWINDOW};
+            use windows::Win32::Foundation::HWND;
+            unsafe {
+                // Bring to topmost without activating
+                let _ = SetWindowPos(
+                    HWND(hwnd.0 as *mut _),
+                    HWND_TOPMOST,
+                    0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW
+                );
+            }
+        }
+    }
+
+    // Evaluate JavaScript to populate and show the popup content
+    let js = format!(
+        "showPopup({}, {});",
+        item_json,  // Already JSON, pass directly
+        is_pinned
+    );
+    window.eval(&js).map_err(|e| format!("Failed to eval showPopup: {}", e))?;
+
+    Ok(popup_label)
+}
+
+/// Tauri command: Hide the popup window (for hover mode)
+/// Since pinning is now handled by the frontend (creating a new pinned window),
+/// this command always hides the hover popup window.
+#[tauri::command]
+async fn hide_popup(app: tauri::AppHandle, label: String) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(&label) {
+        // Reset JavaScript state and hide the window
+        let _ = window.eval("isPinned = false; document.getElementById('item-popup').classList.remove('visible');");
+        // Actually hide the window
+        window.hide().map_err(|e| format!("Failed to hide popup: {}", e))?;
+    }
+    Ok(())
+}
+
+/// Tauri command: Pin the hover popup in place (triggers JS to create new pinned window)
+/// NOTE: This is the OLD approach - kept for backward compatibility with popup.html's pin button
+#[tauri::command]
+async fn pin_popup(app: tauri::AppHandle) -> Result<(), String> {
+    // Get the hover-popup window
+    if let Some(window) = app.get_webview_window("hover-popup") {
+        // Call pinPopup() in the window - this will call create_pinned_popup with item data
+        window.eval("pinPopup();").map_err(|e| format!("Failed to eval pinPopup: {}", e))?;
+        Ok(())
+    } else {
+        Err("No hover popup to pin".to_string())
+    }
+}
+
+/// Tauri command: Pin the popup in place by converting it to pinned mode (no new window)
+/// This just updates the UI to show pinned state - the window stays where it is
+#[tauri::command]
+async fn pin_popup_in_place(app: tauri::AppHandle, label: String) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(&label) {
+        // First check if the popup has content (window.currentItem is set)
+        // This prevents pinning an empty/uninitialized popup
+        // The JS will only call setPinned if currentItem exists
+        window.eval(r#"
+            if (window.currentItem) {
+                window.setPinned(true);
+                console.log('[popup] Pinned in place via Rust');
+            } else {
+                console.error('[popup] Cannot pin - no currentItem set yet');
+            }
+        "#)
+            .map_err(|e| format!("Failed to eval pin_popup_in_place: {}", e))?;
+        Ok(())
+    } else {
+        Err(format!("No popup window with label: {}", label))
+    }
+}
+
+/// Tauri command: Create a new pinned popup window (called from popup.html when pinning)
+#[tauri::command]
+async fn create_pinned_popup(app: tauri::AppHandle, item_json: String, x: i32, y: i32) -> Result<String, String> {
+    use tauri::WebviewWindowBuilder;
+    use tauri::WebviewUrl;
+
+    // Generate unique label for this pinned popup
+    let popup_label = format!("pinned-popup-{}", uuid::Uuid::new_v4());
+
+    // Create a new window for the pinned popup
+    let window = WebviewWindowBuilder::new(
+        &app,
+        &popup_label,
+        WebviewUrl::App("popup.html".into())
+    )
+        .title("")
+        .inner_size(400.0, 500.0)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(false)
+        .resizable(false)
+        .focused(false)
+        .build()
+        .map_err(|e| format!("Failed to create pinned popup window: {}", e))?;
+
+    // Position the window at the same location as the hover popup was
+    window.set_position(tauri::Position::Physical(
+        tauri::PhysicalPosition::new(x, y)
+    )).map_err(|e| format!("Failed to set pinned popup position: {}", e))?;
+
+    // Show the window
+    window.show().map_err(|e| format!("Failed to show pinned popup: {}", e))?;
+
+    // On Windows, ensure popup is on top and doesn't steal focus
+    #[cfg(windows)]
+    {
+        if let Ok(hwnd) = window.hwnd() {
+            use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SWP_SHOWWINDOW};
+            use windows::Win32::Foundation::HWND;
+            unsafe {
+                let _ = SetWindowPos(
+                    HWND(hwnd.0 as *mut _),
+                    HWND_TOPMOST,
+                    0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW
+                );
+            }
+        }
+    }
+
+    // Show the popup content in pinned mode (true = pinned)
+    let js = format!(
+        "showPopup({}, true);",
+        item_json
+    );
+    window.eval(&js).map_err(|e| format!("Failed to eval showPopup in pinned window: {}", e))?;
+
+    Ok(popup_label)
+}
+
+/// Tauri command: Move the popup window to a new position (for dragging)
+#[tauri::command]
+async fn move_popup(app: tauri::AppHandle, label: String, x: i32, y: i32) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(&label) {
+        window.set_position(tauri::Position::Physical(
+            tauri::PhysicalPosition::new(x, y)
+        )).map_err(|e| format!("Failed to move popup: {}", e))?;
+    }
+    Ok(())
+}
+
+/// Tauri command: Close a popup window (for pinned popups)
+#[tauri::command]
+async fn close_popup(app: tauri::AppHandle, label: String) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(&label) {
+        window.close().map_err(|e| format!("Failed to close popup: {}", e))?;
+    }
+    Ok(())
+}
+
+// =============================================================================
+// End Popup Window Management
+// =============================================================================
+
 /// Internal function to apply hotkeys from config
 fn apply_hotkeys_internal(app: &tauri::AppHandle) -> Result<(), String> {
     // First, unregister all existing hotkeys except ESC (which is managed separately)
@@ -1286,7 +1512,14 @@ pub fn run() {
             set_poe1_install_path,
             get_poe2_install_path,
             set_poe2_install_path,
-            validate_install_path
+            validate_install_path,
+            show_popup,
+            hide_popup,
+            pin_popup,
+            pin_popup_in_place,
+            create_pinned_popup,
+            move_popup,
+            close_popup
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

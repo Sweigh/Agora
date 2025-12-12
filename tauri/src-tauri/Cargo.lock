@@ -31,6 +31,7 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "tauri-plugin-opener",
  "tokio",
+ "uuid",
  "windows 0.58.0",
 ]
 
