@@ -16,9 +16,11 @@ tauri-build = { version = "2", features = [] }
 # Tauri core
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-opener = "2"
-tauri-plugin-global-shortcut = "2"
 tauri-plugin-clipboard-manager = "2"
 tauri-plugin-dialog = "2"
+
+# Global hotkey with proper key suppression (replaces tauri-plugin-global-shortcut)
+global-hotkey = "0.6"
 
 # Serialization
 serde = { version = "1", features = ["derive"] }

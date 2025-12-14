@@ -1159,6 +1159,81 @@ html, body {
 
 ## Tauri Fixed Issues
 
+### Hotkey Key Passthrough to Game (Fixed)
+
+**Issue:** When pressing CTRL+D for item lookup, the 'D' key was still being sent to PoE, causing character movement. This made item lookups inconsistent and disruptive.
+
+**Root Cause:** The `tauri_plugin_global_shortcut` plugin intercepts hotkeys but **does NOT suppress/consume them**. After Agora processed CTRL+D:
+1. Global shortcut callback fired → Agora processed item lookup
+2. Original key event continued propagating → PoE received 'D' → character moved
+
+**Solution:** Replaced `tauri_plugin_global_shortcut` with the `global-hotkey` crate (v0.6), which uses the Windows `RegisterHotKey()` API that properly "steals" the hotkey. When a hotkey is registered with `RegisterHotKey()`:
+1. The hotkey is registered at the OS level
+2. The key combination is **prevented** from reaching other applications
+3. Only `WM_HOTKEY` messages are sent to the registering application
+
+**Key Files Changed:**
+- `tauri/src-tauri/Cargo.toml` - Removed `tauri-plugin-global-shortcut`, added `global-hotkey = "0.6"`
+- `tauri/src-tauri/capabilities/default.json` - Removed `global-shortcut:default` permission
+- `tauri/src-tauri/src/lib.rs` - Complete hotkey management refactoring:
+  - Created `HotKeyManagerWrapper` to safely store `GlobalHotKeyManager` in static
+  - Stored manager in `HOTKEY_MANAGER` static with `OnceCell`
+  - Stored registered hotkeys in `REGISTERED_HOTKEYS` static map
+  - Updated `setup_hotkeys()`, `apply_hotkeys_internal()`, `register_close_hotkey_internal()`, `unregister_close_hotkey_internal()` to use global statics
+
+**Implementation Notes:**
+- `GlobalHotKeyManager` doesn't implement `Send`/`Sync` due to internal raw pointers
+- Used `unsafe impl Send/Sync for HotKeyManagerWrapper` since all access is from main thread
+- Event handler uses `GlobalHotKeyEvent::set_event_handler()` which works across threads
+- Close hotkey is dynamically registered/unregistered based on window visibility
+
+**Behavior Change:**
+| Before | After |
+|--------|-------|
+| CTRL+D → Agora processes → 'D' sent to PoE | CTRL+D → Agora processes → Key consumed (no 'D' to PoE) |
+| Character moves during lookup | Character stays still |
+
+**Prevention:**
+- When implementing global hotkeys that need to be consumed (not pass-through), use `RegisterHotKey()` API or crates that wrap it
+- The Tauri global shortcut plugin is for non-consuming hotkeys only (like media keys)
+- The `global-hotkey` crate provides proper key suppression
+- **CRITICAL:** The `global-hotkey` crate fires `GlobalHotKeyEvent` for BOTH press AND release states. Always check `event.state == HotKeyState::Pressed` before handling the event, otherwise the handler runs twice
+
+---
+
+### GlobalHotKeyEvent State Check Missing (Fixed)
+
+**Issue:** Character movement during item lookups reappeared after switching to the `global-hotkey` crate.
+
+**Root Cause:** The `GlobalHotKeyEvent::set_event_handler()` callback fires for BOTH key press AND key release events. The original code from `tauri_plugin_global_shortcut` had a state check:
+```rust
+if event.state == ShortcutState::Pressed { ... }
+```
+
+But when migrating to `global-hotkey`, this check was not added, causing the handler to run twice (once on press, once on release).
+
+**Fix Applied:**
+Added state check at the start of the event handler:
+```rust
+GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
+    // Only handle key PRESS events, not release events
+    if event.state != HotKeyState::Pressed {
+        return;
+    }
+    // ... rest of handler
+}));
+```
+
+**Key File:**
+- `tauri/src-tauri/src/lib.rs` - Added `HotKeyState` import and state check in event handler
+
+**Prevention:**
+- When using `global-hotkey` crate, ALWAYS check `event.state == HotKeyState::Pressed` in the event handler
+- The event fires for both press and release - this is by design, not a bug
+- Import `HotKeyState` from `global_hotkey` alongside other types
+
+---
+
 ### Mod Text Normalization: "reduced" ↔ "increased" (Fixed)
 
 **Issue:** Mods like "20% reduced Attribute Requirements" don't match the filter database.

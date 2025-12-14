@@ -6,7 +6,6 @@
   "permissions": [
     "core:default",
     "opener:default",
-    "global-shortcut:default",
     "clipboard-manager:default",
     "dialog:default"
   ]

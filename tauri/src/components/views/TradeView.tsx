@@ -46,6 +46,14 @@ interface TradeViewProps {
   onUpdateStatMax: (field: keyof StatFilters, value: string) => void;
   onLeagueChange: (league: string) => void;
   onSearch: () => void;
+  // Pagination props
+  hasSearched: boolean;
+  onOpenBrowser: () => void;
+  loadedCount: number;
+  searchInfo: { queryId: string; total: number } | null;
+  allResultIds: string[];
+  isLoadingMore: boolean;
+  onLoadMore: (count?: number) => void;
   // Item popup callbacks
   onInfoMouseEnter?: (result: TradeResultItem, event: MouseEvent) => void;
   onInfoMouseLeave?: (result: TradeResultItem, event: MouseEvent) => void;
@@ -147,6 +155,13 @@ export function TradeView(props: TradeViewProps) {
           searchError={props.searchError}
           onLeagueChange={props.onLeagueChange}
           onSearch={props.onSearch}
+          hasSearched={props.hasSearched}
+          onOpenBrowser={props.onOpenBrowser}
+          loadedCount={props.loadedCount}
+          searchInfo={props.searchInfo}
+          allResultIds={props.allResultIds}
+          isLoadingMore={props.isLoadingMore}
+          onLoadMore={props.onLoadMore}
         />
       </Show>
     </div>
@@ -161,11 +176,17 @@ interface TradeViewFooterProps {
   searchError: string | null;
   onLeagueChange: (league: string) => void;
   onSearch: () => void;
+  // Pagination props
+  hasSearched: boolean;
+  onOpenBrowser: () => void;
+  loadedCount: number;
+  searchInfo: { queryId: string; total: number } | null;
+  allResultIds: string[];
+  isLoadingMore: boolean;
+  onLoadMore: (count?: number) => void;
 }
 
 function TradeViewFooter(props: TradeViewFooterProps) {
-  let dropdownOpen = false;
-
   return (
     <div class="trade-view__footer">
       <Show when={props.searchError}>
@@ -188,15 +209,26 @@ function TradeViewFooter(props: TradeViewFooterProps) {
           </select>
         </div>
 
-        {/* Search Button */}
+        {/* Main action button - Search Trade or Browser */}
         <button
           class="trade-view__search-btn"
-          onClick={props.onSearch}
+          onClick={props.hasSearched ? props.onOpenBrowser : props.onSearch}
           disabled={props.isSearching}
         >
-          {props.isSearching ? 'Searching...' : 'Search Trade'}
+          {props.isSearching ? 'Searching...' : props.hasSearched ? 'Browser' : 'Search Trade'}
         </button>
       </div>
+
+      {/* Load More button - shown after search when there are more results */}
+      <Show when={props.hasSearched && props.loadedCount < (props.searchInfo?.total ?? 0) && props.loadedCount < props.allResultIds.length}>
+        <button
+          class="trade-view__load-more-btn"
+          onClick={() => props.onLoadMore(20)}
+          disabled={props.isLoadingMore}
+        >
+          {props.isLoadingMore ? 'Loading...' : `Load More (${props.loadedCount}/${Math.min(props.searchInfo?.total ?? 0, props.allResultIds.length)})`}
+        </button>
+      </Show>
     </div>
   );
 }

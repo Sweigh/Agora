@@ -313,6 +313,16 @@ pub struct MapFilterGroup {
 pub struct MapFilterOptions {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub map_tier: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub map_packsize: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub map_iir: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub map_bonus: Option<MinMax>,           // Drop Chance
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub map_magic_monsters: Option<MinMax>,  // Magic Monsters
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub map_rare_monsters: Option<MinMax>,   // Rare Monsters
 }
 
 /// Misc filters
@@ -704,6 +714,12 @@ pub struct ItemStatFilters {
     // map filters
     pub map_tier: ItemStatFilter,
     pub area_level: ItemStatFilter,
+    // waystone stats (map_filters)
+    pub waystone_drop_chance: ItemStatFilter,  // → map_bonus
+    pub monster_pack_size: ItemStatFilter,     // → map_packsize
+    pub magic_monsters: ItemStatFilter,        // → map_magic_monsters
+    pub rare_monsters: ItemStatFilter,         // → map_rare_monsters
+    pub item_rarity_bonus: ItemStatFilter,     // → map_iir
 }
 
 // ============================================================================
@@ -873,17 +889,82 @@ pub fn build_trade_request(
 
     // Map/Waystone filters - only if user enabled them
     if let Some(sf) = stat_filters {
+        let mut map_opts = MapFilterOptions::default();
+        let mut has_map_filter = false;
+
+        // Map Tier
         if sf.map_tier.enabled && item.map_tier.is_some() {
             let min_val = sf.map_tier.min.or(item.map_tier.map(|v| v as f64));
+            map_opts.map_tier = Some(MinMax {
+                min: min_val,
+                max: sf.map_tier.max,
+                option: None,
+            });
+            has_map_filter = true;
+        }
+
+        // Waystone stats (only for waystones)
+        if item.flag.waystones {
+            // Pack Size → map_packsize
+            if sf.monster_pack_size.enabled {
+                let min_val = sf.monster_pack_size.min.or(item.monster_pack_size.map(|v| v as f64));
+                map_opts.map_packsize = Some(MinMax {
+                    min: min_val,
+                    max: sf.monster_pack_size.max,
+                    option: None,
+                });
+                has_map_filter = true;
+            }
+
+            // Item Rarity → map_iir
+            if sf.item_rarity_bonus.enabled {
+                let min_val = sf.item_rarity_bonus.min.or(item.item_rarity_bonus.map(|v| v as f64));
+                map_opts.map_iir = Some(MinMax {
+                    min: min_val,
+                    max: sf.item_rarity_bonus.max,
+                    option: None,
+                });
+                has_map_filter = true;
+            }
+
+            // Drop Chance → map_bonus
+            if sf.waystone_drop_chance.enabled {
+                let min_val = sf.waystone_drop_chance.min.or(item.waystone_drop_chance.map(|v| v as f64));
+                map_opts.map_bonus = Some(MinMax {
+                    min: min_val,
+                    max: sf.waystone_drop_chance.max,
+                    option: None,
+                });
+                has_map_filter = true;
+            }
+
+            // Magic Monsters → map_magic_monsters
+            if sf.magic_monsters.enabled {
+                let min_val = sf.magic_monsters.min.or(item.magic_monsters.map(|v| v as f64));
+                map_opts.map_magic_monsters = Some(MinMax {
+                    min: min_val,
+                    max: sf.magic_monsters.max,
+                    option: None,
+                });
+                has_map_filter = true;
+            }
+
+            // Rare Monsters → map_rare_monsters
+            if sf.rare_monsters.enabled {
+                let min_val = sf.rare_monsters.min.or(item.rare_monsters.map(|v| v as f64));
+                map_opts.map_rare_monsters = Some(MinMax {
+                    min: min_val,
+                    max: sf.rare_monsters.max,
+                    option: None,
+                });
+                has_map_filter = true;
+            }
+        }
+
+        if has_map_filter {
             request.query.filters.map_filters = Some(MapFilterGroup {
                 disabled: Some(false),
-                filters: MapFilterOptions {
-                    map_tier: Some(MinMax {
-                        min: min_val,
-                        max: sf.map_tier.max,
-                        option: None,
-                    }),
-                },
+                filters: map_opts,
             });
         }
     }

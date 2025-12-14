@@ -331,23 +331,34 @@ export function SettingsPanel(props: Props) {
   };
 
   return (
-    <div class="settings-panel flex flex-1 h-full overflow-hidden">
-      {/* Vertical Navigation Sidebar */}
-      <div class="settings-nav w-32 bg-black/30 border-r border-poe-border flex flex-col">
+    <div class="settings-panel flex flex-col flex-1 h-full overflow-hidden">
+      {/* Header with back button and title */}
+      <div class="settings-header">
+        <button onClick={props.onClose} class="settings-back-btn">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+          </svg>
+          <span>Back</span>
+        </button>
+        <h2 class="settings-title">Settings</h2>
+      </div>
+
+      {/* Horizontal Tabs */}
+      <div class="settings-tabs">
         <button
-          class={`settings-nav-btn ${activeSection() === 'hotkeys' ? 'active' : ''}`}
+          class={`settings-tab ${activeSection() === 'hotkeys' ? 'active' : ''}`}
           onClick={() => setActiveSection('hotkeys')}
         >
           Hotkeys
         </button>
         <button
-          class={`settings-nav-btn ${activeSection() === 'display' ? 'active' : ''}`}
+          class={`settings-tab ${activeSection() === 'display' ? 'active' : ''}`}
           onClick={() => setActiveSection('display')}
         >
           Display
         </button>
         <button
-          class={`settings-nav-btn ${activeSection() === 'paths' ? 'active' : ''}`}
+          class={`settings-tab ${activeSection() === 'paths' ? 'active' : ''}`}
           onClick={() => setActiveSection('paths')}
         >
           Game Paths
@@ -355,24 +366,11 @@ export function SettingsPanel(props: Props) {
       </div>
 
       {/* Content Area */}
-      <div class="settings-content flex-1 flex flex-col overflow-hidden">
-        {/* Header */}
-        <div class="flex items-center justify-between p-4 border-b border-poe-border">
-          <h2 class="text-lg font-semibold text-poe-text">Settings</h2>
-          <button
-            onClick={props.onClose}
-            class="text-poe-muted hover:text-poe-accent transition-colors text-sm"
-          >
-            ← Back to Item
-          </button>
-        </div>
-
-        {/* Section Content */}
-        <div class="flex-1 p-4 overflow-auto">
+      <div class="settings-content flex-1 p-4 overflow-auto">
           <Show when={activeSection() === 'hotkeys'}>
             <div>
-              <h3 class="text-poe-accent font-bold text-sm mb-4">Keyboard Shortcuts</h3>
-              <p class="text-poe-muted text-xs mb-4">
+              <h3 class="settings-section-title">Keyboard Shortcuts</h3>
+              <p class="settings-section-desc">
                 Click on a hotkey field and press the desired key combination to set it.
                 Changes apply immediately.
               </p>
@@ -436,9 +434,9 @@ export function SettingsPanel(props: Props) {
               </Show>
 
               {/* Info box */}
-              <div class="mt-6 p-3 rounded border border-poe-border bg-poe-bg-dark">
-                <h4 class="text-poe-accent text-sm font-semibold mb-2">About Hotkeys</h4>
-                <ul class="text-xs text-poe-muted space-y-1">
+              <div class="settings-info-box">
+                <h4 class="settings-info-box__title">About Hotkeys</h4>
+                <ul class="settings-info-box__list">
                   <li>• Hotkeys work globally when PoE is the active window</li>
                   <li>• The app sends Ctrl+Alt+C before parsing the item</li>
                   <li>• ESC closes the window (when visible)</li>
@@ -451,7 +449,7 @@ export function SettingsPanel(props: Props) {
           {/* Display Section */}
           <Show when={activeSection() === 'display'}>
             <div>
-              <h3 class="text-poe-accent font-bold text-sm mb-4">Display Settings</h3>
+              <h3 class="settings-section-title">Display Settings</h3>
 
               {/* Background Opacity slider */}
               <div class="mb-6">
@@ -536,9 +534,9 @@ export function SettingsPanel(props: Props) {
               </div>
 
               {/* Info box */}
-              <div class="mt-6 p-3 rounded border border-poe-border bg-poe-bg-dark">
-                <h4 class="text-poe-accent text-sm font-semibold mb-2">About Display</h4>
-                <ul class="text-xs text-poe-muted space-y-1">
+              <div class="settings-info-box">
+                <h4 class="settings-info-box__title">About Display</h4>
+                <ul class="settings-info-box__list">
                   <li>• Background opacity lets you see the game through the overlay</li>
                   <li>• Text opacity controls readability - keep higher for better visibility</li>
                   <li>• Minimum 10% to ensure elements remain usable</li>
@@ -551,8 +549,8 @@ export function SettingsPanel(props: Props) {
           {/* Game Paths Section */}
           <Show when={activeSection() === 'paths'}>
             <div>
-              <h3 class="text-poe-accent font-bold text-sm mb-4">Game Installation Paths</h3>
-              <p class="text-poe-muted text-xs mb-4">
+              <h3 class="settings-section-title">Game Installation Paths</h3>
+              <p class="settings-section-desc">
                 Set paths to your PoE installations to enable automatic game data updates.
                 The app will regenerate Bases/Mods/Words from game files when updates are detected.
               </p>
@@ -640,9 +638,9 @@ export function SettingsPanel(props: Props) {
               </div>
 
               {/* Info box */}
-              <div class="mt-6 p-3 rounded border border-poe-border bg-poe-bg-dark">
-                <h4 class="text-poe-accent text-sm font-semibold mb-2">About Game Data Updates</h4>
-                <ul class="text-xs text-poe-muted space-y-1">
+              <div class="settings-info-box">
+                <h4 class="settings-info-box__title">About Game Data Updates</h4>
+                <ul class="settings-info-box__list">
                   <li>• Agora regenerates Bases, Mods, and Words JSON from your game files</li>
                   <li>• Updates happen automatically on startup when game version changes</li>
                   <li>• Updates are skipped if the game client is currently running</li>
@@ -653,7 +651,6 @@ export function SettingsPanel(props: Props) {
             </div>
           </Show>
         </div>
-      </div>
     </div>
   );
 }

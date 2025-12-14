@@ -18,71 +18,49 @@ const VK_MENU: u16 = 0x12; // ALT key
 const VK_C: u16 = 0x43;
 
 /// Send CTRL+C keystroke to copy item to clipboard
-/// This is the basic copy command
-///
-/// IMPORTANT: Sends each key event individually with delays between them.
-/// This mimics how C# SendKeys.SendWait processes keys sequentially.
+/// This is the basic copy command - sends all keys in a single batch
 #[cfg(windows)]
 pub fn send_ctrl_c() {
-    use std::thread;
-    use std::time::Duration;
-
-    const KEY_DELAY_MS: u64 = 10; // Delay between key events
-
-    // CTRL down
-    send_inputs(&[create_key_input(VK_CONTROL, false)]);
-    thread::sleep(Duration::from_millis(KEY_DELAY_MS));
-
-    // C down
-    send_inputs(&[create_key_input(VK_C, false)]);
-    thread::sleep(Duration::from_millis(KEY_DELAY_MS));
-
-    // C up
-    send_inputs(&[create_key_input(VK_C, true)]);
-    thread::sleep(Duration::from_millis(KEY_DELAY_MS));
-
-    // CTRL up
-    send_inputs(&[create_key_input(VK_CONTROL, true)]);
-    thread::sleep(Duration::from_millis(KEY_DELAY_MS));
+    let inputs = [
+        create_key_input(VK_CONTROL, false),  // CTRL down
+        create_key_input(VK_C, false),        // C down
+        create_key_input(VK_C, true),         // C up
+        create_key_input(VK_CONTROL, true),   // CTRL up
+    ];
+    send_inputs(&inputs);
 }
 
 /// Send CTRL+ALT+C keystroke for advanced item copy
-/// This copies extended item details in PoE
+/// This copies extended item details in PoE.
 ///
-/// IMPORTANT: Sends each key event individually with delays between them.
-/// This mimics how C# SendKeys.SendWait processes keys sequentially.
-/// Sending all keys in a single batch causes PoE2 to miss the ALT keyup,
-/// leaving the tooltip stuck on screen.
+/// Keys are sent sequentially with delays to ensure PoE2 properly registers
+/// each key state change. PoE2 runs at 60 FPS (~16ms per frame), so batch
+/// sending all keys at once can cause the ALT keyup to be missed, leaving
+/// the in-game tooltip stuck on screen.
 #[cfg(windows)]
 pub fn send_ctrl_alt_c() {
-    use std::thread;
     use std::time::Duration;
+    use std::thread::sleep;
 
-    const KEY_DELAY_MS: u64 = 10; // Delay between key events
+    // Send key downs with small delays
+    send_inputs(&[create_key_input(VK_CONTROL, false)]); // CTRL down
+    sleep(Duration::from_millis(10));
 
-    // CTRL down
-    send_inputs(&[create_key_input(VK_CONTROL, false)]);
-    thread::sleep(Duration::from_millis(KEY_DELAY_MS));
+    send_inputs(&[create_key_input(VK_MENU, false)]);    // ALT down
+    sleep(Duration::from_millis(10));
 
-    // ALT down
-    send_inputs(&[create_key_input(VK_MENU, false)]);
-    thread::sleep(Duration::from_millis(KEY_DELAY_MS));
+    send_inputs(&[create_key_input(VK_C, false)]);       // C down
+    sleep(Duration::from_millis(10));
 
-    // C down
-    send_inputs(&[create_key_input(VK_C, false)]);
-    thread::sleep(Duration::from_millis(KEY_DELAY_MS));
+    // Send key ups with longer delays for modifier releases
+    // This is critical - PoE2 needs time to register ALT release to dismiss tooltip
+    send_inputs(&[create_key_input(VK_C, true)]);        // C up
+    sleep(Duration::from_millis(20));
 
-    // C up
-    send_inputs(&[create_key_input(VK_C, true)]);
-    thread::sleep(Duration::from_millis(KEY_DELAY_MS));
+    send_inputs(&[create_key_input(VK_MENU, true)]);     // ALT up - critical for tooltip
+    sleep(Duration::from_millis(20));
 
-    // ALT up - CRITICAL: Give PoE2 time to process this
-    send_inputs(&[create_key_input(VK_MENU, true)]);
-    thread::sleep(Duration::from_millis(KEY_DELAY_MS));
-
-    // CTRL up
-    send_inputs(&[create_key_input(VK_CONTROL, true)]);
-    thread::sleep(Duration::from_millis(KEY_DELAY_MS));
+    send_inputs(&[create_key_input(VK_CONTROL, true)]);  // CTRL up
 }
 
 /// Send an explicit ALT key release
@@ -93,6 +71,21 @@ pub fn send_ctrl_alt_c() {
 pub fn send_alt_release() {
     let input = create_key_input(VK_MENU, true); // ALT keyup
     send_inputs(&[input]);
+}
+
+/// Send a key release for a specific virtual key code
+/// This is used to immediately cancel any key press that might have slipped through
+/// before our hotkey handler could process it.
+#[cfg(windows)]
+pub fn send_key_release(vk: u16) {
+    let input = create_key_input(vk, true); // keyup
+    send_inputs(&[input]);
+}
+
+/// Non-Windows stub for send_key_release
+#[cfg(not(windows))]
+pub fn send_key_release(_vk: u16) {
+    // No-op on non-Windows platforms
 }
 
 /// Non-Windows stub for send_alt_release
@@ -125,6 +118,34 @@ pub fn wait_for_modifiers_released(timeout_ms: u64) -> bool {
 /// Non-Windows stub for wait_for_modifiers_released
 #[cfg(not(windows))]
 pub fn wait_for_modifiers_released(_timeout_ms: u64) -> bool {
+    true // Always return true on non-Windows
+}
+
+/// Wait for a specific key to be released
+/// This prevents keyup events from passing through to the game after hotkey callback returns
+///
+/// The RegisterHotKey() API (used by global-hotkey crate) only suppresses KEY DOWN events.
+/// KEY UP events still propagate to the active window. By waiting for the key to be released
+/// within our callback, we ensure the keyup is processed while we still "own" the hotkey context.
+///
+/// vk: Virtual key code to wait for (e.g., 0x44 for 'D')
+/// timeout_ms: Maximum time to wait for key release (typically 500ms is enough)
+#[cfg(windows)]
+pub fn wait_for_key_released(vk: u16, timeout_ms: u64) -> bool {
+    let start = std::time::Instant::now();
+    while start.elapsed().as_millis() < timeout_ms as u128 {
+        let key_pressed = unsafe { GetAsyncKeyState(vk as i32) } < 0;
+        if !key_pressed {
+            return true; // Key released
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1)); // Short poll interval for responsiveness
+    }
+    false // Timed out
+}
+
+/// Non-Windows stub for wait_for_key_released
+#[cfg(not(windows))]
+pub fn wait_for_key_released(_vk: u16, _timeout_ms: u64) -> bool {
     true // Always return true on non-Windows
 }
 

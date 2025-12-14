@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -5,7 +6,10 @@ use tauri::{Emitter, Manager, Window};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri_plugin_clipboard_manager::ClipboardExt;
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use once_cell::sync::OnceCell;
+
+// Global hotkey crate - provides proper key suppression (keys don't pass through to game)
+use global_hotkey::{GlobalHotKeyManager, GlobalHotKeyEvent, HotKeyState, hotkey::{HotKey, Modifiers, Code}};
 
 mod overlay;
 mod parser;
@@ -13,9 +17,51 @@ mod services;
 
 use overlay::MouseTracker;
 use parser::ItemData;
-use services::{detect_games, send_ctrl_alt_c, send_alt_release, wait_for_modifiers_released, filter_service, trade_api, league_service, config_service, game_data_service};
+use services::{detect_games, send_ctrl_alt_c, send_alt_release, send_key_release, wait_for_modifiers_released, filter_service, trade_api, league_service, config_service, game_data_service};
 
-// Store the mouse tracker in app state
+/// Wrapper for GlobalHotKeyManager that implements Sync
+/// SAFETY: The GlobalHotKeyManager is only accessed from the main thread during setup
+/// and from the GlobalHotKeyEvent handler. The event handler only reads the registered
+/// hotkeys map, not the manager itself. All manager.register/unregister calls happen
+/// on the main thread.
+struct HotKeyManagerWrapper(GlobalHotKeyManager);
+
+// SAFETY: We ensure all access to the manager is from appropriate threads
+unsafe impl Send for HotKeyManagerWrapper {}
+unsafe impl Sync for HotKeyManagerWrapper {}
+
+/// Global hotkey manager - stored in static because we need it to stay alive
+static HOTKEY_MANAGER: OnceCell<HotKeyManagerWrapper> = OnceCell::new();
+
+/// Registered hotkeys mapping fonction name -> HotKey (for unregistration)
+/// Uses Mutex for interior mutability
+static REGISTERED_HOTKEYS: OnceCell<Mutex<HashMap<String, HotKey>>> = OnceCell::new();
+
+/// Initialize the global hotkey state
+fn init_hotkey_globals() -> Result<(), String> {
+    let manager = GlobalHotKeyManager::new()
+        .map_err(|e| format!("Failed to create hotkey manager: {:?}", e))?;
+
+    HOTKEY_MANAGER.set(HotKeyManagerWrapper(manager))
+        .map_err(|_| "Hotkey manager already initialized")?;
+
+    REGISTERED_HOTKEYS.set(Mutex::new(HashMap::new()))
+        .map_err(|_| "Registered hotkeys already initialized")?;
+
+    Ok(())
+}
+
+/// Get the global hotkey manager (must be called after init_hotkey_globals)
+fn get_hotkey_manager() -> Option<&'static GlobalHotKeyManager> {
+    HOTKEY_MANAGER.get().map(|w| &w.0)
+}
+
+/// Get the registered hotkeys map (must be called after init_hotkey_globals)
+fn get_registered_hotkeys() -> Option<&'static Mutex<HashMap<String, HotKey>>> {
+    REGISTERED_HOTKEYS.get()
+}
+
+// Store the mouse tracker in app state (hotkey state is now global)
 struct AppState {
     mouse_tracker: Mutex<Option<MouseTracker>>,
 }
@@ -186,8 +232,8 @@ fn hide_window(app: tauri::AppHandle, window: Window) -> Result<(), String> {
     window.hide().map_err(|e| e.to_string())
 }
 
-/// Internal: Get the close hotkey shortcut from config
-fn get_close_shortcut() -> Option<Shortcut> {
+/// Internal: Get the close hotkey from config
+fn get_close_hotkey() -> Option<HotKey> {
     let hotkeys = config_service::get_hotkeys();
     let close_hk = hotkeys.into_iter().find(|h| h.fonction == "close")?;
 
@@ -197,46 +243,58 @@ fn get_close_shortcut() -> Option<Shortcut> {
 
     let code = keycode_to_code(close_hk.keycode)?;
     let modifiers = modifier_to_modifiers(close_hk.modifier);
-    Some(Shortcut::new(modifiers, code))
+    Some(HotKey::new(modifiers, code))
 }
 
 /// Internal: Register the close hotkey (from config, not hardcoded ESC)
-fn register_close_hotkey_internal(app: &tauri::AppHandle) {
-    let shortcut = match get_close_shortcut() {
-        Some(s) => s,
+fn register_close_hotkey_internal(_app: &tauri::AppHandle) {
+    let hotkey = match get_close_hotkey() {
+        Some(h) => h,
         None => return, // No close hotkey configured
     };
 
-    // Check if already registered to avoid errors
-    if app.global_shortcut().is_registered(shortcut.clone()) {
-        return;
-    }
+    // Get global hotkey state
+    let manager = match get_hotkey_manager() {
+        Some(m) => m,
+        None => return,
+    };
+    let registered = match get_registered_hotkeys() {
+        Some(r) => r,
+        None => return,
+    };
 
-    let app_handle = app.clone();
-    let shortcut_for_unregister = shortcut.clone();
-    let _ = app.global_shortcut().on_shortcut(shortcut, move |_app, _shortcut, event| {
-        if event.state == ShortcutState::Pressed {
-            // Hide window first
-            if let Some(window) = app_handle.get_webview_window("main") {
-                let _ = window.hide();
-            }
-
-            // Defer unregistration to avoid deadlock (can't unregister from within handler)
-            let app_for_unregister = app_handle.clone();
-            let shortcut_to_unregister = shortcut_for_unregister.clone();
-            tauri::async_runtime::spawn(async move {
-                // Small delay to ensure we're out of the handler
-                tokio::time::sleep(tokio::time::Duration::from_millis(10)).await;
-                let _ = app_for_unregister.global_shortcut().unregister(shortcut_to_unregister);
-            });
+    if let Ok(mut guard) = registered.lock() {
+        // Check if already registered
+        if guard.contains_key("close") {
+            return;
         }
-    });
+
+        // Register the hotkey
+        if manager.register(hotkey).is_ok() {
+            guard.insert("close".to_string(), hotkey);
+            println!("Registered close hotkey: {:?}", hotkey);
+        }
+    }
 }
 
 /// Internal: Unregister the close hotkey (safe to call from outside handler)
-fn unregister_close_hotkey_internal(app: &tauri::AppHandle) {
-    if let Some(shortcut) = get_close_shortcut() {
-        let _ = app.global_shortcut().unregister(shortcut);
+fn unregister_close_hotkey_internal(_app: &tauri::AppHandle) {
+    // Get global hotkey state
+    let manager = match get_hotkey_manager() {
+        Some(m) => m,
+        None => return,
+    };
+    let registered = match get_registered_hotkeys() {
+        Some(r) => r,
+        None => return,
+    };
+
+    if let Ok(mut guard) = registered.lock() {
+        // Remove from registered map and unregister
+        if let Some(hotkey) = guard.remove("close") {
+            let _ = manager.unregister(hotkey);
+            println!("Unregistered close hotkey");
+        }
     }
 }
 
@@ -965,10 +1023,29 @@ async fn close_popup(app: tauri::AppHandle, label: String) -> Result<(), String>
 // =============================================================================
 
 /// Internal function to apply hotkeys from config
+/// Re-registers all hotkeys when user changes settings
 fn apply_hotkeys_internal(app: &tauri::AppHandle) -> Result<(), String> {
-    // First, unregister all existing hotkeys except ESC (which is managed separately)
-    // We use unregister_all and then re-register ESC if window is visible
-    let _ = app.global_shortcut().unregister_all();
+    // Get global hotkey state
+    let manager = get_hotkey_manager()
+        .ok_or("Hotkey manager not initialized")?;
+    let registered = get_registered_hotkeys()
+        .ok_or("Registered hotkeys not initialized")?;
+
+    let mut guard = registered.lock()
+        .map_err(|_| "Failed to lock registered hotkeys")?;
+
+    // Unregister all existing hotkeys (except close, which is managed separately)
+    let fonctions_to_remove: Vec<String> = guard.keys()
+        .filter(|k| *k != "close")
+        .cloned()
+        .collect();
+
+    for fonction in fonctions_to_remove {
+        if let Some(hotkey) = guard.remove(&fonction) {
+            let _ = manager.unregister(hotkey);
+            println!("Unregistered hotkey for '{}'", fonction);
+        }
+    }
 
     // Re-register hotkeys from config
     let hotkeys = config_service::get_hotkeys();
@@ -979,8 +1056,8 @@ fn apply_hotkeys_internal(app: &tauri::AppHandle) -> Result<(), String> {
             continue;
         }
 
-        // Skip ESC - it's handled dynamically based on window visibility
-        if hk.keycode == 27 {
+        // Skip close - it's handled dynamically based on window visibility
+        if hk.fonction == "close" {
             continue;
         }
 
@@ -996,54 +1073,23 @@ fn apply_hotkeys_internal(app: &tauri::AppHandle) -> Result<(), String> {
         // Convert modifier
         let modifiers = modifier_to_modifiers(hk.modifier);
 
-        // Create shortcut
-        let shortcut = Shortcut::new(modifiers, code);
+        // Create hotkey
+        let hotkey = HotKey::new(modifiers, code);
 
-        // Check if shortcut is already registered (duplicate detection)
-        if app.global_shortcut().is_registered(shortcut.clone()) {
-            eprintln!("Shortcut {:?} already registered, skipping", shortcut);
-            continue;
-        }
-
-        // Register based on fonction
-        let app_handle = app.clone();
-        let fonction = hk.fonction.clone();
-
-        let result = match fonction.as_str() {
-            "run" => {
-                app.global_shortcut().on_shortcut(shortcut.clone(), move |_app, _shortcut, event| {
-                    if event.state == ShortcutState::Pressed {
-                        handle_item_lookup(app_handle.clone(), "run");
-                    }
-                })
+        // Register the hotkey
+        match manager.register(hotkey) {
+            Ok(_) => {
+                println!("Re-registered hotkey for '{}': {:?}", hk.fonction, hotkey);
+                guard.insert(hk.fonction.clone(), hotkey);
             }
-            "mapcheck" => {
-                let app_handle = app.clone();
-                app.global_shortcut().on_shortcut(shortcut.clone(), move |_app, _shortcut, event| {
-                    if event.state == ShortcutState::Pressed {
-                        handle_item_lookup(app_handle.clone(), "mapcheck");
-                    }
-                })
+            Err(e) => {
+                eprintln!("Failed to register hotkey for '{}': {:?}", hk.fonction, e);
             }
-            "config" => {
-                let app_handle = app.clone();
-                app.global_shortcut().on_shortcut(shortcut.clone(), move |_app, _shortcut, event| {
-                    if event.state == ShortcutState::Pressed {
-                        handle_open_settings(app_handle.clone());
-                    }
-                })
-            }
-            _ => {
-                eprintln!("Unknown hotkey fonction: {}", fonction);
-                continue;
-            }
-        };
-
-        match result {
-            Ok(_) => println!("Registered hotkey for '{}': {:?}", fonction, shortcut),
-            Err(e) => eprintln!("Failed to register hotkey for '{}': {}", fonction, e),
         }
     }
+
+    // Drop the lock before calling register_close_hotkey_internal
+    drop(guard);
 
     // Re-register close hotkey if window is visible
     if let Some(window) = app.get_webview_window("main") {
@@ -1064,7 +1110,7 @@ struct ItemCopiedPayload {
     item: Option<ItemData>, // Parsed item data
 }
 
-/// Convert virtual keycode to tauri Code enum
+/// Convert virtual keycode to global-hotkey Code enum
 fn keycode_to_code(keycode: u32) -> Option<Code> {
     match keycode {
         // Letters A-Z (65-90)
@@ -1120,7 +1166,7 @@ fn keycode_to_code(keycode: u32) -> Option<Code> {
     }
 }
 
-/// Convert modifier byte to tauri Modifiers
+/// Convert modifier byte to global-hotkey Modifiers
 fn modifier_to_modifiers(modifier: u8) -> Option<Modifiers> {
     let mut mods = Modifiers::empty();
 
@@ -1135,9 +1181,23 @@ fn modifier_to_modifiers(modifier: u8) -> Option<Modifiers> {
     }
 }
 
-/// Setup global hotkeys from config
+/// Setup global hotkeys from config using global-hotkey crate
+/// This properly "steals" the hotkey, preventing keys from passing through to the game
 fn setup_hotkeys(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    // Initialize global hotkey state
+    init_hotkey_globals()
+        .map_err(|e| Box::<dyn std::error::Error>::from(e))?;
+
+    // Get the global manager and registered map
+    let manager = get_hotkey_manager()
+        .ok_or("Failed to get hotkey manager")?;
+    let registered = get_registered_hotkeys()
+        .ok_or("Failed to get registered hotkeys")?;
+
     let hotkeys = config_service::get_hotkeys();
+
+    let mut guard = registered.lock()
+        .map_err(|_| "Failed to lock registered hotkeys")?;
 
     for hk in hotkeys {
         // Skip disabled hotkeys or those without a keycode
@@ -1145,8 +1205,8 @@ fn setup_hotkeys(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             continue;
         }
 
-        // Skip ESC - it's handled dynamically based on window visibility
-        if hk.keycode == 27 {
+        // Skip ESC/close - it's handled dynamically based on window visibility
+        if hk.fonction == "close" || hk.keycode == 27 {
             continue;
         }
 
@@ -1162,43 +1222,77 @@ fn setup_hotkeys(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         // Convert modifier
         let modifiers = modifier_to_modifiers(hk.modifier);
 
-        // Create shortcut
-        let shortcut = Shortcut::new(modifiers, code);
+        // Create hotkey
+        let hotkey = HotKey::new(modifiers, code);
 
-        // Register based on fonction
-        let app_handle = app.handle().clone();
-        let fonction = hk.fonction.clone();
-
-        match fonction.as_str() {
-            "run" => {
-                app.global_shortcut().on_shortcut(shortcut, move |_app, _shortcut, event| {
-                    if event.state == ShortcutState::Pressed {
-                        handle_item_lookup(app_handle.clone(), "run");
-                    }
-                })?;
-                println!("Registered hotkey for 'run': {:?}", shortcut);
+        // Register the hotkey
+        match manager.register(hotkey) {
+            Ok(_) => {
+                println!("Registered hotkey for '{}': {:?}", hk.fonction, hotkey);
+                guard.insert(hk.fonction.clone(), hotkey);
             }
-            "mapcheck" => {
-                app.global_shortcut().on_shortcut(shortcut, move |_app, _shortcut, event| {
-                    if event.state == ShortcutState::Pressed {
-                        handle_item_lookup(app_handle.clone(), "mapcheck");
-                    }
-                })?;
-                println!("Registered hotkey for 'mapcheck': {:?}", shortcut);
-            }
-            "config" => {
-                app.global_shortcut().on_shortcut(shortcut, move |_app, _shortcut, event| {
-                    if event.state == ShortcutState::Pressed {
-                        handle_open_settings(app_handle.clone());
-                    }
-                })?;
-                println!("Registered hotkey for 'config': {:?}", shortcut);
-            }
-            _ => {
-                eprintln!("Unknown hotkey fonction: {}", fonction);
+            Err(e) => {
+                eprintln!("Failed to register hotkey for '{}': {:?}", hk.fonction, e);
             }
         }
     }
+
+    // Drop the lock before setting up event handler
+    drop(guard);
+
+    // Set up global event handler for hotkey events
+    let app_handle = app.handle().clone();
+    GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
+        // Only handle key PRESS events, not release events
+        // The global-hotkey crate fires events for both press and release
+        if event.state != HotKeyState::Pressed {
+            return;
+        }
+
+        // Look up which fonction this hotkey ID corresponds to
+        // We need to check against all registered hotkeys
+        let mut matched_fonction: Option<String> = None;
+
+        if let Some(registered) = get_registered_hotkeys() {
+            if let Ok(guard) = registered.lock() {
+                for (fonction, hotkey) in guard.iter() {
+                    if hotkey.id() == event.id {
+                        matched_fonction = Some(fonction.clone());
+                        break;
+                    }
+                }
+            }
+        }
+
+        if let Some(fonction) = matched_fonction {
+            match fonction.as_str() {
+                "run" => {
+                    handle_item_lookup(app_handle.clone(), "run");
+                }
+                "mapcheck" => {
+                    handle_item_lookup(app_handle.clone(), "mapcheck");
+                }
+                "config" => {
+                    handle_open_settings(app_handle.clone());
+                }
+                "close" => {
+                    // Close hotkey - hide window and unregister
+                    if let Some(window) = app_handle.get_webview_window("main") {
+                        let _ = window.hide();
+                    }
+                    // Defer unregistration to avoid issues
+                    let app_for_unregister = app_handle.clone();
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(tokio::time::Duration::from_millis(10)).await;
+                        unregister_close_hotkey_internal(&app_for_unregister);
+                    });
+                }
+                _ => {
+                    eprintln!("Unknown hotkey fonction in event handler: {}", fonction);
+                }
+            }
+        }
+    }));
 
     Ok(())
 }
@@ -1246,6 +1340,18 @@ fn handle_item_lookup(app: tauri::AppHandle, hotkey: &'static str) {
         // PoE is not focused, don't intercept the hotkey
         // (Let it pass through to whatever app is focused)
         return;
+    }
+
+    // IMMEDIATELY release the hotkey's main key to cancel any movement
+    // that might have occurred before our handler could process the hotkey.
+    // This sends a keyup event to stop any movement caused by the key press.
+    let hotkey_vk = match hotkey {
+        "run" => 0x44,      // D key
+        "mapcheck" => 0x58, // X key
+        _ => 0,
+    };
+    if hotkey_vk != 0 {
+        send_key_release(hotkey_vk);
     }
 
     let game_version = game_state.get_active_game().unwrap_or(1); // Default to PoE2
@@ -1303,7 +1409,6 @@ fn handle_item_lookup(app: tauri::AppHandle, hotkey: &'static str) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState {

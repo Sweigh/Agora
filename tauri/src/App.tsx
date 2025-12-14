@@ -92,6 +92,12 @@ interface StatFilters {
   attack_speed: StatFilter;
   map_tier: StatFilter;
   area_level: StatFilter;
+  // Waystone stats
+  waystone_drop_chance: StatFilter;
+  monster_pack_size: StatFilter;
+  magic_monsters: StatFilter;
+  rare_monsters: StatFilter;
+  item_rarity_bonus: StatFilter;
 }
 
 // Stat filter field key type
@@ -239,6 +245,11 @@ function App() {
   // Trade results display
   const [tradeResults, setTradeResults] = createSignal<TradeResultItem[]>([]);
   const [searchInfo, setSearchInfo] = createSignal<{ queryId: string; total: number } | null>(null);
+  // Pagination state for trade results
+  const [allResultIds, setAllResultIds] = createSignal<string[]>([]);
+  const [loadedCount, setLoadedCount] = createSignal(0);
+  const [hasSearched, setHasSearched] = createSignal(false);
+  const [isLoadingMore, setIsLoadingMore] = createSignal(false);
   // Mod tier highlighting for waystones/maps
   const [modTiers, setModTiers] = createSignal<Map<number, ModHighlightTierType>>(new Map());
   // Current view (item view or settings)
@@ -270,6 +281,12 @@ function App() {
     attack_speed: { enabled: false, min: null, max: null },
     map_tier: { enabled: false, min: null, max: null },
     area_level: { enabled: false, min: null, max: null },
+    // Waystone stats
+    waystone_drop_chance: { enabled: false, min: null, max: null },
+    monster_pack_size: { enabled: false, min: null, max: null },
+    magic_monsters: { enabled: false, min: null, max: null },
+    rare_monsters: { enabled: false, min: null, max: null },
+    item_rarity_bonus: { enabled: false, min: null, max: null },
   });
 
   // Store unlisten functions for cleanup
@@ -400,9 +417,12 @@ function App() {
         }
         // Reset mod adjustments for new item
         setModAdjustments(new Map());
-        // Reset trade results for new item
+        // Reset trade results and pagination for new item
         setTradeResults([]);
         setSearchInfo(null);
+        setAllResultIds([]);
+        setLoadedCount(0);
+        setHasSearched(false);
         // Initialize pseudo-mod filters from item's pseudo_stats
         if (item && item.pseudo_stats) {
           setPseudoFilters({
@@ -772,6 +792,12 @@ function App() {
       attack_speed: { enabled: false, min: item.attack_speed, max: null },
       map_tier: { enabled: false, min: item.map_tier, max: null },
       area_level: { enabled: false, min: item.area_level, max: null },
+      // Waystone stats
+      waystone_drop_chance: { enabled: false, min: item.waystone_drop_chance, max: null },
+      monster_pack_size: { enabled: false, min: item.monster_pack_size, max: null },
+      magic_monsters: { enabled: false, min: item.magic_monsters, max: null },
+      rare_monsters: { enabled: false, min: item.rare_monsters, max: null },
+      item_rarity_bonus: { enabled: false, min: item.item_rarity_bonus, max: null },
     });
   };
 
@@ -781,7 +807,61 @@ function App() {
     return Object.values(sf).some(filter => filter.enabled);
   };
 
-  // Search trade API and open results in browser
+  // Format league for trade API
+  const formatLeagueForApi = (): string => {
+    const item = parsedItem();
+    if (!item) return selectedLeague();
+    return item.is_poe2 ? `poe2/${selectedLeague()}` : selectedLeague();
+  };
+
+  // Load more trade results (pagination)
+  const loadMoreResults = async (count: number = 20) => {
+    const ids = allResultIds();
+    const currentCount = loadedCount();
+    const info = searchInfo();
+
+    if (!info?.queryId || currentCount >= ids.length) return;
+
+    setIsLoadingMore(true);
+
+    try {
+      const league = formatLeagueForApi();
+      // Get next batch of IDs (up to 'count' items)
+      const nextIds = ids.slice(currentCount, currentCount + count);
+
+      // Fetch in batches of 10 (API limit)
+      const allNewResults: TradeResultItem[] = [];
+      for (let i = 0; i < nextIds.length; i += 10) {
+        const batch = nextIds.slice(i, i + 10);
+        const results = await invoke<TradeResultItem[]>("fetch_results", {
+          queryId: info.queryId,
+          resultIds: batch,
+          league: league,
+        });
+        allNewResults.push(...results);
+      }
+
+      // Append to existing results
+      setTradeResults(prev => [...prev, ...allNewResults]);
+      setLoadedCount(currentCount + allNewResults.length);
+    } catch (e) {
+      console.error("Failed to load more results:", e);
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
+
+  // Open trade URL in browser
+  const handleOpenBrowser = async () => {
+    const info = searchInfo();
+    if (!info?.queryId) return;
+
+    const league = formatLeagueForApi();
+    const url = `https://www.pathofexile.com/trade2/search/${league}/${info.queryId}`;
+    await invoke("open_url", { url });
+  };
+
+  // Search trade API (without opening browser)
   const handleSearchTrade = async () => {
     const item = parsedItem();
     if (!item) return;
@@ -790,13 +870,11 @@ function App() {
     setSearchError(null);
     setTradeResults([]);
     setSearchInfo(null);
+    setAllResultIds([]);
+    setLoadedCount(0);
 
     try {
-      // Format league for trade API
-      // PoE2 uses "poe2/Standard" format, PoE1 uses "Standard" directly
-      const league = item.is_poe2
-        ? `poe2/${selectedLeague()}`
-        : selectedLeague();
+      const league = formatLeagueForApi();
 
       // Convert enabled mods Set to sorted array for Rust
       const enabledModIndices = Array.from(enabledMods()).sort((a, b) => a - b);
@@ -825,7 +903,7 @@ function App() {
       const hasStats = hasStatFilters();
       console.log("Stat filters:", sf, "Has stats:", hasStats);
 
-      // Call Rust search_trade command with enabled mod indices, adjustments, pseudo filters, and stat filters
+      // Call Rust search_trade command
       const searchResult = await invoke<SearchResult>("search_trade", {
         item: item,
         league: league,
@@ -838,22 +916,27 @@ function App() {
       console.log("Trade URL:", searchResult.trade_url);
       console.log("Query ID:", searchResult.query_id);
       console.log("Total results:", searchResult.total);
+      console.log("Result IDs count:", searchResult.result_ids.length);
 
+      // Store search info and ALL result IDs for pagination
       setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total });
+      setAllResultIds(searchResult.result_ids);
+      setHasSearched(true);
 
-      // Fetch first batch of results to display prices
+      // Fetch first batch of results (10 items)
       if (searchResult.result_ids.length > 0) {
+        const firstBatch = searchResult.result_ids.slice(0, 10);
         const results = await invoke<TradeResultItem[]>("fetch_results", {
           queryId: searchResult.query_id,
-          resultIds: searchResult.result_ids.slice(0, 10),
+          resultIds: firstBatch,
           league: league,
         });
         console.log("Fetched results:", results);
         setTradeResults(results);
+        setLoadedCount(results.length);
       }
 
-      // Open URL in default browser
-      await invoke("open_url", { url: searchResult.trade_url });
+      // NOTE: Browser is NOT opened here - user clicks "Browser" button separately
 
     } catch (e) {
       console.error("Trade search failed:", e);
@@ -1330,46 +1413,126 @@ function App() {
                     </div>
                   </Show>
 
-                  {/* Waystone Stats - display only (percentage bonuses, not typical trade filters) */}
+                  {/* Waystone Stats - toggleable for trade search */}
                   <Show when={item().flag.waystones}>
                     <Show when={item().waystone_drop_chance !== null}>
-                      <div class="stat-row">
+                      <div class={`stat-row ${!statFilters().waystone_drop_chance.enabled ? 'stat-row--disabled' : ''}`}>
                         <span class="stat-row__label">Drop Chance</span>
-                        <span class={`stat-row__value ${item().waystone_drop_chance! >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                          {item().waystone_drop_chance! >= 0 ? '+' : ''}{item().waystone_drop_chance}%
-                        </span>
+                        <div class="stat-row__controls">
+                          <input
+                            type="number"
+                            class="stat-row__input"
+                            placeholder={String(item().waystone_drop_chance)}
+                            value={statFilters().waystone_drop_chance.min ?? ''}
+                            onInput={(e) => updateStatMin('waystone_drop_chance', e.currentTarget.value)}
+                            onWheel={(e) => handleStatWheel(e, 'waystone_drop_chance', item().waystone_drop_chance)}
+                            disabled={!statFilters().waystone_drop_chance.enabled}
+                          />
+                          <label class="toggle-switch toggle-switch--small">
+                            <input
+                              type="checkbox"
+                              checked={statFilters().waystone_drop_chance.enabled}
+                              onChange={() => toggleStatFilter('waystone_drop_chance')}
+                            />
+                            <span class="toggle-slider"></span>
+                          </label>
+                        </div>
                       </div>
                     </Show>
                     <Show when={item().monster_pack_size !== null}>
-                      <div class="stat-row">
+                      <div class={`stat-row ${!statFilters().monster_pack_size.enabled ? 'stat-row--disabled' : ''}`}>
                         <span class="stat-row__label">Pack Size</span>
-                        <span class={`stat-row__value ${item().monster_pack_size! >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                          {item().monster_pack_size! >= 0 ? '+' : ''}{item().monster_pack_size}%
-                        </span>
+                        <div class="stat-row__controls">
+                          <input
+                            type="number"
+                            class="stat-row__input"
+                            placeholder={String(item().monster_pack_size)}
+                            value={statFilters().monster_pack_size.min ?? ''}
+                            onInput={(e) => updateStatMin('monster_pack_size', e.currentTarget.value)}
+                            onWheel={(e) => handleStatWheel(e, 'monster_pack_size', item().monster_pack_size)}
+                            disabled={!statFilters().monster_pack_size.enabled}
+                          />
+                          <label class="toggle-switch toggle-switch--small">
+                            <input
+                              type="checkbox"
+                              checked={statFilters().monster_pack_size.enabled}
+                              onChange={() => toggleStatFilter('monster_pack_size')}
+                            />
+                            <span class="toggle-slider"></span>
+                          </label>
+                        </div>
                       </div>
                     </Show>
                     <Show when={item().magic_monsters !== null}>
-                      <div class="stat-row">
+                      <div class={`stat-row ${!statFilters().magic_monsters.enabled ? 'stat-row--disabled' : ''}`}>
                         <span class="stat-row__label">Magic Monsters</span>
-                        <span class={`stat-row__value ${item().magic_monsters! >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                          {item().magic_monsters! >= 0 ? '+' : ''}{item().magic_monsters}%
-                        </span>
+                        <div class="stat-row__controls">
+                          <input
+                            type="number"
+                            class="stat-row__input"
+                            placeholder={String(item().magic_monsters)}
+                            value={statFilters().magic_monsters.min ?? ''}
+                            onInput={(e) => updateStatMin('magic_monsters', e.currentTarget.value)}
+                            onWheel={(e) => handleStatWheel(e, 'magic_monsters', item().magic_monsters)}
+                            disabled={!statFilters().magic_monsters.enabled}
+                          />
+                          <label class="toggle-switch toggle-switch--small">
+                            <input
+                              type="checkbox"
+                              checked={statFilters().magic_monsters.enabled}
+                              onChange={() => toggleStatFilter('magic_monsters')}
+                            />
+                            <span class="toggle-slider"></span>
+                          </label>
+                        </div>
                       </div>
                     </Show>
                     <Show when={item().rare_monsters !== null}>
-                      <div class="stat-row">
+                      <div class={`stat-row ${!statFilters().rare_monsters.enabled ? 'stat-row--disabled' : ''}`}>
                         <span class="stat-row__label">Rare Monsters</span>
-                        <span class={`stat-row__value ${item().rare_monsters! >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                          {item().rare_monsters! >= 0 ? '+' : ''}{item().rare_monsters}%
-                        </span>
+                        <div class="stat-row__controls">
+                          <input
+                            type="number"
+                            class="stat-row__input"
+                            placeholder={String(item().rare_monsters)}
+                            value={statFilters().rare_monsters.min ?? ''}
+                            onInput={(e) => updateStatMin('rare_monsters', e.currentTarget.value)}
+                            onWheel={(e) => handleStatWheel(e, 'rare_monsters', item().rare_monsters)}
+                            disabled={!statFilters().rare_monsters.enabled}
+                          />
+                          <label class="toggle-switch toggle-switch--small">
+                            <input
+                              type="checkbox"
+                              checked={statFilters().rare_monsters.enabled}
+                              onChange={() => toggleStatFilter('rare_monsters')}
+                            />
+                            <span class="toggle-slider"></span>
+                          </label>
+                        </div>
                       </div>
                     </Show>
                     <Show when={item().item_rarity_bonus !== null}>
-                      <div class="stat-row">
+                      <div class={`stat-row ${!statFilters().item_rarity_bonus.enabled ? 'stat-row--disabled' : ''}`}>
                         <span class="stat-row__label">Item Rarity</span>
-                        <span class={`stat-row__value ${item().item_rarity_bonus! >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                          {item().item_rarity_bonus! >= 0 ? '+' : ''}{item().item_rarity_bonus}%
-                        </span>
+                        <div class="stat-row__controls">
+                          <input
+                            type="number"
+                            class="stat-row__input"
+                            placeholder={String(item().item_rarity_bonus)}
+                            value={statFilters().item_rarity_bonus.min ?? ''}
+                            onInput={(e) => updateStatMin('item_rarity_bonus', e.currentTarget.value)}
+                            onWheel={(e) => handleStatWheel(e, 'item_rarity_bonus', item().item_rarity_bonus)}
+                            disabled={!statFilters().item_rarity_bonus.enabled}
+                          />
+                          <label class="toggle-switch toggle-switch--small">
+                            <input
+                              type="checkbox"
+                              checked={statFilters().item_rarity_bonus.enabled}
+                              onChange={() => toggleStatFilter('item_rarity_bonus')}
+                            />
+                            <span class="toggle-slider"></span>
+                          </label>
+                        </div>
                       </div>
                     </Show>
                   </Show>
@@ -1683,14 +1846,25 @@ function App() {
                 </div>
               </Show>
             </div>
+            {/* Main action button - Search Trade or Browser */}
             <button
               class="flex-1 py-2 px-4 bg-poe-accent hover:bg-orange-600 text-white rounded font-bold disabled:opacity-50 disabled:cursor-not-allowed"
-              onClick={handleSearchTrade}
+              onClick={hasSearched() ? handleOpenBrowser : handleSearchTrade}
               disabled={isSearching()}
             >
-              {isSearching() ? 'Searching...' : 'Search Trade'}
+              {isSearching() ? 'Searching...' : hasSearched() ? 'Browser' : 'Search Trade'}
             </button>
           </div>
+          {/* Load More button - shown after search when there are more results */}
+          <Show when={hasSearched() && loadedCount() < (searchInfo()?.total ?? 0) && loadedCount() < allResultIds().length}>
+            <button
+              class="w-full mt-2 py-1.5 px-3 bg-poe-bg-light hover:bg-poe-hover text-poe-text rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed border border-poe-border"
+              onClick={() => loadMoreResults(20)}
+              disabled={isLoadingMore()}
+            >
+              {isLoadingMore() ? 'Loading...' : `Load More (${loadedCount()}/${Math.min(searchInfo()?.total ?? 0, allResultIds().length)})`}
+            </button>
+          </Show>
         </div>
       </Show>
       </Show>

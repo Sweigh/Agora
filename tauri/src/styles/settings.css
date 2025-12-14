@@ -69,6 +69,179 @@
   background: rgba(175, 96, 37, 0.1);
 }
 
+/* =========================================
+   SETTINGS HEADER - PoE Style
+   ========================================= */
+
+.settings-header {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  padding: var(--spacing-md) var(--spacing-lg);
+  background: linear-gradient(180deg,
+    rgba(30, 30, 32, var(--opacity-background)) 0%,
+    rgba(18, 18, 20, var(--opacity-background)) 100%
+  );
+  border-bottom: 1px solid var(--color-border);
+  flex-shrink: 0;
+}
+
+.settings-back-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-xs) var(--spacing-sm);
+  color: var(--color-text-secondary);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  transition: var(--transition-fast);
+}
+
+.settings-back-btn:hover {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+  background: rgba(175, 96, 37, 0.1);
+}
+
+.settings-title {
+  font-family: 'Fontin', Georgia, serif;
+  font-size: var(--font-size-xl);
+  font-weight: 600;
+  color: var(--color-accent-bright);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  margin: 0;
+  text-shadow: 0 0 8px rgba(175, 96, 37, 0.3);
+}
+
+/* =========================================
+   HORIZONTAL TABS - PoE Style
+   ========================================= */
+
+.settings-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
+  border-bottom: 1px solid var(--color-border);
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: var(--color-bg-panel);
+  flex-shrink: 0;
+}
+
+.settings-tab {
+  padding: var(--spacing-sm) var(--spacing-md);
+  color: rgba(160, 160, 160, var(--opacity-text));
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  cursor: pointer;
+  font-family: 'Fontin', Georgia, serif;
+  font-size: var(--font-size-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  transition: var(--transition-fast);
+  white-space: nowrap;
+}
+
+.settings-tab:hover {
+  color: rgba(224, 224, 224, var(--opacity-text));
+}
+
+.settings-tab.active {
+  color: var(--color-accent-bright);
+  border-bottom-color: var(--color-accent);
+}
+
+/* =========================================
+   SECTION CONTENT - PoE Style
+   ========================================= */
+
+.settings-content {
+  flex: 1;
+  padding: var(--spacing-lg);
+  background: rgba(0, 0, 0, 0.2);
+  overflow-y: auto;
+}
+
+.settings-section-title {
+  font-family: 'Fontin', Georgia, serif;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  color: var(--color-accent);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: var(--spacing-md);
+}
+
+.settings-section-desc {
+  font-size: var(--font-size-xs);
+  color: rgba(180, 180, 180, var(--opacity-text));
+  margin-bottom: var(--spacing-md);
+}
+
+/* =========================================
+   INFO BOX - PoE Style
+   ========================================= */
+
+.settings-info-box {
+  margin-top: var(--spacing-lg);
+  padding: var(--spacing-md);
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.settings-info-box__title {
+  font-family: 'Fontin', Georgia, serif;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-accent);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: var(--spacing-sm);
+}
+
+.settings-info-box__list {
+  font-size: var(--font-size-xs);
+  color: rgba(180, 180, 180, var(--opacity-text));
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.settings-info-box__list li {
+  margin-bottom: var(--spacing-xs);
+}
+
+/* =========================================
+   RESPONSIVE - Adapt to window size
+   ========================================= */
+
+@media (max-width: 400px) {
+  .settings-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--spacing-sm);
+  }
+
+  .settings-tabs {
+    padding: var(--spacing-xs) var(--spacing-sm);
+  }
+
+  .settings-tab {
+    padding: var(--spacing-xs) var(--spacing-sm);
+    font-size: var(--font-size-xs);
+  }
+
+  .settings-content {
+    padding: var(--spacing-md);
+  }
+}
+
 .settings-panel__content {
   flex: 1;
   padding: var(--spacing-lg);

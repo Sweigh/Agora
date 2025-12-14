@@ -143,6 +143,12 @@ function AppRefactored() {
   const [searchError, setSearchError] = createSignal<string | null>(null);
   const [tradeResults, setTradeResults] = createSignal<TradeResultItem[]>([]);
   const [totalResults, setTotalResults] = createSignal(0);
+  // Pagination state
+  const [allResultIds, setAllResultIds] = createSignal<string[]>([]);
+  const [loadedCount, setLoadedCount] = createSignal(0);
+  const [hasSearched, setHasSearched] = createSignal(false);
+  const [isLoadingMore, setIsLoadingMore] = createSignal(false);
+  const [searchInfo, setSearchInfo] = createSignal<{ queryId: string; total: number } | null>(null);
 
   // Item popup state - hover timeout for mouse leave delay
   let hoverHideTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -201,6 +207,60 @@ function AppRefactored() {
     } catch (e) {
       console.error("Failed to save league selection:", e);
     }
+  };
+
+  // Format league for trade API
+  const formatLeagueForApi = (): string => {
+    const item = parsedItem();
+    if (!item) return selectedLeague();
+    return item.is_poe2 ? `poe2/${selectedLeague()}` : selectedLeague();
+  };
+
+  // Load more trade results (pagination)
+  const loadMoreResults = async (count: number = 20) => {
+    const ids = allResultIds();
+    const currentCount = loadedCount();
+    const info = searchInfo();
+
+    if (!info?.queryId || currentCount >= ids.length) return;
+
+    setIsLoadingMore(true);
+
+    try {
+      const league = formatLeagueForApi();
+      // Get next batch of IDs (up to 'count' items)
+      const nextIds = ids.slice(currentCount, currentCount + count);
+
+      // Fetch in batches of 10 (API limit)
+      const allNewResults: TradeResultItem[] = [];
+      for (let i = 0; i < nextIds.length; i += 10) {
+        const batch = nextIds.slice(i, i + 10);
+        const results = await invoke<TradeResultItem[]>("fetch_results", {
+          queryId: info.queryId,
+          resultIds: batch,
+          league: league,
+        });
+        allNewResults.push(...results);
+      }
+
+      // Append to existing results
+      setTradeResults(prev => [...prev, ...allNewResults]);
+      setLoadedCount(currentCount + allNewResults.length);
+    } catch (e) {
+      console.error("Failed to load more results:", e);
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
+
+  // Open trade URL in browser
+  const handleOpenBrowser = async () => {
+    const info = searchInfo();
+    if (!info?.queryId) return;
+
+    const league = formatLeagueForApi();
+    const url = `https://www.pathofexile.com/trade2/search/${league}/${info.queryId}`;
+    await invoke("open_url", { url });
   };
 
   // Apply opacity CSS
@@ -311,6 +371,11 @@ function AppRefactored() {
     setModAdjustments(new Map());
     setTradeResults([]);
     setTotalResults(0);
+    // Reset pagination state for new item
+    setAllResultIds([]);
+    setLoadedCount(0);
+    setHasSearched(false);
+    setSearchInfo(null);
 
     // Initialize pseudo filters
     if (item?.pseudo_stats) {
@@ -509,7 +574,7 @@ function AppRefactored() {
     }
   };
 
-  // Search trade
+  // Search trade (without opening browser)
   const handleSearch = async () => {
     const item = parsedItem();
     if (!item) return;
@@ -518,11 +583,13 @@ function AppRefactored() {
     setSearchError(null);
     setTradeResults([]);
     setTotalResults(0);
+    // Reset pagination state
+    setAllResultIds([]);
+    setLoadedCount(0);
+    setSearchInfo(null);
 
     try {
-      const league = item.is_poe2
-        ? `poe2/${selectedLeague()}`
-        : selectedLeague();
+      const league = formatLeagueForApi();
 
       const enabledModIndices = Array.from(enabledMods()).sort((a, b) => a - b);
 
@@ -554,17 +621,24 @@ function AppRefactored() {
       });
 
       setTotalResults(searchResult.total);
+      // Store search info and ALL result IDs for pagination
+      setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total });
+      setAllResultIds(searchResult.result_ids);
+      setHasSearched(true);
 
+      // Fetch first batch of results (10 items)
       if (searchResult.result_ids.length > 0) {
+        const firstBatch = searchResult.result_ids.slice(0, 10);
         const results = await invoke<TradeResultItem[]>("fetch_results", {
           queryId: searchResult.query_id,
-          resultIds: searchResult.result_ids.slice(0, 10),
+          resultIds: firstBatch,
           league: league,
         });
         setTradeResults(results);
+        setLoadedCount(results.length);
       }
 
-      await invoke("open_url", { url: searchResult.trade_url });
+      // NOTE: Browser is NOT opened here - user clicks "Browser" button separately
 
     } catch (e) {
       console.error("Trade search failed:", e);
@@ -576,7 +650,11 @@ function AppRefactored() {
 
   // Navigation
   const handleNavChange = (view: ViewType) => {
-    setCurrentView(view);
+    if (view === 'settings') {
+      setShowSettings(true);
+    } else {
+      setCurrentView(view);
+    }
   };
 
   // Item popup handlers - Using separate Tauri windows
@@ -723,7 +801,6 @@ function AppRefactored() {
         title="Agora"
         subtitle="Tauri"
         status={status()}
-        onSettingsClick={() => setShowSettings(!showSettings())}
         onCloseClick={() => invoke("hide_window")}
       />
 
@@ -775,6 +852,13 @@ function AppRefactored() {
                   onUpdateStatMax={updateStatMax}
                   onLeagueChange={handleLeagueChange}
                   onSearch={handleSearch}
+                  hasSearched={hasSearched()}
+                  onOpenBrowser={handleOpenBrowser}
+                  loadedCount={loadedCount()}
+                  searchInfo={searchInfo()}
+                  allResultIds={allResultIds()}
+                  isLoadingMore={isLoadingMore()}
+                  onLoadMore={loadMoreResults}
                   onInfoMouseEnter={handleInfoMouseEnter}
                   onInfoMouseLeave={handleInfoMouseLeave}
                   onInfoClick={handleInfoClick}
