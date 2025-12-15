@@ -76,6 +76,37 @@ fn default_text_opacity() -> f64 {
     100.0
 }
 
+/// Default true for search defaults
+fn default_true() -> bool {
+    true
+}
+
+/// Search defaults - which parameters to include in trade searches by default
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SearchDefaults {
+    /// Include item category filter in search (e.g., "Rings", "Body Armours")
+    #[serde(default = "default_true")]
+    pub include_category: bool,
+
+    /// Include base type filter in search (e.g., "Breach Ring", "Astral Plate")
+    #[serde(default = "default_true")]
+    pub include_base_type: bool,
+
+    /// Include rarity filter in search (e.g., "Rare", "Magic")
+    #[serde(default = "default_true")]
+    pub include_rarity: bool,
+}
+
+impl Default for SearchDefaults {
+    fn default() -> Self {
+        Self {
+            include_category: true,
+            include_base_type: true,
+            include_rarity: true,
+        }
+    }
+}
+
 /// Configuration for AgoraTauri
 /// Stored separately from C# Agora to avoid conflicts
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -127,6 +158,10 @@ pub struct AgoraTauriConfig {
     /// PoE2 installation path (folder containing PathOfExile2.exe)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub poe2_install_path: Option<String>,
+
+    /// Search defaults - which parameters to include in trade searches by default
+    #[serde(default)]
+    pub search_defaults: SearchDefaults,
 }
 
 impl Default for AgoraTauriConfig {
@@ -144,6 +179,7 @@ impl Default for AgoraTauriConfig {
             window_y: None,
             poe1_install_path: None,
             poe2_install_path: None,
+            search_defaults: SearchDefaults::default(),
         }
     }
 }
@@ -462,6 +498,22 @@ pub fn get_install_path(is_poe2: bool) -> Option<String> {
     }
 }
 
+// ============================================
+// Search Defaults Configuration Functions
+// ============================================
+
+/// Get the search defaults settings
+pub fn get_search_defaults() -> SearchDefaults {
+    get_config().search_defaults
+}
+
+/// Set the search defaults settings
+pub fn set_search_defaults(defaults: SearchDefaults) -> Result<(), String> {
+    let mut config = get_config();
+    config.search_defaults = defaults;
+    save_config(&config)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -488,6 +540,7 @@ mod tests {
             window_y: Some(200),
             poe1_install_path: Some("C:\\Games\\PoE1".to_string()),
             poe2_install_path: Some("C:\\Games\\PoE2".to_string()),
+            search_defaults: SearchDefaults::default(),
         };
 
         let json = serde_json::to_string(&config).unwrap();

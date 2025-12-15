@@ -5,7 +5,14 @@ import type { ThemeId } from '../types';
 import { availableThemes } from '../themes';
 
 // Settings section type
-type SettingsSection = 'hotkeys' | 'display' | 'paths';
+type SettingsSection = 'hotkeys' | 'display' | 'paths' | 'search';
+
+// Search defaults - which parameters to include in trade searches by default
+interface SearchDefaults {
+  include_category: boolean;
+  include_base_type: boolean;
+  include_rarity: boolean;
+}
 
 // Hotkey configuration (matches Rust HotkeyConfig)
 interface HotkeyConfig {
@@ -95,6 +102,12 @@ export function SettingsPanel(props: Props) {
   const [poe2Path, setPoe2Path] = createSignal<string>('');
   const [poe1PathValid, setPoe1PathValid] = createSignal<boolean | null>(null);
   const [poe2PathValid, setPoe2PathValid] = createSignal<boolean | null>(null);
+  // Search defaults
+  const [searchDefaults, setSearchDefaults] = createSignal<SearchDefaults>({
+    include_category: true,
+    include_base_type: true,
+    include_rarity: true,
+  });
 
   // Load settings on mount
   onMount(async () => {
@@ -151,6 +164,15 @@ export function SettingsPanel(props: Props) {
       }
     } catch (e) {
       console.error('Failed to load PoE2 install path:', e);
+    }
+
+    // Load search defaults
+    try {
+      const defaults = await invoke<SearchDefaults>('get_search_defaults');
+      console.log('Loaded search defaults:', defaults);
+      setSearchDefaults(defaults);
+    } catch (e) {
+      console.error('Failed to load search defaults:', e);
     }
   });
 
@@ -330,6 +352,18 @@ export function SettingsPanel(props: Props) {
     await updatePoe2Path('');
   };
 
+  // Update search defaults
+  const updateSearchDefaults = async (updates: Partial<SearchDefaults>) => {
+    const newDefaults = { ...searchDefaults(), ...updates };
+    setSearchDefaults(newDefaults);
+    try {
+      await invoke('set_search_defaults', { defaults: newDefaults });
+      console.log('Saved search defaults:', newDefaults);
+    } catch (e) {
+      console.error('Failed to save search defaults:', e);
+    }
+  };
+
   return (
     <div class="settings-panel flex flex-col flex-1 h-full overflow-hidden">
       {/* Header with back button and title */}
@@ -362,6 +396,12 @@ export function SettingsPanel(props: Props) {
           onClick={() => setActiveSection('paths')}
         >
           Game Paths
+        </button>
+        <button
+          class={`settings-tab ${activeSection() === 'search' ? 'active' : ''}`}
+          onClick={() => setActiveSection('search')}
+        >
+          Search
         </button>
       </div>
 
@@ -646,6 +686,91 @@ export function SettingsPanel(props: Props) {
                   <li>• Updates are skipped if the game client is currently running</li>
                   <li>• Requires Agora.Json.exe to be bundled with the application</li>
                   <li>• Works with both standalone (.ggpk) and Steam/Epic (Bundles2) installations</li>
+                </ul>
+              </div>
+            </div>
+          </Show>
+
+          {/* Search Defaults Section */}
+          <Show when={activeSection() === 'search'}>
+            <div>
+              <h3 class="settings-section-title">Search Defaults</h3>
+              <p class="settings-section-desc">
+                Configure which parameters are included in trade searches by default.
+                You can override these settings per-search in the item view.
+              </p>
+
+              <div class="space-y-4 mt-4">
+                {/* Include Category */}
+                <div class="flex items-center justify-between py-2 px-2 rounded hover:bg-poe-hover">
+                  <div class="flex-1">
+                    <span class="text-sm text-poe-text block">Include Category</span>
+                    <span class="text-xs text-poe-muted block">
+                      Filter by item category (e.g., Rings, Body Armours)
+                    </span>
+                  </div>
+                  <label class="toggle-switch">
+                    <input
+                      type="checkbox"
+                      checked={searchDefaults().include_category}
+                      onChange={(e) => updateSearchDefaults({
+                        include_category: e.currentTarget.checked
+                      })}
+                    />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+
+                {/* Include Base Type */}
+                <div class="flex items-center justify-between py-2 px-2 rounded hover:bg-poe-hover">
+                  <div class="flex-1">
+                    <span class="text-sm text-poe-text block">Include Base Type</span>
+                    <span class="text-xs text-poe-muted block">
+                      Filter by specific base type (e.g., Breach Ring, Astral Plate)
+                    </span>
+                  </div>
+                  <label class="toggle-switch">
+                    <input
+                      type="checkbox"
+                      checked={searchDefaults().include_base_type}
+                      onChange={(e) => updateSearchDefaults({
+                        include_base_type: e.currentTarget.checked
+                      })}
+                    />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+
+                {/* Include Rarity */}
+                <div class="flex items-center justify-between py-2 px-2 rounded hover:bg-poe-hover">
+                  <div class="flex-1">
+                    <span class="text-sm text-poe-text block">Include Rarity</span>
+                    <span class="text-xs text-poe-muted block">
+                      Filter by rarity (Rare, Magic, Normal)
+                    </span>
+                  </div>
+                  <label class="toggle-switch">
+                    <input
+                      type="checkbox"
+                      checked={searchDefaults().include_rarity}
+                      onChange={(e) => updateSearchDefaults({
+                        include_rarity: e.currentTarget.checked
+                      })}
+                    />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+
+              {/* Info box */}
+              <div class="settings-info-box">
+                <h4 class="settings-info-box__title">About Search Parameters</h4>
+                <ul class="settings-info-box__list">
+                  <li>• <strong>Category:</strong> Broad item type (Rings, Helmets, Weapons)</li>
+                  <li>• <strong>Base Type:</strong> Specific base item (Breach Ring, Astral Plate)</li>
+                  <li>• <strong>Rarity:</strong> Item rarity (Normal, Magic, Rare)</li>
+                  <li>• Unique items always search by name (toggles don't apply)</li>
+                  <li>• Per-search toggles override these defaults</li>
                 </ul>
               </div>
             </div>

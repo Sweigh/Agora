@@ -130,8 +130,8 @@ export function TradeView(props: TradeViewProps) {
               />
             </Show>
 
-            {/* Trade Results */}
-            <Show when={props.tradeResults.length > 0 || props.isSearching || props.searchError}>
+            {/* Trade Results - show when searching, has results, has error, or search completed with no results */}
+            <Show when={props.tradeResults.length > 0 || props.isSearching || props.searchError || props.hasSearched}>
               <TradeResults
                 results={props.tradeResults}
                 totalCount={props.totalResults}
@@ -209,14 +209,25 @@ function TradeViewFooter(props: TradeViewFooterProps) {
           </select>
         </div>
 
-        {/* Main action button - Search Trade or Browser */}
+        {/* Search button - always available to re-run search */}
         <button
           class="trade-view__search-btn"
-          onClick={props.hasSearched ? props.onOpenBrowser : props.onSearch}
+          onClick={() => props.onSearch()}
           disabled={props.isSearching}
         >
-          {props.isSearching ? 'Searching...' : props.hasSearched ? 'Browser' : 'Search Trade'}
+          {props.isSearching ? 'Searching...' : 'Search'}
         </button>
+
+        {/* Browser button - only shown after a successful search */}
+        <Show when={props.hasSearched && props.searchInfo?.queryId}>
+          <button
+            class="trade-view__browser-btn"
+            onClick={() => props.onOpenBrowser()}
+            disabled={props.isSearching}
+          >
+            Browser
+          </button>
+        </Show>
       </div>
 
       {/* Load More button - shown after search when there are more results */}

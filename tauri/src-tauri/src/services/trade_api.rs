@@ -694,6 +694,28 @@ pub struct ItemStatFilter {
     pub max: Option<f64>,
 }
 
+/// Toggle settings for search parameters (category, base type, rarity)
+/// These control which item identification filters are included in the search
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SearchToggles {
+    /// Include item category filter in search (e.g., "Rings", "Body Armours")
+    pub include_category: bool,
+    /// Include base type filter in search (e.g., "Breach Ring", "Astral Plate")
+    pub include_base_type: bool,
+    /// Include rarity filter in search (e.g., "Rare", "Magic")
+    pub include_rarity: bool,
+}
+
+impl Default for SearchToggles {
+    fn default() -> Self {
+        Self {
+            include_category: true,
+            include_base_type: true,
+            include_rarity: true,
+        }
+    }
+}
+
 /// Item stat filters for trade search (equipment_filters + misc_filters)
 /// These are the toggleable item stats that the user can include in searches
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -732,6 +754,7 @@ pub struct ItemStatFilters {
 /// mod_adjustments: Optional user-provided min/max overrides for specific mods
 /// pseudo_filters: Optional pseudo-mod filter settings
 /// stat_filters: Optional item stat filter settings (equipment/misc filters)
+/// search_toggles: Optional toggles for category/base type/rarity filters
 pub fn build_trade_request(
     item: &ItemData,
     _league: &str,
@@ -739,6 +762,7 @@ pub fn build_trade_request(
     mod_adjustments: Option<&[ModAdjustment]>,
     pseudo_filters: Option<&PseudoModFilters>,
     stat_filters: Option<&ItemStatFilters>,
+    search_toggles: Option<&SearchToggles>,
 ) -> TradeRequest {
     let mut request = TradeRequest {
         query: TradeQuery::default(),
@@ -748,12 +772,17 @@ pub fn build_trade_request(
     // Set status to online
     request.query.status = StatusOption::default();
 
-    // Set name/type based on rarity
+    // Get toggle settings (default to all enabled if not provided)
+    let toggles = search_toggles.cloned().unwrap_or_default();
+
+    // Set name/type based on rarity and toggles
     if item.flag.unique {
+        // Unique items always search by name (toggles don't apply)
         request.query.name = Some(item.name.clone());
         request.query.item_type = Some(item.type_line.clone());
-    } else if !item.type_line.is_empty() && !item.flag.waystones {
+    } else if toggles.include_base_type && !item.type_line.is_empty() && !item.flag.waystones {
         // For waystones, don't set type - let map_tier filter handle it
+        // Only set type if toggle is enabled
         request.query.item_type = Some(item.type_line.clone());
     }
 
@@ -780,8 +809,16 @@ pub fn build_trade_request(
     let mut type_filters = TypeFilterOptions::default();
     let mut has_type_filter = false;
 
+    // Category filter (item class) - only if toggle enabled and not unique
+    if toggles.include_category && !item.flag.unique && !item.item_class.is_empty() {
+        if let Some(category) = map_item_class_to_category(&item.item_class) {
+            type_filters.category = Some(OptionTxt::new(&category));
+            has_type_filter = true;
+        }
+    }
+
     // Rarity filter (skip for unique since we use name)
-    if !item.flag.unique {
+    if toggles.include_rarity && !item.flag.unique {
         let rarity = if item.flag.rare {
             Some("rare")
         } else if item.flag.magic {
@@ -1277,6 +1314,67 @@ fn get_affix_label(affix_type: &str) -> &'static str {
     }
 }
 
+/// Map item_class to trade API category value
+/// The trade API uses specific category identifiers for filtering
+fn map_item_class_to_category(item_class: &str) -> Option<String> {
+    let category = match item_class.to_lowercase().as_str() {
+        // Accessories
+        "rings" => "accessory.ring",
+        "amulets" => "accessory.amulet",
+        "belts" => "accessory.belt",
+        // Armour
+        "body armours" => "armour.chest",
+        "helmets" => "armour.helmet",
+        "gloves" => "armour.gloves",
+        "boots" => "armour.boots",
+        "shields" => "armour.shield",
+        "quivers" => "armour.quiver",
+        // Weapons - One-handed
+        "wands" => "weapon.wand",
+        "daggers" => "weapon.dagger",
+        "rune daggers" => "weapon.runedagger",
+        "claws" => "weapon.claw",
+        "sceptres" => "weapon.sceptre",
+        "one hand swords" => "weapon.onesword",
+        "thrusting one hand swords" => "weapon.onesword",
+        "one hand axes" => "weapon.oneaxe",
+        "one hand maces" => "weapon.onemace",
+        // Weapons - Two-handed
+        "bows" => "weapon.bow",
+        "staves" => "weapon.staff",
+        "warstaves" => "weapon.warstaff",
+        "two hand swords" => "weapon.twosword",
+        "two hand axes" => "weapon.twoaxe",
+        "two hand maces" => "weapon.twomace",
+        // PoE2 weapons
+        "crossbows" => "weapon.crossbow",
+        "flails" => "weapon.flail",
+        "quarterstaves" => "weapon.warstaff",
+        "spears" => "weapon.spear",
+        "traps" => "weapon.trap",
+        // Jewels
+        "jewels" => "jewel",
+        "abyss jewels" => "jewel.abyss",
+        "cluster jewels" => "jewel.cluster",
+        // Flasks
+        "flasks" => "flask",
+        "life flasks" => "flask.life",
+        "mana flasks" => "flask.mana",
+        "utility flasks" => "flask.utility",
+        // Maps/Waystones
+        "waystones" => "map",
+        "maps" => "map",
+        // Currency
+        "currency" => "currency",
+        // Gems
+        "gems" => "gem",
+        "skill gems" => "gem.activegem",
+        "support gems" => "gem.supportgem",
+        _ => return None,
+    };
+    Some(category.to_string())
+}
+
 /// Extract min/max values from mod text based on filter pattern
 /// Ports ModFilter.GetMinMaxEntrie logic
 fn extract_min_max(mod_text: &str, filter_text: &str) -> (Option<f64>, Option<f64>) {
@@ -1365,6 +1463,7 @@ fn switch_poe2_entry_id(id: &str, flag: &crate::parser::ItemFlag) -> String {
 /// mod_adjustments: Optional user-provided min/max overrides for specific mods
 /// pseudo_filters: Optional pseudo-mod filter settings
 /// stat_filters: Optional item stat filter settings
+/// search_toggles: Optional toggles for category/base type/rarity filters
 pub async fn search_trade(
     item: &ItemData,
     league: &str,
@@ -1372,6 +1471,7 @@ pub async fn search_trade(
     mod_adjustments: Option<&[ModAdjustment]>,
     pseudo_filters: Option<&PseudoModFilters>,
     stat_filters: Option<&ItemStatFilters>,
+    search_toggles: Option<&SearchToggles>,
 ) -> Result<SearchResult, String> {
     // Clear log at the start of each search
     clear_log();
@@ -1404,7 +1504,7 @@ pub async fn search_trade(
     log_to_file("--- End Item Mods ---");
 
     // Build the request
-    let request = build_trade_request(item, league, enabled_mod_indices, mod_adjustments, pseudo_filters, stat_filters);
+    let request = build_trade_request(item, league, enabled_mod_indices, mod_adjustments, pseudo_filters, stat_filters, search_toggles);
 
     // Serialize for debugging
     let json = serde_json::to_string_pretty(&request)

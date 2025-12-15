@@ -883,6 +883,32 @@ All Tauri code is in the `tauri/` directory.
 - `--opacity-text` (0.1-1.0): Controls transparency of all text elements
 - Update via: `document.documentElement.style.setProperty('--variable-name', value)`
 
+**CRITICAL - Using Opacity with Colors:**
+```css
+/* WRONG - rgba() doesn't accept hex color variables! */
+color: rgba(var(--color-text-primary), var(--opacity-text)); /* Results in black text */
+
+/* CORRECT - use numeric RGB values with opacity variable */
+color: rgba(224, 224, 224, var(--opacity-text)); /* #e0e0e0 = 224, 224, 224 */
+```
+
+The `rgba()` function requires numeric RGB values (0-255), NOT hex color strings. CSS variables containing hex colors (like `#e0e0e0`) will cause invalid CSS, which browsers silently ignore, falling back to black text.
+
+**Text Opacity Behavior:**
+When reducing text opacity against a dark background, text appears **darker** (blends toward background color). This is expected CSS alpha blending behavior - it's not making the text "more transparent" in isolation, it's blending the text color with the background.
+
+**Key Styling Files (Tauri/SolidJS):**
+| File | Purpose |
+|------|---------|
+| `tauri/src/styles/variables.css` | CSS custom properties (--color-*, --opacity-*, --spacing-*) |
+| `tauri/src/styles/base.css` | Body styling, typography helpers, rarity colors |
+| `tauri/src/styles/components.css` | Component-specific styles |
+| `tauri/src/styles/settings.css` | Settings panel styles |
+| `tauri/src/styles/views.css` | View layouts and containers |
+| `tauri/src/AppRefactored.tsx` | Main app - imports all CSS from `./styles/` |
+
+**Important:** `tauri/src/App.css` is NOT used by the running app. `AppRefactored.tsx` imports from `./styles/` directory.
+
 **Native Win32 API is ONLY used for:**
 - Window behavior (click-through mode via `WS_EX_TRANSPARENT`)
 - Focus management (`SetWindowPos` with `SWP_NOACTIVATE`)
@@ -1159,6 +1185,47 @@ html, body {
 
 ## Tauri Fixed Issues
 
+### Dark Text on Dark Background in Settings (Fixed)
+
+**Issue:** Text in the settings panel (and other UI elements) appeared black on dark background, making it unreadable.
+
+**Root Cause:** In `tauri/src/styles/base.css`, the body color was set using invalid CSS:
+```css
+/* BROKEN - rgba() cannot accept hex color variables */
+color: rgba(var(--color-text-primary), var(--opacity-text));
+```
+Since `--color-text-primary` is `#e0e0e0` (a hex string), not RGB values, the `rgba()` function fails silently. The browser ignores the invalid rule and falls back to the default text color: **black**.
+
+**Fix Applied:**
+Changed `tauri/src/styles/base.css` line 64 to use the variable directly:
+```css
+/* FIXED - use variable directly without rgba() wrapper */
+color: var(--color-text-primary);
+```
+
+**Key Styling Files (Tauri/SolidJS version):**
+| File | Purpose |
+|------|---------|
+| `tauri/src/styles/variables.css` | CSS custom properties (colors, spacing, fonts) |
+| `tauri/src/styles/base.css` | Reset, typography, body styling |
+| `tauri/src/styles/settings.css` | Settings panel specific styles |
+| `tauri/src/styles/components.css` | Reusable component styles |
+| `tauri/src/styles/views.css` | View-specific styles |
+| `tauri/src/styles/layout.css` | Layout containers |
+| `tauri/src/styles/index.css` | Main entry point (imports all above) |
+| `tauri/tailwind.config.js` | Tailwind color definitions (`text-poe-text`, etc.) |
+
+**IMPORTANT:** `AppRefactored.tsx` imports from `./styles/` directory. Changes to `App.css` do NOT affect the running app!
+
+**Prevention:**
+- NEVER use `rgba(var(--hex-color), opacity)` - hex values don't work in rgba()
+- For opacity with hex colors, use: `color: var(--color-name)` with separate opacity control
+- Or define colors as RGB values: `--color-text-primary: 224, 224, 224;` then `rgba(var(--color-text-primary), var(--opacity))`
+- Always check browser dev tools "Computed" tab to verify actual rendered color
+- The `--color-text-primary` variable is `#e0e0e0` (light gray) - if you see black text, CSS is broken
+
+---
+
 ### Hotkey Key Passthrough to Game (Fixed)
 
 **Issue:** When pressing CTRL+D for item lookup, the 'D' key was still being sent to PoE, causing character movement. This made item lookups inconsistent and disruptive.
@@ -1278,6 +1345,49 @@ static REDUCED_TO_INCREASED: &[(&str, &str)] = &[
 **Key Files:**
 - `tauri/src-tauri/src/services/league_service.rs` - BOM stripping
 - `tauri/src/App.css` - overflow: visible
+
+---
+
+### Magic Item Base Type Extraction (Fixed)
+
+**Issue:** Searching for magic items like "Breach Ring of Archaeology" resulted in "400 Bad Request: Unknown item base type" from the trade API.
+
+**Root Cause:** For Magic rarity items, the parser stored the full magic name (e.g., "Breach Ring of Archaeology") in `type_line` instead of extracting just the base type ("Breach Ring"). The trade API expects only the base type, not magic prefixes/suffixes.
+
+In `item_data.rs`:
+```rust
+} else if i == 2 && lines.len() == 3 {
+    // Normal/Magic: this is the type
+    self.type_line = line.to_string();  // Stored "Breach Ring of Archaeology" - WRONG
+}
+```
+
+**Fix Applied:**
+Ported the C# logic from `ItemData.cs` (lines 409-424) that extracts base types from magic item names:
+
+1. **Created `base_service.rs`:** New service to load and cache base type data from `BasesTwo.json`
+2. **Base type extraction function:** Finds all base types contained in the magic name, returns the longest match
+3. **Updated `item_data.rs`:** After parsing magic items, extracts the base type before building the trade request
+
+```rust
+// In item_data.rs parse() function:
+if item.flag.magic && !item.flag.map && !item.flag.waystones && item.flag.identified {
+    if let Some(base_type) = base_service::extract_base_type_from_magic_name(&item.type_line) {
+        item.type_line = base_type;  // "Breach Ring of Archaeology" → "Breach Ring"
+    }
+}
+```
+
+**Key Files:**
+- `tauri/src-tauri/src/services/base_service.rs` - **NEW** - Base type data loading and extraction
+- `tauri/src-tauri/src/services/mod.rs` - Added `base_service` module
+- `tauri/src-tauri/src/parser/item_data.rs` - Added base type extraction for magic items
+- `tauri/src-tauri/src/lib.rs` - Loads base data on startup
+
+**Prevention:**
+- Magic item names include prefixes and suffixes that must be stripped before sending to trade API
+- Use longest match algorithm when multiple base types could match (e.g., "Ring" vs "Breach Ring")
+- Load base types from `BasesTwo.json` which contains all valid base types
 
 ---
 

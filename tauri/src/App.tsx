@@ -204,6 +204,14 @@ interface HotkeyConfig {
   value?: string;
 }
 
+// Search toggles - which parameters to include in trade search
+// (Category, Base Type, Rarity)
+interface SearchToggles {
+  include_category: boolean;
+  include_base_type: boolean;
+  include_rarity: boolean;
+}
+
 // App view type
 type AppView = 'item' | 'settings';
 
@@ -289,6 +297,13 @@ function App() {
     item_rarity_bonus: { enabled: false, min: null, max: null },
   });
 
+  // Search toggles for trade search (Category, Base Type, Rarity)
+  const [searchToggles, setSearchToggles] = createSignal<SearchToggles>({
+    include_category: true,
+    include_base_type: true,
+    include_rarity: true,
+  });
+
   // Store unlisten functions for cleanup
   let unlistenClickThrough: UnlistenFn | null = null;
   let unlistenItemCopied: UnlistenFn | null = null;
@@ -355,6 +370,15 @@ function App() {
         console.error('Failed to load opacity settings:', e);
         // Apply defaults
         applyOpacityCSS(100, 100);
+      }
+
+      // Load search defaults from config
+      try {
+        const defaults = await invoke<SearchToggles>("get_search_defaults");
+        console.log('Loaded search defaults:', defaults);
+        setSearchToggles(defaults);
+      } catch (e) {
+        console.error('Failed to load search defaults:', e);
       }
 
       // Load leagues for default game (PoE2)
@@ -456,6 +480,16 @@ function App() {
         // Load mod tiers for waystone/map highlighting
         if (item) {
           loadModTiers(item);
+        }
+
+        // Reset search toggles to defaults when new item is loaded
+        try {
+          const defaults = await invoke<SearchToggles>("get_search_defaults");
+          setSearchToggles(defaults);
+        } catch (e) {
+          console.error('Failed to load search defaults:', e);
+          // Fall back to all enabled
+          setSearchToggles({ include_category: true, include_base_type: true, include_rarity: true });
         }
 
         // Show the window without stealing focus
@@ -911,6 +945,7 @@ function App() {
         modAdjustments: adjustmentsArray,
         pseudoFilters: hasPseudo ? pf : null,
         statFilters: hasStats ? sf : null,
+        searchToggles: searchToggles(),
       });
 
       console.log("Trade URL:", searchResult.trade_url);
@@ -1053,6 +1088,57 @@ function App() {
                     <p class="text-poe-muted text-sm">{item().type_line}</p>
                   </Show>
                   <p class="text-poe-muted text-xs mt-1">{item().item_class}</p>
+
+                  {/* Search Parameter Toggles - Category, Base Type, Rarity */}
+                  <div class="search-toggles">
+                    {/* Category Toggle - only show if item has a category */}
+                    <Show when={item().item_class}>
+                      <label class="search-toggle">
+                        <input
+                          type="checkbox"
+                          checked={searchToggles().include_category}
+                          onChange={() => setSearchToggles(prev => ({
+                            ...prev,
+                            include_category: !prev.include_category
+                          }))}
+                        />
+                        <span class="search-toggle__label">Category</span>
+                        <span class="search-toggle__value">{item().item_class}</span>
+                      </label>
+                    </Show>
+
+                    {/* Base Type Toggle - only show for non-unique items with type_line */}
+                    <Show when={!item().flag.unique && item().type_line}>
+                      <label class="search-toggle">
+                        <input
+                          type="checkbox"
+                          checked={searchToggles().include_base_type}
+                          onChange={() => setSearchToggles(prev => ({
+                            ...prev,
+                            include_base_type: !prev.include_base_type
+                          }))}
+                        />
+                        <span class="search-toggle__label">Base</span>
+                        <span class="search-toggle__value">{item().type_line}</span>
+                      </label>
+                    </Show>
+
+                    {/* Rarity Toggle - only show for non-unique items */}
+                    <Show when={!item().flag.unique && item().rarity !== 'Unique'}>
+                      <label class="search-toggle">
+                        <input
+                          type="checkbox"
+                          checked={searchToggles().include_rarity}
+                          onChange={() => setSearchToggles(prev => ({
+                            ...prev,
+                            include_rarity: !prev.include_rarity
+                          }))}
+                        />
+                        <span class="search-toggle__label">Rarity</span>
+                        <span class="search-toggle__value">{item().rarity}</span>
+                      </label>
+                    </Show>
+                  </div>
                 </div>
               </Show>
 
@@ -1849,7 +1935,7 @@ function App() {
             {/* Main action button - Search Trade or Browser */}
             <button
               class="flex-1 py-2 px-4 bg-poe-accent hover:bg-orange-600 text-white rounded font-bold disabled:opacity-50 disabled:cursor-not-allowed"
-              onClick={hasSearched() ? handleOpenBrowser : handleSearchTrade}
+              onClick={() => hasSearched() ? handleOpenBrowser() : handleSearchTrade()}
               disabled={isSearching()}
             >
               {isSearching() ? 'Searching...' : hasSearched() ? 'Browser' : 'Search Trade'}

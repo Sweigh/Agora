@@ -17,7 +17,7 @@ mod services;
 
 use overlay::MouseTracker;
 use parser::ItemData;
-use services::{detect_games, send_ctrl_alt_c, send_alt_release, send_key_release, wait_for_modifiers_released, filter_service, trade_api, league_service, config_service, game_data_service};
+use services::{detect_games, send_ctrl_alt_c, send_alt_release, send_key_release, wait_for_modifiers_released, filter_service, trade_api, league_service, config_service, game_data_service, base_service};
 
 /// Wrapper for GlobalHotKeyManager that implements Sync
 /// SAFETY: The GlobalHotKeyManager is only accessed from the main thread during setup
@@ -587,6 +587,7 @@ async fn load_filters() -> Result<String, String> {
 /// mod_adjustments: Optional user-provided min/max overrides for specific mods
 /// pseudo_filters: Optional pseudo-mod filter settings (total life, total res, etc.)
 /// stat_filters: Optional item stat filter settings (iLvl, quality, armour, ES, etc.)
+/// search_toggles: Optional toggles for category/base type/rarity filters
 /// Returns SearchResult with trade URL and query info for fetching item details
 #[tauri::command]
 async fn search_trade(
@@ -596,13 +597,14 @@ async fn search_trade(
     mod_adjustments: Option<Vec<trade_api::ModAdjustment>>,
     pseudo_filters: Option<trade_api::PseudoModFilters>,
     stat_filters: Option<trade_api::ItemStatFilters>,
+    search_toggles: Option<trade_api::SearchToggles>,
 ) -> Result<trade_api::SearchResult, String> {
     // Ensure filters are loaded
     if filter_service::get_cached_filter_data().is_none() {
         filter_service::load_filter_data().await?;
     }
 
-    // Search trade API with optional mod filtering, adjustments, pseudo-mods, and stat filters
+    // Search trade API with optional mod filtering, adjustments, pseudo-mods, stat filters, and search toggles
     trade_api::search_trade(
         &item,
         &league,
@@ -610,6 +612,7 @@ async fn search_trade(
         mod_adjustments.as_deref(),
         pseudo_filters.as_ref(),
         stat_filters.as_ref(),
+        search_toggles.as_ref(),
     ).await
 }
 
@@ -760,6 +763,18 @@ fn get_poe2_install_path() -> Option<String> {
 #[tauri::command]
 fn set_poe2_install_path(path: Option<String>) -> Result<(), String> {
     config_service::set_poe2_install_path(path)
+}
+
+/// Tauri command: Get the search defaults settings
+#[tauri::command]
+fn get_search_defaults() -> config_service::SearchDefaults {
+    config_service::get_search_defaults()
+}
+
+/// Tauri command: Set the search defaults settings
+#[tauri::command]
+fn set_search_defaults(defaults: config_service::SearchDefaults) -> Result<(), String> {
+    config_service::set_search_defaults(defaults)
 }
 
 /// Tauri command: Validate an install path (checks for game exe)
@@ -1524,6 +1539,20 @@ pub fn run() {
                     }
                 }
 
+                // Load base type data for magic item parsing
+                // This must happen after game data is updated (BasesTwo.json may have been regenerated)
+                emit_splash_status(&app_handle, "Loading base types...");
+                match base_service::load_base_data() {
+                    Ok(_) => {
+                        let (_, names) = base_service::get_base_stats();
+                        println!("[Startup] Base type data loaded: {} base names", names);
+                    }
+                    Err(e) => {
+                        println!("[Startup] Base type data load failed: {}", e);
+                        // Non-fatal: magic item searches may fail but other items work
+                    }
+                }
+
                 // Status: Ready
                 emit_splash_status(&app_handle, "Ready!");
 
@@ -1620,6 +1649,8 @@ pub fn run() {
             set_poe1_install_path,
             get_poe2_install_path,
             set_poe2_install_path,
+            get_search_defaults,
+            set_search_defaults,
             validate_install_path,
             show_popup,
             hide_popup,

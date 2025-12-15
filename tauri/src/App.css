@@ -2,6 +2,27 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ===========================================
+   GLOBAL TEXT COLOR FIX
+   Force light text on all elements to prevent
+   browser default black text
+   =========================================== */
+@layer base {
+  /* Set default text color for ALL elements */
+  *, *::before, *::after {
+    color: inherit;
+  }
+
+  html {
+    color: #c8c8c8;
+  }
+
+  /* Explicitly set text colors on commonly problematic elements */
+  span, label, p, div, li, h1, h2, h3, h4, h5, h6 {
+    color: inherit;
+  }
+}
+
 /* PoE-themed base styles */
 :root {
   /* Separate opacity controls for background and text */
@@ -163,6 +184,65 @@ input:checked + .toggle-slider:before {
 
 .toggle-switch--small input:checked + .toggle-slider:before {
   transform: translateX(12px);
+}
+
+/* ===========================================
+   Search Parameter Toggles
+   =========================================== */
+
+.search-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0;
+  margin-top: 8px;
+  border-top: 1px solid rgba(58, 58, 58, var(--opacity-background));
+}
+
+.search-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background: rgba(26, 26, 26, var(--opacity-background));
+  border: 1px solid rgba(58, 58, 58, var(--opacity-background));
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.15s;
+  font-size: 12px;
+}
+
+.search-toggle:hover {
+  border-color: rgba(175, 96, 37, 0.5);
+}
+
+.search-toggle input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  accent-color: #af6025;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.search-toggle__label {
+  color: rgba(136, 136, 136, var(--opacity-text));
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.search-toggle__value {
+  color: rgba(200, 200, 200, var(--opacity-text));
+  font-weight: 500;
+}
+
+/* Visual indication when unchecked */
+.search-toggle:has(input:not(:checked)) {
+  opacity: 0.5;
+}
+
+.search-toggle:has(input:not(:checked)) .search-toggle__value {
+  text-decoration: line-through;
 }
 
 /* ===========================================
@@ -512,6 +592,126 @@ input[type="range"]::-webkit-slider-thumb:hover {
   background: rgba(0, 0, 0, calc(0.2 * var(--opacity-background)));
 }
 
+/* Settings tabs - horizontal tab bar */
+.settings-tabs {
+  display: flex !important;
+  gap: 4px !important;
+  padding: 8px 12px !important;
+  background: rgba(8, 8, 8, var(--opacity-background)) !important;
+  border-bottom: 1px solid rgba(58, 58, 58, var(--opacity-background)) !important;
+}
+
+.settings-tab {
+  padding: 8px 16px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  color: rgba(200, 200, 200, var(--opacity-text)) !important;
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  border-radius: 4px !important;
+  cursor: pointer !important;
+  transition: all 0.15s !important;
+  /* Reset button defaults */
+  font-family: inherit !important;
+  line-height: 1.4 !important;
+}
+
+.settings-tab:hover {
+  color: rgba(255, 255, 255, var(--opacity-text)) !important;
+  background: rgba(255, 255, 255, calc(0.08 * var(--opacity-background))) !important;
+}
+
+.settings-tab.active {
+  color: rgba(175, 96, 37, var(--opacity-text)) !important;
+  background: rgba(175, 96, 37, calc(0.2 * var(--opacity-background))) !important;
+  border-color: rgba(175, 96, 37, calc(0.6 * var(--opacity-background))) !important;
+}
+
+/* Settings header */
+.settings-header {
+  display: flex !important;
+  align-items: center !important;
+  gap: 12px !important;
+  padding: 12px 16px !important;
+  background: rgba(8, 8, 8, var(--opacity-background)) !important;
+  border-bottom: 1px solid rgba(58, 58, 58, var(--opacity-background)) !important;
+}
+
+.settings-back-btn {
+  display: flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  padding: 6px 12px !important;
+  font-size: 13px !important;
+  color: rgba(200, 200, 200, var(--opacity-text)) !important;
+  background: rgba(42, 42, 42, var(--opacity-background)) !important;
+  border: 1px solid rgba(58, 58, 58, var(--opacity-background)) !important;
+  border-radius: 4px !important;
+  cursor: pointer !important;
+  transition: all 0.15s !important;
+}
+
+.settings-back-btn:hover {
+  color: rgba(255, 255, 255, var(--opacity-text)) !important;
+  background: rgba(58, 58, 58, var(--opacity-background)) !important;
+  border-color: rgba(74, 74, 74, var(--opacity-background)) !important;
+}
+
+.settings-title {
+  font-size: 18px !important;
+  font-weight: 600 !important;
+  color: rgba(175, 96, 37, var(--opacity-text)) !important;
+  margin: 0 !important;
+}
+
+/* Settings section titles and descriptions */
+.settings-section-title {
+  font-size: 16px !important;
+  font-weight: 600 !important;
+  color: rgba(220, 220, 220, var(--opacity-text)) !important;
+  margin: 0 0 8px 0 !important;
+}
+
+.settings-section-desc {
+  font-size: 13px !important;
+  color: rgba(170, 170, 170, var(--opacity-text)) !important;
+  margin: 0 0 16px 0 !important;
+  line-height: 1.5 !important;
+}
+
+/* Settings info box */
+.settings-info-box {
+  margin-top: 24px !important;
+  padding: 12px 16px !important;
+  background: rgba(26, 26, 26, var(--opacity-background)) !important;
+  border: 1px solid rgba(58, 58, 58, var(--opacity-background)) !important;
+  border-radius: 6px !important;
+}
+
+.settings-info-box__title {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  color: rgba(175, 96, 37, var(--opacity-text)) !important;
+  margin: 0 0 8px 0 !important;
+}
+
+.settings-info-box__list {
+  list-style: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  font-size: 12px !important;
+  color: rgba(170, 170, 170, var(--opacity-text)) !important;
+  line-height: 1.8 !important;
+}
+
+.settings-info-box__list li {
+  margin: 0 !important;
+}
+
+.settings-info-box__list strong {
+  color: rgba(220, 220, 220, var(--opacity-text)) !important;
+}
+
 /* Hotkey configuration */
 .hotkey-row {
   border-bottom: 1px solid rgba(42, 42, 42, var(--opacity-background));
@@ -534,6 +734,55 @@ input[type="range"]::-webkit-slider-thumb:hover {
 
 .hotkey-input:disabled {
   cursor: not-allowed;
+}
+
+/* ===========================================
+   Settings Panel - AGGRESSIVE text color overrides
+   Force ALL text elements to use light colors
+   =========================================== */
+
+/* WILDCARD: Force ALL elements in settings panel to inherit or use light color */
+.settings-panel,
+.settings-panel *,
+.settings-panel *::before,
+.settings-panel *::after {
+  color: #c8c8c8 !important;
+}
+
+/* Then specifically set muted text elements to be slightly darker */
+.settings-panel .text-poe-muted,
+.settings-panel .text-xs.text-poe-muted,
+.settings-panel span.text-xs,
+.settings-panel .settings-section-desc {
+  color: #808080 !important;
+}
+
+/* Ensure settings content has correct colors */
+.settings-content,
+.settings-content *,
+.settings-content span,
+.settings-content label,
+.settings-content p,
+.settings-content div {
+  color: #c8c8c8 !important;
+}
+
+/* Muted/secondary text in settings content */
+.settings-content .text-xs,
+.settings-content span.text-xs,
+.settings-content .text-poe-muted {
+  color: #808080 !important;
+}
+
+/* Ensure inputs have correct text color */
+.settings-panel input,
+.settings-panel select,
+.settings-panel textarea {
+  color: #c8c8c8 !important;
+}
+
+.settings-panel input::placeholder {
+  color: #808080 !important;
 }
 
 /* ===========================================

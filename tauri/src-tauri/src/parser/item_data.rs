@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 use super::item_flag::ItemFlag;
 use super::item_modifier::{parse_mod_section, ItemModifier};
 use super::pseudo_stats::PseudoStats;
+use crate::services::base_service;
 
 /// Delimiter between sections in PoE clipboard format
 const SECTION_DELIMITER: &str = "--------";
@@ -323,6 +324,17 @@ impl ItemData {
         // Parse item flags
         item.flag = ItemFlag::parse(clipboard_text, is_poe2);
         item.rarity = item.flag.get_rarity_name().to_string();
+
+        // For magic items, extract the base type from the magic name
+        // E.g., "Breach Ring of Archaeology" -> "Breach Ring"
+        // This ports C# ItemData.cs lines 409-424
+        // Note: identified = true means item IS identified (not unidentified)
+        if item.flag.magic && !item.flag.map && !item.flag.waystones && item.flag.identified {
+            if let Some(base_type) = base_service::extract_base_type_from_magic_name(&item.type_line) {
+                println!("[ItemData] Extracted base type: '{}' from magic name: '{}'", base_type, item.type_line);
+                item.type_line = base_type;
+            }
+        }
 
         // Parse properties and mods from remaining sections
         item.parse_sections();
