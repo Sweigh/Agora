@@ -1,5 +1,6 @@
 // Filter service - loads and caches the trade API filter database
 // Ports DataManagerService.cs filter loading logic
+// Supports both PoE1 (Filters.json) and PoE2 (FiltersTwo.json)
 
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
@@ -7,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::RwLock;
 
 /// Filter database - contains all mod filter entries organized by category
-/// Structure matches the PoE Trade API /api/trade2/data/stats response
+/// Structure matches the PoE Trade API /api/trade/data/stats and /api/trade2/data/stats response
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct FilterData {
     pub result: Vec<FilterResult>,
@@ -46,11 +47,11 @@ pub struct FilterOption {
     pub text: String,
 }
 
-/// Cached filter data - loaded once and reused
-static FILTER_DATA: Lazy<RwLock<Option<FilterData>>> = Lazy::new(|| RwLock::new(None));
-
-/// Flattened filter entries for fast lookup - avoids repeated iteration over categories
-static FLAT_ENTRIES: Lazy<RwLock<Vec<FilterResultEntrie>>> = Lazy::new(|| RwLock::new(Vec::new()));
+// Separate caches for PoE1 and PoE2 filter databases (different stat IDs)
+static FILTER_DATA_POE1: Lazy<RwLock<Option<FilterData>>> = Lazy::new(|| RwLock::new(None));
+static FLAT_ENTRIES_POE1: Lazy<RwLock<Vec<FilterResultEntrie>>> = Lazy::new(|| RwLock::new(Vec::new()));
+static FILTER_DATA_POE2: Lazy<RwLock<Option<FilterData>>> = Lazy::new(|| RwLock::new(None));
+static FLAT_ENTRIES_POE2: Lazy<RwLock<Vec<FilterResultEntrie>>> = Lazy::new(|| RwLock::new(Vec::new()));
 
 /// Get the AppData path for Agora data files
 /// Returns: %APPDATA%\Agora\Data\
@@ -58,14 +59,40 @@ fn get_appdata_path() -> Option<PathBuf> {
     dirs::config_dir().map(|p| p.join("Agora").join("Data"))
 }
 
+/// Get the correct filter filename for the game version
+fn get_filter_filename(is_poe2: bool) -> &'static str {
+    if is_poe2 { "FiltersTwo.json" } else { "Filters.json" }
+}
+
+/// Get the correct API URL for the game version
+fn get_filter_api_url(is_poe2: bool) -> &'static str {
+    if is_poe2 {
+        "https://www.pathofexile.com/api/trade2/data/stats"
+    } else {
+        "https://www.pathofexile.com/api/trade/data/stats"
+    }
+}
+
+/// Get references to the correct static caches for the game version
+fn get_statics(is_poe2: bool) -> (&'static Lazy<RwLock<Option<FilterData>>>, &'static Lazy<RwLock<Vec<FilterResultEntrie>>>) {
+    if is_poe2 {
+        (&FILTER_DATA_POE2, &FLAT_ENTRIES_POE2)
+    } else {
+        (&FILTER_DATA_POE1, &FLAT_ENTRIES_POE1)
+    }
+}
+
 /// Load filter database from file or API
 /// Priority:
-/// 1. %APPDATA%\Agora\Data\FiltersTwo.json (matches C# Agora)
+/// 1. %APPDATA%\Agora\Data\{Filters.json|FiltersTwo.json}
 /// 2. Download from API and cache
-pub async fn load_filter_data() -> Result<FilterData, String> {
+pub async fn load_filter_data(is_poe2: bool) -> Result<FilterData, String> {
+    let (filter_data, _) = get_statics(is_poe2);
+    let game_label = if is_poe2 { "PoE2" } else { "PoE1" };
+
     // Check if already loaded
     {
-        let guard = FILTER_DATA.read().map_err(|e| e.to_string())?;
+        let guard = filter_data.read().map_err(|e| e.to_string())?;
         if let Some(ref data) = *guard {
             return Ok(data.clone());
         }
@@ -73,12 +100,14 @@ pub async fn load_filter_data() -> Result<FilterData, String> {
 
     // Try loading from AppData first (matches C# Agora behavior)
     if let Some(appdata_path) = get_appdata_path() {
-        let filter_path = appdata_path.join("FiltersTwo.json");
+        let filter_path = appdata_path.join(get_filter_filename(is_poe2));
         if filter_path.exists() {
             if let Ok(contents) = std::fs::read_to_string(&filter_path) {
-                if let Ok(data) = serde_json::from_str::<FilterData>(&contents) {
-                    // Cache it
-                    cache_filter_data(data.clone())?;
+                // Strip BOM if present (same as league_service.rs)
+                let clean = contents.trim_start_matches('\u{feff}');
+                if let Ok(data) = serde_json::from_str::<FilterData>(clean) {
+                    println!("[FilterService] Loaded {} filter data from {:?}", game_label, filter_path);
+                    cache_filter_data(data.clone(), is_poe2)?;
                     return Ok(data);
                 }
             }
@@ -86,12 +115,15 @@ pub async fn load_filter_data() -> Result<FilterData, String> {
     }
 
     // Download from API
-    download_filter_data().await
+    download_filter_data(is_poe2).await
 }
 
 /// Download filter database from PoE Trade API
-async fn download_filter_data() -> Result<FilterData, String> {
-    let url = "https://www.pathofexile.com/api/trade2/data/stats";
+async fn download_filter_data(is_poe2: bool) -> Result<FilterData, String> {
+    let url = get_filter_api_url(is_poe2);
+    let game_label = if is_poe2 { "PoE2" } else { "PoE1" };
+
+    println!("[FilterService] Downloading {} filter data from {}", game_label, url);
 
     let client = reqwest::Client::new();
     let response = client
@@ -99,34 +131,37 @@ async fn download_filter_data() -> Result<FilterData, String> {
         .header("User-Agent", "AgoraTauri/0.1")
         .send()
         .await
-        .map_err(|e| format!("Failed to fetch filter data: {}", e))?;
+        .map_err(|e| format!("Failed to fetch {} filter data: {}", game_label, e))?;
 
     if !response.status().is_success() {
-        return Err(format!("API returned status: {}", response.status()));
+        return Err(format!("{} filter API returned status: {}", game_label, response.status()));
     }
 
     let data: FilterData = response
         .json()
         .await
-        .map_err(|e| format!("Failed to parse filter data: {}", e))?;
+        .map_err(|e| format!("Failed to parse {} filter data: {}", game_label, e))?;
 
     // Save to AppData for future use
     if let Some(appdata_path) = get_appdata_path() {
         let _ = std::fs::create_dir_all(&appdata_path);
-        let filter_path = appdata_path.join("FiltersTwo.json");
+        let filter_path = appdata_path.join(get_filter_filename(is_poe2));
         if let Ok(json) = serde_json::to_string_pretty(&data) {
-            let _ = std::fs::write(filter_path, json);
+            let _ = std::fs::write(&filter_path, json);
+            println!("[FilterService] Saved {} filter data to {:?}", game_label, filter_path);
         }
     }
 
     // Cache it
-    cache_filter_data(data.clone())?;
+    cache_filter_data(data.clone(), is_poe2)?;
 
     Ok(data)
 }
 
 /// Cache filter data in memory and create flattened entries list
-fn cache_filter_data(data: FilterData) -> Result<(), String> {
+fn cache_filter_data(data: FilterData, is_poe2: bool) -> Result<(), String> {
+    let (filter_data, flat_entries) = get_statics(is_poe2);
+
     // Create flattened entries for fast lookup
     let flat: Vec<FilterResultEntrie> = data
         .result
@@ -136,11 +171,11 @@ fn cache_filter_data(data: FilterData) -> Result<(), String> {
 
     // Store both
     {
-        let mut guard = FILTER_DATA.write().map_err(|e| e.to_string())?;
+        let mut guard = filter_data.write().map_err(|e| e.to_string())?;
         *guard = Some(data);
     }
     {
-        let mut guard = FLAT_ENTRIES.write().map_err(|e| e.to_string())?;
+        let mut guard = flat_entries.write().map_err(|e| e.to_string())?;
         *guard = flat;
     }
 
@@ -148,28 +183,32 @@ fn cache_filter_data(data: FilterData) -> Result<(), String> {
 }
 
 /// Get cached filter data (returns None if not loaded yet)
-pub fn get_cached_filter_data() -> Option<FilterData> {
-    FILTER_DATA.read().ok().and_then(|g| g.clone())
+pub fn get_cached_filter_data(is_poe2: bool) -> Option<FilterData> {
+    let (filter_data, _) = get_statics(is_poe2);
+    filter_data.read().ok().and_then(|g| g.clone())
 }
 
 /// Get flattened filter entries for matching
-pub fn get_flat_entries() -> Vec<FilterResultEntrie> {
-    FLAT_ENTRIES
+pub fn get_flat_entries(is_poe2: bool) -> Vec<FilterResultEntrie> {
+    let (_, flat_entries) = get_statics(is_poe2);
+    flat_entries
         .read()
         .map(|g| g.clone())
         .unwrap_or_default()
 }
 
 /// Find filter entry by ID
-pub fn find_entry_by_id(id: &str) -> Option<FilterResultEntrie> {
-    FLAT_ENTRIES.read().ok().and_then(|entries| {
+pub fn find_entry_by_id(id: &str, is_poe2: bool) -> Option<FilterResultEntrie> {
+    let (_, flat_entries) = get_statics(is_poe2);
+    flat_entries.read().ok().and_then(|entries| {
         entries.iter().find(|e| e.id == id).cloned()
     })
 }
 
 /// Find filter entries by category label (e.g., "Explicit", "Implicit")
-pub fn find_entries_by_label(label: &str) -> Vec<FilterResultEntrie> {
-    FILTER_DATA
+pub fn find_entries_by_label(label: &str, is_poe2: bool) -> Vec<FilterResultEntrie> {
+    let (filter_data, _) = get_statics(is_poe2);
+    filter_data
         .read()
         .ok()
         .and_then(|guard| {
@@ -184,11 +223,12 @@ pub fn find_entries_by_label(label: &str) -> Vec<FilterResultEntrie> {
 }
 
 /// Clear cached filter data (for testing or when reloading)
-pub fn clear_cache() {
-    if let Ok(mut guard) = FILTER_DATA.write() {
+pub fn clear_cache(is_poe2: bool) {
+    let (filter_data, flat_entries) = get_statics(is_poe2);
+    if let Ok(mut guard) = filter_data.write() {
         *guard = None;
     }
-    if let Ok(mut guard) = FLAT_ENTRIES.write() {
+    if let Ok(mut guard) = flat_entries.write() {
         guard.clear();
     }
 }
@@ -196,29 +236,32 @@ pub fn clear_cache() {
 /// Refresh filter data from the PoE Trade API
 /// This always downloads fresh data, ignoring any cached version
 /// Called during startup to ensure we have the latest filter database
-pub async fn refresh_filter_data() -> Result<(), String> {
+pub async fn refresh_filter_data(is_poe2: bool) -> Result<(), String> {
+    let game_label = if is_poe2 { "PoE2" } else { "PoE1" };
+
     // Clear existing cache first
-    clear_cache();
+    clear_cache(is_poe2);
 
     // Download fresh data from API
-    download_filter_data().await?;
+    download_filter_data(is_poe2).await?;
 
-    let (categories, entries) = get_filter_stats();
+    let (categories, entries) = get_filter_stats(is_poe2);
     println!(
-        "[FilterService] Refreshed filter data: {} categories, {} entries",
-        categories, entries
+        "[FilterService] Refreshed {} filter data: {} categories, {} entries",
+        game_label, categories, entries
     );
 
     Ok(())
 }
 
 /// Get filter statistics (for diagnostics)
-pub fn get_filter_stats() -> (usize, usize) {
-    let categories = FILTER_DATA
+pub fn get_filter_stats(is_poe2: bool) -> (usize, usize) {
+    let (filter_data, flat_entries) = get_statics(is_poe2);
+    let categories = filter_data
         .read()
         .map(|g| g.as_ref().map(|d| d.result.len()).unwrap_or(0))
         .unwrap_or(0);
-    let entries = FLAT_ENTRIES.read().map(|g| g.len()).unwrap_or(0);
+    let entries = flat_entries.read().map(|g| g.len()).unwrap_or(0);
     (categories, entries)
 }
 
@@ -235,8 +278,8 @@ mod tests {
     }
 
     #[test]
-    fn test_cache_operations() {
-        clear_cache();
+    fn test_cache_operations_poe2() {
+        clear_cache(true);
 
         let data = FilterData {
             result: vec![FilterResult {
@@ -251,16 +294,63 @@ mod tests {
             }],
         };
 
-        cache_filter_data(data).unwrap();
+        cache_filter_data(data, true).unwrap();
 
-        let (categories, entries) = get_filter_stats();
+        let (categories, entries) = get_filter_stats(true);
         assert_eq!(categories, 1);
         assert_eq!(entries, 1);
 
-        let flat = get_flat_entries();
+        let flat = get_flat_entries(true);
         assert_eq!(flat.len(), 1);
         assert_eq!(flat[0].id, "explicit.stat_123");
 
-        clear_cache();
+        // PoE1 cache should still be empty
+        let (cat1, ent1) = get_filter_stats(false);
+        assert_eq!(cat1, 0);
+        assert_eq!(ent1, 0);
+
+        clear_cache(true);
+    }
+
+    #[test]
+    fn test_cache_operations_poe1() {
+        clear_cache(false);
+
+        let data = FilterData {
+            result: vec![FilterResult {
+                label: "Crafted".to_string(),
+                entries: vec![FilterResultEntrie {
+                    id: "crafted.stat_456".to_string(),
+                    text: "#% increased Attack Speed".to_string(),
+                    entry_type: "crafted".to_string(),
+                    part: None,
+                    option: None,
+                }],
+            }],
+        };
+
+        cache_filter_data(data, false).unwrap();
+
+        let (categories, entries) = get_filter_stats(false);
+        assert_eq!(categories, 1);
+        assert_eq!(entries, 1);
+
+        let flat = get_flat_entries(false);
+        assert_eq!(flat.len(), 1);
+        assert_eq!(flat[0].id, "crafted.stat_456");
+
+        clear_cache(false);
+    }
+
+    #[test]
+    fn test_filter_filenames() {
+        assert_eq!(get_filter_filename(true), "FiltersTwo.json");
+        assert_eq!(get_filter_filename(false), "Filters.json");
+    }
+
+    #[test]
+    fn test_filter_api_urls() {
+        assert_eq!(get_filter_api_url(true), "https://www.pathofexile.com/api/trade2/data/stats");
+        assert_eq!(get_filter_api_url(false), "https://www.pathofexile.com/api/trade/data/stats");
     }
 }

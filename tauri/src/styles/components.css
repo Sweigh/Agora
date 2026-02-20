@@ -1261,3 +1261,62 @@ input:checked + .toggle-slider::before {
 .popup-item-name--divination {
   color: var(--poe-rarity-divination);
 }
+
+/* =========================================
+   SEARCH TOGGLES (Category, Base Type, Rarity)
+   ========================================= */
+
+.search-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0;
+  margin-top: 8px;
+  border-top: 1px solid rgba(58, 58, 58, var(--opacity-background));
+}
+
+.search-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background: rgba(26, 26, 26, var(--opacity-background));
+  border: 1px solid rgba(58, 58, 58, var(--opacity-background));
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.15s;
+  font-size: 12px;
+}
+
+.search-toggle:hover {
+  border-color: rgba(175, 96, 37, 0.5);
+}
+
+.search-toggle input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  accent-color: #af6025;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.search-toggle__label {
+  color: rgba(136, 136, 136, var(--opacity-text));
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.search-toggle__value {
+  color: rgba(200, 200, 200, var(--opacity-text));
+  font-weight: 500;
+}
+
+/* Visual indication when unchecked */
+.search-toggle:has(input:not(:checked)) {
+  opacity: 0.5;
+}
+
+.search-toggle:has(input:not(:checked)) .search-toggle__value {
+  text-decoration: line-through;
+}

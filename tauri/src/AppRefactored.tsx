@@ -133,6 +133,19 @@ function AppRefactored() {
   // Stat filter state signal
   const [statFilters, setStatFilters] = createSignal<StatFilters>(createDefaultStatFilters());
 
+  // Search toggles - which parameters to include in trade search (Category, Base Type, Rarity)
+  interface SearchToggles {
+    include_category: boolean;
+    include_base_type: boolean;
+    include_rarity: boolean;
+  }
+
+  const [searchToggles, setSearchToggles] = createSignal<SearchToggles>({
+    include_category: true,
+    include_base_type: true,
+    include_rarity: true,
+  });
+
   // League state
   const [leagues, setLeagues] = createSignal<LeagueResult[]>([]);
   const [selectedLeague, setSelectedLeague] = createSignal("Standard");
@@ -148,7 +161,7 @@ function AppRefactored() {
   const [loadedCount, setLoadedCount] = createSignal(0);
   const [hasSearched, setHasSearched] = createSignal(false);
   const [isLoadingMore, setIsLoadingMore] = createSignal(false);
-  const [searchInfo, setSearchInfo] = createSignal<{ queryId: string; total: number } | null>(null);
+  const [searchInfo, setSearchInfo] = createSignal<{ queryId: string; total: number; tradeUrl: string } | null>(null);
 
   // Item popup state - hover timeout for mouse leave delay
   let hoverHideTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -239,6 +252,7 @@ function AppRefactored() {
           queryId: info.queryId,
           resultIds: batch,
           league: league,
+          isPoe2: parsedItem()?.is_poe2 ?? true,
         });
         allNewResults.push(...results);
       }
@@ -253,14 +267,12 @@ function AppRefactored() {
     }
   };
 
-  // Open trade URL in browser
+  // Open trade URL in browser (uses backend-provided URL with correct /trade/ vs /trade2/ path)
   const handleOpenBrowser = async () => {
     const info = searchInfo();
-    if (!info?.queryId) return;
+    if (!info?.tradeUrl) return;
 
-    const league = formatLeagueForApi();
-    const url = `https://www.pathofexile.com/trade2/search/${league}/${info.queryId}`;
-    await invoke("open_url", { url });
+    await invoke("open_url", { url: info.tradeUrl });
   };
 
   // Apply opacity CSS
@@ -283,6 +295,14 @@ function AppRefactored() {
 
       // Load leagues
       await loadLeagues(true);
+
+      // Load search defaults from config
+      try {
+        const defaults = await invoke<SearchToggles>("get_search_defaults");
+        setSearchToggles(defaults);
+      } catch (e) {
+        console.error('Failed to load search defaults:', e);
+      }
 
       // Get initial click-through state
       const state = await invoke<boolean>("get_click_through_state");
@@ -397,6 +417,15 @@ function AppRefactored() {
       setStatFilters(initStatFiltersFromItem(item));
     } else {
       setStatFilters(createDefaultStatFilters());
+    }
+
+    // Reset search toggles to defaults when new item is loaded
+    try {
+      const defaults = await invoke<SearchToggles>("get_search_defaults");
+      setSearchToggles(defaults);
+    } catch (e) {
+      console.error('Failed to load search defaults:', e);
+      setSearchToggles({ include_category: true, include_base_type: true, include_rarity: true });
     }
 
     // Load mod tiers for waystones/maps
@@ -574,6 +603,11 @@ function AppRefactored() {
     }
   };
 
+  // Search toggle actions
+  const toggleSearchOption = (field: keyof SearchToggles) => {
+    setSearchToggles(prev => ({ ...prev, [field]: !prev[field] }));
+  };
+
   // Search trade (without opening browser)
   const handleSearch = async () => {
     const item = parsedItem();
@@ -618,11 +652,12 @@ function AppRefactored() {
         modAdjustments: adjustmentsArray,
         pseudoFilters: hasPseudo ? pf : null,
         statFilters: hasStatFilters ? sf : null,
+        searchToggles: searchToggles(),
       });
 
       setTotalResults(searchResult.total);
       // Store search info and ALL result IDs for pagination
-      setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total });
+      setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: searchResult.trade_url });
       setAllResultIds(searchResult.result_ids);
       setHasSearched(true);
 
@@ -633,6 +668,7 @@ function AppRefactored() {
           queryId: searchResult.query_id,
           resultIds: firstBatch,
           league: league,
+          isPoe2: item.is_poe2,
         });
         setTradeResults(results);
         setLoadedCount(results.length);
@@ -850,6 +886,8 @@ function AppRefactored() {
                   onToggleStatFilter={toggleStatFilter}
                   onUpdateStatMin={updateStatMin}
                   onUpdateStatMax={updateStatMax}
+                  searchToggles={searchToggles()}
+                  onToggleSearchOption={toggleSearchOption}
                   onLeagueChange={handleLeagueChange}
                   onSearch={handleSearch}
                   hasSearched={hasSearched()}

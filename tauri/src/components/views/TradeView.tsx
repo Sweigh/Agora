@@ -44,6 +44,9 @@ interface TradeViewProps {
   onToggleStatFilter: (field: keyof StatFilters) => void;
   onUpdateStatMin: (field: keyof StatFilters, value: string) => void;
   onUpdateStatMax: (field: keyof StatFilters, value: string) => void;
+  // Search toggles (Category, Base Type, Rarity)
+  searchToggles: { include_category: boolean; include_base_type: boolean; include_rarity: boolean };
+  onToggleSearchOption: (field: 'include_category' | 'include_base_type' | 'include_rarity') => void;
   onLeagueChange: (league: string) => void;
   onSearch: () => void;
   // Pagination props
@@ -103,6 +106,45 @@ export function TradeView(props: TradeViewProps) {
               onUpdateStatMin={props.onUpdateStatMin}
               onUpdateStatMax={props.onUpdateStatMax}
             />
+
+            {/* Search Toggles (Category, Base Type, Rarity) */}
+            <div class="search-toggles">
+              <Show when={item().item_class}>
+                <label class="search-toggle">
+                  <input
+                    type="checkbox"
+                    checked={props.searchToggles.include_category}
+                    onChange={() => props.onToggleSearchOption('include_category')}
+                  />
+                  <span class="search-toggle__label">Category</span>
+                  <span class="search-toggle__value">{item().item_class}</span>
+                </label>
+              </Show>
+
+              <Show when={!item().flag.unique && item().type_line}>
+                <label class="search-toggle">
+                  <input
+                    type="checkbox"
+                    checked={props.searchToggles.include_base_type}
+                    onChange={() => props.onToggleSearchOption('include_base_type')}
+                  />
+                  <span class="search-toggle__label">Base</span>
+                  <span class="search-toggle__value">{item().type_line}</span>
+                </label>
+              </Show>
+
+              <Show when={!item().flag.unique && item().rarity !== 'Unique'}>
+                <label class="search-toggle">
+                  <input
+                    type="checkbox"
+                    checked={props.searchToggles.include_rarity}
+                    onChange={() => props.onToggleSearchOption('include_rarity')}
+                  />
+                  <span class="search-toggle__label">Rarity</span>
+                  <span class="search-toggle__value">{item().rarity}</span>
+                </label>
+              </Show>
+            </div>
 
             {/* Mod List */}
             <Show when={item().all_mods.length > 0}>

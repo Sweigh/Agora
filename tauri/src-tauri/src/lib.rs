@@ -577,9 +577,12 @@ fn parse_item(text: &str, is_poe2: bool) -> Option<ItemData> {
 /// Tauri command: Load filter database (call on startup or when refreshing)
 #[tauri::command]
 async fn load_filters() -> Result<String, String> {
-    let data = filter_service::load_filter_data().await?;
-    let (categories, entries) = filter_service::get_filter_stats();
-    Ok(format!("Loaded {} categories with {} entries", categories, entries))
+    // Load both PoE1 and PoE2 filter databases
+    let _data_poe2 = filter_service::load_filter_data(true).await?;
+    let (cat2, ent2) = filter_service::get_filter_stats(true);
+    let _data_poe1 = filter_service::load_filter_data(false).await?;
+    let (cat1, ent1) = filter_service::get_filter_stats(false);
+    Ok(format!("Loaded PoE2: {} categories/{} entries, PoE1: {} categories/{} entries", cat2, ent2, cat1, ent1))
 }
 
 /// Tauri command: Search trade for an item
@@ -599,9 +602,9 @@ async fn search_trade(
     stat_filters: Option<trade_api::ItemStatFilters>,
     search_toggles: Option<trade_api::SearchToggles>,
 ) -> Result<trade_api::SearchResult, String> {
-    // Ensure filters are loaded
-    if filter_service::get_cached_filter_data().is_none() {
-        filter_service::load_filter_data().await?;
+    // Ensure filters are loaded for the correct game version
+    if filter_service::get_cached_filter_data(item.is_poe2).is_none() {
+        filter_service::load_filter_data(item.is_poe2).await?;
     }
 
     // Search trade API with optional mod filtering, adjustments, pseudo-mods, stat filters, and search toggles
@@ -622,8 +625,9 @@ async fn fetch_results(
     query_id: String,
     result_ids: Vec<String>,
     league: String,
+    is_poe2: bool,
 ) -> Result<Vec<trade_api::TradeResultItem>, String> {
-    trade_api::fetch_trade_results(&query_id, &result_ids, &league).await
+    trade_api::fetch_trade_results(&query_id, &result_ids, &league, is_poe2).await
 }
 
 /// Tauri command: Open URL in default browser
@@ -1444,19 +1448,32 @@ pub fn run() {
                 emit_splash_status(&app_handle, "Starting Agora...");
                 tokio::time::sleep(tokio::time::Duration::from_millis(300)).await;
 
-                // Load/refresh filter data
+                // Load/refresh filter data for both PoE1 and PoE2
                 emit_splash_status(&app_handle, "Updating trade filters...");
-                match filter_service::refresh_filter_data().await {
+                // Refresh PoE2 filters
+                match filter_service::refresh_filter_data(true).await {
                     Ok(_) => {
                         results.filters_loaded = true;
-                        println!("[Startup] Trade filters refreshed successfully");
+                        println!("[Startup] PoE2 trade filters refreshed successfully");
                     }
                     Err(e) => {
                         results.filters_error = Some(e.clone());
-                        println!("[Startup] Trade filters refresh failed: {}", e);
+                        println!("[Startup] PoE2 trade filters refresh failed: {}", e);
                         // Try loading from cache as fallback
-                        if filter_service::load_filter_data().await.is_ok() {
-                            println!("[Startup] Loaded filters from cache");
+                        if filter_service::load_filter_data(true).await.is_ok() {
+                            println!("[Startup] Loaded PoE2 filters from cache");
+                        }
+                    }
+                }
+                // Refresh PoE1 filters
+                match filter_service::refresh_filter_data(false).await {
+                    Ok(_) => {
+                        println!("[Startup] PoE1 trade filters refreshed successfully");
+                    }
+                    Err(e) => {
+                        println!("[Startup] PoE1 trade filters refresh failed: {}", e);
+                        if filter_service::load_filter_data(false).await.is_ok() {
+                            println!("[Startup] Loaded PoE1 filters from cache");
                         }
                     }
                 }

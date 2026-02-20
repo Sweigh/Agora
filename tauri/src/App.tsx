@@ -252,7 +252,7 @@ function App() {
   const [leagueDropdownOpen, setLeagueDropdownOpen] = createSignal(false);
   // Trade results display
   const [tradeResults, setTradeResults] = createSignal<TradeResultItem[]>([]);
-  const [searchInfo, setSearchInfo] = createSignal<{ queryId: string; total: number } | null>(null);
+  const [searchInfo, setSearchInfo] = createSignal<{ queryId: string; total: number; tradeUrl: string } | null>(null);
   // Pagination state for trade results
   const [allResultIds, setAllResultIds] = createSignal<string[]>([]);
   const [loadedCount, setLoadedCount] = createSignal(0);
@@ -871,6 +871,7 @@ function App() {
           queryId: info.queryId,
           resultIds: batch,
           league: league,
+          isPoe2: parsedItem()?.is_poe2 ?? true,
         });
         allNewResults.push(...results);
       }
@@ -885,14 +886,12 @@ function App() {
     }
   };
 
-  // Open trade URL in browser
+  // Open trade URL in browser (uses backend-provided URL with correct /trade/ vs /trade2/ path)
   const handleOpenBrowser = async () => {
     const info = searchInfo();
-    if (!info?.queryId) return;
+    if (!info?.tradeUrl) return;
 
-    const league = formatLeagueForApi();
-    const url = `https://www.pathofexile.com/trade2/search/${league}/${info.queryId}`;
-    await invoke("open_url", { url });
+    await invoke("open_url", { url: info.tradeUrl });
   };
 
   // Search trade API (without opening browser)
@@ -954,7 +953,7 @@ function App() {
       console.log("Result IDs count:", searchResult.result_ids.length);
 
       // Store search info and ALL result IDs for pagination
-      setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total });
+      setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: searchResult.trade_url });
       setAllResultIds(searchResult.result_ids);
       setHasSearched(true);
 
@@ -965,6 +964,7 @@ function App() {
           queryId: searchResult.query_id,
           resultIds: firstBatch,
           league: league,
+          isPoe2: item.is_poe2,
         });
         console.log("Fetched results:", results);
         setTradeResults(results);

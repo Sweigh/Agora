@@ -171,6 +171,7 @@ export function AppProvider(props: { children: JSX.Element }) {
           queryId: searchResult.query_id,
           resultIds: searchResult.result_ids.slice(0, 10),
           league: league,
+          isPoe2: item.is_poe2,
         });
         setTradeResults(results);
       }

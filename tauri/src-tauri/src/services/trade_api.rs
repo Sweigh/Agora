@@ -9,7 +9,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use crate::parser::ItemData;
-use crate::services::filter_service::{FilterData, get_cached_filter_data};
+use crate::services::filter_service::FilterData;
 
 /// Get the log file path in AppData
 fn get_log_path() -> PathBuf {
@@ -769,8 +769,12 @@ pub fn build_trade_request(
         sort: TradeSort::ascending(),
     };
 
-    // Set status to online
-    request.query.status = StatusOption::default();
+    // PoE1: "available" = both buyout + person trades (most results)
+    // PoE2: "online" = online players (standard default)
+    // Note: "online" in PoE1 means "In-Person only" which returns almost no results
+    request.query.status = StatusOption {
+        option: if item.is_poe2 { "online" } else { "available" }.to_string(),
+    };
 
     // Get toggle settings (default to all enabled if not provided)
     let toggles = search_toggles.cloned().unwrap_or_default();
@@ -787,7 +791,7 @@ pub fn build_trade_request(
     }
 
     // Build stat filters from mods (only enabled mods)
-    if let Some(filter_data) = get_cached_filter_data() {
+    if let Some(filter_data) = crate::services::filter_service::get_cached_filter_data(item.is_poe2) {
         let mut stat_filters = build_stat_filters(item, &filter_data, enabled_mod_indices, mod_adjustments);
 
         // Add pseudo-mod filters if enabled
@@ -1232,10 +1236,19 @@ fn match_mod_to_filter(
                     log_to_file(&format!("         Regex pattern: '{}'", pattern));
 
                     // Apply context-dependent ID switching
-                    let final_id = switch_poe2_entry_id(&entry.id, &item.flag);
-                    if final_id != entry.id {
-                        log_to_file(&format!("         ID switched: '{}' -> '{}'", entry.id, final_id));
-                    }
+                    let final_id = if item.is_poe2 {
+                        let switched = switch_poe2_entry_id(&entry.id, &item.flag);
+                        if switched != entry.id {
+                            log_to_file(&format!("         ID switched: '{}' -> '{}'", entry.id, switched));
+                        }
+                        switched
+                    } else {
+                        let switched = switch_poe1_entry_id(&entry.id, &item.flag);
+                        if switched != entry.id {
+                            log_to_file(&format!("         ID switched (PoE1): '{}' -> '{}'", entry.id, switched));
+                        }
+                        switched
+                    };
 
                     // Extract min/max values from the ORIGINAL mod text (has actual numbers)
                     let (min, max) = extract_min_max(mod_text, &entry.text);
@@ -1458,6 +1471,30 @@ fn switch_poe2_entry_id(id: &str, flag: &crate::parser::ItemFlag) -> String {
     result
 }
 
+/// Context-dependent stat ID switching for PoE1
+/// Ports core local/global logic from ModFilter.SwitchPoe1EntrieId in C#
+/// The regex match always finds the global ID (because local entries have "(Local)" in text
+/// which doesn't match clipboard text). This function switches global → local when needed.
+fn switch_poe1_entry_id(id: &str, flag: &crate::parser::ItemFlag) -> String {
+    // Accuracy: local on weapons, global elsewhere
+    if id == "explicit.stat_803737631" && flag.weapon {
+        return "explicit.stat_691932474".to_string(); // AccuracyLocal
+    }
+    // Armour: local on armour pieces, global elsewhere
+    if id == "explicit.stat_809229260" && flag.armour {
+        return "explicit.stat_3484657501".to_string(); // ArmorLocal
+    }
+    // Energy Shield: local on armour pieces, global elsewhere
+    if id == "explicit.stat_3489782002" && flag.armour {
+        return "explicit.stat_4052037485".to_string(); // EsLocal
+    }
+    // Evasion: local on armour pieces, global elsewhere
+    if id == "explicit.stat_2144192055" && flag.armour {
+        return "explicit.stat_53045048".to_string(); // EvaLocal
+    }
+    id.to_string()
+}
+
 /// Send trade search request and return SearchResult with URL and query info
 /// enabled_mod_indices: Optional list of mod indices to include in search (None = all mods)
 /// mod_adjustments: Optional user-provided min/max overrides for specific mods
@@ -1516,7 +1553,8 @@ pub async fn search_trade(
 
     // Send to API
     let client = reqwest::Client::new();
-    let url = format!("https://www.pathofexile.com/api/trade2/search/{}", league);
+    let api_base = if item.is_poe2 { "trade2" } else { "trade" };
+    let url = format!("https://www.pathofexile.com/api/{}/search/{}", api_base, league);
 
     let response = client
         .post(&url)
@@ -1539,9 +1577,10 @@ pub async fn search_trade(
         .map_err(|e| format!("Failed to parse response: {}", e))?;
 
     // Build trade URL
+    let trade_base = if item.is_poe2 { "trade2" } else { "trade" };
     let trade_url = format!(
-        "https://www.pathofexile.com/trade2/search/{}/{}",
-        league, result.id
+        "https://www.pathofexile.com/{}/search/{}/{}",
+        trade_base, league, result.id
     );
 
     println!("[TradeAPI] Trade URL: {}", trade_url);
@@ -1569,6 +1608,7 @@ pub async fn fetch_trade_results(
     query_id: &str,
     result_ids: &[String],
     _league: &str,
+    is_poe2: bool,
 ) -> Result<Vec<TradeResultItem>, String> {
     log_to_file(&format!("--- fetch_trade_results called ---"));
     log_to_file(&format!("Query ID: {}", query_id));
@@ -1583,9 +1623,10 @@ pub async fn fetch_trade_results(
     let ids_to_fetch: Vec<&String> = result_ids.iter().take(10).collect();
     let ids_param = ids_to_fetch.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(",");
 
+    let fetch_base = if is_poe2 { "trade2" } else { "trade" };
     let url = format!(
-        "https://www.pathofexile.com/api/trade2/fetch/{}?query={}",
-        ids_param, query_id
+        "https://www.pathofexile.com/api/{}/fetch/{}?query={}",
+        fetch_base, ids_param, query_id
     );
 
     log_to_file(&format!("--- Fetching item details ---"));
