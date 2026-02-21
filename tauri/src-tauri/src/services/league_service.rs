@@ -3,6 +3,7 @@
 
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::RwLock;
 use std::fs;
@@ -142,11 +143,20 @@ pub fn get_cached_leagues(is_poe2: bool) -> Option<LeagueData> {
 pub fn get_leagues(is_poe2: bool) -> Result<Vec<LeagueResult>, String> {
     log_to_file(&format!("get_leagues called with is_poe2={}", is_poe2));
     let data = load_league_data(is_poe2)?;
-    log_to_file(&format!("get_leagues returning {} leagues for {}", data.result.len(), if is_poe2 { "PoE2" } else { "PoE1" }));
-    for league in &data.result {
+
+    // Deduplicate by ID - the PoE1 API returns leagues for multiple
+    // platform realms (pc, xbox, sony) with identical id/text
+    let mut seen = HashSet::new();
+    let deduped: Vec<LeagueResult> = data.result
+        .into_iter()
+        .filter(|league| seen.insert(league.id.clone()))
+        .collect();
+
+    log_to_file(&format!("get_leagues returning {} leagues for {}", deduped.len(), if is_poe2 { "PoE2" } else { "PoE1" }));
+    for league in &deduped {
         log_to_file(&format!("  Returning league: id='{}', text='{}'", league.id, league.text));
     }
-    Ok(data.result)
+    Ok(deduped)
 }
 
 /// Get the default league for a game version
@@ -227,12 +237,23 @@ async fn download_league_data(is_poe2: bool) -> Result<LeagueData, String> {
         return Err(format!("API returned status: {}", status));
     }
 
-    let data: LeagueData = response
+    let raw_data: LeagueData = response
         .json()
         .await
         .map_err(|e| format!("Failed to parse league data: {}", e))?;
 
-    log_to_file(&format!("Downloaded {} leagues from API", data.result.len()));
+    log_to_file(&format!("Downloaded {} leagues from API (before dedup)", raw_data.result.len()));
+
+    // Deduplicate by ID - the PoE1 API returns leagues for multiple
+    // platform realms (pc, xbox, sony) with identical id/text
+    let mut seen = HashSet::new();
+    let deduped: Vec<LeagueResult> = raw_data.result
+        .into_iter()
+        .filter(|league| seen.insert(league.id.clone()))
+        .collect();
+    let data = LeagueData { result: deduped };
+
+    log_to_file(&format!("After dedup: {} unique leagues", data.result.len()));
 
     // Save to AppData for future use
     if let Some(appdata) = get_appdata_path() {
