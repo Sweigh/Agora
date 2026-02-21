@@ -34,28 +34,91 @@
   color: var(--color-text-muted);
 }
 
-.trade-view__footer {
-  padding: var(--spacing-md);
+/* =========================================
+   TRADE TABS
+   ========================================= */
+
+.trade-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--color-border);
+  margin-bottom: var(--spacing-sm);
+  flex-shrink: 0;
+}
+
+.trade-tabs__tab {
+  flex: 1;
+  padding: var(--spacing-sm) var(--spacing-md);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text-muted);
+  border-bottom: 2px solid transparent;
+  transition: var(--transition-normal);
+  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-xs);
+  cursor: pointer;
+  background: none;
+  border-top: none;
+  border-left: none;
+  border-right: none;
+}
+
+.trade-tabs__tab:hover {
+  color: var(--color-text-primary);
+  background: var(--color-bg-hover);
+}
+
+.trade-tabs__tab--active {
+  color: var(--color-accent-bright);
+  border-bottom-color: var(--color-accent);
+}
+
+.trade-tabs__badge {
+  font-size: var(--font-size-xs);
+  padding: 1px 6px;
+  background: rgba(175, 96, 37, 0.3);
+  border-radius: 10px;
+  color: var(--color-accent-bright);
+  font-weight: 600;
+}
+
+/* Tab content area */
+.trade-tab-content {
+  /* Inherits scroll from parent */
+}
+
+.trade-tab-content--hidden {
+  display: none;
+}
+
+/* =========================================
+   STATIC TRADE FOOTER (outside scroll area)
+   ========================================= */
+
+.trade-footer {
+  padding: var(--spacing-sm) var(--spacing-md);
   border-top: 1px solid var(--color-border);
   background: var(--color-bg-dark);
   flex-shrink: 0;
 }
 
-.trade-view__footer-error {
-  padding: var(--spacing-sm);
-  margin-bottom: var(--spacing-sm);
+.trade-footer__error {
+  padding: var(--spacing-xs);
+  margin-bottom: var(--spacing-xs);
   background: rgba(239, 68, 68, 0.1);
   border-radius: var(--radius-sm);
   color: var(--color-error);
   font-size: var(--font-size-xs);
 }
 
-.trade-view__footer-controls {
+.trade-footer__controls {
   display: flex;
   gap: var(--spacing-sm);
 }
 
-.trade-view__search-btn {
+.trade-footer__search-btn {
   flex: 1;
   padding: var(--spacing-sm) var(--spacing-lg);
   background: var(--color-accent);
@@ -65,16 +128,16 @@
   transition: var(--transition-fast);
 }
 
-.trade-view__search-btn:hover:not(:disabled) {
+.trade-footer__search-btn:hover:not(:disabled) {
   background: #c46a2a;
 }
 
-.trade-view__search-btn:disabled {
+.trade-footer__search-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-.trade-view__browser-btn {
+.trade-footer__browser-btn {
   padding: var(--spacing-sm) var(--spacing-md);
   background: var(--color-bg-tertiary);
   color: var(--color-text-secondary);
@@ -84,12 +147,12 @@
   transition: var(--transition-fast);
 }
 
-.trade-view__browser-btn:hover:not(:disabled) {
+.trade-footer__browser-btn:hover:not(:disabled) {
   background: var(--color-bg-hover);
   color: var(--color-text-primary);
 }
 
-.trade-view__browser-btn:disabled {
+.trade-footer__browser-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -350,6 +413,31 @@
 
 .item-header__base {
   color: rgba(140, 140, 140, var(--opacity-text));
+}
+
+/* Display-only stats row (non-filterable stats like Drop Chance, Reload Time, etc.) */
+.item-header__info-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+  margin-top: var(--spacing-sm);
+  font-size: var(--font-size-xs);
+}
+
+.item-header__info-chip {
+  color: rgba(180, 180, 180, var(--opacity-text));
+}
+
+.item-header__info-chip--positive {
+  color: rgba(50, 205, 50, var(--opacity-text));
+}
+
+.item-header__info-chip--negative {
+  color: rgba(255, 68, 68, var(--opacity-text));
+}
+
+.item-header__info-chip--accent {
+  color: rgba(175, 96, 37, var(--opacity-text));
 }
 
 /* Legacy: keep for backward compatibility */

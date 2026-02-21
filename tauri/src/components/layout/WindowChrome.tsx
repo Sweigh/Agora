@@ -1,14 +1,16 @@
 /**
  * WindowChrome - Draggable title bar with app controls
- * Displays title, settings button, and close button
+ * Three-column layout: [spacer] [centered title] [league dropdown + close button]
  */
 
-import { Show } from "solid-js";
+import { Show, For } from "solid-js";
+import type { LeagueResult } from "../../types";
 
 interface WindowChromeProps {
   title: string;
-  subtitle?: string;
-  status?: string;
+  leagues?: LeagueResult[];
+  selectedLeague?: string;
+  onLeagueChange?: (league: string) => void;
   onCloseClick: () => void;
 }
 
@@ -16,14 +18,26 @@ export function WindowChrome(props: WindowChromeProps) {
   return (
     <div class="window-chrome">
       <div class="window-chrome__left">
+        {/* Spacer for centering */}
+      </div>
+      <div class="window-chrome__center">
         <span class="window-chrome__title">{props.title}</span>
-        <Show when={props.subtitle}>
-          <span class="window-chrome__subtitle">{props.subtitle}</span>
-        </Show>
       </div>
       <div class="window-chrome__right">
-        <Show when={props.status}>
-          <span class="window-chrome__status">{props.status}</span>
+        <Show when={props.leagues && props.leagues!.length > 0}>
+          <div class="window-chrome__league" style={{ "-webkit-app-region": "no-drag" }}>
+            <select
+              class="window-chrome__league-select"
+              value={props.selectedLeague}
+              onChange={(e) => props.onLeagueChange?.(e.currentTarget.value)}
+            >
+              <For each={props.leagues}>
+                {(league) => (
+                  <option value={league.id}>{league.text}</option>
+                )}
+              </For>
+            </select>
+          </div>
         </Show>
         <button
           class="window-chrome__btn window-chrome__btn--close"

@@ -1,6 +1,7 @@
 /**
  * AppShell - Main application layout wrapper
  * Combines WindowChrome, Navigation, and content area
+ * NOTE: This component is not currently used by AppRefactored.tsx
  */
 
 import { JSX, Show } from "solid-js";
@@ -11,7 +12,6 @@ import type { ViewType } from "../../types";
 interface AppShellProps {
   currentView: ViewType;
   onViewChange: (view: ViewType) => void;
-  status?: string;
   showNavigation?: boolean;
   children: JSX.Element;
 }
@@ -23,15 +23,14 @@ export function AppShell(props: AppShellProps) {
   return (
     <div class="app-shell">
       <WindowChrome
-        currentView={props.currentView}
-        onViewChange={props.onViewChange}
-        status={props.status}
+        title="Agora"
+        onCloseClick={() => {}}
       />
       <div class="app-shell__body">
         <Show when={showNav()}>
           <Navigation
             currentView={props.currentView}
-            onNavigate={props.onViewChange}
+            onViewChange={props.onViewChange}
           />
         </Show>
         <main class="app-shell__content">

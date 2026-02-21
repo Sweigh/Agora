@@ -47,7 +47,7 @@ import { applyThemeById } from "./themes";
 import { useThemeInit } from "./hooks";
 
 // Components
-import { WindowChrome, Navigation, AppShell } from "./components/layout";
+import { WindowChrome, Navigation } from "./components/layout";
 import { TradeView, ModsView, CurrencyView, HistoryView } from "./components/views";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { ToastContainer, showToast } from "./components/Toast";
@@ -60,6 +60,8 @@ function AppRefactored() {
   // View navigation
   const [currentView, setCurrentView] = createSignal<ViewType>('trade');
   const [showSettings, setShowSettings] = createSignal(false);
+  type TradeTab = 'filters' | 'results';
+  const [activeTradeTab, setActiveTradeTab] = createSignal<TradeTab>('filters');
 
   // Theme state
   const [currentTheme, setCurrentTheme] = createSignal<ThemeId>('agora-dark');
@@ -405,6 +407,7 @@ function AppRefactored() {
     // Update state
     setParsedItem(item);
     setMapCheckMode(isMapCheckMode);
+    setActiveTradeTab('filters');
 
     // Enable all mods by default
     if (item && item.all_mods.length > 0) {
@@ -704,7 +707,8 @@ function AppRefactored() {
         setLoadedCount(results.length);
       }
 
-      // NOTE: Browser is NOT opened here - user clicks "Browser" button separately
+      // Auto-switch to results tab after successful search
+      setActiveTradeTab('results');
 
     } catch (e) {
       console.error("Trade search failed:", e);
@@ -865,8 +869,9 @@ function AppRefactored() {
       {/* Window Chrome */}
       <WindowChrome
         title="Agora"
-        subtitle="Tauri"
-        status={status()}
+        leagues={leagues()}
+        selectedLeague={selectedLeague()}
+        onLeagueChange={handleLeagueChange}
         onCloseClick={() => invoke("hide_window")}
       />
 
@@ -895,13 +900,13 @@ function AppRefactored() {
               <Show when={currentView() === 'trade' && !mapCheckMode()}>
                 <TradeView
                   item={parsedItem()}
+                  activeTab={activeTradeTab()}
+                  onTabChange={setActiveTradeTab}
                   enabledMods={enabledMods()}
                   modAdjustments={modAdjustments()}
                   modTiers={modTiers()}
                   pseudoFilters={pseudoFilters()}
                   statFilters={statFilters()}
-                  leagues={leagues()}
-                  selectedLeague={selectedLeague()}
                   isSearching={isSearching()}
                   searchError={searchError()}
                   tradeResults={tradeResults()}
@@ -918,10 +923,7 @@ function AppRefactored() {
                   onUpdateStatMax={updateStatMax}
                   searchToggles={searchToggles()}
                   onToggleSearchOption={toggleSearchOption}
-                  onLeagueChange={handleLeagueChange}
-                  onSearch={handleSearch}
                   hasSearched={hasSearched()}
-                  onOpenBrowser={handleOpenBrowser}
                   loadedCount={loadedCount()}
                   searchInfo={searchInfo()}
                   allResultIds={allResultIds()}
@@ -952,6 +954,33 @@ function AppRefactored() {
                 <HistoryView />
               </Show>
             </div>
+
+            {/* Static Footer - always visible on trade view when item is loaded */}
+            <Show when={currentView() === 'trade' && !mapCheckMode() && parsedItem()}>
+              <div class="trade-footer">
+                <Show when={searchError()}>
+                  <div class="trade-footer__error">
+                    {searchError()}
+                  </div>
+                </Show>
+                <div class="trade-footer__controls">
+                  <button
+                    class="trade-footer__search-btn"
+                    onClick={handleSearch}
+                    disabled={isSearching()}
+                  >
+                    {isSearching() ? 'Searching...' : 'Search'}
+                  </button>
+                  <button
+                    class="trade-footer__browser-btn"
+                    onClick={handleOpenBrowser}
+                    disabled={isSearching()}
+                  >
+                    Browser
+                  </button>
+                </div>
+              </div>
+            </Show>
           </div>
         </div>
       </Show>

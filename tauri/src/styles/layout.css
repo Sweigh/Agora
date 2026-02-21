@@ -140,14 +140,21 @@
 }
 
 .window-chrome__left {
+  flex: 1;
   display: flex;
   align-items: center;
-  gap: var(--spacing-sm);
+}
+
+.window-chrome__center {
+  flex: 0 0 auto;
+  text-align: center;
 }
 
 .window-chrome__right {
+  flex: 1;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--spacing-sm);
 }
 
@@ -157,14 +164,40 @@
   text-shadow: 0 0 8px rgba(175, 96, 37, 0.3);
 }
 
-.window-chrome__subtitle {
+/* Compact league dropdown in header */
+.window-chrome__league-select {
+  padding: 2px 20px 2px 6px;
   font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
+  background-color: #1a1a1a;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 12 12'%3E%3Cpath fill='%23888' d='M6 8L2 4h8z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 4px center;
+  min-width: 80px;
 }
 
-.window-chrome__status {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
+.window-chrome__league-select option {
+  background-color: #1a1a1a;
+  color: var(--color-text-primary);
+  padding: 4px 8px;
+}
+
+.window-chrome__league-select option:checked {
+  background-color: var(--color-accent);
+  color: white;
+}
+
+.window-chrome__league-select:hover {
+  border-color: var(--color-accent);
+}
+
+.window-chrome__league-select:focus {
+  border-color: var(--color-accent);
+  outline: none;
 }
 
 .window-chrome__btn {

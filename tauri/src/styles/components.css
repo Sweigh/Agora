@@ -19,59 +19,8 @@
 
 /* =========================================
    WINDOW CHROME (Title Bar)
+   Styles defined in layout.css - only btn styles here for component reuse
    ========================================= */
-
-.window-chrome {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--spacing-sm) var(--spacing-md);
-  background: linear-gradient(
-    180deg,
-    rgba(30, 30, 32, var(--opacity-background)) 0%,
-    rgba(18, 18, 20, var(--opacity-background)) 100%
-  );
-  border-bottom: 1px solid rgba(58, 58, 58, var(--opacity-background));
-  cursor: move;
-  -webkit-app-region: drag;
-}
-
-.window-chrome button {
-  -webkit-app-region: no-drag;
-}
-
-.window-chrome__title {
-  font-weight: 600;
-  color: var(--color-accent-bright);
-  text-shadow: 0 0 8px rgba(175, 96, 37, 0.3);
-}
-
-.window-chrome__subtitle {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
-  margin-left: var(--spacing-xs);
-}
-
-.window-chrome__btn {
-  width: 24px;
-  height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-sm);
-  color: var(--color-text-secondary);
-  transition: var(--transition-fast);
-}
-
-.window-chrome__btn:hover {
-  background: var(--color-bg-hover);
-  color: var(--color-accent);
-}
-
-.window-chrome__btn--close:hover {
-  background: var(--color-error);
-  color: white;
-}
 
 /* =========================================
    NAVIGATION
@@ -1319,4 +1268,52 @@ input:checked + .toggle-slider::before {
 
 .search-toggle:has(input:not(:checked)) .search-toggle__value {
   text-decoration: line-through;
+}
+
+/* Stat filter inline number input within search toggle chip */
+.search-toggle__stat-input {
+  width: 42px;
+  padding: 1px 4px;
+  font-size: var(--font-size-xs);
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--radius-sm);
+  color: rgba(200, 200, 200, var(--opacity-text));
+  text-align: center;
+}
+
+.search-toggle__stat-input:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.search-toggle__stat-input:focus {
+  border-color: var(--color-accent);
+  outline: none;
+}
+
+.search-toggle__stat-input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Hide number spinners in stat input */
+.search-toggle__stat-input::-webkit-outer-spin-button,
+.search-toggle__stat-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.search-toggle__stat-input[type=number] {
+  -moz-appearance: textfield;
+}
+
+/* Suffix for stat units (%, etc.) */
+.search-toggle__suffix {
+  color: rgba(136, 136, 136, var(--opacity-text));
+  font-size: var(--font-size-xs);
+}
+
+/* When stat filter is unchecked, also style the input */
+.search-toggle:has(input[type="checkbox"]:not(:checked)) .search-toggle__stat-input {
+  opacity: 0.5;
 }

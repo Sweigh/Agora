@@ -1,21 +1,16 @@
 /**
- * ItemHeader - Complete item header with name, rarity, influences, and stats
+ * ItemHeader - Item name, rarity, influences, class/base type, and display-only stats
+ * Searchable stat filters are now rendered as chips in TradeView
  */
 
 import { Show } from "solid-js";
-import type { ItemData, StatFilters } from "../../types";
+import type { ItemData } from "../../types";
 import { RarityChip } from "./RarityChip";
 import { InfluenceChip } from "./InfluenceChip";
-import { ItemStats } from "./ItemStats";
 
 interface ItemHeaderProps {
   item: ItemData;
   mapCheckMode?: boolean;
-  // Stat filter props
-  statFilters?: StatFilters;
-  onToggleStatFilter?: (field: keyof StatFilters) => void;
-  onUpdateStatMin?: (field: keyof StatFilters, value: string) => void;
-  onUpdateStatMax?: (field: keyof StatFilters, value: string) => void;
 }
 
 export function ItemHeader(props: ItemHeaderProps) {
@@ -35,12 +30,26 @@ export function ItemHeader(props: ItemHeaderProps) {
   // Helper for positive/negative coloring
   const getValueClass = (value: number | null) => {
     if (value === null) return '';
-    return value >= 0 ? 'text-green-400' : 'text-red-400';
+    return value >= 0 ? 'item-header__info-chip--positive' : 'item-header__info-chip--negative';
   };
 
   const formatValue = (value: number | null, prefix = '') => {
     if (value === null) return '';
     return `${value >= 0 ? prefix : ''}${value}%`;
+  };
+
+  // Check if there are any display-only stats to show
+  const hasDisplayStats = () => {
+    const i = item();
+    return i.reload_time !== null ||
+           i.granted_skill !== null ||
+           (i.flag.waystones && (
+             i.waystone_drop_chance !== null ||
+             i.monster_pack_size !== null ||
+             i.magic_monsters !== null ||
+             i.rare_monsters !== null ||
+             i.item_rarity_bonus !== null
+           ));
   };
 
   return (
@@ -66,15 +75,50 @@ export function ItemHeader(props: ItemHeaderProps) {
               </Show>
             </p>
           </Show>
-        </div>
 
-        <ItemStats
-          item={item()}
-          statFilters={props.statFilters}
-          onToggleStatFilter={props.onToggleStatFilter}
-          onUpdateStatMin={props.onUpdateStatMin}
-          onUpdateStatMax={props.onUpdateStatMax}
-        />
+          {/* Row 3: Display-only stats (non-filterable) */}
+          <Show when={hasDisplayStats()}>
+            <div class="item-header__info-row">
+              <Show when={item().reload_time !== null}>
+                <span class="item-header__info-chip">
+                  Reload: {item().reload_time}s
+                </span>
+              </Show>
+              <Show when={item().granted_skill !== null}>
+                <span class="item-header__info-chip item-header__info-chip--accent">
+                  Skill: {item().granted_skill}
+                </span>
+              </Show>
+              <Show when={item().flag.waystones}>
+                <Show when={item().waystone_drop_chance !== null}>
+                  <span class={`item-header__info-chip ${getValueClass(item().waystone_drop_chance)}`}>
+                    Drop: {formatValue(item().waystone_drop_chance, '+')}
+                  </span>
+                </Show>
+                <Show when={item().monster_pack_size !== null}>
+                  <span class={`item-header__info-chip ${getValueClass(item().monster_pack_size)}`}>
+                    Pack: {formatValue(item().monster_pack_size, '+')}
+                  </span>
+                </Show>
+                <Show when={item().magic_monsters !== null}>
+                  <span class={`item-header__info-chip ${getValueClass(item().magic_monsters)}`}>
+                    Magic: {formatValue(item().magic_monsters, '+')}
+                  </span>
+                </Show>
+                <Show when={item().rare_monsters !== null}>
+                  <span class={`item-header__info-chip ${getValueClass(item().rare_monsters)}`}>
+                    Rare: {formatValue(item().rare_monsters, '+')}
+                  </span>
+                </Show>
+                <Show when={item().item_rarity_bonus !== null}>
+                  <span class={`item-header__info-chip ${getValueClass(item().item_rarity_bonus)}`}>
+                    Rarity: {formatValue(item().item_rarity_bonus, '+')}
+                  </span>
+                </Show>
+              </Show>
+            </div>
+          </Show>
+        </div>
       </Show>
 
       {/* Mapcheck mode header */}
@@ -92,27 +136,27 @@ export function ItemHeader(props: ItemHeaderProps) {
           <Show when={item().flag.waystones}>
             <div class="flex flex-wrap gap-3 text-xs">
               <Show when={item().waystone_drop_chance !== null}>
-                <span class={getValueClass(item().waystone_drop_chance)}>
+                <span class={item().waystone_drop_chance! >= 0 ? 'text-green-400' : 'text-red-400'}>
                   Drop: {formatValue(item().waystone_drop_chance, '+')}
                 </span>
               </Show>
               <Show when={item().monster_pack_size !== null}>
-                <span class={getValueClass(item().monster_pack_size)}>
+                <span class={item().monster_pack_size! >= 0 ? 'text-green-400' : 'text-red-400'}>
                   Pack: {formatValue(item().monster_pack_size, '+')}
                 </span>
               </Show>
               <Show when={item().magic_monsters !== null}>
-                <span class={getValueClass(item().magic_monsters)}>
+                <span class={item().magic_monsters! >= 0 ? 'text-green-400' : 'text-red-400'}>
                   Magic: {formatValue(item().magic_monsters, '+')}
                 </span>
               </Show>
               <Show when={item().rare_monsters !== null}>
-                <span class={getValueClass(item().rare_monsters)}>
+                <span class={item().rare_monsters! >= 0 ? 'text-green-400' : 'text-red-400'}>
                   Rare: {formatValue(item().rare_monsters, '+')}
                 </span>
               </Show>
               <Show when={item().item_rarity_bonus !== null}>
-                <span class={getValueClass(item().item_rarity_bonus)}>
+                <span class={item().item_rarity_bonus! >= 0 ? 'text-green-400' : 'text-red-400'}>
                   Rarity: {formatValue(item().item_rarity_bonus, '+')}
                 </span>
               </Show>
