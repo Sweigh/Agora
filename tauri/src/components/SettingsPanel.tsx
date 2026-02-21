@@ -1,4 +1,4 @@
-import { createSignal, For, Show, onMount } from 'solid-js';
+import { createSignal, createEffect, on, For, Show, onMount, onCleanup } from 'solid-js';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import type { ThemeId } from '../types';
@@ -97,6 +97,7 @@ export function SettingsPanel(props: Props) {
   // Display settings - separate background and text opacity
   const [backgroundOpacity, setBackgroundOpacity] = createSignal(100);
   const [textOpacity, setTextOpacity] = createSignal(100);
+  const [autoCloseOnBlur, setAutoCloseOnBlur] = createSignal(true);
   // Game install paths
   const [poe1Path, setPoe1Path] = createSignal<string>('');
   const [poe2Path, setPoe2Path] = createSignal<string>('');
@@ -107,6 +108,31 @@ export function SettingsPanel(props: Props) {
     include_category: true,
     include_base_type: true,
     include_rarity: true,
+  });
+
+  // Suspend/resume global hotkeys when entering/exiting capture mode
+  // Global hotkeys (RegisterHotKey) intercept keys at OS level before they reach the webview,
+  // so we must temporarily unregister them during capture to let key events through
+  // Uses on() with defer: true to skip the initial run on mount (capturingHotkey starts as null)
+  // Without defer, mounting the settings panel triggers an unnecessary apply_hotkeys cycle
+  // that can race with window hide/show operations and leave the close hotkey unregistered
+  createEffect(on(capturingHotkey, (capturing) => {
+    if (capturing !== null) {
+      invoke('suspend_hotkeys').catch(e => console.error('Failed to suspend hotkeys:', e));
+    } else {
+      invoke('apply_hotkeys').catch(e => console.error('Failed to resume hotkeys:', e));
+    }
+  }, { defer: true }));
+
+  // Restore hotkeys when settings panel unmounts IF they were suspended.
+  // This handles the case where the user closes settings while in capture mode -
+  // the createEffect would be disposed before it can call apply_hotkeys.
+  // Only calls apply_hotkeys if capturingHotkey is non-null (hotkeys were suspended).
+  // Without this guard, every unmount triggers an unnecessary apply_hotkeys cycle.
+  onCleanup(() => {
+    if (capturingHotkey() !== null) {
+      invoke('apply_hotkeys').catch(e => console.error('Failed to restore hotkeys on cleanup:', e));
+    }
   });
 
   // Load settings on mount
@@ -136,6 +162,14 @@ export function SettingsPanel(props: Props) {
       setTextOpacity(savedTextOpacity);
     } catch (e) {
       console.error('Failed to load text opacity:', e);
+    }
+
+    // Load auto-close on blur setting
+    try {
+      const autoClose = await invoke<boolean>('get_auto_close_on_blur');
+      setAutoCloseOnBlur(autoClose);
+    } catch (e) {
+      console.error('Failed to load auto-close setting:', e);
     }
 
     // Apply loaded opacity to CSS
@@ -197,6 +231,16 @@ export function SettingsPanel(props: Props) {
       console.log('Saved text opacity:', value);
     } catch (e) {
       console.error('Failed to save text opacity:', e);
+    }
+  };
+
+  // Update auto-close on blur setting
+  const updateAutoCloseOnBlur = async (enabled: boolean) => {
+    setAutoCloseOnBlur(enabled);
+    try {
+      await invoke('set_auto_close_on_blur', { enabled });
+    } catch (e) {
+      console.error('Failed to save auto-close setting:', e);
     }
   };
 
@@ -447,7 +491,15 @@ export function SettingsPanel(props: Props) {
                                   ${!hotkey.enabled ? 'opacity-50' : ''}`}
                           value={isCapturing() ? 'Press key...' : formatHotkey(hotkey.modifier, hotkey.keycode)}
                           onFocus={() => setCapturingHotkey(hotkey.fonction)}
-                          onBlur={() => setCapturingHotkey(null)}
+                          onBlur={(e) => {
+                            // Delay clearing so keydown can process first
+                            // (ESC triggers blur before keydown finishes in some browsers)
+                            setTimeout(() => {
+                              if (capturingHotkey() === hotkey.fonction) {
+                                setCapturingHotkey(null);
+                              }
+                            }, 50);
+                          }}
                           onKeyDown={(e) => handleKeyDown(e, hotkey.fonction)}
                           disabled={!hotkey.enabled}
                         />
@@ -537,6 +589,26 @@ export function SettingsPanel(props: Props) {
                 <p class="text-xs text-poe-muted mt-1">
                   Affects all text, labels, and icons
                 </p>
+              </div>
+
+              {/* Auto-close on focus loss */}
+              <div class="mb-6">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <label class="text-sm text-poe-text block">Close on Focus Loss</label>
+                    <p class="text-xs text-poe-muted mt-1">
+                      Automatically close the overlay when you click back to the game
+                    </p>
+                  </div>
+                  <label class="toggle-switch">
+                    <input
+                      type="checkbox"
+                      checked={autoCloseOnBlur()}
+                      onChange={(e) => updateAutoCloseOnBlur(e.currentTarget.checked)}
+                    />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
               </div>
 
               {/* Theme Selector */}

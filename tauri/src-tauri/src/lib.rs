@@ -275,7 +275,9 @@ fn unregister_close_hotkey_internal(_app: &tauri::AppHandle) {
     if let Ok(mut guard) = registered.lock() {
         // Remove from registered map and unregister
         if let Some(hotkey) = guard.remove("close") {
-            let _ = manager.unregister(hotkey);
+            if let Err(e) = manager.unregister(hotkey) {
+                eprintln!("Warning: Failed to unregister close hotkey: {:?}", e);
+            }
             println!("Unregistered close hotkey");
         }
     }
@@ -688,6 +690,29 @@ fn apply_hotkeys(app: tauri::AppHandle) -> Result<(), String> {
     apply_hotkeys_internal(&app)
 }
 
+/// Tauri command: Temporarily unregister all global hotkeys
+/// Used during hotkey capture mode so key presses reach the webview input
+#[tauri::command]
+fn suspend_hotkeys() -> Result<(), String> {
+    let manager = get_hotkey_manager()
+        .ok_or("Hotkey manager not initialized")?;
+    let registered = get_registered_hotkeys()
+        .ok_or("Registered hotkeys not initialized")?;
+
+    let mut guard = registered.lock()
+        .map_err(|_| "Failed to lock registered hotkeys")?;
+
+    // Unregister all hotkeys
+    for (fonction, hotkey) in guard.drain() {
+        if let Err(e) = manager.unregister(hotkey) {
+            eprintln!("Warning: Failed to suspend hotkey for '{}': {:?}", fonction, e);
+        }
+        println!("Suspended hotkey for '{}'", fonction);
+    }
+
+    Ok(())
+}
+
 /// Tauri command: Get the current background opacity setting (0-100)
 #[tauri::command]
 fn get_background_opacity() -> f64 {
@@ -712,6 +737,16 @@ fn get_text_opacity() -> f64 {
 #[tauri::command]
 fn set_text_opacity(opacity: f64) -> Result<(), String> {
     config_service::set_text_opacity(opacity)
+}
+
+#[tauri::command]
+fn get_auto_close_on_blur() -> bool {
+    config_service::get_auto_close_on_blur()
+}
+
+#[tauri::command]
+fn set_auto_close_on_blur(enabled: bool) -> Result<(), String> {
+    config_service::set_auto_close_on_blur(enabled)
 }
 
 /// Tauri command: Get the saved window position
@@ -1036,15 +1071,16 @@ fn apply_hotkeys_internal(app: &tauri::AppHandle) -> Result<(), String> {
     let mut guard = registered.lock()
         .map_err(|_| "Failed to lock registered hotkeys")?;
 
-    // Unregister all existing hotkeys (except close, which is managed separately)
+    // Unregister all existing hotkeys (including close, which will be re-registered below)
     let fonctions_to_remove: Vec<String> = guard.keys()
-        .filter(|k| *k != "close")
         .cloned()
         .collect();
 
     for fonction in fonctions_to_remove {
         if let Some(hotkey) = guard.remove(&fonction) {
-            let _ = manager.unregister(hotkey);
+            if let Err(e) = manager.unregister(hotkey) {
+                eprintln!("Warning: Failed to unregister hotkey for '{}': {:?}", fonction, e);
+            }
             println!("Unregistered hotkey for '{}'", fonction);
         }
     }
@@ -1639,10 +1675,13 @@ pub fn run() {
             get_hotkeys,
             set_hotkey,
             apply_hotkeys,
+            suspend_hotkeys,
             get_background_opacity,
             set_background_opacity,
             get_text_opacity,
             set_text_opacity,
+            get_auto_close_on_blur,
+            set_auto_close_on_blur,
             get_window_position,
             save_window_position,
             get_poe1_install_path,

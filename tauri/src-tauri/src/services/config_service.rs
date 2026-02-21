@@ -162,6 +162,10 @@ pub struct AgoraTauriConfig {
     /// Search defaults - which parameters to include in trade searches by default
     #[serde(default)]
     pub search_defaults: SearchDefaults,
+
+    /// Auto-close window when it loses focus (user clicks back to game)
+    #[serde(default = "default_true")]
+    pub auto_close_on_blur: bool,
 }
 
 impl Default for AgoraTauriConfig {
@@ -180,6 +184,7 @@ impl Default for AgoraTauriConfig {
             poe1_install_path: None,
             poe2_install_path: None,
             search_defaults: SearchDefaults::default(),
+            auto_close_on_blur: true,
         }
     }
 }
@@ -511,6 +516,22 @@ pub fn get_search_defaults() -> SearchDefaults {
 pub fn set_search_defaults(defaults: SearchDefaults) -> Result<(), String> {
     let mut config = get_config();
     config.search_defaults = defaults;
+    save_config(&config)
+}
+
+// ============================================
+// Auto-Close on Blur Configuration Functions
+// ============================================
+
+/// Get the auto-close on blur setting
+pub fn get_auto_close_on_blur() -> bool {
+    get_config().auto_close_on_blur
+}
+
+/// Set the auto-close on blur setting
+pub fn set_auto_close_on_blur(enabled: bool) -> Result<(), String> {
+    let mut config = get_config();
+    config.auto_close_on_blur = enabled;
     save_config(&config)
 }
 

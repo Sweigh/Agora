@@ -66,6 +66,9 @@ function AppRefactored() {
   // Theme state
   const [currentTheme, setCurrentTheme] = createSignal<ThemeId>('agora-dark');
 
+  // Display settings
+  const [autoCloseOnBlur, setAutoCloseOnBlur] = createSignal(true);
+
   // Item state
   const [parsedItem, setParsedItem] = createSignal<ItemData | null>(null);
   const [mapCheckMode, setMapCheckMode] = createSignal(false);
@@ -328,6 +331,14 @@ function AppRefactored() {
         applyOpacityCSS(100, 100);
       }
 
+      // Load auto-close on blur setting
+      try {
+        const autoClose = await invoke<boolean>("get_auto_close_on_blur");
+        setAutoCloseOnBlur(autoClose);
+      } catch (e) {
+        // Default to true
+      }
+
       // Load leagues
       await loadLeagues(true);
 
@@ -377,6 +388,7 @@ function AppRefactored() {
       // Auto-close when window loses focus (user clicks back to game)
       // Uses a short delay so clicking within the window (blur→refocus) doesn't close it
       unlistenBlur = await listen("tauri://blur", () => {
+        if (!autoCloseOnBlur()) return;
         if (blurTimeout) clearTimeout(blurTimeout);
         blurTimeout = setTimeout(async () => {
           try {
@@ -388,20 +400,25 @@ function AppRefactored() {
       });
 
       // Cancel auto-close if window regains focus (e.g., clicking within the window)
-      unlistenFocus = await listen("tauri://focus", () => {
+      // Also refresh auto-close setting in case it was changed in settings
+      unlistenFocus = await listen("tauri://focus", async () => {
         if (blurTimeout) {
           clearTimeout(blurTimeout);
           blurTimeout = null;
         }
+        try {
+          const autoClose = await invoke<boolean>("get_auto_close_on_blur");
+          setAutoCloseOnBlur(autoClose);
+        } catch (e) { /* ignore */ }
       });
 
     } catch (e) {
       console.error("Failed to initialize:", e);
     }
 
-    // ESC key closes the window when focused
+    // ESC key closes the window when focused (but not when settings panel is open)
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !showSettings()) {
         e.preventDefault();
         invoke("hide_window").catch((err) => console.error('Failed to hide on ESC:', err));
       }
@@ -431,6 +448,9 @@ function AppRefactored() {
     const { clipboard_text, game_version, hotkey, item } = payload;
     const isPoe2 = game_version === 1;
     const isMapCheckMode = hotkey === "ctrl+x" || hotkey === "mapcheck";
+
+    // Close settings panel when a new item is looked up
+    setShowSettings(false);
 
     // Mapcheck mode validation
     if (isMapCheckMode) {
