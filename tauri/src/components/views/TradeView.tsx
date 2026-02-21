@@ -260,16 +260,14 @@ function TradeViewFooter(props: TradeViewFooterProps) {
           {props.isSearching ? 'Searching...' : 'Search'}
         </button>
 
-        {/* Browser button - only shown after a successful search */}
-        <Show when={props.hasSearched && props.searchInfo?.queryId}>
-          <button
-            class="trade-view__browser-btn"
-            onClick={() => props.onOpenBrowser()}
-            disabled={props.isSearching}
-          >
-            Browser
-          </button>
-        </Show>
+        {/* Browser button - always available, runs fresh search before opening */}
+        <button
+          class="trade-view__browser-btn"
+          onClick={() => props.onOpenBrowser()}
+          disabled={props.isSearching}
+        >
+          Browser
+        </button>
       </div>
 
       {/* Load More button - shown after search when there are more results */}

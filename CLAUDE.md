@@ -1,4 +1,5 @@
 - always publish new builds to "C:\Users\user\projects\New folder\Agora\publish"
+- Do NOT build the application during active development. Only build and publish once the application is ready for deployment.
 - Document the known bug so we can avoid replicating it in the future.
 - Do NOT attempt to kill running processes - ask the user to close the application instead
 - Do NOT attempt to start the application after building - ask the user to launch it instead

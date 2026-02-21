@@ -886,12 +886,42 @@ function App() {
     }
   };
 
-  // Open trade URL in browser (uses backend-provided URL with correct /trade/ vs /trade2/ path)
+  // Open trade URL in browser - always re-searches with current filter values
+  // so that slider/toggle changes made after the initial search are reflected
   const handleOpenBrowser = async () => {
-    const info = searchInfo();
-    if (!info?.tradeUrl) return;
+    const item = parsedItem();
+    if (!item) return;
 
-    await invoke("open_url", { url: info.tradeUrl });
+    setIsSearching(true);
+    try {
+      const league = formatLeagueForApi();
+      const enabledModIndices = Array.from(enabledMods()).sort((a, b) => a - b);
+      const adjustmentsArray: ModAdjustment[] = [];
+      modAdjustments().forEach((adj, modIndex) => {
+        if (adj.min !== undefined || adj.max !== undefined) {
+          adjustmentsArray.push({ mod_index: modIndex, min: adj.min ?? null, max: adj.max ?? null });
+        }
+      });
+      const pf = pseudoFilters();
+      const hasPseudo = pf.total_life_enabled || pf.total_resistance_enabled || pf.total_energy_shield_enabled;
+      const sf = statFilters();
+      const hasStats = hasStatFilters();
+
+      const searchResult = await invoke<SearchResult>("search_trade", {
+        item, league, enabledModIndices, modAdjustments: adjustmentsArray,
+        pseudoFilters: hasPseudo ? pf : null,
+        statFilters: hasStats ? sf : null,
+        searchToggles: searchToggles(),
+      });
+
+      setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: searchResult.trade_url });
+      await invoke("open_url", { url: searchResult.trade_url });
+    } catch (e) {
+      console.error("Trade search for browser failed:", e);
+      setSearchError(String(e));
+    } finally {
+      setIsSearching(false);
+    }
   };
 
   // Search trade API (without opening browser)
