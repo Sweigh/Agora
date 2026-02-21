@@ -48,6 +48,12 @@ export interface StatFilters {
   // map/waystone filters
   map_tier: StatFilter;
   area_level: StatFilter;
+  // waystone stats (map_filters)
+  waystone_drop_chance: StatFilter;
+  monster_pack_size: StatFilter;
+  magic_monsters: StatFilter;
+  rare_monsters: StatFilter;
+  item_rarity_bonus: StatFilter;
 }
 
 /** Search result from trade API (includes query info for fetching) */

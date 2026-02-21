@@ -325,6 +325,15 @@ impl ItemData {
         item.flag = ItemFlag::parse(clipboard_text, is_poe2);
         item.rarity = item.flag.get_rarity_name().to_string();
 
+        // Strip "Synthesised " prefix from type_line (trade API expects bare base type)
+        // Must be after ItemFlag::parse() which sets flag.synthesised
+        // C# equivalent: ItemData.cs lines 401-406
+        if item.flag.synthesised {
+            if let Some(stripped) = item.type_line.strip_prefix("Synthesised ") {
+                item.type_line = stripped.to_string();
+            }
+        }
+
         // For magic items, extract the base type from the magic name
         // E.g., "Breach Ring of Archaeology" -> "Breach Ring"
         // This ports C# ItemData.cs lines 409-424

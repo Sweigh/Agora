@@ -259,8 +259,14 @@ pub struct TradeFilters {
     pub trade_filters: Option<TradeFilterGroup>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub type_filters: Option<TypeFilterGroup>,
+    // PoE2 only: combined equipment filters
     #[serde(skip_serializing_if = "Option::is_none")]
     pub equipment_filters: Option<EquipmentFilterGroup>,
+    // PoE1 only: separate armour and weapon filter groups
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub armour_filters: Option<ArmourFilterGroup>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weapon_filters: Option<WeaponFilterGroup>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub map_filters: Option<MapFilterGroup>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -333,6 +339,48 @@ pub struct EquipmentFilterOptions {
     pub block: Option<MinMax>,
 }
 
+/// PoE1 Armour filters (defensive stats - ar, es, ev, block, ward)
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct ArmourFilterGroup {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disabled: Option<bool>,
+    pub filters: ArmourFilterOptions,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct ArmourFilterOptions {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ar: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub es: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ev: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub block: Option<MinMax>,
+}
+
+/// PoE1 Weapon filters (offensive stats - dps, pdps, edps, crit, aps)
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct WeaponFilterGroup {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disabled: Option<bool>,
+    pub filters: WeaponFilterOptions,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct WeaponFilterOptions {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub damage: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pdps: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edps: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub crit: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aps: Option<MinMax>,
+}
+
 /// Map/Waystone filters
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct MapFilterGroup {
@@ -368,11 +416,17 @@ pub struct MiscFilterGroup {
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct MiscFilterOptions {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub ilvl: Option<MinMax>,       // PoE1: ilvl is in misc_filters
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quality: Option<MinMax>,    // PoE1: quality is in misc_filters
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub gem_level: Option<MinMax>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub area_level: Option<MinMax>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub corrupted: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub synthesised_item: Option<OptionTxt>,
 }
 
 /// Simple option text wrapper
@@ -736,6 +790,8 @@ pub struct SearchToggles {
     pub include_base_type: bool,
     /// Include rarity filter in search (e.g., "Rare", "Magic")
     pub include_rarity: bool,
+    /// Include synthesised_item filter in search (only for synthesised items)
+    pub include_synthesised: bool,
 }
 
 impl Default for SearchToggles {
@@ -744,6 +800,7 @@ impl Default for SearchToggles {
             include_category: true,
             include_base_type: true,
             include_rarity: true,
+            include_synthesised: false,
         }
     }
 }
@@ -872,25 +929,39 @@ pub fn build_trade_request(
         }
     }
 
-    // Item level filter - only if user enabled it
+    // Item level and quality filters
+    // PoE2: goes in type_filters; PoE1: goes in misc_filters
+    let mut misc_ilvl: Option<MinMax> = None;
+    let mut misc_quality: Option<MinMax> = None;
+
     if let Some(sf) = stat_filters {
         if sf.item_level.enabled {
             let min_val = sf.item_level.min.or(item.item_level.map(|v| v as f64));
-            type_filters.ilvl = Some(MinMax {
+            let ilvl_filter = MinMax {
                 min: min_val,
                 max: sf.item_level.max,
                 option: None,
-            });
-            has_type_filter = true;
+            };
+            if item.is_poe2 {
+                type_filters.ilvl = Some(ilvl_filter);
+                has_type_filter = true;
+            } else {
+                misc_ilvl = Some(ilvl_filter);
+            }
         }
         if sf.quality.enabled {
             let min_val = sf.quality.min.or(item.quality.map(|v| v as f64));
-            type_filters.quality = Some(MinMax {
+            let quality_filter = MinMax {
                 min: min_val,
                 max: sf.quality.max,
                 option: None,
-            });
-            has_type_filter = true;
+            };
+            if item.is_poe2 {
+                type_filters.quality = Some(quality_filter);
+                has_type_filter = true;
+            } else {
+                misc_quality = Some(quality_filter);
+            }
         }
     }
 
@@ -901,65 +972,94 @@ pub fn build_trade_request(
         });
     }
 
-    // Equipment filters - only add if user explicitly enabled them
-    let mut equip_filters = EquipmentFilterOptions::default();
-    let mut has_equip_filter = false;
-
+    // Equipment/armour/weapon filters - only add if user explicitly enabled them
     if let Some(sf) = stat_filters {
-        if sf.armour.enabled {
-            let min_val = sf.armour.min.or(item.armour.map(|v| v as f64));
-            equip_filters.ar = Some(MinMax {
-                min: min_val,
-                max: sf.armour.max,
-                option: None,
-            });
-            has_equip_filter = true;
-        }
-        if sf.energy_shield.enabled {
-            let min_val = sf.energy_shield.min.or(item.energy_shield.map(|v| v as f64));
-            equip_filters.es = Some(MinMax {
-                min: min_val,
-                max: sf.energy_shield.max,
-                option: None,
-            });
-            has_equip_filter = true;
-        }
-        if sf.evasion.enabled {
-            let min_val = sf.evasion.min.or(item.evasion.map(|v| v as f64));
-            equip_filters.ev = Some(MinMax {
-                min: min_val,
-                max: sf.evasion.max,
-                option: None,
-            });
-            has_equip_filter = true;
-        }
-        if sf.block.enabled {
-            let min_val = sf.block.min.or(item.block.map(|v| v as f64));
-            equip_filters.block = Some(MinMax {
-                min: min_val,
-                max: sf.block.max,
-                option: None,
-            });
-            has_equip_filter = true;
-        }
-        if sf.crit_chance.enabled {
-            let min_val = sf.crit_chance.min.or(item.crit_chance);
-            equip_filters.crit = Some(MinMax {
-                min: min_val,
-                max: sf.crit_chance.max,
-                option: None,
-            });
-            has_equip_filter = true;
-        }
-        // Note: attack_speed and physical_dps would need additional EquipmentFilterOptions fields
-        // Spirit is not a standard trade API filter
-    }
+        if item.is_poe2 {
+            // PoE2: all equipment stats go in equipment_filters
+            let mut equip_filters = EquipmentFilterOptions::default();
+            let mut has_equip_filter = false;
 
-    if has_equip_filter {
-        request.query.filters.equipment_filters = Some(EquipmentFilterGroup {
-            disabled: Some(false),
-            filters: equip_filters,
-        });
+            if sf.armour.enabled {
+                let min_val = sf.armour.min.or(item.armour.map(|v| v as f64));
+                equip_filters.ar = Some(MinMax { min: min_val, max: sf.armour.max, option: None });
+                has_equip_filter = true;
+            }
+            if sf.energy_shield.enabled {
+                let min_val = sf.energy_shield.min.or(item.energy_shield.map(|v| v as f64));
+                equip_filters.es = Some(MinMax { min: min_val, max: sf.energy_shield.max, option: None });
+                has_equip_filter = true;
+            }
+            if sf.evasion.enabled {
+                let min_val = sf.evasion.min.or(item.evasion.map(|v| v as f64));
+                equip_filters.ev = Some(MinMax { min: min_val, max: sf.evasion.max, option: None });
+                has_equip_filter = true;
+            }
+            if sf.block.enabled {
+                let min_val = sf.block.min.or(item.block.map(|v| v as f64));
+                equip_filters.block = Some(MinMax { min: min_val, max: sf.block.max, option: None });
+                has_equip_filter = true;
+            }
+            if sf.crit_chance.enabled {
+                let min_val = sf.crit_chance.min.or(item.crit_chance);
+                equip_filters.crit = Some(MinMax { min: min_val, max: sf.crit_chance.max, option: None });
+                has_equip_filter = true;
+            }
+
+            if has_equip_filter {
+                request.query.filters.equipment_filters = Some(EquipmentFilterGroup {
+                    disabled: Some(false),
+                    filters: equip_filters,
+                });
+            }
+        } else {
+            // PoE1: defensive stats go in armour_filters, weapon stats go in weapon_filters
+            let mut armour_opts = ArmourFilterOptions::default();
+            let mut has_armour_filter = false;
+
+            if sf.armour.enabled {
+                let min_val = sf.armour.min.or(item.armour.map(|v| v as f64));
+                armour_opts.ar = Some(MinMax { min: min_val, max: sf.armour.max, option: None });
+                has_armour_filter = true;
+            }
+            if sf.energy_shield.enabled {
+                let min_val = sf.energy_shield.min.or(item.energy_shield.map(|v| v as f64));
+                armour_opts.es = Some(MinMax { min: min_val, max: sf.energy_shield.max, option: None });
+                has_armour_filter = true;
+            }
+            if sf.evasion.enabled {
+                let min_val = sf.evasion.min.or(item.evasion.map(|v| v as f64));
+                armour_opts.ev = Some(MinMax { min: min_val, max: sf.evasion.max, option: None });
+                has_armour_filter = true;
+            }
+            if sf.block.enabled {
+                let min_val = sf.block.min.or(item.block.map(|v| v as f64));
+                armour_opts.block = Some(MinMax { min: min_val, max: sf.block.max, option: None });
+                has_armour_filter = true;
+            }
+
+            if has_armour_filter {
+                request.query.filters.armour_filters = Some(ArmourFilterGroup {
+                    disabled: Some(false),
+                    filters: armour_opts,
+                });
+            }
+
+            let mut weapon_opts = WeaponFilterOptions::default();
+            let mut has_weapon_filter = false;
+
+            if sf.crit_chance.enabled {
+                let min_val = sf.crit_chance.min.or(item.crit_chance);
+                weapon_opts.crit = Some(MinMax { min: min_val, max: sf.crit_chance.max, option: None });
+                has_weapon_filter = true;
+            }
+
+            if has_weapon_filter {
+                request.query.filters.weapon_filters = Some(WeaponFilterGroup {
+                    disabled: Some(false),
+                    filters: weapon_opts,
+                });
+            }
+        }
     }
 
     // Map/Waystone filters - only if user enabled them
@@ -1044,21 +1144,43 @@ pub fn build_trade_request(
         }
     }
 
-    // Misc filters - area_level
-    if let Some(sf) = stat_filters {
-        if sf.area_level.enabled && item.area_level.is_some() {
-            let min_val = sf.area_level.min.or(item.area_level.map(|v| v as f64));
+    // Misc filters - area_level + PoE1 ilvl/quality
+    {
+        let mut misc_opts = MiscFilterOptions::default();
+        let mut has_misc_filter = false;
+
+        // PoE1: ilvl and quality go in misc_filters (set earlier in the function)
+        if misc_ilvl.is_some() {
+            misc_opts.ilvl = misc_ilvl;
+            has_misc_filter = true;
+        }
+        if misc_quality.is_some() {
+            misc_opts.quality = misc_quality;
+            has_misc_filter = true;
+        }
+
+        if let Some(sf) = stat_filters {
+            if sf.area_level.enabled && item.area_level.is_some() {
+                let min_val = sf.area_level.min.or(item.area_level.map(|v| v as f64));
+                misc_opts.area_level = Some(MinMax {
+                    min: min_val,
+                    max: sf.area_level.max,
+                    option: None,
+                });
+                has_misc_filter = true;
+            }
+        }
+
+        // Synthesised filter - only when toggle is enabled and item is synthesised
+        if toggles.include_synthesised && item.flag.synthesised {
+            misc_opts.synthesised_item = Some(OptionTxt::new("true"));
+            has_misc_filter = true;
+        }
+
+        if has_misc_filter {
             request.query.filters.misc_filters = Some(MiscFilterGroup {
                 disabled: Some(false),
-                filters: MiscFilterOptions {
-                    gem_level: None,
-                    area_level: Some(MinMax {
-                        min: min_val,
-                        max: sf.area_level.max,
-                        option: None,
-                    }),
-                    corrupted: None,
-                },
+                filters: misc_opts,
             });
         }
     }

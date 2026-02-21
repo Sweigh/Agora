@@ -50,9 +50,9 @@ interface TradeViewProps {
   onToggleStatFilter: (field: keyof StatFilters) => void;
   onUpdateStatMin: (field: keyof StatFilters, value: string) => void;
   onUpdateStatMax: (field: keyof StatFilters, value: string) => void;
-  // Search toggles (Category, Base Type, Rarity)
-  searchToggles: { include_category: boolean; include_base_type: boolean; include_rarity: boolean };
-  onToggleSearchOption: (field: 'include_category' | 'include_base_type' | 'include_rarity') => void;
+  // Search toggles (Category, Base Type, Rarity, Synthesised)
+  searchToggles: { include_category: boolean; include_base_type: boolean; include_rarity: boolean; include_synthesised: boolean };
+  onToggleSearchOption: (field: 'include_category' | 'include_base_type' | 'include_rarity' | 'include_synthesised') => void;
   // Pagination props (for results tab)
   hasSearched: boolean;
   loadedCount: number;
@@ -219,6 +219,18 @@ export function TradeView(props: TradeViewProps) {
                     />
                     <span class="search-toggle__label">Rarity</span>
                     <span class="search-toggle__value">{item().rarity}</span>
+                  </label>
+                </Show>
+
+                {/* Synthesised chip */}
+                <Show when={item().flag.synthesised}>
+                  <label class="search-toggle">
+                    <input
+                      type="checkbox"
+                      checked={props.searchToggles.include_synthesised}
+                      onChange={() => props.onToggleSearchOption('include_synthesised')}
+                    />
+                    <span class="search-toggle__label">Synthesised</span>
                   </label>
                 </Show>
 

@@ -114,6 +114,11 @@ function AppRefactored() {
     attack_speed: createDefaultStatFilter(),
     map_tier: createDefaultStatFilter(),
     area_level: createDefaultStatFilter(),
+    waystone_drop_chance: createDefaultStatFilter(),
+    monster_pack_size: createDefaultStatFilter(),
+    magic_monsters: createDefaultStatFilter(),
+    rare_monsters: createDefaultStatFilter(),
+    item_rarity_bonus: createDefaultStatFilter(),
   });
 
   const initStatFiltersFromItem = (item: ItemData): StatFilters => {
@@ -130,6 +135,11 @@ function AppRefactored() {
     if (item.attack_speed) filters.attack_speed.min = item.attack_speed;
     if (item.map_tier) filters.map_tier.min = item.map_tier;
     if (item.area_level) filters.area_level.min = item.area_level;
+    if (item.waystone_drop_chance) filters.waystone_drop_chance.min = item.waystone_drop_chance;
+    if (item.monster_pack_size) filters.monster_pack_size.min = item.monster_pack_size;
+    if (item.magic_monsters) filters.magic_monsters.min = item.magic_monsters;
+    if (item.rare_monsters) filters.rare_monsters.min = item.rare_monsters;
+    if (item.item_rarity_bonus) filters.item_rarity_bonus.min = item.item_rarity_bonus;
     // Physical DPS needs calculation from physical_damage
     if (item.physical_damage && item.attack_speed) {
       const avgPhys = (item.physical_damage[0] + item.physical_damage[1]) / 2;
@@ -146,12 +156,14 @@ function AppRefactored() {
     include_category: boolean;
     include_base_type: boolean;
     include_rarity: boolean;
+    include_synthesised: boolean;
   }
 
   const [searchToggles, setSearchToggles] = createSignal<SearchToggles>({
     include_category: true,
     include_base_type: true,
     include_rarity: true,
+    include_synthesised: false,
   });
 
   // League state
