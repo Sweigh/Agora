@@ -471,6 +471,7 @@ function AppRefactored() {
     // Update state
     setParsedItem(item);
     setMapCheckMode(isMapCheckMode);
+    setCurrentView(isMapCheckMode ? 'mods' : 'trade');
     setActiveTradeTab('filters');
 
     // Enable all mods by default
