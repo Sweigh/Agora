@@ -25,6 +25,15 @@ function PseudoModRow(props: {
   onMinChange: (value: string) => void;
   onMaxChange: (value: string) => void;
 }) {
+  const handleWheel = (e: WheelEvent, onChange: (value: string) => void, currentValue: number | null) => {
+    if (!props.enabled) return;
+    e.preventDefault();
+    const current = currentValue ?? props.value ?? 0;
+    const delta = e.deltaY < 0 ? 1 : -1;
+    const newVal = Math.min(9999, Math.max(-9999, Number(current) + delta));
+    onChange(String(newVal));
+  };
+
   return (
     <div
       class="mod-row"
@@ -39,7 +48,10 @@ function PseudoModRow(props: {
           class="mod-value-input"
           placeholder={Math.floor(props.value).toString()}
           value={props.min ?? ''}
+          max={9999}
+          min={-9999}
           onInput={(e) => props.onMinChange(e.currentTarget.value)}
+          onWheel={(e) => handleWheel(e, props.onMinChange, props.min)}
           title={`Min ${props.label}`}
         />
         <span class="mod-row__inputs-separator">-</span>
@@ -48,7 +60,10 @@ function PseudoModRow(props: {
           class="mod-value-input"
           placeholder=""
           value={props.max ?? ''}
+          max={9999}
+          min={-9999}
           onInput={(e) => props.onMaxChange(e.currentTarget.value)}
+          onWheel={(e) => handleWheel(e, props.onMaxChange, props.max)}
           title={`Max ${props.label}`}
         />
       </div>

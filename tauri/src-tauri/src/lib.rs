@@ -72,7 +72,7 @@ mod win32 {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
         GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-        GWL_EXSTYLE, WS_EX_TRANSPARENT, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE,
+        GWL_EXSTYLE, WS_EX_TRANSPARENT, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
         HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
         SW_SHOWNOACTIVATE,
     };
@@ -136,18 +136,6 @@ mod win32 {
         Ok(())
     }
 
-    /// Set WS_EX_NOACTIVATE style to prevent window from stealing focus when shown
-    /// This must be called BEFORE window.show() to be effective
-    pub fn set_no_activate_style(hwnd: isize) -> Result<(), String> {
-        unsafe {
-            let handle = HWND(hwnd as *mut core::ffi::c_void);
-            let style = GetWindowLongPtrW(handle, GWL_EXSTYLE);
-            let new_style = style | WS_EX_NOACTIVATE.0 as isize;
-            SetWindowLongPtrW(handle, GWL_EXSTYLE, new_style);
-        }
-        Ok(())
-    }
-
     /// Set up window for overlay mode (tool window style)
     pub fn setup_overlay_window(hwnd: isize) -> Result<(), String> {
         unsafe {
@@ -193,24 +181,19 @@ fn set_click_through(window: Window, enabled: bool) -> Result<(), String> {
 /// Note: Opacity is now CSS-based, no Win32 API calls needed
 #[tauri::command]
 fn show_without_focus(app: tauri::AppHandle, window: Window) -> Result<(), String> {
-    // On Windows, set WS_EX_NOACTIVATE style BEFORE showing
-    // This prevents the window from stealing focus when window.show() is called
-    #[cfg(windows)]
-    {
-        let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
-        win32::set_no_activate_style(hwnd)?;
-    }
-
     // Show via Tauri to update internal window state (required for close hotkey to work)
-    // WS_EX_NOACTIVATE style prevents this from stealing focus
     window.show().map_err(|e| e.to_string())?;
 
-    // On Windows, also use SetWindowPos to ensure topmost without activation
+    // Ensure window is topmost
     #[cfg(windows)]
     {
         let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
         win32::show_without_focus(hwnd)?;
     }
+
+    // Activate window so it receives keyboard input immediately
+    // Safe to call here because clipboard was already read from the game
+    window.set_focus().map_err(|e| e.to_string())?;
 
     // Defer close hotkey registration to avoid potential deadlock
     let app_for_register = app.clone();

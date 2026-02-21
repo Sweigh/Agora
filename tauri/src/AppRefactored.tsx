@@ -184,6 +184,9 @@ function AppRefactored() {
   let unlistenOpenSettings: UnlistenFn | null = null;
   let unlistenWindowMove: UnlistenFn | null = null;
   let unlistenStartupNotification: UnlistenFn | null = null;
+  let unlistenBlur: UnlistenFn | null = null;
+  let unlistenFocus: UnlistenFn | null = null;
+  let blurTimeout: ReturnType<typeof setTimeout> | null = null;
   let savePositionTimeout: ReturnType<typeof setTimeout> | null = null;
 
   // Initialize theme
@@ -371,9 +374,43 @@ function AppRefactored() {
         showToast({ title, message, type: notification_type, duration: 5000 });
       });
 
+      // Auto-close when window loses focus (user clicks back to game)
+      // Uses a short delay so clicking within the window (blur→refocus) doesn't close it
+      unlistenBlur = await listen("tauri://blur", () => {
+        if (blurTimeout) clearTimeout(blurTimeout);
+        blurTimeout = setTimeout(async () => {
+          try {
+            await invoke("hide_window");
+          } catch (e) {
+            console.error('Failed to hide window on blur:', e);
+          }
+        }, 100);
+      });
+
+      // Cancel auto-close if window regains focus (e.g., clicking within the window)
+      unlistenFocus = await listen("tauri://focus", () => {
+        if (blurTimeout) {
+          clearTimeout(blurTimeout);
+          blurTimeout = null;
+        }
+      });
+
     } catch (e) {
       console.error("Failed to initialize:", e);
     }
+
+    // ESC key closes the window when focused
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        invoke("hide_window").catch((err) => console.error('Failed to hide on ESC:', err));
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+
+    onCleanup(() => {
+      document.removeEventListener("keydown", handleKeyDown);
+    });
   });
 
   // Cleanup
@@ -383,6 +420,9 @@ function AppRefactored() {
     unlistenOpenSettings?.();
     unlistenWindowMove?.();
     unlistenStartupNotification?.();
+    unlistenBlur?.();
+    unlistenFocus?.();
+    if (blurTimeout) clearTimeout(blurTimeout);
     if (savePositionTimeout) clearTimeout(savePositionTimeout);
   });
 

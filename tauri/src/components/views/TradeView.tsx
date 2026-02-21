@@ -79,7 +79,8 @@ function StatFilterChip(chipProps: {
     e.preventDefault();
     const current = chipProps.filterMin ?? chipProps.value ?? 0;
     const delta = e.deltaY < 0 ? 1 : -1;
-    chipProps.onValueChange(String(Number(current) + delta));
+    const newVal = Math.min(9999, Math.max(0, Number(current) + delta));
+    chipProps.onValueChange(String(newVal));
   };
 
   return (
@@ -95,6 +96,8 @@ function StatFilterChip(chipProps: {
         class="search-toggle__stat-input"
         value={chipProps.filterMin ?? ''}
         placeholder={String(chipProps.value ?? '')}
+        max={9999}
+        min={0}
         onInput={(e) => chipProps.onValueChange(e.currentTarget.value)}
         onWheel={handleWheel}
         disabled={!chipProps.enabled}
