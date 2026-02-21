@@ -99,7 +99,10 @@ export function ModRow(props: ModRowProps) {
 
       {/* Mod-kind badge (Prefix, Suffix, Implicit, etc.) */}
       <Show when={props.mod.tier_label}>
-        <span class={`tier-label-badge tier-label-badge--${props.mod.mod_kind}`}>
+        <span
+          class={`tier-label-badge tier-label-badge--${props.mod.mod_kind}`}
+          title={!props.descriptiveAffixLabels ? (DESCRIPTIVE_NAMES[props.mod.mod_kind] || props.mod.tier_label) : undefined}
+        >
           {props.descriptiveAffixLabels
             ? (DESCRIPTIVE_NAMES[props.mod.mod_kind] || props.mod.tier_label)
             : props.mod.tier_label!.charAt(0)}

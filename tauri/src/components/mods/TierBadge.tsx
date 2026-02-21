@@ -15,7 +15,7 @@ interface TierBadgeProps {
  * Get badge info from mod affix flags
  * When descriptive=true, returns full words instead of abbreviations
  */
-export function getModTypeBadge(mod: ItemModifier, descriptive?: boolean): { text: string; class: string } {
+export function getModTypeBadge(mod: ItemModifier, descriptive?: boolean): { text: string; class: string; tooltip?: string } {
   if (descriptive) {
     if (mod.affix_flag.implicit) return { text: 'Implicit', class: 'tier-badge--implicit' };
     if (mod.affix_flag.crafted) return { text: 'Crafted', class: 'tier-badge--crafted' };
@@ -27,22 +27,22 @@ export function getModTypeBadge(mod: ItemModifier, descriptive?: boolean): { tex
     if (mod.affix_flag.desecrated) return { text: 'Desecrated', class: 'tier-badge--desecrated' };
     return { text: 'Explicit', class: 'tier-badge--explicit' };
   }
-  if (mod.affix_flag.implicit) return { text: 'Imp', class: 'tier-badge--implicit' };
-  if (mod.affix_flag.crafted) return { text: 'Craft', class: 'tier-badge--crafted' };
-  if (mod.affix_flag.enchant) return { text: 'Ench', class: 'tier-badge--enchant' };
-  if (mod.affix_flag.fractured) return { text: 'Frac', class: 'tier-badge--fractured' };
-  if (mod.affix_flag.scourged) return { text: 'Scourge', class: 'tier-badge--scourge' };
-  if (mod.affix_flag.augmented) return { text: 'Aug', class: 'tier-badge--augmented' };
-  if (mod.affix_flag.rune) return { text: 'Rune', class: 'tier-badge--rune' };
-  if (mod.affix_flag.desecrated) return { text: 'Desec', class: 'tier-badge--desecrated' };
-  return { text: 'Exp', class: 'tier-badge--explicit' };
+  if (mod.affix_flag.implicit) return { text: 'Imp', class: 'tier-badge--implicit', tooltip: 'Implicit' };
+  if (mod.affix_flag.crafted) return { text: 'Craft', class: 'tier-badge--crafted', tooltip: 'Crafted' };
+  if (mod.affix_flag.enchant) return { text: 'Ench', class: 'tier-badge--enchant', tooltip: 'Enchant' };
+  if (mod.affix_flag.fractured) return { text: 'Frac', class: 'tier-badge--fractured', tooltip: 'Fractured' };
+  if (mod.affix_flag.scourged) return { text: 'Scourge', class: 'tier-badge--scourge', tooltip: 'Scourge' };
+  if (mod.affix_flag.augmented) return { text: 'Aug', class: 'tier-badge--augmented', tooltip: 'Augmented' };
+  if (mod.affix_flag.rune) return { text: 'Rune', class: 'tier-badge--rune', tooltip: 'Rune' };
+  if (mod.affix_flag.desecrated) return { text: 'Desec', class: 'tier-badge--desecrated', tooltip: 'Desecrated' };
+  return { text: 'Exp', class: 'tier-badge--explicit', tooltip: 'Explicit' };
 }
 
 export function TierBadge(props: TierBadgeProps) {
   const badge = () => getModTypeBadge(props.mod, props.descriptive);
 
   return (
-    <span class={`tier-badge ${badge().class}`}>
+    <span class={`tier-badge ${badge().class}`} title={badge().tooltip}>
       {badge().text}
     </span>
   );
