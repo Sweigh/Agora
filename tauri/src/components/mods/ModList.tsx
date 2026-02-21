@@ -12,10 +12,12 @@ interface ModListProps {
   modAdjustments: Map<number, { min?: number; max?: number }>;
   modTiers: Map<number, ModHighlightTierType>;
   showTierHighlight: boolean;
+  fracturedAsExplicit?: Set<number>;
   onToggleMod: (index: number) => void;
   onToggleAllMods: () => void;
   onUpdateAdjustment: (index: number, field: 'min' | 'max', value: string) => void;
   onCycleTier: (index: number) => void;
+  onToggleFracturedAsExplicit?: (index: number) => void;
 }
 
 export function ModList(props: ModListProps) {
@@ -83,9 +85,11 @@ export function ModList(props: ModListProps) {
               adjustment={props.modAdjustments.get(index())}
               tier={props.modTiers.get(index())}
               showTierHighlight={props.showTierHighlight}
+              isFracturedAsExplicit={props.fracturedAsExplicit?.has(index())}
               onToggle={() => props.onToggleMod(index())}
               onAdjustmentChange={(field, value) => props.onUpdateAdjustment(index(), field, value)}
               onTierCycle={() => props.onCycleTier(index())}
+              onToggleFracturedAsExplicit={() => props.onToggleFracturedAsExplicit?.(index())}
             />
           )}
         </For>

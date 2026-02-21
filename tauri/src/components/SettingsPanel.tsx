@@ -12,6 +12,7 @@ interface SearchDefaults {
   include_category: boolean;
   include_base_type: boolean;
   include_rarity: boolean;
+  search_fractured_as_fractured: boolean;
 }
 
 // Hotkey configuration (matches Rust HotkeyConfig)
@@ -108,6 +109,7 @@ export function SettingsPanel(props: Props) {
     include_category: true,
     include_base_type: true,
     include_rarity: true,
+    search_fractured_as_fractured: true,
   });
 
   // Suspend/resume global hotkeys when entering/exiting capture mode
@@ -832,6 +834,28 @@ export function SettingsPanel(props: Props) {
                     <span class="toggle-slider"></span>
                   </label>
                 </div>
+
+                {/* Search Fractured as Fractured */}
+                <div class="flex items-center justify-between py-2 px-2 rounded hover:bg-poe-hover">
+                  <div class="flex-1">
+                    <span class="text-sm text-poe-text block">Search Fractured as Fractured</span>
+                    <span class="text-xs text-poe-muted block">
+                      When enabled, fractured mods default to the Fractured trade category.
+                      When disabled, they default to Explicit (wider results).
+                      Override per-mod by clicking the Frac/Exp badge.
+                    </span>
+                  </div>
+                  <label class="toggle-switch">
+                    <input
+                      type="checkbox"
+                      checked={searchDefaults().search_fractured_as_fractured}
+                      onChange={(e) => updateSearchDefaults({
+                        search_fractured_as_fractured: e.currentTarget.checked
+                      })}
+                    />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
               </div>
 
               {/* Info box */}
@@ -841,6 +865,7 @@ export function SettingsPanel(props: Props) {
                   <li>• <strong>Category:</strong> Broad item type (Rings, Helmets, Weapons)</li>
                   <li>• <strong>Base Type:</strong> Specific base item (Breach Ring, Astral Plate)</li>
                   <li>• <strong>Rarity:</strong> Item rarity (Normal, Magic, Rare)</li>
+                  <li>• <strong>Fractured:</strong> Whether fractured mods use "Fractured" or "Explicit" trade category</li>
                   <li>• Unique items always search by name (toggles don't apply)</li>
                   <li>• Per-search toggles override these defaults</li>
                 </ul>

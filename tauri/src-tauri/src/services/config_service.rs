@@ -95,6 +95,11 @@ pub struct SearchDefaults {
     /// Include rarity filter in search (e.g., "Rare", "Magic")
     #[serde(default = "default_true")]
     pub include_rarity: bool,
+
+    /// When true, fractured mods default to "Fractured" category in trade search.
+    /// When false, they default to "Explicit" (wider search results).
+    #[serde(default = "default_true")]
+    pub search_fractured_as_fractured: bool,
 }
 
 impl Default for SearchDefaults {
@@ -103,6 +108,7 @@ impl Default for SearchDefaults {
             include_category: true,
             include_base_type: true,
             include_rarity: true,
+            search_fractured_as_fractured: true,
         }
     }
 }

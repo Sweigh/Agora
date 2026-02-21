@@ -24,6 +24,7 @@ interface TradeViewProps {
   enabledMods: Set<number>;
   modAdjustments: Map<number, { min?: number; max?: number }>;
   modTiers: Map<number, ModHighlightTierType>;
+  fracturedAsExplicit: Set<number>;
 
   // Pseudo-mod state
   pseudoFilters: PseudoModFilters;
@@ -42,6 +43,7 @@ interface TradeViewProps {
   onToggleAllMods: () => void;
   onUpdateAdjustment: (index: number, field: 'min' | 'max', value: string) => void;
   onCycleTier: (index: number) => void;
+  onToggleFracturedAsExplicit: (index: number) => void;
   onTogglePseudoFilter: (field: PseudoField) => void;
   onUpdatePseudoMin: (field: PseudoField, value: string) => void;
   onUpdatePseudoMax: (field: PseudoField, value: string) => void;
@@ -364,10 +366,12 @@ export function TradeView(props: TradeViewProps) {
                   modAdjustments={props.modAdjustments}
                   modTiers={props.modTiers}
                   showTierHighlight={showTierHighlight()}
+                  fracturedAsExplicit={props.fracturedAsExplicit}
                   onToggleMod={props.onToggleMod}
                   onToggleAllMods={props.onToggleAllMods}
                   onUpdateAdjustment={props.onUpdateAdjustment}
                   onCycleTier={props.onCycleTier}
+                  onToggleFracturedAsExplicit={props.onToggleFracturedAsExplicit}
                 />
               </Show>
 

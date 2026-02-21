@@ -15,9 +15,11 @@ interface ModRowProps {
   adjustment?: { min?: number; max?: number };
   tier?: ModHighlightTierType;
   showTierHighlight: boolean;
+  isFracturedAsExplicit?: boolean;
   onToggle: () => void;
   onAdjustmentChange: (field: 'min' | 'max', value: string) => void;
   onTierCycle?: () => void;
+  onToggleFracturedAsExplicit?: () => void;
 }
 
 export function ModRow(props: ModRowProps) {
@@ -72,8 +74,24 @@ export function ModRow(props: ModRowProps) {
         </span>
       </Show>
 
-      {/* Mod type badge (Exp, Craft, Imp, etc.) - show only if no tier_label */}
-      <Show when={!props.mod.tier_label}>
+      {/* Fractured badge - clickable toggle between Fractured/Explicit search */}
+      <Show when={props.mod.affix_flag.fractured}>
+        <span
+          class={`tier-badge tier-badge--clickable ${props.isFracturedAsExplicit ? 'tier-badge--explicit' : 'tier-badge--fractured'}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            props.onToggleFracturedAsExplicit?.();
+          }}
+          title={props.isFracturedAsExplicit
+            ? "Searching as Explicit (click for Fractured)"
+            : "Searching as Fractured (click for Explicit)"}
+        >
+          {props.isFracturedAsExplicit ? 'Exp' : 'Frac'}
+        </span>
+      </Show>
+
+      {/* Mod type badge (Exp, Craft, Imp, etc.) - only if no tier_label and not fractured */}
+      <Show when={!props.mod.tier_label && !props.mod.affix_flag.fractured}>
         <TierBadge mod={props.mod} />
       </Show>
 

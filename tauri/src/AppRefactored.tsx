@@ -77,6 +77,8 @@ function AppRefactored() {
   const [enabledMods, setEnabledMods] = createSignal<Set<number>>(new Set());
   const [modAdjustments, setModAdjustments] = createSignal<Map<number, { min?: number; max?: number }>>(new Map());
   const [modTiers, setModTiers] = createSignal<Map<number, ModHighlightTierType>>(new Map());
+  // Fractured mod override: set of mod indices where fractured mods should search as Explicit
+  const [fracturedAsExplicit, setFracturedAsExplicit] = createSignal<Set<number>>(new Set());
 
   // Pseudo-mod state
   const [pseudoFilters, setPseudoFilters] = createSignal<PseudoModFilters>({
@@ -296,11 +298,13 @@ function AppRefactored() {
       const sf = statFilters();
       const hasStats = Object.values(sf).some(f => f.enabled);
 
+      const fracturedOverrides = Array.from(fracturedAsExplicit()).sort((a, b) => a - b);
       const searchResult = await invoke<SearchResult>("search_trade", {
         item, league, enabledModIndices, modAdjustments: adjustmentsArray,
         pseudoFilters: hasPseudo ? pf : null,
         statFilters: hasStats ? sf : null,
         searchToggles: searchToggles(),
+        fracturedAsExplicitIndices: fracturedOverrides.length > 0 ? fracturedOverrides : null,
       });
 
       setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: searchResult.trade_url });
@@ -514,11 +518,26 @@ function AppRefactored() {
 
     // Reset search toggles to defaults when new item is loaded
     try {
-      const defaults = await invoke<SearchToggles>("get_search_defaults");
+      const defaults = await invoke<SearchToggles & { search_fractured_as_fractured?: boolean }>("get_search_defaults");
       setSearchToggles(defaults);
+
+      // Initialize fractured override based on search defaults
+      if (item && defaults.search_fractured_as_fractured === false) {
+        // Default is to NOT search as fractured → mark all fractured mods for explicit search
+        const fracturedIndices = new Set<number>();
+        for (let i = 0; i < item.all_mods.length; i++) {
+          if (item.all_mods[i].affix_flag.fractured) {
+            fracturedIndices.add(i);
+          }
+        }
+        setFracturedAsExplicit(fracturedIndices);
+      } else {
+        setFracturedAsExplicit(new Set());
+      }
     } catch (e) {
       console.error('Failed to load search defaults:', e);
       setSearchToggles({ include_category: true, include_base_type: true, include_rarity: true });
+      setFracturedAsExplicit(new Set());
     }
 
     // Load mod tiers for waystones/maps
@@ -564,6 +583,19 @@ function AppRefactored() {
     }
 
     setModTiers(newTiers);
+  };
+
+  // Fractured mod toggle: switch between searching as Fractured vs Explicit
+  const toggleFracturedAsExplicit = (index: number) => {
+    setFracturedAsExplicit(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(index)) {
+        newSet.delete(index);
+      } else {
+        newSet.add(index);
+      }
+      return newSet;
+    });
   };
 
   // Mod actions
@@ -738,6 +770,7 @@ function AppRefactored() {
       const sf = statFilters();
       const hasStatFilters = Object.values(sf).some(f => f.enabled);
 
+      const fracturedOverrides = Array.from(fracturedAsExplicit()).sort((a, b) => a - b);
       const searchResult = await invoke<SearchResult>("search_trade", {
         item: item,
         league: league,
@@ -746,6 +779,7 @@ function AppRefactored() {
         pseudoFilters: hasPseudo ? pf : null,
         statFilters: hasStatFilters ? sf : null,
         searchToggles: searchToggles(),
+        fracturedAsExplicitIndices: fracturedOverrides.length > 0 ? fracturedOverrides : null,
       });
 
       setTotalResults(searchResult.total);
@@ -965,6 +999,7 @@ function AppRefactored() {
                   enabledMods={enabledMods()}
                   modAdjustments={modAdjustments()}
                   modTiers={modTiers()}
+                  fracturedAsExplicit={fracturedAsExplicit()}
                   pseudoFilters={pseudoFilters()}
                   statFilters={statFilters()}
                   isSearching={isSearching()}
@@ -975,6 +1010,7 @@ function AppRefactored() {
                   onToggleAllMods={toggleAllMods}
                   onUpdateAdjustment={updateModAdjustment}
                   onCycleTier={cycleTier}
+                  onToggleFracturedAsExplicit={toggleFracturedAsExplicit}
                   onTogglePseudoFilter={togglePseudoFilter}
                   onUpdatePseudoMin={updatePseudoMin}
                   onUpdatePseudoMax={updatePseudoMax}

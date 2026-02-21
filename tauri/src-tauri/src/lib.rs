@@ -576,6 +576,7 @@ async fn load_filters() -> Result<String, String> {
 /// pseudo_filters: Optional pseudo-mod filter settings (total life, total res, etc.)
 /// stat_filters: Optional item stat filter settings (iLvl, quality, armour, ES, etc.)
 /// search_toggles: Optional toggles for category/base type/rarity filters
+/// fractured_as_explicit_indices: Optional list of fractured mod indices to search as Explicit
 /// Returns SearchResult with trade URL and query info for fetching item details
 #[tauri::command]
 async fn search_trade(
@@ -586,6 +587,7 @@ async fn search_trade(
     pseudo_filters: Option<trade_api::PseudoModFilters>,
     stat_filters: Option<trade_api::ItemStatFilters>,
     search_toggles: Option<trade_api::SearchToggles>,
+    fractured_as_explicit_indices: Option<Vec<usize>>,
 ) -> Result<trade_api::SearchResult, String> {
     // Ensure filters are loaded for the correct game version
     if filter_service::get_cached_filter_data(item.is_poe2).is_none() {
@@ -601,6 +603,7 @@ async fn search_trade(
         pseudo_filters.as_ref(),
         stat_filters.as_ref(),
         search_toggles.as_ref(),
+        fractured_as_explicit_indices.as_deref(),
     ).await
 }
 

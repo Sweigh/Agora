@@ -199,6 +199,15 @@ input:checked + .toggle-slider::before {
   border: 1px solid rgba(162, 145, 98, 0.4);
 }
 
+.tier-badge--clickable {
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.tier-badge--clickable:hover {
+  filter: brightness(1.3);
+}
+
 .tier-badge--augmented {
   background: var(--poe-tier-augmented-bg);
   color: var(--color-success);

@@ -786,6 +786,7 @@ pub struct ItemStatFilters {
 /// pseudo_filters: Optional pseudo-mod filter settings
 /// stat_filters: Optional item stat filter settings (equipment/misc filters)
 /// search_toggles: Optional toggles for category/base type/rarity filters
+/// fractured_as_explicit_indices: Optional list of fractured mod indices to search as Explicit
 pub fn build_trade_request(
     item: &ItemData,
     _league: &str,
@@ -794,6 +795,7 @@ pub fn build_trade_request(
     pseudo_filters: Option<&PseudoModFilters>,
     stat_filters: Option<&ItemStatFilters>,
     search_toggles: Option<&SearchToggles>,
+    fractured_as_explicit_indices: Option<&[usize]>,
 ) -> TradeRequest {
     let mut request = TradeRequest {
         query: TradeQuery::default(),
@@ -823,7 +825,7 @@ pub fn build_trade_request(
 
     // Build stat filters from mods (only enabled mods)
     if let Some(filter_data) = crate::services::filter_service::get_cached_filter_data(item.is_poe2) {
-        let mut stat_filters = build_stat_filters(item, &filter_data, enabled_mod_indices, mod_adjustments);
+        let mut stat_filters = build_stat_filters(item, &filter_data, enabled_mod_indices, mod_adjustments, fractured_as_explicit_indices);
 
         // Add pseudo-mod filters if enabled
         if let Some(pseudo) = pseudo_filters {
@@ -1067,11 +1069,13 @@ pub fn build_trade_request(
 /// Matches mods against filter database and extracts min/max values
 /// enabled_mod_indices: Optional list of mod indices to include (None = all mods)
 /// mod_adjustments: Optional user-provided min/max overrides for specific mods
+/// fractured_as_explicit_indices: Optional list of fractured mod indices to search as Explicit instead
 fn build_stat_filters(
     item: &ItemData,
     filter_data: &FilterData,
     enabled_mod_indices: Option<&[usize]>,
     mod_adjustments: Option<&[ModAdjustment]>,
+    fractured_as_explicit_indices: Option<&[usize]>,
 ) -> Vec<StatFilter> {
     let mut filters = Vec::new();
 
@@ -1097,7 +1101,20 @@ fn build_stat_filters(
         }
 
         // Determine affix type from affix_flag
-        let affix_type = item_mod.affix_flag.get_type_name();
+        // For fractured mods, allow override to search as Explicit instead
+        let affix_type = if item_mod.affix_flag.fractured {
+            if let Some(indices) = fractured_as_explicit_indices {
+                if indices.contains(&i) {
+                    "Explicit"
+                } else {
+                    item_mod.affix_flag.get_type_name()
+                }
+            } else {
+                item_mod.affix_flag.get_type_name()
+            }
+        } else {
+            item_mod.affix_flag.get_type_name()
+        };
 
         log_to_file(&format!("[Mod {}] Attempting to match: '{}'", i, item_mod.parsed_text));
         log_to_file(&format!("         Affix type: {}", affix_type));
@@ -1515,6 +1532,7 @@ fn switch_poe1_entry_id(id: &str, flag: &crate::parser::ItemFlag) -> String {
 /// pseudo_filters: Optional pseudo-mod filter settings
 /// stat_filters: Optional item stat filter settings
 /// search_toggles: Optional toggles for category/base type/rarity filters
+/// fractured_as_explicit_indices: Optional list of fractured mod indices to search as Explicit
 pub async fn search_trade(
     item: &ItemData,
     league: &str,
@@ -1523,6 +1541,7 @@ pub async fn search_trade(
     pseudo_filters: Option<&PseudoModFilters>,
     stat_filters: Option<&ItemStatFilters>,
     search_toggles: Option<&SearchToggles>,
+    fractured_as_explicit_indices: Option<&[usize]>,
 ) -> Result<SearchResult, String> {
     // Clear log at the start of each search
     clear_log();
@@ -1555,7 +1574,7 @@ pub async fn search_trade(
     log_to_file("--- End Item Mods ---");
 
     // Build the request
-    let request = build_trade_request(item, league, enabled_mod_indices, mod_adjustments, pseudo_filters, stat_filters, search_toggles);
+    let request = build_trade_request(item, league, enabled_mod_indices, mod_adjustments, pseudo_filters, stat_filters, search_toggles, fractured_as_explicit_indices);
 
     // Serialize for debugging
     let json = serde_json::to_string_pretty(&request)
