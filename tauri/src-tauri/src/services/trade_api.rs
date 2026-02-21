@@ -791,6 +791,7 @@ pub struct SearchToggles {
     /// Include rarity filter in search (e.g., "Rare", "Magic")
     pub include_rarity: bool,
     /// Include synthesised_item filter in search (only for synthesised items)
+    #[serde(default)]
     pub include_synthesised: bool,
 }
 
