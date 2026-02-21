@@ -1306,11 +1306,12 @@ input:checked + .toggle-slider::before {
 }
 
 /* Visual indication when unchecked */
-.search-toggle:has(input:not(:checked)) {
+.search-toggle:has(input[type="checkbox"]:not(:checked)) {
   opacity: 0.5;
 }
 
-.search-toggle:has(input:not(:checked)) .search-toggle__value {
+.search-toggle:has(input[type="checkbox"]:not(:checked)) .search-toggle__value,
+.search-toggle:has(input[type="checkbox"]:not(:checked)) .search-toggle__stat-input {
   text-decoration: line-through;
 }
 
@@ -1357,7 +1358,3 @@ input:checked + .toggle-slider::before {
   font-size: var(--font-size-xs);
 }
 
-/* When stat filter is unchecked, also style the input */
-.search-toggle:has(input[type="checkbox"]:not(:checked)) .search-toggle__stat-input {
-  opacity: 0.5;
-}
