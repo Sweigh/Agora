@@ -171,6 +171,10 @@ function AppRefactored() {
   const [isLoadingMore, setIsLoadingMore] = createSignal(false);
   const [searchInfo, setSearchInfo] = createSignal<{ queryId: string; total: number; tradeUrl: string } | null>(null);
 
+  // Rate limit state
+  const [isRateLimited, setIsRateLimited] = createSignal(false);
+  const [rateLimitCountdown, setRateLimitCountdown] = createSignal(0);
+
   // Item popup state - hover timeout for mouse leave delay
   let hoverHideTimeout: ReturnType<typeof setTimeout> | null = null;
   // Track last hover item and position for pinning
@@ -192,6 +196,7 @@ function AppRefactored() {
   let unlistenStartupNotification: UnlistenFn | null = null;
   let unlistenBlur: UnlistenFn | null = null;
   let unlistenFocus: UnlistenFn | null = null;
+  let unlistenRateLimit: UnlistenFn | null = null;
   let blurTimeout: ReturnType<typeof setTimeout> | null = null;
   let savePositionTimeout: ReturnType<typeof setTimeout> | null = null;
 
@@ -398,6 +403,15 @@ function AppRefactored() {
         showToast({ title, message, type: notification_type, duration: 5000 });
       });
 
+      // Rate limit status updates (push-based from Rust backend)
+      unlistenRateLimit = await listen<{
+        is_blocked: boolean;
+        blocked_until_secs: number;
+      }>("rate-limit-status", (event) => {
+        setIsRateLimited(event.payload.is_blocked);
+        setRateLimitCountdown(Math.ceil(event.payload.blocked_until_secs));
+      });
+
       // Auto-close when window loses focus (user clicks back to game)
       // Uses a short delay so clicking within the window (blur→refocus) doesn't close it
       unlistenBlur = await listen("tauri://blur", () => {
@@ -452,6 +466,7 @@ function AppRefactored() {
     unlistenStartupNotification?.();
     unlistenBlur?.();
     unlistenFocus?.();
+    unlistenRateLimit?.();
     if (blurTimeout) clearTimeout(blurTimeout);
     if (savePositionTimeout) clearTimeout(savePositionTimeout);
   });
@@ -1076,14 +1091,14 @@ function AppRefactored() {
                   <button
                     class="trade-footer__search-btn"
                     onClick={handleSearch}
-                    disabled={isSearching()}
+                    disabled={isSearching() || isRateLimited()}
                   >
-                    {isSearching() ? 'Searching...' : 'Search'}
+                    {isRateLimited() ? `Blocked (${rateLimitCountdown()}s)` : isSearching() ? 'Searching...' : 'Search'}
                   </button>
                   <button
                     class="trade-footer__browser-btn"
                     onClick={handleOpenBrowser}
-                    disabled={isSearching()}
+                    disabled={isSearching() || isRateLimited()}
                   >
                     Browser
                   </button>

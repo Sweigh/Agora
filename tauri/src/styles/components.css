@@ -1363,3 +1363,92 @@ input:checked + .toggle-slider::before {
   font-size: var(--font-size-xs);
 }
 
+/* =========================================
+   RATE LIMIT INDICATOR
+   ========================================= */
+
+.rate-limit-indicator {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+}
+
+.rate-limit-indicator__prefix {
+  font-size: 8px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  color: var(--color-text-muted);
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.rate-limit-indicator__bar {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  cursor: help;
+}
+
+.rate-limit-indicator__label {
+  font-size: 8px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  color: var(--color-text-muted);
+  min-width: 8px;
+  text-align: center;
+}
+
+.rate-limit-indicator__track {
+  width: 28px;
+  height: 6px;
+  background: rgba(60, 60, 60, 0.8);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.rate-limit-indicator__fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.3s ease, background 0.3s ease;
+  min-width: 0;
+}
+
+.rate-limit-indicator__blocked {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  background: rgba(239, 68, 68, 0.2);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  border-radius: var(--radius-sm);
+  animation: rate-limit-pulse 1s ease-in-out infinite;
+  cursor: help;
+}
+
+.rate-limit-indicator__blocked-icon {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--color-error);
+}
+
+.rate-limit-indicator__blocked-label {
+  font-size: 8px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  color: var(--color-error);
+  letter-spacing: 0.5px;
+}
+
+.rate-limit-indicator__countdown {
+  font-size: 9px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  color: var(--color-error);
+}
+
+@keyframes rate-limit-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+

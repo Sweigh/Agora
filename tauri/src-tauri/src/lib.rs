@@ -17,7 +17,7 @@ mod services;
 
 use overlay::MouseTracker;
 use parser::ItemData;
-use services::{detect_games, send_ctrl_alt_c, send_alt_release, send_key_release, wait_for_modifiers_released, filter_service, trade_api, league_service, config_service, game_data_service, base_service};
+use services::{detect_games, send_ctrl_alt_c, send_alt_release, send_key_release, wait_for_modifiers_released, filter_service, trade_api, league_service, config_service, game_data_service, base_service, rate_limit_service};
 
 /// Wrapper for GlobalHotKeyManager that implements Sync
 /// SAFETY: The GlobalHotKeyManager is only accessed from the main thread during setup
@@ -622,6 +622,12 @@ async fn fetch_results(
 #[tauri::command]
 async fn open_url(url: String) -> Result<(), String> {
     open::that(&url).map_err(|e| format!("Failed to open URL: {}", e))
+}
+
+/// Tauri command: Get current rate limit status
+#[tauri::command]
+async fn get_rate_limit_status() -> rate_limit_service::RateLimitStatus {
+    rate_limit_service::get_status().await
 }
 
 /// Tauri command: Get available leagues for a game version
@@ -1466,6 +1472,9 @@ pub fn run() {
             mouse_tracker: Mutex::new(None),
         })
         .setup(|app| {
+            // Initialize rate limiter with app handle for event emission
+            rate_limit_service::init(app.handle().clone());
+
             // Spawn async task for splash screen initialization and data loading
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -1678,6 +1687,7 @@ pub fn run() {
             search_trade,
             fetch_results,
             open_url,
+            get_rate_limit_status,
             get_leagues,
             get_selected_league,
             set_selected_league,

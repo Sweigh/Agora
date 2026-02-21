@@ -1,10 +1,11 @@
 /**
  * WindowChrome - Draggable title bar with app controls
- * Three-column layout: [spacer] [centered title] [league dropdown + close button]
+ * Three-column layout: [rate limit indicator] [centered title] [league dropdown + close button]
  */
 
 import { Show, For } from "solid-js";
 import type { LeagueResult } from "../../types";
+import { RateLimitIndicator } from "./RateLimitIndicator";
 
 interface WindowChromeProps {
   title: string;
@@ -18,7 +19,7 @@ export function WindowChrome(props: WindowChromeProps) {
   return (
     <div class="window-chrome">
       <div class="window-chrome__left">
-        {/* Spacer for centering */}
+        <RateLimitIndicator />
       </div>
       <div class="window-chrome__center">
         <span class="window-chrome__title">{props.title}</span>

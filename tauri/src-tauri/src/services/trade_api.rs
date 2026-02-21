@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 use crate::parser::ItemData;
 use crate::services::filter_service::FilterData;
+use super::rate_limit_service;
 
 /// Get the log file path in AppData
 fn get_log_path() -> PathBuf {
@@ -1584,21 +1585,46 @@ pub async fn search_trade(
     log_to_file("--- End Trade Request JSON ---");
     println!("[TradeAPI] Request JSON:\n{}", json);
 
-    // Send to API
-    let client = reqwest::Client::new();
+    // Send to API (with rate limiting)
     let api_base = if item.is_poe2 { "trade2" } else { "trade" };
     let url = format!("https://www.pathofexile.com/api/{}/search/{}", api_base, league);
 
+    // Acquire rate limit slot (may delay if approaching limits)
+    rate_limit_service::acquire_slot(rate_limit_service::EndpointType::TradeSearch).await
+        .map_err(|e| format!("Rate limited: {}", e))?;
+
+    let client = rate_limit_service::get_http_client();
     let response = client
         .post(&url)
         .header("Content-Type", "application/json")
-        .header("User-Agent", "AgoraTauri/0.1")
         .json(&request)
         .send()
         .await
         .map_err(|e| format!("Failed to send request: {}", e))?;
 
+    // Record response and update adaptive limits from API headers
+    rate_limit_service::record_response(
+        rate_limit_service::EndpointType::TradeSearch,
+        &response,
+    ).await;
+
     let status = response.status();
+
+    // Handle 429 Too Many Requests
+    if status.as_u16() == 429 {
+        let retry_after = response.headers()
+            .get("Retry-After")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(60);
+        rate_limit_service::handle_rate_limited(
+            rate_limit_service::EndpointType::TradeSearch,
+            retry_after,
+        ).await;
+        let body = response.text().await.unwrap_or_default();
+        return Err(format!("Rate limited (429). Please wait {}s before searching again. {}", retry_after, body));
+    }
+
     if !status.is_success() {
         let body = response.text().await.unwrap_or_default();
         return Err(format!("API error {}: {}", status, body));
@@ -1665,15 +1691,40 @@ pub async fn fetch_trade_results(
     log_to_file(&format!("--- Fetching item details ---"));
     log_to_file(&format!("URL: {}", url));
 
-    let client = reqwest::Client::new();
+    // Acquire rate limit slot (may delay if approaching limits)
+    rate_limit_service::acquire_slot(rate_limit_service::EndpointType::TradeFetch).await
+        .map_err(|e| format!("Rate limited: {}", e))?;
+
+    let client = rate_limit_service::get_http_client();
     let response = client
         .get(&url)
-        .header("User-Agent", "AgoraTauri/0.1")
         .send()
         .await
         .map_err(|e| format!("Fetch failed: {}", e))?;
 
+    // Record response and update adaptive limits from API headers
+    rate_limit_service::record_response(
+        rate_limit_service::EndpointType::TradeFetch,
+        &response,
+    ).await;
+
     let status = response.status();
+
+    // Handle 429 Too Many Requests
+    if status.as_u16() == 429 {
+        let retry_after = response.headers()
+            .get("Retry-After")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(60);
+        rate_limit_service::handle_rate_limited(
+            rate_limit_service::EndpointType::TradeFetch,
+            retry_after,
+        ).await;
+        let body = response.text().await.unwrap_or_default();
+        return Err(format!("Rate limited (429). Please wait {}s before fetching results. {}", retry_after, body));
+    }
+
     if !status.is_success() {
         let body = response.text().await.unwrap_or_default();
         return Err(format!("Fetch API error {}: {}", status, body));
