@@ -68,6 +68,7 @@ function AppRefactored() {
 
   // Display settings
   const [autoCloseOnBlur, setAutoCloseOnBlur] = createSignal(true);
+  const [descriptiveAffixLabels, setDescriptiveAffixLabels] = createSignal(false);
 
   // Item state
   const [parsedItem, setParsedItem] = createSignal<ItemData | null>(null);
@@ -341,6 +342,14 @@ function AppRefactored() {
         setAutoCloseOnBlur(autoClose);
       } catch (e) {
         // Default to true
+      }
+
+      // Load descriptive affix labels setting
+      try {
+        const descriptive = await invoke<boolean>("get_descriptive_affix_labels");
+        setDescriptiveAffixLabels(descriptive);
+      } catch (e) {
+        // Default to false (abbreviated)
       }
 
       // Load leagues
@@ -976,6 +985,7 @@ function AppRefactored() {
           onClose={() => setShowSettings(false)}
           currentTheme={currentTheme()}
           onThemeChange={setCurrentTheme}
+          onDescriptiveAffixLabelsChange={setDescriptiveAffixLabels}
         />
       </Show>
 
@@ -1029,6 +1039,7 @@ function AppRefactored() {
                   onInfoMouseEnter={handleInfoMouseEnter}
                   onInfoMouseLeave={handleInfoMouseLeave}
                   onInfoClick={handleInfoClick}
+                  descriptiveAffixLabels={descriptiveAffixLabels()}
                 />
               </Show>
 
@@ -1038,6 +1049,7 @@ function AppRefactored() {
                   item={parsedItem()}
                   modTiers={modTiers()}
                   onCycleTier={cycleTier}
+                  descriptiveAffixLabels={descriptiveAffixLabels()}
                 />
               </Show>
 

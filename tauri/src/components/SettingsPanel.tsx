@@ -28,6 +28,7 @@ interface Props {
   onClose: () => void;
   currentTheme?: ThemeId;
   onThemeChange?: (theme: ThemeId) => void;
+  onDescriptiveAffixLabelsChange?: (enabled: boolean) => void;
 }
 
 // Format modifier + keycode to display string
@@ -99,6 +100,7 @@ export function SettingsPanel(props: Props) {
   const [backgroundOpacity, setBackgroundOpacity] = createSignal(100);
   const [textOpacity, setTextOpacity] = createSignal(100);
   const [autoCloseOnBlur, setAutoCloseOnBlur] = createSignal(true);
+  const [descriptiveAffixLabels, setDescriptiveAffixLabels] = createSignal(false);
   // Game install paths
   const [poe1Path, setPoe1Path] = createSignal<string>('');
   const [poe2Path, setPoe2Path] = createSignal<string>('');
@@ -174,6 +176,14 @@ export function SettingsPanel(props: Props) {
       console.error('Failed to load auto-close setting:', e);
     }
 
+    // Load descriptive affix labels setting
+    try {
+      const descriptive = await invoke<boolean>('get_descriptive_affix_labels');
+      setDescriptiveAffixLabels(descriptive);
+    } catch (e) {
+      console.error('Failed to load descriptive affix labels setting:', e);
+    }
+
     // Apply loaded opacity to CSS
     applyOpacityCSS(backgroundOpacity(), textOpacity());
 
@@ -243,6 +253,16 @@ export function SettingsPanel(props: Props) {
       await invoke('set_auto_close_on_blur', { enabled });
     } catch (e) {
       console.error('Failed to save auto-close setting:', e);
+    }
+  };
+
+  const updateDescriptiveAffixLabels = async (enabled: boolean) => {
+    setDescriptiveAffixLabels(enabled);
+    props.onDescriptiveAffixLabelsChange?.(enabled);
+    try {
+      await invoke('set_descriptive_affix_labels', { enabled });
+    } catch (e) {
+      console.error('Failed to save descriptive affix labels setting:', e);
     }
   };
 
@@ -607,6 +627,26 @@ export function SettingsPanel(props: Props) {
                       type="checkbox"
                       checked={autoCloseOnBlur()}
                       onChange={(e) => updateAutoCloseOnBlur(e.currentTarget.checked)}
+                    />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+
+              {/* Descriptive Affix Labels */}
+              <div class="mb-6">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <label class="text-sm text-poe-text block">Descriptive Affix Labels</label>
+                    <p class="text-xs text-poe-muted mt-1">
+                      Show full affix names (T5 Prefix, Implicit) instead of abbreviated (P5, Imp)
+                    </p>
+                  </div>
+                  <label class="toggle-switch">
+                    <input
+                      type="checkbox"
+                      checked={descriptiveAffixLabels()}
+                      onChange={(e) => updateDescriptiveAffixLabels(e.currentTarget.checked)}
                     />
                     <span class="toggle-slider"></span>
                   </label>

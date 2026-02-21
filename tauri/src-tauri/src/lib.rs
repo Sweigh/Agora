@@ -752,6 +752,16 @@ fn set_auto_close_on_blur(enabled: bool) -> Result<(), String> {
     config_service::set_auto_close_on_blur(enabled)
 }
 
+#[tauri::command]
+fn get_descriptive_affix_labels() -> bool {
+    config_service::get_descriptive_affix_labels()
+}
+
+#[tauri::command]
+fn set_descriptive_affix_labels(enabled: bool) -> Result<(), String> {
+    config_service::set_descriptive_affix_labels(enabled)
+}
+
 /// Tauri command: Get the saved window position
 /// Returns (x, y) or (null, null) if not previously saved
 #[tauri::command]
@@ -1685,6 +1695,8 @@ pub fn run() {
             set_text_opacity,
             get_auto_close_on_blur,
             set_auto_close_on_blur,
+            get_descriptive_affix_labels,
+            set_descriptive_affix_labels,
             get_window_position,
             save_window_position,
             get_poe1_install_path,

@@ -13,6 +13,7 @@ interface ModListProps {
   modTiers: Map<number, ModHighlightTierType>;
   showTierHighlight: boolean;
   fracturedAsExplicit?: Set<number>;
+  descriptiveAffixLabels?: boolean;
   onToggleMod: (index: number) => void;
   onToggleAllMods: () => void;
   onUpdateAdjustment: (index: number, field: 'min' | 'max', value: string) => void;
@@ -25,22 +26,22 @@ export function ModList(props: ModListProps) {
   const totalCount = () => props.mods.length;
   const allEnabled = () => enabledCount() === totalCount();
 
-  // Calculate tier counts for prefix/suffix mods
-  const tierCounts = () => {
-    const counts: Record<number, number> = {};
+  // Calculate tier counts for prefix/suffix mods, bucketed as T1, T2, T3+
+  const tierBuckets = () => {
+    let t1 = 0, t2 = 0, t3plus = 0;
     for (const mod of props.mods) {
       if (mod.tier && (mod.mod_kind === 'prefix' || mod.mod_kind === 'suffix')) {
-        counts[mod.tier] = (counts[mod.tier] || 0) + 1;
+        if (mod.tier === 1) t1++;
+        else if (mod.tier === 2) t2++;
+        else t3plus++;
       }
     }
-    return counts;
+    return { t1, t2, t3plus };
   };
 
-  // Get tier count class for coloring
-  const getTierCountClass = (tier: number): string => {
-    if (tier === 1) return 'tier-count--t1';
-    if (tier <= 3) return 'tier-count--mid';
-    return 'tier-count--low';
+  const hasTierCounts = () => {
+    const b = tierBuckets();
+    return b.t1 > 0 || b.t2 > 0 || b.t3plus > 0;
   };
 
   return (
@@ -62,15 +63,17 @@ export function ModList(props: ModListProps) {
           </button>
         </div>
         {/* Tier counts summary */}
-        <Show when={Object.keys(tierCounts()).length > 0}>
+        <Show when={hasTierCounts()}>
           <div class="tier-counts">
-            <For each={Object.entries(tierCounts()).sort((a, b) => Number(a[0]) - Number(b[0]))}>
-              {([tier, count]) => (
-                <span class={`tier-count ${getTierCountClass(Number(tier))}`}>
-                  T{tier}: {count}
-                </span>
-              )}
-            </For>
+            <Show when={tierBuckets().t1 > 0}>
+              <span class="tier-count tier-count--t1">T1: {tierBuckets().t1}</span>
+            </Show>
+            <Show when={tierBuckets().t2 > 0}>
+              <span class="tier-count tier-count--t2">T2: {tierBuckets().t2}</span>
+            </Show>
+            <Show when={tierBuckets().t3plus > 0}>
+              <span class="tier-count tier-count--t3plus">T3+: {tierBuckets().t3plus}</span>
+            </Show>
           </div>
         </Show>
       </div>
@@ -86,6 +89,7 @@ export function ModList(props: ModListProps) {
               tier={props.modTiers.get(index())}
               showTierHighlight={props.showTierHighlight}
               isFracturedAsExplicit={props.fracturedAsExplicit?.has(index())}
+              descriptiveAffixLabels={props.descriptiveAffixLabels}
               onToggle={() => props.onToggleMod(index())}
               onAdjustmentChange={(field, value) => props.onUpdateAdjustment(index(), field, value)}
               onTierCycle={() => props.onCycleTier(index())}

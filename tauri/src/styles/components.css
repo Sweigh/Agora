@@ -480,15 +480,15 @@ input:checked + .toggle-slider::before {
 }
 
 .tier-count--t1 {
-  color: #32cd32; /* Green for T1 */
+  color: var(--poe-tier-t1); /* Gold (unique) */
 }
 
-.tier-count--mid {
-  color: #ffa500; /* Orange for T2-T3 */
+.tier-count--t2 {
+  color: var(--poe-tier-t2); /* Yellow (rare) */
 }
 
-.tier-count--low {
-  color: var(--color-text-muted); /* Gray for T4+ */
+.tier-count--t3plus {
+  color: var(--poe-tier-t3plus); /* Grey (common) */
 }
 
 /* =========================================
@@ -544,6 +544,41 @@ input:checked + .toggle-slider::before {
 .tier-label-badge--fractured {
   background: rgba(90, 70, 50, 0.8);
   color: #c4a35a;
+}
+
+/* Standalone tier number badge (separate from mod-kind badge) */
+.tier-number-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 4px;
+  font-size: 10px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  background: rgba(60, 60, 60, 0.8);
+  border-radius: 3px;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.tier-number-badge--t1 {
+  color: #d4a84b;
+  background: rgba(90, 50, 15, 0.8);
+  border: 1px solid rgba(200, 140, 50, 0.7);
+  text-shadow: 0 0 4px rgba(212, 168, 75, 0.5);
+}
+
+.tier-number-badge--t2 {
+  color: #ffff99;
+  background: rgba(80, 80, 20, 0.8);
+  border: 1px solid rgba(200, 200, 60, 0.5);
+  text-shadow: 0 0 4px rgba(255, 255, 120, 0.4);
+}
+
+.tier-number-badge--t3plus {
+  color: var(--poe-tier-t3plus);
 }
 
 /* =========================================

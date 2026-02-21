@@ -12,6 +12,7 @@ interface ModsViewProps {
   item: ItemData | null;
   modTiers: Map<number, ModHighlightTierType>;
   onCycleTier: (index: number) => void;
+  descriptiveAffixLabels?: boolean;
 }
 
 /** Get tier icon for display */
@@ -82,6 +83,7 @@ export function ModsView(props: ModsViewProps) {
                       index={index()}
                       tier={props.modTiers.get(index()) ?? ModHighlightTier.None}
                       onCycleTier={() => props.onCycleTier(index())}
+                      descriptiveAffixLabels={props.descriptiveAffixLabels}
                     />
                   )}
                 </For>
@@ -143,10 +145,11 @@ interface ModsViewRowProps {
   index: number;
   tier: ModHighlightTierType;
   onCycleTier: () => void;
+  descriptiveAffixLabels?: boolean;
 }
 
 function ModsViewRow(props: ModsViewRowProps) {
-  const badge = () => getModTypeBadge(props.mod);
+  const badge = () => getModTypeBadge(props.mod, props.descriptiveAffixLabels);
 
   return (
     <div
@@ -165,7 +168,7 @@ function ModsViewRow(props: ModsViewRowProps) {
       </Show>
 
       {/* Mod Type Badge */}
-      <TierBadge mod={props.mod} />
+      <TierBadge mod={props.mod} descriptive={props.descriptiveAffixLabels} />
 
       {/* Mod Text */}
       <span class="mod-row__text" classList={{ 'mod-row__text--negative': props.mod.is_negative }}>

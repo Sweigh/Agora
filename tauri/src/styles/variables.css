@@ -99,6 +99,12 @@
   --poe-tier-dangerous: #ff4444;
   --poe-tier-dangerous-bg: rgba(255, 0, 0, 0.2);
 
+  /* Tier number highlighting (PoE rarity style) */
+  --poe-tier-t1: #af6025;       /* Gold (unique) - best tier */
+  --poe-tier-t1-border: rgba(175, 96, 37, 0.6);
+  --poe-tier-t2: #ffff77;       /* Yellow (rare) - second tier */
+  --poe-tier-t3plus: #9d9d9d;   /* Grey (common) - T3 and lower */
+
   /* =========================================
      SPACING & SIZING
      ========================================= */

@@ -16,10 +16,33 @@ interface ModRowProps {
   tier?: ModHighlightTierType;
   showTierHighlight: boolean;
   isFracturedAsExplicit?: boolean;
+  descriptiveAffixLabels?: boolean;
   onToggle: () => void;
   onAdjustmentChange: (field: 'min' | 'max', value: string) => void;
   onTierCycle?: () => void;
   onToggleFracturedAsExplicit?: () => void;
+}
+
+/** Map mod_kind to descriptive name */
+const DESCRIPTIVE_NAMES: Record<string, string> = {
+  'prefix': 'Prefix',
+  'suffix': 'Suffix',
+  'implicit': 'Implicit',
+  'rune': 'Rune',
+  'unique': 'Unique',
+  'crafted': 'Crafted',
+  'enchant': 'Enchant',
+  'fractured': 'Fractured',
+  'desecrated': 'Desecrated',
+  'scourge': 'Scourge',
+};
+
+/** Get CSS class for the standalone tier number badge */
+function getTierNumberBadgeClass(tier: number | null | undefined): string {
+  if (tier === 1) return 'tier-number-badge--t1';
+  if (tier === 2) return 'tier-number-badge--t2';
+  if (tier != null && tier >= 3) return 'tier-number-badge--t3plus';
+  return '';
 }
 
 export function ModRow(props: ModRowProps) {
@@ -67,10 +90,19 @@ export function ModRow(props: ModRowProps) {
         </span>
       </Show>
 
-      {/* Tier label badge (P5, S2, I, etc.) */}
+      {/* Tier number badge (T1, T2, etc.) - separate from mod-kind badge */}
+      <Show when={props.mod.tier_label && props.mod.tier}>
+        <span class={`tier-number-badge ${getTierNumberBadgeClass(props.mod.tier)}`}>
+          T{props.mod.tier}
+        </span>
+      </Show>
+
+      {/* Mod-kind badge (Prefix, Suffix, Implicit, etc.) */}
       <Show when={props.mod.tier_label}>
         <span class={`tier-label-badge tier-label-badge--${props.mod.mod_kind}`}>
-          {props.mod.tier_label}
+          {props.descriptiveAffixLabels
+            ? (DESCRIPTIVE_NAMES[props.mod.mod_kind] || props.mod.tier_label)
+            : props.mod.tier_label!.charAt(0)}
         </span>
       </Show>
 
@@ -86,13 +118,15 @@ export function ModRow(props: ModRowProps) {
             ? "Searching as Explicit (click for Fractured)"
             : "Searching as Fractured (click for Explicit)"}
         >
-          {props.isFracturedAsExplicit ? 'Exp' : 'Frac'}
+          {props.isFracturedAsExplicit
+            ? (props.descriptiveAffixLabels ? 'Explicit' : 'Exp')
+            : (props.descriptiveAffixLabels ? 'Fractured' : 'Frac')}
         </span>
       </Show>
 
       {/* Mod type badge (Exp, Craft, Imp, etc.) - only if no tier_label and not fractured */}
       <Show when={!props.mod.tier_label && !props.mod.affix_flag.fractured}>
-        <TierBadge mod={props.mod} />
+        <TierBadge mod={props.mod} descriptive={props.descriptiveAffixLabels} />
       </Show>
 
       {/* Mod text */}

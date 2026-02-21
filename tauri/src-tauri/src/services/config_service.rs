@@ -172,6 +172,12 @@ pub struct AgoraTauriConfig {
     /// Auto-close window when it loses focus (user clicks back to game)
     #[serde(default = "default_true")]
     pub auto_close_on_blur: bool,
+
+    /// Use descriptive (full word) affix labels instead of abbreviated
+    /// When false (default): "P5", "S2", "Imp", "Craft"
+    /// When true: "T5 Prefix", "T2 Suffix", "Implicit", "Crafted"
+    #[serde(default)]
+    pub descriptive_affix_labels: bool,
 }
 
 impl Default for AgoraTauriConfig {
@@ -191,6 +197,7 @@ impl Default for AgoraTauriConfig {
             poe2_install_path: None,
             search_defaults: SearchDefaults::default(),
             auto_close_on_blur: true,
+            descriptive_affix_labels: false,
         }
     }
 }
@@ -541,6 +548,22 @@ pub fn set_auto_close_on_blur(enabled: bool) -> Result<(), String> {
     save_config(&config)
 }
 
+// ============================================
+// Display: Affix Label Mode
+// ============================================
+
+/// Get whether descriptive affix labels are enabled
+pub fn get_descriptive_affix_labels() -> bool {
+    get_config().descriptive_affix_labels
+}
+
+/// Set whether descriptive affix labels are enabled
+pub fn set_descriptive_affix_labels(enabled: bool) -> Result<(), String> {
+    let mut config = get_config();
+    config.descriptive_affix_labels = enabled;
+    save_config(&config)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -568,6 +591,8 @@ mod tests {
             poe1_install_path: Some("C:\\Games\\PoE1".to_string()),
             poe2_install_path: Some("C:\\Games\\PoE2".to_string()),
             search_defaults: SearchDefaults::default(),
+            auto_close_on_blur: true,
+            descriptive_affix_labels: false,
         };
 
         let json = serde_json::to_string(&config).unwrap();

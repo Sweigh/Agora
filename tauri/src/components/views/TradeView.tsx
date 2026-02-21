@@ -64,6 +64,7 @@ interface TradeViewProps {
   onInfoMouseEnter?: (result: TradeResultItem, event: MouseEvent) => void;
   onInfoMouseLeave?: (result: TradeResultItem, event: MouseEvent) => void;
   onInfoClick?: (result: TradeResultItem, event: MouseEvent) => void;
+  descriptiveAffixLabels?: boolean;
 }
 
 /** Inline stat filter chip with editable number value */
@@ -367,6 +368,7 @@ export function TradeView(props: TradeViewProps) {
                   modTiers={props.modTiers}
                   showTierHighlight={showTierHighlight()}
                   fracturedAsExplicit={props.fracturedAsExplicit}
+                  descriptiveAffixLabels={props.descriptiveAffixLabels}
                   onToggleMod={props.onToggleMod}
                   onToggleAllMods={props.onToggleAllMods}
                   onUpdateAdjustment={props.onUpdateAdjustment}

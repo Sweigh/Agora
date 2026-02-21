@@ -1,18 +1,32 @@
 /**
  * TierBadge - Displays mod type/tier indicator
  * Shows type (Exp, Imp, Craft, etc.) with appropriate styling
+ * Supports abbreviated (default) and descriptive (full word) modes
  */
 
 import type { ItemModifier } from "../../types";
 
 interface TierBadgeProps {
   mod: ItemModifier;
+  descriptive?: boolean;
 }
 
 /**
  * Get badge info from mod affix flags
+ * When descriptive=true, returns full words instead of abbreviations
  */
-export function getModTypeBadge(mod: ItemModifier): { text: string; class: string } {
+export function getModTypeBadge(mod: ItemModifier, descriptive?: boolean): { text: string; class: string } {
+  if (descriptive) {
+    if (mod.affix_flag.implicit) return { text: 'Implicit', class: 'tier-badge--implicit' };
+    if (mod.affix_flag.crafted) return { text: 'Crafted', class: 'tier-badge--crafted' };
+    if (mod.affix_flag.enchant) return { text: 'Enchant', class: 'tier-badge--enchant' };
+    if (mod.affix_flag.fractured) return { text: 'Fractured', class: 'tier-badge--fractured' };
+    if (mod.affix_flag.scourged) return { text: 'Scourge', class: 'tier-badge--scourge' };
+    if (mod.affix_flag.augmented) return { text: 'Augmented', class: 'tier-badge--augmented' };
+    if (mod.affix_flag.rune) return { text: 'Rune', class: 'tier-badge--rune' };
+    if (mod.affix_flag.desecrated) return { text: 'Desecrated', class: 'tier-badge--desecrated' };
+    return { text: 'Explicit', class: 'tier-badge--explicit' };
+  }
   if (mod.affix_flag.implicit) return { text: 'Imp', class: 'tier-badge--implicit' };
   if (mod.affix_flag.crafted) return { text: 'Craft', class: 'tier-badge--crafted' };
   if (mod.affix_flag.enchant) return { text: 'Ench', class: 'tier-badge--enchant' };
@@ -25,7 +39,7 @@ export function getModTypeBadge(mod: ItemModifier): { text: string; class: strin
 }
 
 export function TierBadge(props: TierBadgeProps) {
-  const badge = () => getModTypeBadge(props.mod);
+  const badge = () => getModTypeBadge(props.mod, props.descriptive);
 
   return (
     <span class={`tier-badge ${badge().class}`}>
