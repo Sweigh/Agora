@@ -546,6 +546,11 @@ input:checked + .toggle-slider::before {
   color: #c4a35a;
 }
 
+.tier-label-badge--unique {
+  background: rgba(175, 96, 37, 0.3);
+  color: var(--poe-rarity-unique);
+}
+
 /* Standalone tier number badge (separate from mod-kind badge) */
 .tier-number-badge {
   display: inline-flex;

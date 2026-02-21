@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
 use super::item_flag::ItemFlag;
-use super::item_modifier::{parse_mod_section, ItemModifier};
+use super::item_modifier::{parse_mod_section, ItemModifier, ModKind};
 use super::pseudo_stats::PseudoStats;
 use crate::services::base_service;
 
@@ -342,6 +342,18 @@ impl ItemData {
         // Categorize mods by type
         item.categorize_mods();
 
+        // For unique items, mark unmarked mods as Unique (not Explicit).
+        // Unique item mods without markers (implicit, crafted, etc.) are inherent
+        // to the unique item and shouldn't be treated as searchable explicits.
+        if item.flag.unique {
+            for modifier in &mut item.all_mods {
+                if modifier.mod_kind == ModKind::Unknown && modifier.affix_flag.is_explicit() {
+                    modifier.mod_kind = ModKind::Unique;
+                    modifier.tier_label = Some("U".to_string());
+                }
+            }
+        }
+
         // Calculate pseudo-stats from all mods
         item.pseudo_stats = PseudoStats::calculate(&item.flag, &item.all_mods);
 
@@ -404,13 +416,18 @@ impl ItemData {
     fn parse_sections(&mut self) {
         // Clone sections to avoid borrow checker issues
         let sections: Vec<String> = self.sections.iter().skip(1).cloned().collect();
-        for section in sections {
-            self.parse_section_content(&section);
+        for (i, section) in sections.iter().enumerate() {
+            // Flask header section (first after header): parse properties but skip mods.
+            // This section contains "Lasts X Seconds", "Consumes X Charges", etc.
+            // Matches C# flaskHeaderMods pattern: item.Flag.Flask && i == 1
+            let skip_mods = self.flag.flask && i == 0;
+            self.parse_section_content(section, skip_mods);
         }
     }
 
     /// Parse a single section's content
-    fn parse_section_content(&mut self, section: &str) {
+    /// When `skip_mods` is true, only parse property values (not mod lines)
+    fn parse_section_content(&mut self, section: &str, skip_mods: bool) {
         let section_lower = section.to_lowercase();
 
         // Check for property sections
@@ -502,7 +519,8 @@ impl ItemData {
         // Parse mod lines - but skip flavor text sections entirely
         // This catches unquoted flavor text like "Kulemak sat triumphant, raising the crown."
         // which has no numbers and no mod indicators
-        if !is_flavor_section(section) {
+        // Also skip mods for flask/charm header sections (properties only)
+        if !skip_mods && !is_flavor_section(section) {
             let mods = parse_mod_section(section);
             self.all_mods.extend(mods);
         }
@@ -1030,5 +1048,187 @@ No conqueror, no conquered, only searing Light."#;
             assert!(!mod_item.raw_text.contains("Darkness coiled"),
                 "Flavor text 'Darkness coiled...' should not be in mods");
         }
+    }
+
+    // ========================================
+    // Flask Property Section Skipping Tests
+    // ========================================
+
+    #[test]
+    fn test_unique_flask_skips_property_section() {
+        // Cinderswallow Urn - unique utility flask
+        // Section 1 (properties) should be skipped, only actual mods parsed
+        let clipboard = r#"Item Class: Utility Flasks
+Rarity: Unique
+Cinderswallow Urn
+Silver Flask
+--------
+Lasts 5.00 Seconds
+Consumes 40 of 60 Charges on use
+Currently has 0 Charges
+20% increased Charge Recovery
+--------
+Grants Onslaught during effect
+--------
+Right click to drink. Can only hold charges while in belt."#;
+
+        let item = ItemData::parse(clipboard, false);
+
+        assert!(item.flag.unique);
+        assert!(item.flag.flask);
+        assert_eq!(item.name, "Cinderswallow Urn");
+
+        // "Lasts 5.00 Seconds" should NOT be in mods (flask property section skipped)
+        for mod_item in &item.all_mods {
+            assert!(!mod_item.raw_text.contains("Lasts 5.00"),
+                "Flask property 'Lasts 5.00 Seconds' should not be in mods");
+            assert!(!mod_item.raw_text.contains("Consumes 40"),
+                "Flask property 'Consumes 40 of 60' should not be in mods");
+            assert!(!mod_item.raw_text.contains("Currently has"),
+                "Flask property 'Currently has 0 Charges' should not be in mods");
+            assert!(!mod_item.raw_text.contains("Charge Recovery"),
+                "Flask property '20% increased Charge Recovery' should not be in mods (it's in the properties section)");
+        }
+    }
+
+    #[test]
+    fn test_rare_flask_skips_property_section_keeps_mods() {
+        // Rare flask - properties section skipped, but actual mod section parsed
+        let clipboard = r#"Item Class: Life Flasks
+Rarity: Magic
+Ample Hallowed Life Flask of Heat
+--------
+Lasts 6.50 Seconds
+Consumes 7 of 42 Charges on use
+Currently has 42 Charges
+--------
+46% increased Amount Recovered
+Immunity to Freeze and Chill during Effect
+--------
+Right click to drink. Can only hold charges while in belt."#;
+
+        let item = ItemData::parse(clipboard, false);
+
+        assert!(item.flag.flask);
+
+        // Flask properties should NOT be in mods
+        for mod_item in &item.all_mods {
+            assert!(!mod_item.raw_text.contains("Lasts 6.50"),
+                "Flask property should not be in mods");
+            assert!(!mod_item.raw_text.contains("Consumes 7"),
+                "Flask property should not be in mods");
+        }
+
+        // Actual mods SHOULD be parsed
+        let mod_texts: Vec<&str> = item.all_mods.iter().map(|m| m.parsed_text.as_str()).collect();
+        assert!(mod_texts.iter().any(|t| t.contains("increased Amount Recovered")),
+            "Flask mod '46% increased Amount Recovered' should be in mods, got: {:?}", mod_texts);
+    }
+
+    // ========================================
+    // Unique Item Mod Labeling Tests
+    // ========================================
+
+    #[test]
+    fn test_unique_item_mods_labeled_as_unique() {
+        // Headhunter - unique belt with implicit and explicit mods
+        let clipboard = r#"Item Class: Belts
+Rarity: Unique
+Headhunter
+Leather Belt
+--------
+Item Level: 43
+--------
++40 to maximum Life (implicit)
+--------
++60 to Strength
++70 to Dexterity
++50 to maximum Life"#;
+
+        let item = ItemData::parse(clipboard, false);
+
+        assert!(item.flag.unique);
+
+        // Implicit mod should stay as Implicit
+        let implicit_mods: Vec<&ItemModifier> = item.all_mods.iter()
+            .filter(|m| m.affix_flag.implicit)
+            .collect();
+        assert_eq!(implicit_mods.len(), 1);
+        assert_eq!(implicit_mods[0].mod_kind, ModKind::Implicit);
+
+        // Unmarked mods on unique items should be labeled as Unique
+        let unique_mods: Vec<&ItemModifier> = item.all_mods.iter()
+            .filter(|m| m.mod_kind == ModKind::Unique)
+            .collect();
+        assert!(unique_mods.len() >= 3,
+            "Expected 3 unique mods (+Str, +Dex, +Life), got: {}", unique_mods.len());
+
+        // Each unique mod should have tier_label "U"
+        for m in &unique_mods {
+            assert_eq!(m.tier_label, Some("U".to_string()),
+                "Unique mod '{}' should have tier_label 'U'", m.parsed_text);
+        }
+    }
+
+    #[test]
+    fn test_rare_item_mods_not_labeled_as_unique() {
+        // Rare item - mods should NOT be labeled as Unique
+        let clipboard = r#"Item Class: Body Armours
+Rarity: Rare
+Doom Shroud
+Vaal Regalia
+--------
+Item Level: 86
+--------
++45 to maximum Life
++120 to maximum Energy Shield
++42% to Fire Resistance (crafted)"#;
+
+        let item = ItemData::parse(clipboard, false);
+
+        assert!(item.flag.rare);
+        assert!(!item.flag.unique);
+
+        // No mods should be labeled as Unique
+        let unique_mods: Vec<&ItemModifier> = item.all_mods.iter()
+            .filter(|m| m.mod_kind == ModKind::Unique)
+            .collect();
+        assert!(unique_mods.is_empty(),
+            "Rare item should have no Unique mods, got: {:?}",
+            unique_mods.iter().map(|m| &m.parsed_text).collect::<Vec<_>>());
+
+        // Crafted mod should remain Crafted
+        let crafted_mods: Vec<&ItemModifier> = item.all_mods.iter()
+            .filter(|m| m.affix_flag.crafted)
+            .collect();
+        assert_eq!(crafted_mods.len(), 1);
+        assert_eq!(crafted_mods[0].mod_kind, ModKind::Crafted);
+    }
+
+    #[test]
+    fn test_unique_item_with_descriptor_keeps_descriptor_kind() {
+        // Unique item with Advanced Mod Descriptions - descriptor should take priority
+        let clipboard = r#"Item Class: Belts
+Rarity: Unique
+Headhunter
+Leather Belt
+--------
+Item Level: 43
+--------
++40 to maximum Life (implicit)
+--------
+{ Unique Modifier — Unique }
++60 to Strength"#;
+
+        let item = ItemData::parse(clipboard, false);
+
+        assert!(item.flag.unique);
+
+        // Mod with { Unique Modifier } descriptor already has ModKind::Unique from parsing
+        // The post-categorization step should not interfere since mod_kind != Unknown
+        let str_mod = item.all_mods.iter()
+            .find(|m| m.parsed_text.contains("Strength"))
+            .expect("Should find +60 to Strength mod");
+        assert_eq!(str_mod.mod_kind, ModKind::Unique);
     }
 }
