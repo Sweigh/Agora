@@ -38,9 +38,16 @@ fn clear_log() {
     let _ = File::create(&path);
 }
 
-/// Regex to match decimal numbers for normalization
+/// Regex to match decimal numbers for normalization (includes optional sign)
 static DECIMAL_PATTERN: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"[+-]?\d+(?:\.\d+)?").unwrap()
+});
+
+/// Regex to match ONLY digit sequences (NOT including preceding signs)
+/// Used for HashMap key normalization where signs must be preserved as literal text.
+/// Example: "+40 to maximum Life" → "+# to maximum Life" (preserves the +)
+static DIGITS_ONLY_PATTERN: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"\d+(?:\.\d+)?").unwrap()
 });
 
 /// Regex to find # placeholders in filter text
@@ -134,6 +141,30 @@ fn normalize_mod_text_for_matching(text: &str) -> String {
     }
 
     normalized
+}
+
+/// Normalize mod text into a HashMap lookup key.
+///
+/// Pipeline:
+/// 1. Strip inline tier ranges: "10(9-10)%" → "10%"
+/// 2. Apply text normalization: "reduced" → "increased" etc.
+/// 3. Replace digit sequences with # (preserving signs): "+40" → "+#"
+/// 4. Lowercase for case-insensitive matching
+///
+/// The result matches the lowercased filter entry text from Filters/FiltersTwo.json
+fn normalize_mod_to_lookup_key(mod_text: &str) -> String {
+    // Step 1: Strip inline tier ranges
+    let stripped = TIER_RANGE_PATTERN.replace_all(mod_text, "$1");
+    let stripped = TIER_SINGLE_PATTERN.replace_all(&stripped, "$1");
+
+    // Step 2: Apply text normalization (reduced → increased, etc.)
+    let normalized = normalize_mod_text_for_matching(&stripped);
+
+    // Step 3: Replace digit sequences with # (preserving signs like +/-)
+    let with_hashes = DIGITS_ONLY_PATTERN.replace_all(&normalized, "#");
+
+    // Step 4: Lowercase
+    with_hashes.to_lowercase()
 }
 
 // ============================================================================
@@ -1173,108 +1204,91 @@ fn build_pseudo_stat_filters(pseudo: &PseudoModFilters) -> Vec<StatFilter> {
     filters
 }
 
-/// Match a mod text against the filter database
-/// Ports ModFilter.cs GetEntrieList and GetMinMaxEntrie logic
+/// Match a mod text against the filter database using O(1) HashMap lookup.
 ///
-/// IMPORTANT: The C# code builds a regex FROM each filter entry (replacing # with number pattern)
-/// and matches it against the mod text. NOT the other way around!
+/// Pipeline:
+/// 1. Normalize mod text → HashMap key (strip tiers, reduced→increased, numbers→#, lowercase)
+/// 2. Look up in pre-built HashMap (populated during filter cache)
+/// 3. Select best match by affix category preference
+/// 4. Apply context-dependent ID switching and extract min/max values
 fn match_mod_to_filter(
     mod_text: &str,
     affix_type: &str,
     item: &ItemData,
-    filter_data: &FilterData,
+    _filter_data: &FilterData,
 ) -> Option<ModMatchResult> {
-    // Normalize the mod text to match filter database patterns
-    // (e.g., "reduced Attribute Requirements" → "increased Attribute Requirements")
-    let normalized_text = normalize_mod_text_for_matching(mod_text);
+    // Build the lookup key: strip tiers, normalize text, replace numbers with #, lowercase
+    let lookup_key = normalize_mod_to_lookup_key(mod_text);
 
-    // Log normalization if it occurred
-    if normalized_text != mod_text {
-        log_to_file(&format!("         Normalized: '{}' → '{}'", mod_text, normalized_text));
-    }
-
-    log_to_file(&format!("         Mod text to match: '{}'", normalized_text));
-    println!("[ModMatch] Input: '{}'", normalized_text);
+    log_to_file(&format!("         Lookup key: '{}'", lookup_key));
+    println!("[ModMatch] Input: '{}' -> Key: '{}'", mod_text, lookup_key);
 
     // Get the label for this affix type
     let label = get_affix_label(affix_type);
     log_to_file(&format!("         Looking in category: '{}'", if label.is_empty() { "all" } else { label }));
 
-    // Search in matching category first, then all categories
-    let categories_to_search: Vec<&str> = if !label.is_empty() {
-        vec![label, ""] // Search matching label first, then all
-    } else {
-        vec![""] // Search all
-    };
+    // O(1) HashMap lookup instead of O(n) regex compilation scan
+    let candidates = crate::services::filter_service::lookup_by_normalized_text(
+        &lookup_key,
+        item.is_poe2,
+    );
 
-    let mut entries_checked = 0;
-    for search_label in categories_to_search {
-        for filter_result in &filter_data.result {
-            // Skip if we're looking for a specific label and this isn't it
-            if !search_label.is_empty() && !filter_result.label.eq_ignore_ascii_case(search_label) {
-                continue;
-            }
-
-            // Find matching entries
-            // For each filter entry, build a regex from its text (replacing # with number pattern)
-            // Then match that regex against our mod_text
-            for entry in &filter_result.entries {
-                entries_checked += 1;
-
-                // Build regex from FILTER entry text (e.g., "+# to maximum Life" -> regex pattern)
-                let pattern = build_filter_regex(&entry.text);
-                let regex = match Regex::new(&pattern) {
-                    Ok(r) => r,
-                    Err(_) => continue, // Skip invalid patterns
-                };
-
-                // Match regex against the NORMALIZED MOD TEXT (not the entry text!)
-                if regex.is_match(&normalized_text) {
-                    log_to_file(&format!("         FOUND in '{}' after checking {} entries", filter_result.label, entries_checked));
-                    log_to_file(&format!("         Filter entry text: '{}'", entry.text));
-                    log_to_file(&format!("         Filter entry id: '{}'", entry.id));
-                    log_to_file(&format!("         Regex pattern: '{}'", pattern));
-
-                    // Apply context-dependent ID switching
-                    let final_id = if item.is_poe2 {
-                        let switched = switch_poe2_entry_id(&entry.id, &item.flag);
-                        if switched != entry.id {
-                            log_to_file(&format!("         ID switched: '{}' -> '{}'", entry.id, switched));
-                        }
-                        switched
-                    } else {
-                        let switched = switch_poe1_entry_id(&entry.id, &item.flag);
-                        if switched != entry.id {
-                            log_to_file(&format!("         ID switched (PoE1): '{}' -> '{}'", entry.id, switched));
-                        }
-                        switched
-                    };
-
-                    // Extract min/max values from the ORIGINAL mod text (has actual numbers)
-                    let (min, max) = extract_min_max(mod_text, &entry.text);
-                    log_to_file(&format!("         Extracted values: min={:?}, max={:?}", min, max));
-
-                    return Some(ModMatchResult {
-                        id: final_id,
-                        affix_type: entry.entry_type.clone(),
-                        min,
-                        max,
-                        is_fetched: true,
-                        original_text: mod_text.to_string(),
-                    });
-                }
-            }
-        }
-
-        // If we found nothing with the specific label, continue to search all
-        if !search_label.is_empty() {
-            log_to_file(&format!("         Not found in '{}', trying all categories...", label));
-            continue;
-        }
+    if candidates.is_empty() {
+        log_to_file("         NOT FOUND (no HashMap match)");
+        return Some(ModMatchResult::unfetched(mod_text));
     }
 
-    log_to_file(&format!("         NOT FOUND after checking {} entries", entries_checked));
-    Some(ModMatchResult::unfetched(mod_text))
+    log_to_file(&format!("         Found {} candidate(s) in HashMap", candidates.len()));
+
+    // Select best match: prefer matching affix category, fall back to any
+    let matched = if !label.is_empty() {
+        candidates
+            .iter()
+            .find(|c| c.category_label.eq_ignore_ascii_case(label))
+            .or_else(|| candidates.first())
+    } else {
+        candidates.first()
+    };
+
+    let matched = match matched {
+        Some(m) => m,
+        None => {
+            log_to_file("         NOT FOUND (no category match)");
+            return Some(ModMatchResult::unfetched(mod_text));
+        }
+    };
+
+    let entry = &matched.entry;
+    log_to_file(&format!("         FOUND in '{}': id='{}', text='{}'",
+        matched.category_label, entry.id, entry.text));
+
+    // Apply context-dependent ID switching
+    let final_id = if item.is_poe2 {
+        let switched = switch_poe2_entry_id(&entry.id, &item.flag);
+        if switched != entry.id {
+            log_to_file(&format!("         ID switched: '{}' -> '{}'", entry.id, switched));
+        }
+        switched
+    } else {
+        let switched = switch_poe1_entry_id(&entry.id, &item.flag);
+        if switched != entry.id {
+            log_to_file(&format!("         ID switched (PoE1): '{}' -> '{}'", entry.id, switched));
+        }
+        switched
+    };
+
+    // Extract min/max values from the ORIGINAL mod text (has actual numbers)
+    let (min, max) = extract_min_max(mod_text, &entry.text);
+    log_to_file(&format!("         Extracted values: min={:?}, max={:?}", min, max));
+
+    Some(ModMatchResult {
+        id: final_id,
+        affix_type: entry.entry_type.clone(),
+        min,
+        max,
+        is_fetched: true,
+        original_text: mod_text.to_string(),
+    })
 }
 
 /// Build a regex pattern from a filter entry text

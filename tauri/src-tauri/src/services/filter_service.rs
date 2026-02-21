@@ -4,6 +4,7 @@
 
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::RwLock;
 
@@ -47,11 +48,25 @@ pub struct FilterOption {
     pub text: String,
 }
 
+/// A filter entry with its category label, used for HashMap lookup results
+#[derive(Debug, Clone)]
+pub struct FilterLookupEntry {
+    pub category_label: String,
+    pub entry: FilterResultEntrie,
+}
+
 // Separate caches for PoE1 and PoE2 filter databases (different stat IDs)
 static FILTER_DATA_POE1: Lazy<RwLock<Option<FilterData>>> = Lazy::new(|| RwLock::new(None));
 static FLAT_ENTRIES_POE1: Lazy<RwLock<Vec<FilterResultEntrie>>> = Lazy::new(|| RwLock::new(Vec::new()));
 static FILTER_DATA_POE2: Lazy<RwLock<Option<FilterData>>> = Lazy::new(|| RwLock::new(None));
 static FLAT_ENTRIES_POE2: Lazy<RwLock<Vec<FilterResultEntrie>>> = Lazy::new(|| RwLock::new(Vec::new()));
+
+// HashMap lookup caches - key is lowercased filter text (with # placeholders)
+// Enables O(1) mod matching instead of O(n) regex compilation
+static FILTER_LOOKUP_POE1: Lazy<RwLock<HashMap<String, Vec<FilterLookupEntry>>>> =
+    Lazy::new(|| RwLock::new(HashMap::new()));
+static FILTER_LOOKUP_POE2: Lazy<RwLock<HashMap<String, Vec<FilterLookupEntry>>>> =
+    Lazy::new(|| RwLock::new(HashMap::new()));
 
 /// Get the AppData path for Agora data files
 /// Returns: %APPDATA%\Agora\Data\
@@ -80,6 +95,11 @@ fn get_statics(is_poe2: bool) -> (&'static Lazy<RwLock<Option<FilterData>>>, &'s
     } else {
         (&FILTER_DATA_POE1, &FLAT_ENTRIES_POE1)
     }
+}
+
+/// Get reference to the correct lookup HashMap for the game version
+fn get_lookup_static(is_poe2: bool) -> &'static Lazy<RwLock<HashMap<String, Vec<FilterLookupEntry>>>> {
+    if is_poe2 { &FILTER_LOOKUP_POE2 } else { &FILTER_LOOKUP_POE1 }
 }
 
 /// Load filter database from file or API
@@ -158,9 +178,10 @@ async fn download_filter_data(is_poe2: bool) -> Result<FilterData, String> {
     Ok(data)
 }
 
-/// Cache filter data in memory and create flattened entries list
+/// Cache filter data in memory, create flattened entries list, and build lookup HashMap
 fn cache_filter_data(data: FilterData, is_poe2: bool) -> Result<(), String> {
     let (filter_data, flat_entries) = get_statics(is_poe2);
+    let lookup_static = get_lookup_static(is_poe2);
 
     // Create flattened entries for fast lookup
     let flat: Vec<FilterResultEntrie> = data
@@ -169,7 +190,40 @@ fn cache_filter_data(data: FilterData, is_poe2: bool) -> Result<(), String> {
         .flat_map(|r| r.entries.clone())
         .collect();
 
-    // Store both
+    // Build normalized text -> entries lookup HashMap for O(1) mod matching
+    let mut lookup: HashMap<String, Vec<FilterLookupEntry>> = HashMap::new();
+    for category in &data.result {
+        for entry in &category.entries {
+            let key = entry.text.to_lowercase();
+            let lookup_entry = FilterLookupEntry {
+                category_label: category.label.clone(),
+                entry: entry.clone(),
+            };
+
+            // Add the entry under its exact (lowercased) text
+            lookup
+                .entry(key.clone())
+                .or_insert_with(Vec::new)
+                .push(lookup_entry.clone());
+
+            // For entries with " (Local)" suffix, also add a key WITHOUT the suffix.
+            // PoE clipboard text never includes "(Local)" but some filter entries
+            // (especially in PoE1's Filters.json) only exist with this suffix.
+            // e.g., "#% increased Armour and Energy Shield (Local)" needs to match
+            //        "98% increased Armour and Energy Shield" from clipboard
+            if let Some(stripped) = key.strip_suffix(" (local)") {
+                lookup
+                    .entry(stripped.to_string())
+                    .or_insert_with(Vec::new)
+                    .push(FilterLookupEntry {
+                        category_label: category.label.clone(),
+                        entry: entry.clone(),
+                    });
+            }
+        }
+    }
+
+    // Store all caches
     {
         let mut guard = filter_data.write().map_err(|e| e.to_string())?;
         *guard = Some(data);
@@ -177,6 +231,10 @@ fn cache_filter_data(data: FilterData, is_poe2: bool) -> Result<(), String> {
     {
         let mut guard = flat_entries.write().map_err(|e| e.to_string())?;
         *guard = flat;
+    }
+    {
+        let mut guard = lookup_static.write().map_err(|e| e.to_string())?;
+        *guard = lookup;
     }
 
     Ok(())
@@ -222,13 +280,28 @@ pub fn find_entries_by_label(label: &str, is_poe2: bool) -> Vec<FilterResultEntr
         .unwrap_or_default()
 }
 
+/// Look up filter entries by normalized mod text (lowercased, with # placeholders)
+/// Returns all entries whose filter text matches the given normalized key
+pub fn lookup_by_normalized_text(normalized_key: &str, is_poe2: bool) -> Vec<FilterLookupEntry> {
+    let lookup_static = get_lookup_static(is_poe2);
+    lookup_static
+        .read()
+        .ok()
+        .and_then(|guard| guard.get(normalized_key).cloned())
+        .unwrap_or_default()
+}
+
 /// Clear cached filter data (for testing or when reloading)
 pub fn clear_cache(is_poe2: bool) {
     let (filter_data, flat_entries) = get_statics(is_poe2);
+    let lookup_static = get_lookup_static(is_poe2);
     if let Ok(mut guard) = filter_data.write() {
         *guard = None;
     }
     if let Ok(mut guard) = flat_entries.write() {
+        guard.clear();
+    }
+    if let Ok(mut guard) = lookup_static.write() {
         guard.clear();
     }
 }
