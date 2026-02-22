@@ -186,6 +186,8 @@ function AppRefactored() {
   // Rate limit state
   const [isRateLimited, setIsRateLimited] = createSignal(false);
   const [rateLimitCountdown, setRateLimitCountdown] = createSignal(0);
+  const [isRateWaiting, setIsRateWaiting] = createSignal(false);
+  const [rateWaitCountdown, setRateWaitCountdown] = createSignal(0);
 
   // Item popup state - hover timeout for mouse leave delay
   let hoverHideTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -419,9 +421,13 @@ function AppRefactored() {
       unlistenRateLimit = await listen<{
         is_blocked: boolean;
         blocked_until_secs: number;
+        is_waiting: boolean;
+        wait_secs: number;
       }>("rate-limit-status", (event) => {
         setIsRateLimited(event.payload.is_blocked);
         setRateLimitCountdown(Math.ceil(event.payload.blocked_until_secs));
+        setIsRateWaiting(event.payload.is_waiting);
+        setRateWaitCountdown(Math.ceil(event.payload.wait_secs));
       });
 
       // Auto-close when window loses focus (user clicks back to game)
@@ -1103,16 +1109,22 @@ function AppRefactored() {
                   <button
                     class="trade-footer__search-btn"
                     onClick={handleSearch}
-                    disabled={isSearching() || isRateLimited()}
+                    disabled={isSearching() || isRateLimited() || isRateWaiting()}
                   >
-                    {isRateLimited() ? `Blocked (${rateLimitCountdown()}s)` : isSearching() ? 'Searching...' : 'Search'}
+                    {isRateLimited()
+                      ? `Blocked (${rateLimitCountdown()}s)`
+                      : isRateWaiting()
+                        ? `Waiting (${rateWaitCountdown()}s)`
+                        : isSearching()
+                          ? 'Searching...'
+                          : 'Search'}
                   </button>
                   <button
                     class="trade-footer__browser-btn"
                     onClick={handleOpenBrowser}
-                    disabled={isSearching() || isRateLimited()}
+                    disabled={isSearching() || isRateLimited() || isRateWaiting()}
                   >
-                    Browser
+                    {isRateWaiting() ? `Waiting (${rateWaitCountdown()}s)` : 'Browser'}
                   </button>
                 </div>
               </div>

@@ -1390,15 +1390,6 @@ input:checked + .toggle-slider::before {
   cursor: help;
 }
 
-.rate-limit-indicator__label {
-  font-size: 8px;
-  font-weight: 700;
-  font-family: var(--font-mono);
-  color: var(--color-text-muted);
-  min-width: 8px;
-  text-align: center;
-}
-
 .rate-limit-indicator__track {
   width: 28px;
   height: 6px;
@@ -1445,6 +1436,30 @@ input:checked + .toggle-slider::before {
   font-weight: 600;
   font-family: var(--font-mono);
   color: var(--color-error);
+}
+
+.rate-limit-indicator__waiting {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  background: rgba(160, 160, 48, 0.2);
+  border: 1px solid rgba(160, 160, 48, 0.4);
+  border-radius: var(--radius-sm);
+  animation: rate-limit-pulse 1.5s ease-in-out infinite;
+  cursor: help;
+}
+
+.rate-limit-indicator__waiting-label {
+  font-size: 8px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  color: var(--poe-tier-warning, #a0a030);
+  letter-spacing: 0.5px;
+}
+
+.rate-limit-indicator__waiting .rate-limit-indicator__countdown {
+  color: var(--poe-tier-warning, #a0a030);
 }
 
 @keyframes rate-limit-pulse {

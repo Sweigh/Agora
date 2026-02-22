@@ -1,9 +1,12 @@
 /**
  * RateLimitIndicator - Compact rate limit status display for window chrome
  *
- * Shows mini usage bars for Search (S) and Fetch (F) endpoints,
+ * Shows a single mini usage bar for the unified API rate limit,
  * color-coded by usage level. During emergency stop, shows a
  * pulsing countdown badge.
+ *
+ * Uses a single window because the PoE API applies one rate limit
+ * across all trade endpoints (search + fetch share the same bucket).
  *
  * Updates in real-time via Tauri "rate-limit-status" events.
  */
@@ -12,17 +15,15 @@ import { createSignal, onMount, onCleanup, Show } from "solid-js";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 interface RateLimitStatus {
-  search_usage_percent: number;
-  search_usage_level: string;
-  search_requests_used: number;
-  search_requests_max: number;
-  fetch_usage_percent: number;
-  fetch_usage_level: string;
-  fetch_requests_used: number;
-  fetch_requests_max: number;
+  usage_percent: number;
+  usage_level: string;
+  requests_used: number;
+  requests_max: number;
   is_blocked: boolean;
   blocked_until_secs: number;
   emergency_stop: boolean;
+  is_waiting: boolean;
+  wait_secs: number;
 }
 
 const levelColor = (level: string): string => {
@@ -45,9 +46,9 @@ const levelDescription = (level: string): string => {
   }
 };
 
-const buildBarTooltip = (label: string, used: number, max: number, pct: number, level: string): string => {
+const buildBarTooltip = (used: number, max: number, pct: number, level: string): string => {
   const desc = levelDescription(level);
-  return `${label} API usage: ${used}/${max} requests (${Math.round(pct)}%)\nStatus: ${desc}`;
+  return `API usage: ${used}/${max} requests (${Math.round(pct)}%)\nStatus: ${desc}`;
 };
 
 export function RateLimitIndicator() {
@@ -72,41 +73,36 @@ export function RateLimitIndicator() {
           style={{ "-webkit-app-region": "no-drag" }}
         >
           <Show when={s().emergency_stop} fallback={
-            <>
-              <span class="rate-limit-indicator__prefix">API</span>
-              {/* Search bar */}
-              <div
-                class="rate-limit-indicator__bar"
-                title={buildBarTooltip("Search", s().search_requests_used, s().search_requests_max, s().search_usage_percent, s().search_usage_level)}
-              >
-                <span class="rate-limit-indicator__label">S</span>
-                <div class="rate-limit-indicator__track">
-                  <div
-                    class="rate-limit-indicator__fill"
-                    style={{
-                      width: `${Math.min(s().search_usage_percent, 100)}%`,
-                      background: levelColor(s().search_usage_level),
-                    }}
-                  />
+            <Show when={s().is_waiting} fallback={
+              <>
+                <span class="rate-limit-indicator__prefix">API</span>
+                <div
+                  class="rate-limit-indicator__bar"
+                  title={buildBarTooltip(s().requests_used, s().requests_max, s().usage_percent, s().usage_level)}
+                >
+                  <div class="rate-limit-indicator__track">
+                    <div
+                      class="rate-limit-indicator__fill"
+                      style={{
+                        width: `${Math.min(s().usage_percent, 100)}%`,
+                        background: levelColor(s().usage_level),
+                      }}
+                    />
+                  </div>
                 </div>
-              </div>
-              {/* Fetch bar */}
+              </>
+            }>
+              {/* Waiting state - rate limiter is holding a request */}
               <div
-                class="rate-limit-indicator__bar"
-                title={buildBarTooltip("Fetch", s().fetch_requests_used, s().fetch_requests_max, s().fetch_usage_percent, s().fetch_usage_level)}
+                class="rate-limit-indicator__waiting"
+                title={`Rate limiter holding request - waiting ${Math.ceil(s().wait_secs)}s to avoid penalty`}
               >
-                <span class="rate-limit-indicator__label">F</span>
-                <div class="rate-limit-indicator__track">
-                  <div
-                    class="rate-limit-indicator__fill"
-                    style={{
-                      width: `${Math.min(s().fetch_usage_percent, 100)}%`,
-                      background: levelColor(s().fetch_usage_level),
-                    }}
-                  />
-                </div>
+                <span class="rate-limit-indicator__waiting-label">API</span>
+                <span class="rate-limit-indicator__countdown">
+                  {Math.ceil(s().wait_secs)}s
+                </span>
               </div>
-            </>
+            </Show>
           }>
             {/* Emergency stop - blocked badge with countdown */}
             <div

@@ -1,12 +1,12 @@
 //! Rate Limiting Service for PoE Trade API
 //!
 //! Implements a sliding window rate limiter with:
-//! - Per-endpoint tracking (Search, Fetch)
+//! - Multi-rule tracking (one SlidingWindow per API rule, e.g. 12:4:10 + 16:12:300)
 //! - Burst protection (100ms minimum between requests)
 //! - Progressive delays at high usage (80%+)
 //! - 429 detection with emergency stop and countdown
 //! - Adaptive limits from API response headers (X-Rate-Limit-*)
-//! - Real-time UI updates via Tauri events
+//! - Real-time UI updates via Tauri events (including wait countdown)
 //! - Shared reqwest::Client for connection reuse
 
 use std::collections::VecDeque;
@@ -29,7 +29,8 @@ const BURST_PROTECTION_MS: u64 = 100; // Minimum gap between requests
 // Types
 // ============================================================
 
-/// Endpoint types tracked independently by the rate limiter
+/// Endpoint types tracked by the rate limiter.
+/// All endpoints share the same rate limit windows (PoE API uses one bucket per IP).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EndpointType {
     TradeSearch,
@@ -77,28 +78,28 @@ impl UsageLevel {
     }
 }
 
-/// Status payload emitted to frontend via Tauri events
+/// Status payload emitted to frontend via Tauri events.
+/// Reports the most restrictive window across all API rules.
 #[derive(Debug, Clone, Serialize)]
 pub struct RateLimitStatus {
-    pub search_usage_percent: f64,
-    pub search_usage_level: String,
-    pub search_requests_used: u32,
-    pub search_requests_max: u32,
-    pub fetch_usage_percent: f64,
-    pub fetch_usage_level: String,
-    pub fetch_requests_used: u32,
-    pub fetch_requests_max: u32,
+    pub usage_percent: f64,
+    pub usage_level: String,
+    pub requests_used: u32,
+    pub requests_max: u32,
     pub is_blocked: bool,
     pub blocked_until_secs: f64,
     pub emergency_stop: bool,
+    pub is_waiting: bool,
+    pub wait_secs: f64,
 }
 
-/// Parsed rate limit info from API response headers
-struct RateLimitHeaders {
+/// Parsed rate limit rule from a single comma-separated segment of API response headers.
+/// Example: header "12:4:10,16:12:300" yields two RateLimitRule entries.
+struct RateLimitRule {
     max_hits: u32,
     window_seconds: u32,
     current_usage: u32,
-    _penalty_seconds: u32,
+    penalty_seconds: u32,
 }
 
 // ============================================================
@@ -171,8 +172,34 @@ impl SlidingWindow {
         (self.requests.len() as f64 / self.max_requests as f64) * 100.0
     }
 
+    /// Get the effective usage count: the higher of local tracking vs API-reported.
+    /// This ensures we respect the API's view of our usage (e.g., if other sessions
+    /// are sharing the same quota).
+    fn get_effective_usage_count(&mut self) -> u32 {
+        self.clean_old_requests();
+        let local = self.requests.len() as u32;
+        let api = self.api_reported_usage.unwrap_or(0);
+        local.max(api)
+    }
+
+    /// Get milliseconds until the oldest request in the window expires.
+    /// Returns 0 if no requests or the oldest has already expired.
+    fn get_time_until_window_reset_ms(&self) -> u64 {
+        if let Some(oldest) = self.requests.front() {
+            let window_end = *oldest + chrono::Duration::milliseconds(self.window_size_ms as i64);
+            let now = Utc::now();
+            if window_end > now {
+                return (window_end - now).num_milliseconds().max(0) as u64 + 100; // +100ms safety buffer
+            }
+        }
+        0
+    }
+
     /// Calculate how long to wait before the next request can be sent.
     /// Returns 0 if a request can be sent immediately.
+    ///
+    /// KEY BEHAVIOR: At >=95% usage, force-waits for the entire window to reset.
+    /// This prevents 429 errors by blocking requests until there's safe capacity.
     fn get_wait_time_ms(&mut self) -> u64 {
         self.clean_old_requests();
         let now = Utc::now();
@@ -186,28 +213,34 @@ impl SlidingWindow {
             }
         }
 
-        // Rate limit: if at capacity, wait until oldest request expires
-        if self.requests.len() as u32 >= self.max_requests {
-            if let Some(oldest) = self.requests.front() {
-                let window_end = *oldest + chrono::Duration::milliseconds(self.window_size_ms as i64);
-                let until_expire = (window_end - now).num_milliseconds().max(0) as u64;
-                // Add 50ms buffer to avoid edge cases
-                let rate_wait = until_expire + 50;
-                wait_ms = wait_ms.max(rate_wait);
-            }
+        // Get effective usage (higher of local vs API-reported)
+        let effective_count = self.get_effective_usage_count();
+        let max = self.max_requests;
+        if max == 0 {
+            return wait_ms;
         }
 
-        // Progressive delay at 80%+ usage
-        let usage = self.get_usage_percentage();
-        if usage > 80.0 {
-            let progressive = ((usage - 80.0) / 20.0 * 100.0) as u64; // 0-100ms
+        let usage_pct = (effective_count as f64 / max as f64) * 100.0;
+
+        // CRITICAL: At >=95% usage, force-wait until the window resets.
+        // This is the key prevention mechanism — matches C# SAFETY_THRESHOLD behavior.
+        // Without this, requests slip through and trigger 429 errors.
+        if usage_pct >= 95.0 || effective_count >= max {
+            let reset_wait = self.get_time_until_window_reset_ms();
+            wait_ms = wait_ms.max(reset_wait);
+        }
+        // Progressive delay at 80-94% usage (0-200ms)
+        else if usage_pct > 80.0 {
+            let progressive = ((usage_pct - 80.0) / 15.0 * 200.0) as u64;
             wait_ms = wait_ms.max(progressive);
         }
 
         wait_ms
     }
 
-    /// Update limits from API response headers
+    /// Update limits from API response headers and reconcile local tracking.
+    /// If the API reports higher usage than local tracking, adds synthetic entries
+    /// to sync up (handles shared quota from other sessions/clients).
     fn update_from_api(&mut self, max_hits: u32, window_seconds: u32, current_usage: u32) {
         self.api_reported_usage = Some(current_usage);
         self.api_reported_max = Some(max_hits);
@@ -220,6 +253,18 @@ impl SlidingWindow {
         if window_seconds > 0 {
             self.window_size_ms = (window_seconds as u64) * 1000;
         }
+
+        // Reconcile: if API reports MORE usage than local tracking, sync up
+        self.clean_old_requests();
+        if current_usage > self.requests.len() as u32 {
+            let now = Utc::now();
+            let deficit = current_usage as usize - self.requests.len();
+            for i in 0..deficit {
+                // Add synthetic entries spread across the recent window
+                let offset = chrono::Duration::milliseconds((i as i64) * 100);
+                self.requests.push_back(now - offset);
+            }
+        }
     }
 }
 
@@ -227,29 +272,29 @@ impl SlidingWindow {
 // Rate Limiter
 // ============================================================
 
+/// Unified rate limiter with multiple sliding windows. The PoE API sends
+/// multiple overlapping rules per header (e.g., "12:4:10,16:12:300"),
+/// each tracked by its own SlidingWindow. All endpoints share these windows.
 struct RateLimiter {
-    search_window: SlidingWindow,
-    fetch_window: SlidingWindow,
+    windows: Vec<SlidingWindow>,
     emergency_stop: bool,
     emergency_stop_until: Option<DateTime<Utc>>,
     app_handle: Option<tauri::AppHandle>,
+    /// Tracks whether a request is currently waiting for a slot
+    is_waiting: bool,
+    /// Remaining wait seconds (for UI countdown)
+    wait_secs: f64,
 }
 
 impl RateLimiter {
     fn new() -> Self {
         Self {
-            search_window: SlidingWindow::new(DEFAULT_MAX_REQUESTS, DEFAULT_WINDOW_SIZE_MS),
-            fetch_window: SlidingWindow::new(DEFAULT_MAX_REQUESTS, DEFAULT_WINDOW_SIZE_MS),
+            windows: vec![SlidingWindow::new(DEFAULT_MAX_REQUESTS, DEFAULT_WINDOW_SIZE_MS)],
             emergency_stop: false,
             emergency_stop_until: None,
             app_handle: None,
-        }
-    }
-
-    fn get_window_mut(&mut self, endpoint: EndpointType) -> &mut SlidingWindow {
-        match endpoint {
-            EndpointType::TradeSearch => &mut self.search_window,
-            EndpointType::TradeFetch => &mut self.fetch_window,
+            is_waiting: false,
+            wait_secs: 0.0,
         }
     }
 
@@ -275,12 +320,39 @@ impl RateLimiter {
         }
     }
 
-    /// Build current status for UI
+    /// Get the maximum wait time across ALL windows.
+    /// This ensures we don't exceed ANY rule.
+    fn get_max_wait_ms(&mut self) -> u64 {
+        self.windows
+            .iter_mut()
+            .map(|w| w.get_wait_time_ms())
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Record a request in ALL windows (one request counts against all rules).
+    fn record_request_all(&mut self) {
+        for w in &mut self.windows {
+            w.record_request();
+        }
+    }
+
+    /// Build current status for UI — reports the most restrictive window
     fn build_status(&mut self) -> RateLimitStatus {
-        let search_pct = self.search_window.get_usage_percentage();
-        let fetch_pct = self.fetch_window.get_usage_percentage();
-        let search_level = UsageLevel::from_percentage(search_pct);
-        let fetch_level = UsageLevel::from_percentage(fetch_pct);
+        // Find the window with highest usage percentage (most restrictive)
+        let (pct, used, max) = self
+            .windows
+            .iter_mut()
+            .map(|w| {
+                let pct = w.get_usage_percentage();
+                let used = w.current_count();
+                let max = w.max_requests;
+                (pct, used, max)
+            })
+            .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))
+            .unwrap_or((0.0, 0, 0));
+
+        let level = UsageLevel::from_percentage(pct);
 
         let is_blocked = self.is_emergency_stop_active();
         let blocked_secs = if is_blocked {
@@ -295,17 +367,15 @@ impl RateLimiter {
         };
 
         RateLimitStatus {
-            search_usage_percent: search_pct,
-            search_usage_level: search_level.as_str().to_string(),
-            search_requests_used: self.search_window.current_count(),
-            search_requests_max: self.search_window.max_requests,
-            fetch_usage_percent: fetch_pct,
-            fetch_usage_level: fetch_level.as_str().to_string(),
-            fetch_requests_used: self.fetch_window.current_count(),
-            fetch_requests_max: self.fetch_window.max_requests,
+            usage_percent: pct,
+            usage_level: level.as_str().to_string(),
+            requests_used: used,
+            requests_max: max,
             is_blocked,
             blocked_until_secs: blocked_secs,
             emergency_stop: is_blocked,
+            is_waiting: self.is_waiting,
+            wait_secs: self.wait_secs,
         }
     }
 
@@ -359,6 +429,8 @@ pub fn get_http_client() -> &'static reqwest::Client {
 
 /// Acquire a request slot for the given endpoint.
 /// This will block (via tokio::sleep) if rate limiting requires a delay.
+/// At >=95% usage on ANY window, blocks until that window resets.
+/// Emits wait countdown events so the UI can show "Waiting (Xs)".
 /// Returns Err if emergency stop is active.
 pub async fn acquire_slot(endpoint: EndpointType) -> Result<(), String> {
     let limiter = RATE_LIMITER.clone();
@@ -375,27 +447,71 @@ pub async fn acquire_slot(endpoint: EndpointType) -> Result<(), String> {
         }
     }
 
-    // Get wait time and apply delay if needed
-    let wait_ms = {
-        let mut rl = limiter.lock().await;
-        let window = rl.get_window_mut(endpoint);
-        window.get_wait_time_ms()
-    };
+    // Wait loop: keep waiting until we have a safe slot.
+    // Re-checks after each wait because the window state may have changed.
+    // Max 5 iterations to prevent infinite loop (need more iterations for longer windows like 12s).
+    for attempt in 0..5u32 {
+        let wait_ms = {
+            let mut rl = limiter.lock().await;
+            rl.get_max_wait_ms()
+        };
 
-    if wait_ms > 0 {
-        println!(
-            "[RateLimit] {} - waiting {}ms before request",
-            endpoint.as_str(),
-            wait_ms
-        );
-        tokio::time::sleep(tokio::time::Duration::from_millis(wait_ms)).await;
+        if wait_ms > 0 {
+            let wait_secs_total = wait_ms as f64 / 1000.0;
+            println!(
+                "[RateLimit] {} - waiting {}ms before request (attempt {})",
+                endpoint.as_str(),
+                wait_ms,
+                attempt + 1
+            );
+
+            // Mark as waiting and emit initial status
+            {
+                let mut rl = limiter.lock().await;
+                rl.is_waiting = true;
+                rl.wait_secs = wait_secs_total;
+                rl.emit_status();
+            }
+
+            // For long waits (>1s), emit countdown updates every second
+            if wait_ms > 1000 {
+                let countdown_limiter = limiter.clone();
+                let total_wait = wait_ms;
+                let mut remaining_ms = total_wait;
+
+                while remaining_ms > 1000 {
+                    tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
+                    remaining_ms = remaining_ms.saturating_sub(1000);
+                    {
+                        let mut rl = countdown_limiter.lock().await;
+                        rl.wait_secs = remaining_ms as f64 / 1000.0;
+                        rl.emit_status();
+                    }
+                }
+                // Sleep the remaining sub-second portion
+                if remaining_ms > 0 {
+                    tokio::time::sleep(tokio::time::Duration::from_millis(remaining_ms)).await;
+                }
+            } else {
+                tokio::time::sleep(tokio::time::Duration::from_millis(wait_ms)).await;
+            }
+
+            // Clear waiting state
+            {
+                let mut rl = limiter.lock().await;
+                rl.is_waiting = false;
+                rl.wait_secs = 0.0;
+                rl.emit_status();
+            }
+        } else {
+            break; // No wait needed, safe to proceed
+        }
     }
 
-    // Record the request and emit status
+    // Record the request in ALL windows and emit status
     {
         let mut rl = limiter.lock().await;
-        let window = rl.get_window_mut(endpoint);
-        window.record_request();
+        rl.record_request_all();
         rl.emit_status();
     }
 
@@ -404,20 +520,56 @@ pub async fn acquire_slot(endpoint: EndpointType) -> Result<(), String> {
 
 /// Record a completed response and update adaptive limits from API headers.
 /// Call this after receiving a response (before consuming the body).
+/// Parses ALL comma-separated rules and updates each corresponding window.
 pub async fn record_response(endpoint: EndpointType, response: &reqwest::Response) {
-    if let Some(headers) = parse_rate_limit_headers(response) {
-        let mut rl = RATE_LIMITER.lock().await;
-        let window = rl.get_window_mut(endpoint);
-        window.update_from_api(headers.max_hits, headers.window_seconds, headers.current_usage);
-        println!(
-            "[RateLimit] {} - API reports {}/{} (window: {}s)",
-            endpoint.as_str(),
-            headers.current_usage,
-            headers.max_hits,
-            headers.window_seconds
-        );
-        rl.emit_status();
+    let rules = parse_rate_limit_headers(response);
+    if rules.is_empty() {
+        return;
     }
+
+    let mut rl = RATE_LIMITER.lock().await;
+
+    // Resize windows vec to match number of rules (first time or if rules changed)
+    while rl.windows.len() < rules.len() {
+        rl.windows.push(SlidingWindow::new(DEFAULT_MAX_REQUESTS, DEFAULT_WINDOW_SIZE_MS));
+    }
+    rl.windows.truncate(rules.len());
+
+    // Update each window with its corresponding rule
+    for (i, rule) in rules.iter().enumerate() {
+        rl.windows[i].update_from_api(rule.max_hits, rule.window_seconds, rule.current_usage);
+
+        // If API state reports an active penalty on any rule, trigger emergency stop
+        if rule.penalty_seconds > 0 {
+            let penalty_secs = rule.penalty_seconds as u64;
+            println!(
+                "[RateLimit] {} - rule {} has active penalty: {}s",
+                endpoint.as_str(),
+                i + 1,
+                penalty_secs
+            );
+            if !rl.is_emergency_stop_active() {
+                rl.emergency_stop = true;
+                rl.emergency_stop_until =
+                    Some(Utc::now() + chrono::Duration::seconds(penalty_secs as i64));
+            }
+        }
+    }
+
+    // Log all rules for debugging
+    for (i, rule) in rules.iter().enumerate() {
+        println!(
+            "[RateLimit] {} - rule {}: {}/{} (window: {}s, penalty: {}s)",
+            endpoint.as_str(),
+            i + 1,
+            rule.current_usage,
+            rule.max_hits,
+            rule.window_seconds,
+            rule.penalty_seconds
+        );
+    }
+
+    rl.emit_status();
 }
 
 /// Handle a 429 Too Many Requests response.
@@ -474,18 +626,23 @@ pub async fn get_status() -> RateLimitStatus {
 // ============================================================
 
 /// Parse X-Rate-Limit-* headers from the PoE API response.
-/// Returns the most restrictive limit across Ip, Account, and Client rules.
-fn parse_rate_limit_headers(response: &reqwest::Response) -> Option<RateLimitHeaders> {
-    let rules = ["Ip", "Account", "Client"];
-    let mut most_restrictive_max = u32::MAX;
-    let mut best_window = 0u32;
-    let mut best_usage = 0u32;
-    let mut best_penalty = 0u32;
-    let mut found_any = false;
+/// Returns ALL rules from the first header type that has data (Ip > Account > Client).
+///
+/// Example headers:
+///   X-Rate-Limit-Ip: 12:4:10,16:12:300
+///   X-Rate-Limit-Ip-State: 3:4:0,5:12:0
+///
+/// Returns vec of RateLimitRule:
+///   [{ max:12, window:4s, usage:3, penalty:0 }, { max:16, window:12s, usage:5, penalty:0 }]
+///
+/// Key: penalty_seconds comes from the State header's 3rd field (active penalty),
+/// not the limit header's 3rd field (max penalty if exceeded).
+fn parse_rate_limit_headers(response: &reqwest::Response) -> Vec<RateLimitRule> {
+    let rule_types = ["Ip", "Account", "Client"];
 
-    for rule in &rules {
-        let limit_header = format!("X-Rate-Limit-{}", rule);
-        let state_header = format!("X-Rate-Limit-{}-State", rule);
+    for rule_type in &rule_types {
+        let limit_header = format!("X-Rate-Limit-{}", rule_type);
+        let state_header = format!("X-Rate-Limit-{}-State", rule_type);
 
         let limit_val = response
             .headers()
@@ -497,49 +654,31 @@ fn parse_rate_limit_headers(response: &reqwest::Response) -> Option<RateLimitHea
             .and_then(|v| v.to_str().ok());
 
         if let (Some(limit_text), Some(state_text)) = (limit_val, state_val) {
-            // Format: "max_hits:period_seconds:penalty_seconds" (may have multiple comma-separated rules)
-            // Take the first rule
-            let limit_parts: Vec<&str> = limit_text
-                .split(',')
-                .next()
-                .unwrap_or("")
-                .split(':')
-                .collect();
-            let state_parts: Vec<&str> = state_text
-                .split(',')
-                .next()
-                .unwrap_or("")
-                .split(':')
-                .collect();
+            let limits: Vec<&str> = limit_text.split(',').collect();
+            let states: Vec<&str> = state_text.split(',').collect();
 
-            if limit_parts.len() >= 3 && state_parts.len() >= 3 {
-                let max_hits: u32 = limit_parts[0].parse().unwrap_or(0);
-                let period: u32 = limit_parts[1].parse().unwrap_or(0);
-                let penalty: u32 = limit_parts[2].parse().unwrap_or(0);
-                let current: u32 = state_parts[0].parse().unwrap_or(0);
-
-                // Use the most restrictive rule (lowest max_hits)
-                if max_hits > 0 && max_hits < most_restrictive_max {
-                    most_restrictive_max = max_hits;
-                    best_window = period;
-                    best_usage = current;
-                    best_penalty = penalty;
-                    found_any = true;
+            if limits.len() == states.len() && !limits.is_empty() {
+                let mut rules = Vec::new();
+                for (limit_part, state_part) in limits.iter().zip(states.iter()) {
+                    let lp: Vec<&str> = limit_part.split(':').collect();
+                    let sp: Vec<&str> = state_part.split(':').collect();
+                    if lp.len() >= 3 && sp.len() >= 3 {
+                        rules.push(RateLimitRule {
+                            max_hits: lp[0].parse().unwrap_or(0),
+                            window_seconds: lp[1].parse().unwrap_or(0),
+                            current_usage: sp[0].parse().unwrap_or(0),
+                            penalty_seconds: sp[2].parse().unwrap_or(0),
+                        });
+                    }
+                }
+                if !rules.is_empty() {
+                    return rules;
                 }
             }
         }
     }
 
-    if !found_any {
-        return None;
-    }
-
-    Some(RateLimitHeaders {
-        max_hits: most_restrictive_max,
-        window_seconds: best_window,
-        current_usage: best_usage,
-        _penalty_seconds: best_penalty,
-    })
+    Vec::new()
 }
 
 // ============================================================
@@ -634,6 +773,9 @@ mod tests {
 
         // Max should be updated (with 95% safety margin)
         assert_eq!(window.max_requests, 7); // floor(8 * 0.95) = 7
+
+        // Local tracking should be reconciled: API says 5, local had 2 -> 3 synthetic added
+        assert_eq!(window.current_count(), 5);
     }
 
     #[test]
@@ -652,5 +794,187 @@ mod tests {
         let wait = window.get_wait_time_ms();
         assert!(wait > 0, "Should enforce burst protection delay");
         assert!(wait <= BURST_PROTECTION_MS, "Burst delay should be <= {}ms", BURST_PROTECTION_MS);
+    }
+
+    #[test]
+    fn test_force_wait_at_capacity() {
+        let mut window = SlidingWindow::new(10, 10_000);
+
+        // Fill to capacity (10 of 10)
+        for _ in 0..10 {
+            window.record_request();
+        }
+
+        let wait = window.get_wait_time_ms();
+        // Should force-wait for window reset (several seconds, not just milliseconds)
+        // Window is 10s, so wait should be close to 10s (minus time elapsed since first request)
+        assert!(
+            wait > 1000,
+            "Should force-wait for window reset at 100% usage, got {}ms",
+            wait
+        );
+    }
+
+    #[test]
+    fn test_force_wait_at_95_percent_via_api() {
+        let mut window = SlidingWindow::new(10, 10_000);
+
+        // Record 5 local requests
+        for _ in 0..5 {
+            window.record_request();
+        }
+
+        // API reports 9 of 10 used (90% of raw limit)
+        // After update_from_api: max_requests = floor(10 * 0.95) = 9
+        // effective_count = max(local=9, api=9) = 9
+        // usage_pct = 9/9 * 100 = 100% -> force-wait
+        window.update_from_api(10, 10, 9);
+
+        let wait = window.get_wait_time_ms();
+        assert!(
+            wait > 1000,
+            "Should force-wait when API reports near-limit usage, got {}ms",
+            wait
+        );
+    }
+
+    #[test]
+    fn test_effective_usage_count_respects_api() {
+        let mut window = SlidingWindow::new(10, 10_000);
+        window.record_request();
+        window.record_request();
+
+        // API says 7 used - should be higher than local (2)
+        window.api_reported_usage = Some(7);
+        assert_eq!(window.get_effective_usage_count(), 7);
+
+        // Local is higher - should use local
+        for _ in 0..8 {
+            window.record_request();
+        }
+        assert_eq!(window.get_effective_usage_count(), 10); // 2 + 8 = 10 > 7
+    }
+
+    #[test]
+    fn test_progressive_delay_at_80_percent() {
+        let mut window = SlidingWindow::new(10, 10_000);
+
+        // Fill to 85% (8.5 out of 10, round to 9)
+        for _ in 0..9 {
+            window.record_request();
+        }
+
+        let wait = window.get_wait_time_ms();
+        // At 90% usage: progressive delay = (90 - 80) / 15 * 200 = 133ms
+        // Plus burst protection ~100ms
+        // Should be a moderate delay, NOT a full window reset
+        assert!(wait > 0, "Should have some delay at 90% usage");
+        assert!(wait < 1000, "Should NOT force-wait below 95%, got {}ms", wait);
+    }
+
+    #[test]
+    fn test_multi_rule_parsing() {
+        // Simulate headers: "12:4:10,16:12:300" / "3:4:0,5:12:0"
+        // We can't easily construct a reqwest::Response, so test the parsing logic directly
+        // by testing the individual window behaviors that would result from multi-rule parsing.
+
+        // Rule 1: 12 max in 4s window
+        let mut w1 = SlidingWindow::new(12, 4_000);
+        w1.update_from_api(12, 4, 3);
+        assert_eq!(w1.api_reported_usage, Some(3));
+        assert_eq!(w1.api_reported_max, Some(12));
+        assert_eq!(w1.window_size_ms, 4_000);
+        assert_eq!(w1.max_requests, 11); // floor(12 * 0.95) = 11
+
+        // Rule 2: 16 max in 12s window
+        let mut w2 = SlidingWindow::new(16, 12_000);
+        w2.update_from_api(16, 12, 5);
+        assert_eq!(w2.api_reported_usage, Some(5));
+        assert_eq!(w2.api_reported_max, Some(16));
+        assert_eq!(w2.window_size_ms, 12_000);
+        assert_eq!(w2.max_requests, 15); // floor(16 * 0.95) = 15
+    }
+
+    #[test]
+    fn test_multi_window_max_wait() {
+        // Simulate two windows where the longer one is more restrictive
+        let mut w1 = SlidingWindow::new(11, 4_000);  // 4s window, plenty of room
+        for _ in 0..3 {
+            w1.record_request();
+        }
+
+        let mut w2 = SlidingWindow::new(15, 12_000);  // 12s window, nearly full
+        for _ in 0..15 {
+            w2.record_request();
+        }
+
+        let wait1 = w1.get_wait_time_ms();
+        let wait2 = w2.get_wait_time_ms();
+
+        // w1 should have minimal wait (3/11 = 27%)
+        // w2 should force-wait (15/15 = 100%)
+        assert!(
+            wait2 > wait1,
+            "Longer window should have longer wait: w1={}ms, w2={}ms",
+            wait1,
+            wait2
+        );
+        assert!(
+            wait2 > 1000,
+            "Full window should force-wait for reset, got {}ms",
+            wait2
+        );
+
+        // The max of the two is what the rate limiter should use
+        let max_wait = wait1.max(wait2);
+        assert_eq!(max_wait, wait2, "Should use the longer wait time");
+    }
+
+    #[test]
+    fn test_rate_limiter_multi_window_record() {
+        // Test that record_request_all records in ALL windows
+        let mut rl = RateLimiter::new();
+        rl.windows = vec![
+            SlidingWindow::new(10, 4_000),
+            SlidingWindow::new(20, 12_000),
+        ];
+
+        rl.record_request_all();
+
+        assert_eq!(rl.windows[0].current_count(), 1);
+        assert_eq!(rl.windows[1].current_count(), 1);
+
+        rl.record_request_all();
+        rl.record_request_all();
+
+        assert_eq!(rl.windows[0].current_count(), 3);
+        assert_eq!(rl.windows[1].current_count(), 3);
+    }
+
+    #[test]
+    fn test_rate_limiter_status_most_restrictive() {
+        // Test that build_status reports the most restrictive window
+        let mut rl = RateLimiter::new();
+        rl.windows = vec![
+            SlidingWindow::new(10, 4_000),
+            SlidingWindow::new(20, 12_000),
+        ];
+
+        // Fill first window to 50% (5/10) and second to 90% (18/20)
+        for _ in 0..5 {
+            rl.windows[0].record_request();
+        }
+        for _ in 0..18 {
+            rl.windows[1].record_request();
+        }
+
+        let status = rl.build_status();
+        // Second window is more restrictive (90% vs 50%)
+        assert!(
+            status.usage_percent >= 85.0,
+            "Should report most restrictive window: {}%",
+            status.usage_percent
+        );
+        assert_eq!(status.usage_level, "critical"); // 90% = critical
     }
 }
