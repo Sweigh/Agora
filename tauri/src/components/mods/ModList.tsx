@@ -13,6 +13,7 @@ interface ModListProps {
   modTiers: Map<number, ModHighlightTierType>;
   showTierHighlight: boolean;
   fracturedAsExplicit?: Set<number>;
+  modSearchability?: boolean[];
   descriptiveAffixLabels?: boolean;
   onToggleMod: (index: number) => void;
   onToggleAllMods: () => void;
@@ -89,6 +90,7 @@ export function ModList(props: ModListProps) {
               tier={props.modTiers.get(index())}
               showTierHighlight={props.showTierHighlight}
               isFracturedAsExplicit={props.fracturedAsExplicit?.has(index())}
+              isSearchable={props.modSearchability?.[index()] ?? true}
               descriptiveAffixLabels={props.descriptiveAffixLabels}
               onToggle={() => props.onToggleMod(index())}
               onAdjustmentChange={(field, value) => props.onUpdateAdjustment(index(), field, value)}

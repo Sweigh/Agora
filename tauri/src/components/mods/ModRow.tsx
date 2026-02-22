@@ -16,6 +16,7 @@ interface ModRowProps {
   tier?: ModHighlightTierType;
   showTierHighlight: boolean;
   isFracturedAsExplicit?: boolean;
+  isSearchable?: boolean;
   descriptiveAffixLabels?: boolean;
   onToggle: () => void;
   onAdjustmentChange: (field: 'min' | 'max', value: string) => void;
@@ -71,6 +72,11 @@ export function ModRow(props: ModRowProps) {
       props.onTierCycle();
     }
   };
+
+  // Don't render unsearchable mods as mod rows — they're shown as description text instead
+  if (props.isSearchable === false) {
+    return null;
+  }
 
   return (
     <div
@@ -161,6 +167,7 @@ export function ModRow(props: ModRowProps) {
           type="checkbox"
           checked={props.enabled}
           onChange={props.onToggle}
+          disabled={props.isSearchable === false}
         />
         <span class="toggle-slider"></span>
       </label>

@@ -9,6 +9,7 @@ export type {
   ItemModifier,
   ItemFlag,
   PseudoStats,
+  DescriptionLine,
   ItemData,
   ItemCopiedPayload,
 } from './item';

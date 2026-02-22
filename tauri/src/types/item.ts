@@ -69,6 +69,13 @@ export interface PseudoStats {
   total_energy_shield: number;
 }
 
+/** A categorized line of item description text */
+export interface DescriptionLine {
+  text: string;
+  /** "effect", "detail", "usage", or "flavor" */
+  category: string;
+}
+
 /** Full parsed item data */
 export interface ItemData {
   raw_text: string;
@@ -110,6 +117,8 @@ export interface ItemData {
   all_mods: ItemModifier[];
   // Calculated pseudo-stats
   pseudo_stats: PseudoStats | null;
+  // Description/flavor text lines (currency details, div card text, usage instructions)
+  description: DescriptionLine[];
 }
 
 /** Payload from Rust item-copied event */

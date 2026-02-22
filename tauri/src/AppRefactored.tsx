@@ -80,6 +80,8 @@ function AppRefactored() {
   const [modTiers, setModTiers] = createSignal<Map<number, ModHighlightTierType>>(new Map());
   // Fractured mod override: set of mod indices where fractured mods should search as Explicit
   const [fracturedAsExplicit, setFracturedAsExplicit] = createSignal<Set<number>>(new Set());
+  // Mod searchability: which mods exist in the trade API filter database
+  const [modSearchability, setModSearchability] = createSignal<boolean[]>([]);
 
   // Pseudo-mod state
   const [pseudoFilters, setPseudoFilters] = createSignal<PseudoModFilters>({
@@ -531,11 +533,28 @@ function AppRefactored() {
     setCurrentView(isMapCheckMode ? 'mods' : 'trade');
     setActiveTradeTab('filters');
 
-    // Enable all mods by default
+    // Check which mods are searchable in the trade API filter database
+    let searchability: boolean[] = [];
+    if (item && item.all_mods.length > 0) {
+      try {
+        searchability = await invoke<boolean[]>("check_mod_searchability", { item });
+      } catch (e) {
+        console.error("Failed to check mod searchability:", e);
+        // Default all to searchable if check fails
+        searchability = item.all_mods.map(() => true);
+      }
+      setModSearchability(searchability);
+    } else {
+      setModSearchability([]);
+    }
+
+    // Enable only searchable mods by default
     if (item && item.all_mods.length > 0) {
       const allEnabled = new Set<number>();
       for (let i = 0; i < item.all_mods.length; i++) {
-        allEnabled.add(i);
+        if (searchability[i] !== false) {
+          allEnabled.add(i);
+        }
       }
       setEnabledMods(allEnabled);
     } else {
@@ -1067,6 +1086,7 @@ function AppRefactored() {
                   modAdjustments={modAdjustments()}
                   modTiers={modTiers()}
                   fracturedAsExplicit={fracturedAsExplicit()}
+                  modSearchability={modSearchability()}
                   pseudoFilters={pseudoFilters()}
                   statFilters={statFilters()}
                   isSearching={isSearching()}

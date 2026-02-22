@@ -124,6 +124,62 @@ fn is_flavor_section(section: &str) -> bool {
     !has_influence_marker
 }
 
+/// Classify a single description line into a category.
+/// Called for lines within sections already identified by is_flavor_section() as non-mod content.
+fn classify_description_line(line: &str, section: &str) -> &'static str {
+    let line_lower = line.to_lowercase();
+
+    // Usage instructions — how to use the item
+    if line_lower.starts_with("right click to")
+        || line_lower.starts_with("place into")
+        || line_lower.starts_with("this is a support gem")
+        || line_lower.starts_with("combine this with")
+        || line_lower.starts_with("can be used in a map device")
+        || line_lower.starts_with("used automatically when")
+        || line_lower.starts_with("can only hold charges")
+        || line_lower.starts_with("refill at")
+        || line_lower.starts_with("can be used with")
+        || line_lower.starts_with("shift click to unstack")
+    {
+        return "usage";
+    }
+
+    // Quoted text = flavor/lore
+    if line.starts_with('"') || line.starts_with('\u{201C}') || line.starts_with('\'') {
+        return "flavor";
+    }
+
+    // Attribution "- Author Name"
+    if line.starts_with("- ") {
+        if let Some(c) = line.chars().nth(2) {
+            if !c.is_ascii_digit() {
+                return "flavor";
+            }
+        }
+    }
+
+    // Multi-line quoted text: if section starts with a quote, all lines in the
+    // section are part of that flavor block
+    let first_line = section.lines().find(|l| !l.trim().is_empty());
+    if let Some(first) = first_line {
+        let ft = first.trim();
+        if ft.starts_with('"') || ft.starts_with('\u{201C}') || ft.starts_with('\'') {
+            return "flavor";
+        }
+    }
+
+    // Default: detail text (div card rewards, currency descriptions, etc.)
+    "detail"
+}
+
+/// A categorized line of item description text
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DescriptionLine {
+    pub text: String,
+    /// "effect", "detail", "usage", or "flavor"
+    pub category: String,
+}
+
 /// Parsed item data from clipboard
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ItemData {
@@ -246,6 +302,11 @@ pub struct ItemData {
     /// None for unique items and jewels (they have fixed mods)
     pub pseudo_stats: Option<PseudoStats>,
 
+    /// Description/flavor text lines (usage instructions, divination card text, etc.)
+    /// Captured from sections that are filtered out as non-mod content.
+    /// Each line is categorized as "effect", "detail", "usage", or "flavor".
+    pub description: Vec<DescriptionLine>,
+
     /// Sections of the clipboard text
     sections: Vec<String>,
 }
@@ -292,6 +353,7 @@ impl Default for ItemData {
             fractured: Vec::new(),
             all_mods: Vec::new(),
             pseudo_stats: None,
+            description: Vec::new(),
             sections: Vec::new(),
         }
     }
@@ -532,6 +594,18 @@ impl ItemData {
         if !skip_mods && !is_flavor_section(section) {
             let mods = parse_mod_section(section);
             self.all_mods.extend(mods);
+        } else if !skip_mods && is_flavor_section(section) {
+            // Capture flavor/description text for display, categorized by type
+            for line in section.lines() {
+                let trimmed = line.trim();
+                if !trimmed.is_empty() {
+                    let category = classify_description_line(trimmed, section);
+                    self.description.push(DescriptionLine {
+                        text: trimmed.to_string(),
+                        category: category.to_string(),
+                    });
+                }
+            }
         }
     }
 

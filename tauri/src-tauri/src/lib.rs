@@ -618,6 +618,13 @@ async fn fetch_results(
     trade_api::fetch_trade_results(&query_id, &result_ids, &league, is_poe2).await
 }
 
+/// Tauri command: Check which mods are searchable in the trade API filter database
+/// Returns a Vec<bool> where true = mod is searchable, false = not in filter DB
+#[tauri::command]
+fn check_mod_searchability(item: ItemData) -> Vec<bool> {
+    trade_api::check_mod_searchability(&item)
+}
+
 /// Tauri command: Open URL in default browser
 #[tauri::command]
 async fn open_url(url: String) -> Result<(), String> {
@@ -1710,6 +1717,7 @@ pub fn run() {
             load_filters,
             search_trade,
             fetch_results,
+            check_mod_searchability,
             open_url,
             get_rate_limit_status,
             get_leagues,

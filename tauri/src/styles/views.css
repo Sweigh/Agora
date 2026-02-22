@@ -38,50 +38,120 @@
    TRADE TABS
    ========================================= */
 
+@keyframes tab-shimmer {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+@keyframes tab-glow-pulse {
+  0%, 100% { box-shadow: 0 1px 4px rgba(175, 96, 37, 0.15); }
+  50%      { box-shadow: 0 1px 8px rgba(175, 96, 37, 0.3), 0 0 12px rgba(175, 96, 37, 0.1); }
+}
+
 .trade-tabs {
   display: flex;
-  border-bottom: 1px solid var(--color-border);
+  gap: var(--spacing-sm);
   margin-bottom: var(--spacing-sm);
   flex-shrink: 0;
 }
 
 .trade-tabs__tab {
   flex: 1;
-  padding: var(--spacing-sm) var(--spacing-md);
+  padding: 6px var(--spacing-md);
   font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--color-text-muted);
-  border-bottom: 2px solid transparent;
-  transition: var(--transition-normal);
+  transition: color var(--transition-normal),
+              border-color var(--transition-normal),
+              text-shadow var(--transition-normal);
   text-align: center;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: var(--spacing-xs);
   cursor: pointer;
-  background: none;
-  border-top: none;
-  border-left: none;
-  border-right: none;
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  position: relative;
+  overflow: hidden;
 }
 
-.trade-tabs__tab:hover {
-  color: var(--color-text-primary);
-  background: var(--color-bg-hover);
+/* ::after — bottom-up glow gradient (hover + active) */
+.trade-tabs__tab::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  pointer-events: none;
 }
 
+/* ::before — shimmer sweep layer */
+.trade-tabs__tab::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+}
+
+/* --- Inactive tab hover --- */
+.trade-tabs__tab:hover:not(.trade-tabs__tab--active) {
+  color: var(--color-text-secondary);
+  border-color: var(--color-border-light);
+}
+
+.trade-tabs__tab:hover:not(.trade-tabs__tab--active)::after {
+  background: linear-gradient(to top, rgba(255, 255, 255, 0.06) 0%, transparent 60%);
+  opacity: 1;
+}
+
+/* Single quick shimmer on inactive hover */
+.trade-tabs__tab:hover:not(.trade-tabs__tab--active)::before {
+  background: linear-gradient(
+    105deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.06) 45%,
+    rgba(255, 255, 255, 0.1) 50%,
+    rgba(255, 255, 255, 0.06) 55%,
+    transparent 70%
+  );
+  opacity: 1;
+  animation: tab-shimmer 0.6s ease-out forwards;
+}
+
+/* --- Active tab --- */
 .trade-tabs__tab--active {
   color: var(--color-accent-bright);
-  border-bottom-color: var(--color-accent);
+  border-color: rgba(175, 96, 37, 0.35);
+  text-shadow: 0 0 8px rgba(175, 96, 37, 0.4);
+  animation: tab-glow-pulse 2.5s ease-in-out infinite;
 }
+
+/* Bottom-up gold glow */
+.trade-tabs__tab--active::after {
+  background: linear-gradient(to top, rgba(175, 96, 37, 0.35) 0%, rgba(175, 96, 37, 0.08) 50%, transparent 100%);
+  opacity: 1;
+}
+
+/* Active tab does not use ::before shimmer — keep focus on content */
 
 .trade-tabs__badge {
   font-size: var(--font-size-xs);
   padding: 1px 6px;
-  background: rgba(175, 96, 37, 0.3);
+  background: rgba(175, 96, 37, 0.35);
   border-radius: 10px;
   color: var(--color-accent-bright);
   font-weight: 600;
+  line-height: 1.4;
+  position: relative;
+  z-index: 1;
+}
+
+.trade-tabs__tab--active .trade-tabs__badge {
+  background: rgba(240, 198, 116, 0.2);
 }
 
 /* Tab content area */
@@ -369,6 +439,54 @@
 .history-view__hint {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
+}
+
+/* =========================================
+   ITEM DESCRIPTION (Currency details, div card text, unsearchable mods)
+   ========================================= */
+
+.item-description {
+  padding: var(--spacing-sm) var(--spacing-md);
+  margin-bottom: var(--spacing-sm);
+  background: rgba(30, 30, 30, var(--opacity-background));
+  border: 1px solid rgba(50, 50, 50, var(--opacity-background));
+  border-radius: var(--radius-md);
+}
+
+/* Base line styling (fallback) */
+.item-description__line {
+  margin: 0;
+  padding: 2px 0;
+  font-size: var(--font-size-sm);
+  color: rgba(160, 160, 160, var(--opacity-text));
+  line-height: 1.5;
+}
+
+/* Effect — unsearchable item mods, what the item DOES (most prominent) */
+.item-description__line--effect {
+  color: rgba(200, 200, 200, var(--opacity-text));
+  font-weight: 500;
+  border-left: 2px solid rgba(170, 158, 130, 0.5);
+  padding-left: var(--spacing-sm);
+}
+
+/* Detail — item description/reward text (div card text, currency descriptions) */
+.item-description__line--detail {
+  color: rgba(170, 158, 130, var(--opacity-text));
+}
+
+/* Usage — instructions, de-emphasized ("Right click to use", "Place into socket") */
+.item-description__line--usage {
+  color: rgba(120, 120, 120, var(--opacity-text));
+  font-style: italic;
+  font-size: var(--font-size-xs);
+}
+
+/* Flavor — lore/quotes/attribution, most subtle */
+.item-description__line--flavor {
+  color: rgba(100, 100, 100, var(--opacity-text));
+  font-style: italic;
+  font-family: var(--font-family-poe);
 }
 
 /* =========================================

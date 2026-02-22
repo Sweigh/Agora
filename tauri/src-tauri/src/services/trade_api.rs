@@ -876,6 +876,10 @@ pub fn build_trade_request(
         // Unique items always search by name (toggles don't apply)
         request.query.name = Some(item.name.clone());
         request.query.item_type = Some(item.type_line.clone());
+    } else if item.flag.currency && !item.type_line.is_empty() {
+        // Currency items always search by type — category-only search is too broad
+        // (without type, searching "currency" returns ALL currency items)
+        request.query.item_type = Some(item.type_line.clone());
     } else if toggles.include_base_type && !item.type_line.is_empty() && !item.flag.waystones {
         // For waystones, don't set type - let map_tier filter handle it
         // Only set type if toggle is enabled
@@ -1982,6 +1986,20 @@ pub async fn fetch_trade_results(
     log_to_file(&format!("--- End fetch_trade_results ---"));
 
     Ok(results)
+}
+
+/// Check which mods in an item are searchable (exist in the trade API filter database).
+/// Returns a Vec<bool> where each element corresponds to a mod in item.all_mods.
+/// true = mod found in filter DB (searchable), false = not found (will be skipped in search).
+pub fn check_mod_searchability(item: &ItemData) -> Vec<bool> {
+    item.all_mods.iter().map(|item_mod| {
+        let lookup_key = normalize_mod_to_lookup_key(&item_mod.parsed_text);
+        let candidates = crate::services::filter_service::lookup_by_normalized_text(
+            &lookup_key,
+            item.is_poe2,
+        );
+        !candidates.is_empty()
+    }).collect()
 }
 
 #[cfg(test)]

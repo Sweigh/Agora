@@ -3,8 +3,8 @@
  * Tabbed layout: Filters tab (header, search toggles, mods) | Results tab (trade results)
  */
 
-import { Show } from "solid-js";
-import type { ItemData, TradeResultItem, ModHighlightTierType, PseudoModFilters, StatFilters } from "../../types";
+import { Show, For } from "solid-js";
+import type { ItemData, TradeResultItem, ModHighlightTierType, PseudoModFilters, StatFilters, DescriptionLine } from "../../types";
 import type { PseudoField } from "../../context";
 import { ItemHeader } from "../item";
 import { ModList, PseudoModList } from "../mods";
@@ -25,6 +25,7 @@ interface TradeViewProps {
   modAdjustments: Map<number, { min?: number; max?: number }>;
   modTiers: Map<number, ModHighlightTierType>;
   fracturedAsExplicit: Set<number>;
+  modSearchability?: boolean[];
 
   // Pseudo-mod state
   pseudoFilters: PseudoModFilters;
@@ -131,6 +132,34 @@ export function TradeView(props: TradeViewProps) {
            !props.item.flag.jewel &&
            !props.item.flag.waystones &&
            !props.item.flag.map;
+  };
+
+  /** Collect description lines: unsearchable mod texts + item description/flavor text */
+  const descriptionLines = (): DescriptionLine[] => {
+    const lines: DescriptionLine[] = [];
+    const currentItem = props.item;
+    if (!currentItem) return lines;
+
+    // Add unsearchable mod texts (mods not in the trade API filter database)
+    // These are item "effects" — functional text describing what the item does
+    if (props.modSearchability && props.modSearchability.length > 0) {
+      for (let i = 0; i < currentItem.all_mods.length; i++) {
+        if (props.modSearchability[i] === false) {
+          const mod = currentItem.all_mods[i];
+          const text = mod.parsed_text || mod.raw_text;
+          if (text) lines.push({ text, category: "effect" });
+        }
+      }
+    }
+
+    // Add item description/flavor text (already categorized from parser)
+    if (currentItem.description && currentItem.description.length > 0) {
+      for (const line of currentItem.description) {
+        if (line && line.text) lines.push(line);
+      }
+    }
+
+    return lines;
   };
 
   // Calculate physical DPS for display
@@ -380,6 +409,7 @@ export function TradeView(props: TradeViewProps) {
                   modTiers={props.modTiers}
                   showTierHighlight={showTierHighlight()}
                   fracturedAsExplicit={props.fracturedAsExplicit}
+                  modSearchability={props.modSearchability}
                   descriptiveAffixLabels={props.descriptiveAffixLabels}
                   onToggleMod={props.onToggleMod}
                   onToggleAllMods={props.onToggleAllMods}
@@ -387,6 +417,19 @@ export function TradeView(props: TradeViewProps) {
                   onCycleTier={props.onCycleTier}
                   onToggleFracturedAsExplicit={props.onToggleFracturedAsExplicit}
                 />
+              </Show>
+
+              {/* Item Description (for currency, div cards, etc. with unsearchable or no mods) */}
+              <Show when={descriptionLines().length > 0}>
+                <div class="item-description">
+                  <For each={descriptionLines()}>
+                    {(line) => (
+                      <p class={`item-description__line item-description__line--${line.category}`}>
+                        {line.text}
+                      </p>
+                    )}
+                  </For>
+                </div>
               </Show>
 
               {/* Pseudo-Mods */}
