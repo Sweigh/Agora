@@ -782,6 +782,20 @@ fn save_window_position(window: Window) -> Result<(), String> {
     config_service::set_window_position(position.x, position.y)
 }
 
+/// Tauri command: Get the saved window size
+/// Returns (width, height) or (null, null) if not previously saved
+#[tauri::command]
+fn get_window_size() -> (Option<u32>, Option<u32>) {
+    config_service::get_window_size()
+}
+
+/// Tauri command: Save the current window size
+#[tauri::command]
+fn save_window_size(window: Window) -> Result<(), String> {
+    let size = window.outer_size().map_err(|e| e.to_string())?;
+    config_service::set_window_size(size.width, size.height)
+}
+
 /// Tauri command: Get PoE1 install path
 #[tauri::command]
 fn get_poe1_install_path() -> Option<String> {
@@ -1650,6 +1664,16 @@ pub fn run() {
                     println!("Restored window position: ({}, {})", x, y);
                 }
 
+                // Restore saved window size (if any)
+                // Note: outer_size() returns PhysicalSize, so we restore with Physical too
+                let (saved_w, saved_h) = config_service::get_window_size();
+                if let (Some(w), Some(h)) = (saved_w, saved_h) {
+                    let _ = window.set_size(tauri::Size::Physical(
+                        tauri::PhysicalSize::new(w, h)
+                    ));
+                    println!("Restored window size: ({}x{})", w, h);
+                }
+
                 #[cfg(windows)]
                 {
                     // Set up window for overlay mode with click-through enabled by default
@@ -1709,6 +1733,8 @@ pub fn run() {
             set_descriptive_affix_labels,
             get_window_position,
             save_window_position,
+            get_window_size,
+            save_window_size,
             get_poe1_install_path,
             set_poe1_install_path,
             get_poe2_install_path,

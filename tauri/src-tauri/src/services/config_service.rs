@@ -157,6 +157,14 @@ pub struct AgoraTauriConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window_y: Option<i32>,
 
+    /// Window width in physical pixels (None = use default from tauri.conf.json)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window_width: Option<u32>,
+
+    /// Window height in physical pixels (None = use default from tauri.conf.json)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window_height: Option<u32>,
+
     /// PoE1 installation path (folder containing PathOfExile.exe)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub poe1_install_path: Option<String>,
@@ -193,6 +201,8 @@ impl Default for AgoraTauriConfig {
             text_opacity: default_text_opacity(),
             window_x: None,
             window_y: None,
+            window_width: None,
+            window_height: None,
             poe1_install_path: None,
             poe2_install_path: None,
             search_defaults: SearchDefaults::default(),
@@ -479,6 +489,21 @@ pub fn set_window_position(x: i32, y: i32) -> Result<(), String> {
     save_config(&config)
 }
 
+/// Get the saved window size (width, height)
+/// Returns None for either dimension if not previously saved
+pub fn get_window_size() -> (Option<u32>, Option<u32>) {
+    let config = get_config();
+    (config.window_width, config.window_height)
+}
+
+/// Save the window size
+pub fn set_window_size(width: u32, height: u32) -> Result<(), String> {
+    let mut config = get_config();
+    config.window_width = Some(width);
+    config.window_height = Some(height);
+    save_config(&config)
+}
+
 // ============================================
 // Game Install Path Configuration Functions
 // ============================================
@@ -588,6 +613,8 @@ mod tests {
             text_opacity: 100.0,
             window_x: Some(100),
             window_y: Some(200),
+            window_width: Some(500),
+            window_height: Some(700),
             poe1_install_path: Some("C:\\Games\\PoE1".to_string()),
             poe2_install_path: Some("C:\\Games\\PoE2".to_string()),
             search_defaults: SearchDefaults::default(),
@@ -605,6 +632,8 @@ mod tests {
         assert_eq!(parsed.text_opacity, 100.0);
         assert_eq!(parsed.window_x, Some(100));
         assert_eq!(parsed.window_y, Some(200));
+        assert_eq!(parsed.window_width, Some(500));
+        assert_eq!(parsed.window_height, Some(700));
         assert_eq!(parsed.poe1_install_path, Some("C:\\Games\\PoE1".to_string()));
         assert_eq!(parsed.poe2_install_path, Some("C:\\Games\\PoE2".to_string()));
     }

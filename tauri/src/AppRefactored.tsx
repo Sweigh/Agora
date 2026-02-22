@@ -207,12 +207,14 @@ function AppRefactored() {
   let unlistenItemCopied: UnlistenFn | null = null;
   let unlistenOpenSettings: UnlistenFn | null = null;
   let unlistenWindowMove: UnlistenFn | null = null;
+  let unlistenWindowResize: UnlistenFn | null = null;
   let unlistenStartupNotification: UnlistenFn | null = null;
   let unlistenBlur: UnlistenFn | null = null;
   let unlistenFocus: UnlistenFn | null = null;
   let unlistenRateLimit: UnlistenFn | null = null;
   let blurTimeout: ReturnType<typeof setTimeout> | null = null;
   let savePositionTimeout: ReturnType<typeof setTimeout> | null = null;
+  let saveSizeTimeout: ReturnType<typeof setTimeout> | null = null;
 
   // Initialize theme
   useThemeInit(currentTheme, setCurrentTheme);
@@ -412,6 +414,17 @@ function AppRefactored() {
         }, 500);
       });
 
+      unlistenWindowResize = await listen("tauri://resize", () => {
+        if (saveSizeTimeout) clearTimeout(saveSizeTimeout);
+        saveSizeTimeout = setTimeout(async () => {
+          try {
+            await invoke("save_window_size");
+          } catch (e) {
+            console.error('Failed to save window size:', e);
+          }
+        }, 500);
+      });
+
       unlistenStartupNotification = await listen<StartupNotificationPayload>("startup-notification", (event) => {
         const { title, message, notification_type } = event.payload;
         showToast({ title, message, type: notification_type, duration: 5000 });
@@ -481,12 +494,14 @@ function AppRefactored() {
     unlistenItemCopied?.();
     unlistenOpenSettings?.();
     unlistenWindowMove?.();
+    unlistenWindowResize?.();
     unlistenStartupNotification?.();
     unlistenBlur?.();
     unlistenFocus?.();
     unlistenRateLimit?.();
     if (blurTimeout) clearTimeout(blurTimeout);
     if (savePositionTimeout) clearTimeout(savePositionTimeout);
+    if (saveSizeTimeout) clearTimeout(saveSizeTimeout);
   });
 
   // Handle item copied event
@@ -1029,6 +1044,14 @@ function AppRefactored() {
           <Navigation
             currentView={currentView()}
             onViewChange={handleNavChange}
+            disabledItems={(() => {
+              const item = parsedItem();
+              const disabled = new Set<ViewType>();
+              if (!item || (!item.flag.map && !item.flag.waystones)) {
+                disabled.add('mods');
+              }
+              return disabled;
+            })()}
           />
 
           {/* View Content */}

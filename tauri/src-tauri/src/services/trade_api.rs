@@ -1490,21 +1490,24 @@ fn map_item_class_to_category(item_class: &str) -> Option<String> {
         "rings" => "accessory.ring",
         "amulets" => "accessory.amulet",
         "belts" => "accessory.belt",
+        "trinkets" => "accessory.trinket",
         // Armour
         "body armours" => "armour.chest",
         "helmets" => "armour.helmet",
         "gloves" => "armour.gloves",
         "boots" => "armour.boots",
         "shields" => "armour.shield",
+        "bucklers" => "armour.buckler",
+        "focii" | "focus" => "armour.focus",
         "quivers" => "armour.quiver",
         // Weapons - One-handed
         "wands" => "weapon.wand",
-        "daggers" => "weapon.dagger",
+        "daggers" => "weapon.basedagger",
         "rune daggers" => "weapon.runedagger",
         "claws" => "weapon.claw",
         "sceptres" => "weapon.sceptre",
         "one hand swords" => "weapon.onesword",
-        "thrusting one hand swords" => "weapon.onesword",
+        "thrusting one hand swords" => "weapon.rapier",
         "one hand axes" => "weapon.oneaxe",
         "one hand maces" => "weapon.onemace",
         // Weapons - Two-handed
@@ -1514,6 +1517,7 @@ fn map_item_class_to_category(item_class: &str) -> Option<String> {
         "two hand swords" => "weapon.twosword",
         "two hand axes" => "weapon.twoaxe",
         "two hand maces" => "weapon.twomace",
+        "fishing rods" => "weapon.rod",
         // PoE2 weapons
         "crossbows" => "weapon.crossbow",
         "flails" => "weapon.flail",
@@ -1530,14 +1534,28 @@ fn map_item_class_to_category(item_class: &str) -> Option<String> {
         "mana flasks" => "flask.mana",
         "utility flasks" => "flask.utility",
         // Maps/Waystones
-        "waystones" => "map",
+        "waystones" => "map.waystone",
         "maps" => "map",
+        "tablets" => "map.tablet",
+        "trial coins" => "map.barya",
+        "map fragments" => "map.fragment",
+        "misc map items" => "map",
         // Currency
-        "currency" => "currency",
+        "currency" | "stackable currency" => "currency",
         // Gems
         "gems" => "gem",
         "skill gems" => "gem.activegem",
         "support gems" => "gem.supportgem",
+        // Divination Cards
+        "divination cards" | "divination card" => "card",
+        // Other
+        "tinctures" => "tincture",
+        "sentinels" => "sentinel",
+        "captured beasts" | "captured beast" => "monster.beast",
+        "sanctum relics" => "sanctum.relic",
+        "sanctum research" => "sanctum.research",
+        "corpses" => "corpse",
+        "memory lines" | "memory line" => "memoryline",
         _ => return None,
     };
     Some(category.to_string())

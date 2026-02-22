@@ -29,6 +29,7 @@ interface NavigationProps {
   currentView: ViewType;
   onViewChange: (view: ViewType) => void;
   collapsed?: boolean;
+  disabledItems?: Set<ViewType>;
 }
 
 export function Navigation(props: NavigationProps) {
@@ -36,16 +37,18 @@ export function Navigation(props: NavigationProps) {
     <nav class="nav-rail" classList={{ 'nav-rail--collapsed': props.collapsed }}>
       {/* Main nav items */}
       <For each={navItems}>
-        {(item) => (
+        {(item) => {
+          const isDisabled = () => item.disabled || props.disabledItems?.has(item.id);
+          return (
           <button
             class="nav-item"
             classList={{
               'nav-item--active': props.currentView === item.id,
-              'nav-item--disabled': item.disabled,
+              'nav-item--disabled': isDisabled(),
             }}
-            onClick={() => !item.disabled && props.onViewChange(item.id)}
-            title={item.disabled ? `${item.label} (Coming Soon)` : `${item.label} (${item.shortcut})`}
-            disabled={item.disabled}
+            onClick={() => !isDisabled() && props.onViewChange(item.id)}
+            title={item.disabled ? `${item.label} (Coming Soon)` : isDisabled() ? `${item.label} (Not applicable)` : `${item.label} (${item.shortcut})`}
+            disabled={isDisabled()}
           >
             <span class="nav-item__icon">{item.icon}</span>
             <Show when={!props.collapsed}>
@@ -55,7 +58,8 @@ export function Navigation(props: NavigationProps) {
               <span class="nav-item__badge">Soon</span>
             </Show>
           </button>
-        )}
+          );
+        }}
       </For>
 
       {/* Spacer to push settings to bottom */}
