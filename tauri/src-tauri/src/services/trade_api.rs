@@ -3,10 +3,12 @@
 
 use regex::Regex;
 use once_cell::sync::Lazy;
+use moka::future::Cache;
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use crate::parser::ItemData;
 use crate::services::filter_service::FilterData;
@@ -2049,6 +2051,15 @@ pub struct ExchangeListing {
     pub listed_time: String,
 }
 
+/// Cache for bulk exchange results (60-second TTL)
+/// Key: "want_tag:have_tag:league" — prevents redundant API calls when toggling currencies
+static EXCHANGE_CACHE: Lazy<Cache<String, ExchangeResult>> = Lazy::new(|| {
+    Cache::builder()
+        .max_capacity(20)
+        .time_to_live(Duration::from_secs(60))
+        .build()
+});
+
 /// Search the bulk exchange API for currency trades
 ///
 /// # Arguments
@@ -2091,6 +2102,13 @@ pub async fn search_bulk_exchange(
             listings: Vec::new(),
             market_ratio: None,
         });
+    }
+
+    // Check cache (60s TTL prevents redundant API calls when toggling currencies)
+    let cache_key = format!("{}:{}:{}", want_tag, have_tag, league);
+    if let Some(cached) = EXCHANGE_CACHE.get(&cache_key).await {
+        log_to_file(&format!("Exchange cache hit for {}", cache_key));
+        return Ok(cached);
     }
 
     // Build the request
@@ -2194,12 +2212,17 @@ pub async fn search_bulk_exchange(
 
     log_to_file("--- End Exchange Search ---");
 
-    Ok(ExchangeResult {
+    let result = ExchangeResult {
         trade_url,
         total: exchange_data.total,
         listings,
         market_ratio,
-    })
+    };
+
+    // Cache the result for 60s to avoid redundant API calls when toggling currencies
+    EXCHANGE_CACHE.insert(cache_key, result.clone()).await;
+
+    Ok(result)
 }
 
 /// Parse the bulk exchange response into sorted listings

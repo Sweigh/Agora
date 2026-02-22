@@ -83,8 +83,8 @@ export function CurrencyView(props: CurrencyViewProps) {
   const [pricingLoaded, setPricingLoaded] = createSignal(false);
   const [tick, setTick] = createSignal(0);
 
-  // Tick every 30 seconds to keep time-based displays live
-  const tickInterval = setInterval(() => setTick(t => t + 1), 30000);
+  // Tick every second for accurate countdown, every 30s for data age
+  const tickInterval = setInterval(() => setTick(t => t + 1), 1000);
   onCleanup(() => clearInterval(tickInterval));
 
   // Auto-fetch pricing when view opens (if not already loaded)
@@ -112,19 +112,14 @@ export function CurrencyView(props: CurrencyViewProps) {
 
   // Check if refresh is on cooldown (60 seconds minimum between manual refreshes)
   const REFRESH_COOLDOWN_MS = 60000;
-  const isRefreshCooldown = () => {
-    tick();
-    if (!props.lastPricingRefresh) return false;
-    return Date.now() - props.lastPricingRefresh < REFRESH_COOLDOWN_MS;
+  const cooldownRemaining = () => {
+    tick(); // re-evaluate every second
+    if (!props.lastPricingRefresh) return 0;
+    const elapsed = Date.now() - props.lastPricingRefresh;
+    return Math.max(0, Math.ceil((REFRESH_COOLDOWN_MS - elapsed) / 1000));
   };
 
-  const refreshTitle = () => {
-    if (isRefreshCooldown()) {
-      const remaining = Math.ceil((REFRESH_COOLDOWN_MS - (Date.now() - props.lastPricingRefresh)) / 1000);
-      return `Refresh available in ${remaining}s`;
-    }
-    return "Refresh pricing data";
-  };
+  const isRefreshCooldown = () => cooldownRemaining() > 0;
 
   // Handle row click in pricing table
   const handlePricingRowClick = (item: PricingItem) => {
@@ -269,19 +264,25 @@ export function CurrencyView(props: CurrencyViewProps) {
               {(cat) => <option value={cat}>{cat}</option>}
             </For>
           </select>
-          <button
-            class="currency-view__refresh-btn"
-            onClick={props.onRefreshPricing}
-            disabled={props.isPricingLoading || isRefreshCooldown()}
-            title={refreshTitle()}
-          >
-            {props.isPricingLoading ? '...' : '↻'}
-          </button>
-          <Show when={dataAge()}>
-            <span class="currency-view__data-age">
-              {dataAge()}
-            </span>
-          </Show>
+          <span class="currency-view__refresh-area">
+            <button
+              class="currency-view__refresh-btn"
+              onClick={props.onRefreshPricing}
+              disabled={props.isPricingLoading || isRefreshCooldown()}
+              title={isRefreshCooldown() ? `Refresh available in ${cooldownRemaining()}s` : "Refresh pricing data"}
+            >
+              <Show when={props.isPricingLoading} fallback={
+                <Show when={isRefreshCooldown()} fallback={'↻'}>
+                  <span class="currency-view__cooldown">{cooldownRemaining()}s</span>
+                </Show>
+              }>
+                <span class="currency-view__spinner">...</span>
+              </Show>
+            </button>
+            <Show when={dataAge()}>
+              <span class="currency-view__data-age">Last updated: {dataAge()}</span>
+            </Show>
+          </span>
         </div>
 
         <Show when={props.pricingError}>

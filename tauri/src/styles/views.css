@@ -647,6 +647,18 @@
   border-color: var(--color-accent);
 }
 
+.currency-view__refresh-area {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.currency-view__data-age {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
 .currency-view__refresh-btn {
   padding: 3px 8px;
   font-size: var(--font-size-sm);
@@ -656,6 +668,8 @@
   border-radius: var(--radius-sm);
   cursor: pointer;
   transition: var(--transition-fast);
+  min-width: 30px;
+  text-align: center;
 }
 
 .currency-view__refresh-btn:hover:not(:disabled) {
@@ -668,10 +682,9 @@
   cursor: not-allowed;
 }
 
-.currency-view__data-age {
+.currency-view__cooldown {
   font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
-  margin-left: auto;
+  font-variant-numeric: tabular-nums;
 }
 
 .currency-view__pricing-table {
