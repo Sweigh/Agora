@@ -8,7 +8,8 @@
  * 2. Update App.css import to styles/index.css
  */
 
-import { createSignal, onMount, onCleanup, Show, createEffect } from "solid-js";
+import { createSignal, createMemo, onMount, onCleanup, Show, createEffect } from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 
@@ -36,6 +37,9 @@ import type {
   StartupNotificationPayload,
   ViewType,
   ThemeId,
+  ExchangeResult,
+  PricingSnapshot,
+  PricingItem,
 } from "./types";
 import { ModHighlightTier } from "./types";
 
@@ -191,6 +195,47 @@ function AppRefactored() {
   const [isRateWaiting, setIsRateWaiting] = createSignal(false);
   const [rateWaitCountdown, setRateWaitCountdown] = createSignal(0);
 
+  // Currency state
+  const [currencyItem, setCurrencyItem] = createSignal<ItemData | null>(null);
+  const [exchangeResults, setExchangeResults] = createSignal<ExchangeResult | null>(null);
+  const [isExchangeSearching, setIsExchangeSearching] = createSignal(false);
+  const [exchangeError, setExchangeError] = createSignal<string | null>(null);
+  const [isPricingLoading, setIsPricingLoading] = createSignal(false);
+  const [lastPricingRefresh, setLastPricingRefresh] = createSignal<number>(0);
+  const [selectedCategory, setSelectedCategory] = createSignal("All");
+  const [highlightedCurrency, setHighlightedCurrency] = createSignal<string | null>(null);
+  const [haveCurrency, setHaveCurrency] = createSignal<string>("chaos");
+
+  // Pricing store — fine-grained reactivity, only changed rows re-render
+  const [pricingStore, setPricingStore] = createStore<{
+    items: PricingItem[];
+    categories: string[];
+    highTierName: string;
+    errorMessage: string | null;
+    dataTimestamp: string | null;
+    fetchTime: string | null;
+  }>({
+    items: [],
+    categories: [],
+    highTierName: "Divine Orb",
+    errorMessage: null,
+    dataTimestamp: null,
+    fetchTime: null,
+  });
+
+  // Derived: filtered pricing items
+  const filteredPricingItems = createMemo(() => {
+    const category = selectedCategory();
+    if (category === "All") return pricingStore.items;
+    return pricingStore.items.filter(item => item.category === category);
+  });
+
+  // Converter state
+  const [converterAmount, setConverterAmount] = createSignal(1);
+  const [converterFrom, setConverterFrom] = createSignal("Chaos Orb");
+  const [converterTo, setConverterTo] = createSignal("Divine Orb");
+  const [converterResult, setConverterResult] = createSignal<number | null>(null);
+
   // Item popup state - hover timeout for mouse leave delay
   let hoverHideTimeout: ReturnType<typeof setTimeout> | null = null;
   // Track last hover item and position for pinning
@@ -214,6 +259,7 @@ function AppRefactored() {
   let unlistenBlur: UnlistenFn | null = null;
   let unlistenFocus: UnlistenFn | null = null;
   let unlistenRateLimit: UnlistenFn | null = null;
+  let unlistenPricingUpdate: UnlistenFn | null = null;
   let blurTimeout: ReturnType<typeof setTimeout> | null = null;
   let savePositionTimeout: ReturnType<typeof setTimeout> | null = null;
   let saveSizeTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -445,6 +491,19 @@ function AppRefactored() {
         setRateWaitCountdown(Math.ceil(event.payload.wait_secs));
       });
 
+      // Listen for background pricing refresh events
+      unlistenPricingUpdate = await listen<PricingSnapshot>("currency-pricing-updated", (event) => {
+        const snapshot = event.payload;
+        setPricingStore(reconcile({
+          items: snapshot.items,
+          categories: snapshot.categories,
+          highTierName: snapshot.high_tier_currency_name,
+          errorMessage: snapshot.error_message,
+          dataTimestamp: snapshot.data_timestamp,
+          fetchTime: snapshot.fetch_time,
+        }));
+      });
+
       // Auto-close when window loses focus (user clicks back to game)
       // Uses a short delay so clicking within the window (blur→refocus) doesn't close it
       unlistenBlur = await listen("tauri://blur", () => {
@@ -501,6 +560,7 @@ function AppRefactored() {
     unlistenBlur?.();
     unlistenFocus?.();
     unlistenRateLimit?.();
+    unlistenPricingUpdate?.();
     if (blurTimeout) clearTimeout(blurTimeout);
     if (savePositionTimeout) clearTimeout(savePositionTimeout);
     if (saveSizeTimeout) clearTimeout(saveSizeTimeout);
@@ -530,7 +590,20 @@ function AppRefactored() {
     // Update state
     setParsedItem(item);
     setMapCheckMode(isMapCheckMode);
-    setCurrentView(isMapCheckMode ? 'mods' : 'trade');
+
+    // Auto-route currency items to currency view
+    if (item && item.flag.currency && !isMapCheckMode) {
+      setCurrentView('currency');
+      setCurrencyItem(item);
+      setHighlightedCurrency(item.type_line);
+      // Set default "have" currency based on game version
+      setHaveCurrency(isPoe2 ? "exalted" : "chaos");
+      // Auto-trigger exchange search
+      searchCurrencyExchange(item);
+    } else {
+      setCurrentView(isMapCheckMode ? 'mods' : 'trade');
+      setCurrencyItem(null);
+    }
     setActiveTradeTab('filters');
 
     // Check which mods are searchable in the trade API filter database
@@ -889,6 +962,94 @@ function AppRefactored() {
     }
   };
 
+  // Currency exchange search
+  const searchCurrencyExchange = async (item?: ItemData | null) => {
+    const currItem = item || currencyItem();
+    if (!currItem) return;
+
+    setIsExchangeSearching(true);
+    setExchangeError(null);
+
+    try {
+      const league = selectedLeague();
+      const result = await invoke<ExchangeResult>("search_currency_exchange", {
+        itemName: currItem.type_line,
+        league,
+        isPoe2: currItem.is_poe2,
+        haveCurrency: haveCurrency(),
+      });
+      setExchangeResults(result);
+    } catch (e) {
+      console.error("Currency exchange search failed:", e);
+      setExchangeError(String(e));
+      setExchangeResults(null);
+    } finally {
+      setIsExchangeSearching(false);
+    }
+  };
+
+  // Fetch currency pricing from poe.ninja / Poe2Scout
+  const fetchPricing = async (force?: boolean) => {
+    setIsPricingLoading(true);
+    try {
+      const league = selectedLeague();
+      const isPoe2 = currentGameIsPoe2();
+      const snapshot = await invoke<PricingSnapshot>("fetch_currency_pricing", {
+        league,
+        isPoe2,
+        force: force ?? false,
+      });
+      setPricingStore(reconcile({
+        items: snapshot.items,
+        categories: snapshot.categories,
+        highTierName: snapshot.high_tier_currency_name,
+        errorMessage: snapshot.error_message,
+        dataTimestamp: snapshot.data_timestamp,
+        fetchTime: snapshot.fetch_time,
+      }));
+      setLastPricingRefresh(Date.now());
+      // Update converter "to" currency based on game
+      setConverterTo(isPoe2 ? "Exalted Orb" : "Divine Orb");
+    } catch (e) {
+      console.error("Failed to fetch pricing:", e);
+      setPricingStore('errorMessage', String(e));
+    } finally {
+      setIsPricingLoading(false);
+    }
+  };
+
+  // Currency converter
+  const handleConvert = async () => {
+    try {
+      const result = await invoke<number | null>("convert_currency", {
+        fromCurrency: converterFrom(),
+        toCurrency: converterTo(),
+        amount: converterAmount(),
+        league: selectedLeague(),
+        isPoe2: currentGameIsPoe2(),
+      });
+      setConverterResult(result);
+    } catch (e) {
+      console.error("Currency conversion failed:", e);
+      setConverterResult(null);
+    }
+  };
+
+  // Swap converter currencies
+  const swapConverterCurrencies = () => {
+    const from = converterFrom();
+    const to = converterTo();
+    setConverterFrom(to);
+    setConverterTo(from);
+    handleConvert();
+  };
+
+  // Handle "have" currency change (toggle between chaos/divine or chaos/exalted)
+  const handleHaveCurrencyChange = (tag: string) => {
+    setHaveCurrency(tag);
+    searchCurrencyExchange();
+  };
+
   // Navigation
   const handleNavChange = (view: ViewType) => {
     if (view === 'settings') {
@@ -1129,9 +1290,39 @@ function AppRefactored() {
                 />
               </Show>
 
-              {/* Currency View (Placeholder) */}
+              {/* Currency View */}
               <Show when={currentView() === 'currency'}>
-                <CurrencyView />
+                <CurrencyView
+                  currencyItem={currencyItem()}
+                  exchangeResults={exchangeResults()}
+                  isExchangeSearching={isExchangeSearching()}
+                  exchangeError={exchangeError()}
+                  haveCurrency={haveCurrency()}
+                  onHaveCurrencyChange={handleHaveCurrencyChange}
+                  onSearchExchange={() => searchCurrencyExchange()}
+                  pricingItems={filteredPricingItems()}
+                  pricingCategories={["All", ...pricingStore.categories]}
+                  selectedCategory={selectedCategory()}
+                  onCategoryChange={setSelectedCategory}
+                  highTierName={pricingStore.highTierName}
+                  isPricingLoading={isPricingLoading()}
+                  pricingError={pricingStore.errorMessage}
+                  pricingFetchTime={pricingStore.fetchTime}
+                  onRefreshPricing={() => fetchPricing(true)}
+                  lastPricingRefresh={lastPricingRefresh()}
+                  highlightedCurrency={highlightedCurrency()}
+                  onHighlightCurrency={setHighlightedCurrency}
+                  converterAmount={converterAmount()}
+                  converterFrom={converterFrom()}
+                  converterTo={converterTo()}
+                  converterResult={converterResult()}
+                  onConverterAmountChange={setConverterAmount}
+                  onConverterFromChange={setConverterFrom}
+                  onConverterToChange={setConverterTo}
+                  onConvert={handleConvert}
+                  onSwapCurrencies={swapConverterCurrencies}
+                  isPoe2={currentGameIsPoe2()}
+                />
               </Show>
 
               {/* History View (Placeholder) */}

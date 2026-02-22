@@ -1,20 +1,379 @@
 /**
- * CurrencyView - Placeholder for currency rates and exchange
- * TODO: Implement currency functionality
+ * CurrencyView - Currency exchange lookup, pricing table, and converter
+ *
+ * Three sections:
+ * A. Item Lookup (shown when CTRL+D on a currency) - exchange listings
+ * B. Currency Pricing Table - all currency values from poe.ninja
+ * C. Currency Converter - convert between currencies
  */
 
-export function CurrencyView() {
+import { Show, For, createSignal, onMount, createEffect, onCleanup } from "solid-js";
+import { invoke } from "@tauri-apps/api/core";
+import type { ItemData, ExchangeResult, ExchangeListing, PricingItem } from "../../types";
+
+// Value formatting helpers (ported from C# CurrencyRateViewModel)
+function formatValue(value: number): string {
+  if (value >= 1000) return value.toLocaleString('en', { maximumFractionDigits: 0 });
+  if (value >= 1) return value.toFixed(1);
+  if (value >= 0.01) return value.toFixed(2);
+  if (value >= 0.001) return value.toFixed(3);
+  if (value > 0) return value.toFixed(4);
+  return "0";
+}
+
+function formatTimeAgo(isoDate: string): string {
+  if (!isoDate) return "";
+  const elapsed = Date.now() - new Date(isoDate).getTime();
+  const minutes = Math.floor(elapsed / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return new Date(isoDate).toLocaleDateString();
+}
+
+function statusDot(status: string): string {
+  switch (status) {
+    case "online": return "status-online";
+    case "afk": return "status-afk";
+    default: return "status-offline";
+  }
+}
+
+interface CurrencyViewProps {
+  // Item lookup
+  currencyItem: ItemData | null;
+  exchangeResults: ExchangeResult | null;
+  isExchangeSearching: boolean;
+  exchangeError: string | null;
+  haveCurrency: string;
+  onHaveCurrencyChange: (tag: string) => void;
+  onSearchExchange: () => void;
+
+  // Pricing table
+  pricingItems: PricingItem[];
+  pricingCategories: string[];
+  selectedCategory: string;
+  onCategoryChange: (category: string) => void;
+  highTierName: string;
+  isPricingLoading: boolean;
+  pricingError: string | null;
+  pricingFetchTime: string | null;
+  onRefreshPricing: () => void;
+  lastPricingRefresh: number;
+  highlightedCurrency: string | null;
+  onHighlightCurrency: (name: string | null) => void;
+
+  // Converter
+  converterAmount: number;
+  converterFrom: string;
+  converterTo: string;
+  converterResult: number | null;
+  onConverterAmountChange: (amount: number) => void;
+  onConverterFromChange: (currency: string) => void;
+  onConverterToChange: (currency: string) => void;
+  onConvert: () => void;
+  onSwapCurrencies: () => void;
+
+  isPoe2: boolean;
+}
+
+export function CurrencyView(props: CurrencyViewProps) {
+  const [showConverter, setShowConverter] = createSignal(false);
+  const [pricingLoaded, setPricingLoaded] = createSignal(false);
+  const [tick, setTick] = createSignal(0);
+
+  // Tick every 30 seconds to keep time-based displays live
+  const tickInterval = setInterval(() => setTick(t => t + 1), 30000);
+  onCleanup(() => clearInterval(tickInterval));
+
+  // Auto-fetch pricing when view opens (if not already loaded)
+  onMount(() => {
+    if (props.pricingItems.length === 0 && !props.isPricingLoading && !pricingLoaded()) {
+      props.onRefreshPricing();
+      setPricingLoaded(true);
+    }
+  });
+
+  // Re-fetch when view opens and data is stale
+  createEffect(() => {
+    if (props.pricingItems.length === 0 && !props.isPricingLoading && !pricingLoaded()) {
+      props.onRefreshPricing();
+      setPricingLoaded(true);
+    }
+  });
+
+  // Calculate data age (re-evaluates every 30s via tick)
+  const dataAge = () => {
+    tick();
+    if (!props.pricingFetchTime) return null;
+    return formatTimeAgo(props.pricingFetchTime);
+  };
+
+  // Check if refresh is on cooldown (60 seconds minimum between manual refreshes)
+  const REFRESH_COOLDOWN_MS = 60000;
+  const isRefreshCooldown = () => {
+    tick();
+    if (!props.lastPricingRefresh) return false;
+    return Date.now() - props.lastPricingRefresh < REFRESH_COOLDOWN_MS;
+  };
+
+  const refreshTitle = () => {
+    if (isRefreshCooldown()) {
+      const remaining = Math.ceil((REFRESH_COOLDOWN_MS - (Date.now() - props.lastPricingRefresh)) / 1000);
+      return `Refresh available in ${remaining}s`;
+    }
+    return "Refresh pricing data";
+  };
+
+  // Handle row click in pricing table
+  const handlePricingRowClick = (item: PricingItem) => {
+    props.onHighlightCurrency(item.name);
+    props.onConverterFromChange(item.name);
+    props.onConvert();
+  };
+
+  // Open trade URL in browser
+  const handleOpenTradeUrl = async () => {
+    const results = props.exchangeResults;
+    if (results?.trade_url) {
+      try {
+        await invoke("open_url", { url: results.trade_url });
+      } catch (e) {
+        console.error("Failed to open trade URL:", e);
+      }
+    }
+  };
+
   return (
     <div class="currency-view">
-      <div class="currency-view__placeholder">
-        <div class="currency-view__icon">💰</div>
-        <h2 class="currency-view__title">Currency Exchange</h2>
-        <p class="currency-view__description">
-          Currency rates and exchange functionality coming soon.
-        </p>
-        <p class="currency-view__hint">
-          This feature will display current currency prices and allow quick exchange rate lookups.
-        </p>
+      {/* Section A: Item Lookup (shown when CTRL+D on currency) */}
+      <Show when={props.currencyItem}>
+        {(item) => (
+          <div class="currency-view__lookup">
+            {/* Header: icon + name */}
+            <div class="currency-view__lookup-header">
+              <span class="currency-view__item-name">{item().type_line}</span>
+            </div>
+
+            {/* Description lines */}
+            <Show when={item().description && item().description!.length > 0}>
+              <div class="currency-view__description">
+                <For each={item().description}>
+                  {(line) => (
+                    <div class={`currency-view__desc-line currency-view__desc-line--${line.category}`}>
+                      {line.text}
+                    </div>
+                  )}
+                </For>
+              </div>
+            </Show>
+
+            {/* Currency toggle buttons */}
+            <div class="currency-view__currency-toggles">
+              <button
+                class="currency-view__toggle-btn"
+                classList={{ 'currency-view__toggle-btn--active': props.haveCurrency === 'chaos' }}
+                onClick={() => props.onHaveCurrencyChange('chaos')}
+              >
+                Chaos
+              </button>
+              <button
+                class="currency-view__toggle-btn"
+                classList={{ 'currency-view__toggle-btn--active': props.haveCurrency === (props.isPoe2 ? 'exalted' : 'divine') }}
+                onClick={() => props.onHaveCurrencyChange(props.isPoe2 ? 'exalted' : 'divine')}
+              >
+                {props.isPoe2 ? 'Exalted' : 'Divine'}
+              </button>
+              <button
+                class="currency-view__search-btn"
+                onClick={props.onSearchExchange}
+                disabled={props.isExchangeSearching}
+              >
+                {props.isExchangeSearching ? 'Searching...' : 'Search'}
+              </button>
+            </div>
+
+            {/* Exchange error */}
+            <Show when={props.exchangeError}>
+              <div class="currency-view__error">{props.exchangeError}</div>
+            </Show>
+
+            {/* Exchange results table */}
+            <Show when={props.exchangeResults && props.exchangeResults.listings.length > 0}>
+              <div class="currency-view__exchange-section">
+                <div class="currency-view__exchange-header">
+                  <span>{props.exchangeResults!.total} listings</span>
+                  <Show when={props.exchangeResults!.trade_url}>
+                    <button class="currency-view__link-btn" onClick={handleOpenTradeUrl}>
+                      Open in Browser
+                    </button>
+                  </Show>
+                </div>
+                <div class="currency-view__exchange-table">
+                  <div class="currency-view__exchange-row currency-view__exchange-row--header">
+                    <span class="currency-view__col--price">Unit Price</span>
+                    <span class="currency-view__col--stock">Stock</span>
+                    <span class="currency-view__col--seller">Seller</span>
+                    <span class="currency-view__col--time">Listed</span>
+                  </div>
+
+                  {/* Market ratio row from poe.ninja */}
+                  <Show when={props.exchangeResults!.market_ratio != null}>
+                    <div class="currency-view__exchange-row currency-view__exchange-row--market">
+                      <span class="currency-view__col--price">
+                        {formatValue(props.exchangeResults!.market_ratio!)}
+                      </span>
+                      <span class="currency-view__col--stock">-</span>
+                      <span class="currency-view__col--seller currency-view__market-label">poe.ninja</span>
+                      <span class="currency-view__col--time">market</span>
+                    </div>
+                  </Show>
+
+                  <For each={props.exchangeResults!.listings}>
+                    {(listing: ExchangeListing) => (
+                      <div class="currency-view__exchange-row">
+                        <span class="currency-view__col--price">
+                          {formatValue(listing.unit_price)}
+                        </span>
+                        <span class="currency-view__col--stock">{listing.stock}</span>
+                        <span class="currency-view__col--seller">
+                          <span class={`currency-view__status-dot ${statusDot(listing.seller_status)}`} />
+                          {listing.seller}
+                        </span>
+                        <span class="currency-view__col--time">{formatTimeAgo(listing.listed_time)}</span>
+                      </div>
+                    )}
+                  </For>
+                </div>
+              </div>
+            </Show>
+
+            {/* No results */}
+            <Show when={props.exchangeResults && props.exchangeResults.listings.length === 0 && !props.isExchangeSearching}>
+              <div class="currency-view__no-results">No exchange listings found.</div>
+            </Show>
+          </div>
+        )}
+      </Show>
+
+      {/* Section B: Pricing Table */}
+      <div class="currency-view__pricing">
+        <div class="currency-view__pricing-header">
+          <select
+            class="currency-view__category-select"
+            value={props.selectedCategory}
+            onChange={(e) => props.onCategoryChange(e.currentTarget.value)}
+          >
+            <For each={props.pricingCategories}>
+              {(cat) => <option value={cat}>{cat}</option>}
+            </For>
+          </select>
+          <button
+            class="currency-view__refresh-btn"
+            onClick={props.onRefreshPricing}
+            disabled={props.isPricingLoading || isRefreshCooldown()}
+            title={refreshTitle()}
+          >
+            {props.isPricingLoading ? '...' : '↻'}
+          </button>
+          <Show when={dataAge()}>
+            <span class="currency-view__data-age">
+              {dataAge()}
+            </span>
+          </Show>
+        </div>
+
+        <Show when={props.pricingError}>
+          <div class="currency-view__error">{props.pricingError}</div>
+        </Show>
+
+        <Show when={props.pricingItems.length > 0}>
+          <div class="currency-view__pricing-table">
+            <div class="currency-view__pricing-row currency-view__pricing-row--header">
+              <span class="currency-view__pcol--icon"></span>
+              <span class="currency-view__pcol--name">Name</span>
+              <span class="currency-view__pcol--value">Chaos</span>
+              <span class="currency-view__pcol--value">{props.highTierName.split(' ')[0]}</span>
+            </div>
+            <For each={props.pricingItems}>
+              {(item: PricingItem) => (
+                <div
+                  class="currency-view__pricing-row"
+                  classList={{
+                    'currency-view__pricing-row--highlighted': props.highlightedCurrency === item.name,
+                  }}
+                  onClick={() => handlePricingRowClick(item)}
+                >
+                  <span class="currency-view__pcol--icon">
+                    <Show when={item.icon} fallback={<span class="currency-view__icon-placeholder">?</span>}>
+                      <img src={item.icon!} alt="" class="currency-view__currency-icon" loading="lazy" />
+                    </Show>
+                  </span>
+                  <span class="currency-view__pcol--name">{item.name}</span>
+                  <span class="currency-view__pcol--value">{formatValue(item.chaos_value)}</span>
+                  <span class="currency-view__pcol--value">{formatValue(item.high_tier_value)}</span>
+                </div>
+              )}
+            </For>
+          </div>
+        </Show>
+
+        <Show when={props.pricingItems.length === 0 && !props.isPricingLoading && !props.pricingError}>
+          <div class="currency-view__empty">
+            No pricing data available. Click ↻ to refresh.
+          </div>
+        </Show>
+      </div>
+
+      {/* Section C: Currency Converter (collapsible) */}
+      <div class="currency-view__converter">
+        <button
+          class="currency-view__converter-toggle"
+          onClick={() => setShowConverter(!showConverter())}
+        >
+          {showConverter() ? '▾ Converter' : '▸ Converter'}
+        </button>
+        <Show when={showConverter()}>
+          <div class="currency-view__converter-row">
+            <input
+              type="number"
+              class="currency-view__converter-input"
+              value={props.converterAmount}
+              onInput={(e) => props.onConverterAmountChange(parseFloat(e.currentTarget.value) || 0)}
+              min="0"
+              step="1"
+            />
+            <input
+              type="text"
+              class="currency-view__converter-currency"
+              value={props.converterFrom}
+              onInput={(e) => props.onConverterFromChange(e.currentTarget.value)}
+              placeholder="From currency"
+            />
+            <button class="currency-view__swap-btn" onClick={props.onSwapCurrencies}>⇄</button>
+            <input
+              type="text"
+              class="currency-view__converter-currency"
+              value={props.converterTo}
+              onInput={(e) => props.onConverterToChange(e.currentTarget.value)}
+              placeholder="To currency"
+            />
+            <button class="currency-view__convert-btn" onClick={props.onConvert}>
+              Convert
+            </button>
+          </div>
+          <Show when={props.converterResult != null}>
+            <div class="currency-view__converter-result">
+              = {formatValue(props.converterResult!)} {props.converterTo}
+            </div>
+          </Show>
+          <Show when={props.converterResult === null && props.converterFrom && props.converterTo}>
+            <div class="currency-view__converter-result currency-view__converter-result--empty">
+              Enter amount and click Convert
+            </div>
+          </Show>
+        </Show>
       </div>
     </div>
   );

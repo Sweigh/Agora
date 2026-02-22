@@ -133,3 +133,54 @@ export interface PinnedPopup {
   item: TradeResultItem;
   position: PopupPosition;
 }
+
+// =============================================================================
+// Currency Exchange & Pricing Types
+// =============================================================================
+
+/** Result from bulk exchange API */
+export interface ExchangeResult {
+  trade_url: string;
+  total: number;
+  listings: ExchangeListing[];
+  market_ratio: number | null;
+}
+
+/** Individual exchange listing from bulk exchange API */
+export interface ExchangeListing {
+  seller: string;
+  seller_status: string; // "online" | "afk" | "offline"
+  amount_have: number;
+  amount_want: number;
+  unit_price: number;
+  stock: number;
+  listed_time: string;
+}
+
+/** Currency pricing snapshot from poe.ninja / Poe2Scout */
+export interface PricingSnapshot {
+  items: PricingItem[];
+  high_tier_currency_name: string;
+  categories: string[];
+  error_message: string | null;
+  data_timestamp: string | null;
+  fetch_time: string;
+}
+
+/** Individual currency pricing item */
+export interface PricingItem {
+  id: string;
+  name: string;
+  icon: string | null;
+  category: string;
+  chaos_value: number;
+  high_tier_value: number;
+}
+
+/** Currency entry from Currency.json/CurrencyTwo.json */
+export interface CurrencyEntry {
+  id: string;
+  text: string;
+  image: string;
+  category: string;
+}

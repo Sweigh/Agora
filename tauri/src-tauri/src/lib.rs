@@ -17,7 +17,7 @@ mod services;
 
 use overlay::MouseTracker;
 use parser::ItemData;
-use services::{detect_games, send_ctrl_alt_c, send_alt_release, send_key_release, wait_for_modifiers_released, filter_service, trade_api, league_service, config_service, game_data_service, base_service, rate_limit_service};
+use services::{detect_games, send_ctrl_alt_c, send_alt_release, send_key_release, wait_for_modifiers_released, filter_service, trade_api, league_service, config_service, game_data_service, base_service, rate_limit_service, currency_service, ninja_pricing_service};
 
 /// Wrapper for GlobalHotKeyManager that implements Sync
 /// SAFETY: The GlobalHotKeyManager is only accessed from the main thread during setup
@@ -874,6 +874,64 @@ fn validate_install_path(path: String, is_poe2: bool) -> Result<bool, String> {
 }
 
 // =============================================================================
+// Currency Exchange & Pricing Commands
+// =============================================================================
+
+/// Tauri command: Search the bulk exchange API for currency trades
+#[tauri::command]
+async fn search_currency_exchange(
+    item_name: String,
+    league: String,
+    is_poe2: bool,
+    have_currency: Option<String>,
+) -> Result<trade_api::ExchangeResult, String> {
+    trade_api::search_bulk_exchange(
+        &item_name,
+        &league,
+        is_poe2,
+        have_currency.as_deref(),
+        None,
+    ).await
+}
+
+/// Tauri command: Get the trade tag for a currency item by display name
+#[tauri::command]
+fn get_currency_trade_tag(item_name: String, is_poe2: bool) -> Option<String> {
+    currency_service::find_trade_tag(&item_name, is_poe2)
+}
+
+/// Tauri command: Get all currency entries for a game version (for dropdowns, converter)
+#[tauri::command]
+fn get_currency_entries(is_poe2: bool) -> Vec<currency_service::CurrencyEntry> {
+    currency_service::get_all_currency_entries(is_poe2)
+}
+
+/// Tauri command: Fetch currency pricing from poe.ninja / Poe2Scout
+#[tauri::command]
+async fn fetch_currency_pricing(
+    league: String,
+    is_poe2: bool,
+    force: Option<bool>,
+) -> Result<ninja_pricing_service::PricingSnapshot, String> {
+    if force.unwrap_or(false) {
+        ninja_pricing_service::clear_cache().await;
+    }
+    ninja_pricing_service::fetch_pricing(&league, is_poe2).await
+}
+
+/// Tauri command: Convert between two currencies using poe.ninja pricing data
+#[tauri::command]
+async fn convert_currency(
+    from_currency: String,
+    to_currency: String,
+    amount: f64,
+    league: String,
+    is_poe2: bool,
+) -> Result<Option<f64>, String> {
+    ninja_pricing_service::convert_currency(&from_currency, &to_currency, amount, &league, is_poe2).await
+}
+
+// =============================================================================
 // Popup Window Management Commands
 // =============================================================================
 
@@ -1632,6 +1690,27 @@ pub fn run() {
                     }
                 }
 
+                // Refresh currency data from API (or fall back to disk cache)
+                emit_splash_status(&app_handle, "Loading currency data...");
+                match currency_service::refresh_currency_data(true).await {
+                    Ok(_) => println!("[Startup] PoE2 currency data refreshed from API"),
+                    Err(e) => {
+                        println!("[Startup] PoE2 currency API refresh failed: {}, trying disk cache", e);
+                        if let Err(e2) = currency_service::load_currency_data(true) {
+                            println!("[Startup] PoE2 currency data load failed: {}", e2);
+                        }
+                    }
+                }
+                match currency_service::refresh_currency_data(false).await {
+                    Ok(_) => println!("[Startup] PoE1 currency data refreshed from API"),
+                    Err(e) => {
+                        println!("[Startup] PoE1 currency API refresh failed: {}, trying disk cache", e);
+                        if let Err(e2) = currency_service::load_currency_data(false) {
+                            println!("[Startup] PoE1 currency data load failed: {}", e2);
+                        }
+                    }
+                }
+
                 // Status: Ready
                 emit_splash_status(&app_handle, "Ready!");
 
@@ -1652,6 +1731,34 @@ pub fn run() {
                 // Main window stays hidden until user triggers a hotkey
                 let notification = results.build_notification();
                 emit_startup_notification(&app_handle, notification);
+
+                // Spawn background pricing refresh task (every 5 minutes)
+                let pricing_app_handle = app_handle.clone();
+                tokio::spawn(async move {
+                    loop {
+                        tokio::time::sleep(tokio::time::Duration::from_secs(300)).await;
+
+                        // Get the current league for each game version and refresh pricing
+                        for is_poe2 in [true, false] {
+                            let league = config_service::get_selected_league(is_poe2)
+                                .unwrap_or_else(|| league_service::get_default_league(is_poe2));
+
+                            if league.is_empty() {
+                                continue;
+                            }
+
+                            match ninja_pricing_service::fetch_pricing(&league, is_poe2).await {
+                                Ok(snapshot) => {
+                                    println!("[PricingRefresh] Updated pricing for {} ({})", league, if is_poe2 { "PoE2" } else { "PoE1" });
+                                    let _ = pricing_app_handle.emit("currency-pricing-updated", &snapshot);
+                                }
+                                Err(e) => {
+                                    println!("[PricingRefresh] Failed to refresh pricing for {}: {}", league, e);
+                                }
+                            }
+                        }
+                    }
+                });
             });
 
             // Set up system tray
@@ -1750,6 +1857,11 @@ pub fn run() {
             get_search_defaults,
             set_search_defaults,
             validate_install_path,
+            search_currency_exchange,
+            get_currency_trade_tag,
+            get_currency_entries,
+            fetch_currency_pricing,
+            convert_currency,
             show_popup,
             hide_popup,
             pin_popup,

@@ -39,6 +39,12 @@ tokio = { version = "1", features = ["full"] }
 # HTTP client for trade API
 reqwest = { version = "0.12", features = ["json"] }
 
+# Caching with TTL (lock-free concurrent cache)
+moka = { version = "0.12", features = ["future"] }
+
+# URL encoding for API requests
+urlencoding = "2"
+
 # Utilities
 open = "5"              # Open URLs in default browser
 dirs = "5"              # Cross-platform app directories

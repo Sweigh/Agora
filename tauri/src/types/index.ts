@@ -27,6 +27,11 @@ export type {
   ItemInfluences,
   PopupPosition,
   PinnedPopup,
+  ExchangeResult,
+  ExchangeListing,
+  PricingSnapshot,
+  PricingItem,
+  CurrencyEntry,
 } from './trade';
 
 // Config types

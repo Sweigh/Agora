@@ -18,7 +18,7 @@ interface NavItem {
 const navItems: NavItem[] = [
   { id: 'trade', label: 'Trade', icon: '🔍', shortcut: '1' },
   { id: 'mods', label: 'Mods', icon: '🗺️', shortcut: '2' },
-  { id: 'currency', label: 'Currency', icon: '💰', shortcut: '3', disabled: true },
+  { id: 'currency', label: 'Currency', icon: '💰', shortcut: '3' },
   { id: 'history', label: 'History', icon: '📜', shortcut: '4', disabled: true },
 ];
 

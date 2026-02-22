@@ -8,6 +8,8 @@ pub mod league_service;
 pub mod game_data_service;
 pub mod base_service;
 pub mod rate_limit_service;
+pub mod currency_service;
+pub mod ninja_pricing_service;
 
 pub use game_detection::*;
 pub use input_service::*;
@@ -18,3 +20,5 @@ pub use league_service::*;
 pub use game_data_service::*;
 pub use base_service::*;
 pub use rate_limit_service::*;
+pub use currency_service::*;
+pub use ninja_pricing_service::*;
