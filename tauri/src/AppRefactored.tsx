@@ -175,7 +175,7 @@ function AppRefactored() {
   // League state
   const [leagues, setLeagues] = createSignal<LeagueResult[]>([]);
   const [selectedLeague, setSelectedLeague] = createSignal("Standard");
-  const [currentGameIsPoe2, setCurrentGameIsPoe2] = createSignal(true);
+  const [currentGameIsPoe2, setCurrentGameIsPoe2] = createSignal(false);
 
   // Trade state
   const [isSearching, setIsSearching] = createSignal(false);
@@ -201,7 +201,6 @@ function AppRefactored() {
   const [isExchangeSearching, setIsExchangeSearching] = createSignal(false);
   const [exchangeError, setExchangeError] = createSignal<string | null>(null);
   const [isPricingLoading, setIsPricingLoading] = createSignal(false);
-  const [lastPricingRefresh, setLastPricingRefresh] = createSignal<number>(0);
   const [selectedCategory, setSelectedCategory] = createSignal("All");
   const [highlightedCurrency, setHighlightedCurrency] = createSignal<string | null>(null);
   const [haveCurrency, setHaveCurrency] = createSignal<string>("chaos");
@@ -213,6 +212,7 @@ function AppRefactored() {
     highTierName: string;
     errorMessage: string | null;
     dataTimestamp: string | null;
+    dataSource: string | null;
     fetchTime: string | null;
   }>({
     items: [],
@@ -220,6 +220,7 @@ function AppRefactored() {
     highTierName: "Divine Orb",
     errorMessage: null,
     dataTimestamp: null,
+    dataSource: null,
     fetchTime: null,
   });
 
@@ -278,6 +279,9 @@ function AppRefactored() {
       const leagueData = await invoke<LeagueResult[]>("get_leagues", { isPoe2 });
       setLeagues(leagueData);
       setCurrentGameIsPoe2(isPoe2);
+
+      // Persist game version so next startup remembers
+      invoke("set_last_game_is_poe2", { isPoe2 }).catch(() => {});
 
       const savedLeague = await invoke<string | null>("get_selected_league", { isPoe2 });
       if (savedLeague && leagueData.some(l => l.id === savedLeague)) {
@@ -421,8 +425,19 @@ function AppRefactored() {
         // Default to false (abbreviated)
       }
 
-      // Load leagues
-      await loadLeagues(true);
+      // Detect which game is running, fall back to last saved, default PoE1
+      let startupIsPoe2 = false;
+      try {
+        const activeGame: number | null = await invoke("detect_active_game");
+        if (activeGame !== null) {
+          startupIsPoe2 = activeGame === 1;
+        } else {
+          startupIsPoe2 = await invoke<boolean>("get_last_game_is_poe2");
+        }
+      } catch (e) {
+        // Fallback: default PoE1
+      }
+      await loadLeagues(startupIsPoe2);
 
       // Load search defaults from config
       try {
@@ -491,15 +506,20 @@ function AppRefactored() {
         setRateWaitCountdown(Math.ceil(event.payload.wait_secs));
       });
 
-      // Listen for background pricing refresh events
+      // Listen for background pricing refresh events (only accept snapshots matching current game version)
       unlistenPricingUpdate = await listen<PricingSnapshot>("currency-pricing-updated", (event) => {
         const snapshot = event.payload;
+        const snapshotIsPoe2 = snapshot.high_tier_currency_name !== "Divine Orb";
+        if (snapshotIsPoe2 !== currentGameIsPoe2()) {
+          return; // Ignore snapshots for the other game version
+        }
         setPricingStore(reconcile({
           items: snapshot.items,
           categories: snapshot.categories,
           highTierName: snapshot.high_tier_currency_name,
           errorMessage: snapshot.error_message,
           dataTimestamp: snapshot.data_timestamp,
+          dataSource: snapshot.data_source,
           fetchTime: snapshot.fetch_time,
         }));
       });
@@ -989,7 +1009,7 @@ function AppRefactored() {
   };
 
   // Fetch currency pricing from poe.ninja / Poe2Scout
-  const fetchPricing = async (force?: boolean) => {
+  const fetchPricing = async () => {
     setIsPricingLoading(true);
     try {
       const league = selectedLeague();
@@ -997,17 +1017,17 @@ function AppRefactored() {
       const snapshot = await invoke<PricingSnapshot>("fetch_currency_pricing", {
         league,
         isPoe2,
-        force: force ?? false,
       });
+
       setPricingStore(reconcile({
         items: snapshot.items,
         categories: snapshot.categories,
         highTierName: snapshot.high_tier_currency_name,
         errorMessage: snapshot.error_message,
         dataTimestamp: snapshot.data_timestamp,
+        dataSource: snapshot.data_source,
         fetchTime: snapshot.fetch_time,
       }));
-      setLastPricingRefresh(Date.now());
       // Update converter "to" currency based on game
       setConverterTo(isPoe2 ? "Exalted Orb" : "Divine Orb");
     } catch (e) {
@@ -1301,15 +1321,15 @@ function AppRefactored() {
                   onHaveCurrencyChange={handleHaveCurrencyChange}
                   onSearchExchange={() => searchCurrencyExchange()}
                   pricingItems={filteredPricingItems()}
-                  pricingCategories={["All", ...pricingStore.categories]}
+                  pricingCategories={pricingStore.categories}
                   selectedCategory={selectedCategory()}
                   onCategoryChange={setSelectedCategory}
                   highTierName={pricingStore.highTierName}
                   isPricingLoading={isPricingLoading()}
                   pricingError={pricingStore.errorMessage}
-                  pricingFetchTime={pricingStore.fetchTime}
-                  onRefreshPricing={() => fetchPricing(true)}
-                  lastPricingRefresh={lastPricingRefresh()}
+                  pricingDataTimestamp={pricingStore.dataTimestamp}
+                  pricingDataSource={pricingStore.dataSource}
+                  onFetchPricing={fetchPricing}
                   highlightedCurrency={highlightedCurrency()}
                   onHighlightCurrency={setHighlightedCurrency}
                   converterAmount={converterAmount()}

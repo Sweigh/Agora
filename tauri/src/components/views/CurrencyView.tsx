@@ -32,6 +32,13 @@ function formatTimeAgo(isoDate: string): string {
   return new Date(isoDate).toLocaleDateString();
 }
 
+function formatLocalTime(isoDate: string): string {
+  if (!isoDate) return "";
+  const d = new Date(isoDate);
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
 function statusDot(status: string): string {
   switch (status) {
     case "online": return "status-online";
@@ -58,9 +65,9 @@ interface CurrencyViewProps {
   highTierName: string;
   isPricingLoading: boolean;
   pricingError: string | null;
-  pricingFetchTime: string | null;
-  onRefreshPricing: () => void;
-  lastPricingRefresh: number;
+  pricingDataTimestamp: string | null;
+  pricingDataSource: string | null;
+  onFetchPricing: () => void;
   highlightedCurrency: string | null;
   onHighlightCurrency: (name: string | null) => void;
 
@@ -83,14 +90,14 @@ export function CurrencyView(props: CurrencyViewProps) {
   const [pricingLoaded, setPricingLoaded] = createSignal(false);
   const [tick, setTick] = createSignal(0);
 
-  // Tick every second for accurate countdown, every 30s for data age
-  const tickInterval = setInterval(() => setTick(t => t + 1), 1000);
+  // Tick every 30s for countdown updates
+  const tickInterval = setInterval(() => setTick(t => t + 1), 30000);
   onCleanup(() => clearInterval(tickInterval));
 
   // Auto-fetch pricing when view opens (if not already loaded)
   onMount(() => {
     if (props.pricingItems.length === 0 && !props.isPricingLoading && !pricingLoaded()) {
-      props.onRefreshPricing();
+      props.onFetchPricing();
       setPricingLoaded(true);
     }
   });
@@ -98,28 +105,21 @@ export function CurrencyView(props: CurrencyViewProps) {
   // Re-fetch when view opens and data is stale
   createEffect(() => {
     if (props.pricingItems.length === 0 && !props.isPricingLoading && !pricingLoaded()) {
-      props.onRefreshPricing();
+      props.onFetchPricing();
       setPricingLoaded(true);
     }
   });
 
-  // Calculate data age (re-evaluates every 30s via tick)
-  const dataAge = () => {
-    tick();
-    if (!props.pricingFetchTime) return null;
-    return formatTimeAgo(props.pricingFetchTime);
+  // Minutes until next background refresh (~60 min cycle from sample time)
+  const minutesUntilRefresh = () => {
+    tick(); // re-evaluate on tick
+    if (!props.pricingDataTimestamp) return null;
+    const sampleTime = new Date(props.pricingDataTimestamp).getTime();
+    if (isNaN(sampleTime)) return null;
+    const minutesSinceSample = (Date.now() - sampleTime) / 60000;
+    const remaining = Math.ceil(60 - minutesSinceSample);
+    return remaining > 0 ? remaining : null;
   };
-
-  // Check if refresh is on cooldown (60 seconds minimum between manual refreshes)
-  const REFRESH_COOLDOWN_MS = 60000;
-  const cooldownRemaining = () => {
-    tick(); // re-evaluate every second
-    if (!props.lastPricingRefresh) return 0;
-    const elapsed = Date.now() - props.lastPricingRefresh;
-    return Math.max(0, Math.ceil((REFRESH_COOLDOWN_MS - elapsed) / 1000));
-  };
-
-  const isRefreshCooldown = () => cooldownRemaining() > 0;
 
   // Handle row click in pricing table
   const handlePricingRowClick = (item: PricingItem) => {
@@ -264,25 +264,17 @@ export function CurrencyView(props: CurrencyViewProps) {
               {(cat) => <option value={cat}>{cat}</option>}
             </For>
           </select>
-          <span class="currency-view__refresh-area">
-            <button
-              class="currency-view__refresh-btn"
-              onClick={props.onRefreshPricing}
-              disabled={props.isPricingLoading || isRefreshCooldown()}
-              title={isRefreshCooldown() ? `Refresh available in ${cooldownRemaining()}s` : "Refresh pricing data"}
-            >
-              <Show when={props.isPricingLoading} fallback={
-                <Show when={isRefreshCooldown()} fallback={'↻'}>
-                  <span class="currency-view__cooldown">{cooldownRemaining()}s</span>
-                </Show>
-              }>
-                <span class="currency-view__spinner">...</span>
-              </Show>
-            </button>
-            <Show when={dataAge()}>
-              <span class="currency-view__data-age">Last updated: {dataAge()}</span>
-            </Show>
-          </span>
+          <Show when={props.pricingDataSource || props.pricingDataTimestamp}>
+            <span class="currency-view__data-source-area">
+              {[
+                props.pricingDataSource,
+                props.pricingDataTimestamp ? `Sampled: ${formatLocalTime(props.pricingDataTimestamp)}` : null,
+              ].filter(Boolean).join(' \u2022 ')}
+            </span>
+          </Show>
+          <Show when={minutesUntilRefresh() !== null}>
+            <span class="currency-view__next-refresh">Next refresh in ~{minutesUntilRefresh()}m</span>
+          </Show>
         </div>
 
         <Show when={props.pricingError}>
@@ -320,9 +312,16 @@ export function CurrencyView(props: CurrencyViewProps) {
           </div>
         </Show>
 
+        <Show when={props.isPricingLoading && props.pricingItems.length === 0}>
+          <div class="currency-view__loading">
+            <div class="currency-view__loading-spinner" />
+            <span class="currency-view__loading-text">Loading currency data from poe.ninja...</span>
+          </div>
+        </Show>
+
         <Show when={props.pricingItems.length === 0 && !props.isPricingLoading && !props.pricingError}>
           <div class="currency-view__empty">
-            No pricing data available. Click ↻ to refresh.
+            No pricing data available. Data refreshes automatically.
           </div>
         </Show>
       </div>

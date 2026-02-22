@@ -775,6 +775,16 @@ fn set_descriptive_affix_labels(enabled: bool) -> Result<(), String> {
     config_service::set_descriptive_affix_labels(enabled)
 }
 
+#[tauri::command]
+fn get_last_game_is_poe2() -> bool {
+    config_service::get_last_game_is_poe2()
+}
+
+#[tauri::command]
+fn set_last_game_is_poe2(is_poe2: bool) -> Result<(), String> {
+    config_service::set_last_game_is_poe2(is_poe2)
+}
+
 /// Tauri command: Get the saved window position
 /// Returns (x, y) or (null, null) if not previously saved
 #[tauri::command]
@@ -906,6 +916,13 @@ fn get_currency_entries(is_poe2: bool) -> Vec<currency_service::CurrencyEntry> {
     currency_service::get_all_currency_entries(is_poe2)
 }
 
+/// Tauri command: Detect which PoE game is currently running/focused
+#[tauri::command]
+fn detect_active_game() -> Option<u8> {
+    let game_state = detect_games();
+    game_state.get_active_game()
+}
+
 /// Tauri command: Fetch currency pricing from poe.ninja / Poe2Scout
 #[tauri::command]
 async fn fetch_currency_pricing(
@@ -914,9 +931,12 @@ async fn fetch_currency_pricing(
     force: Option<bool>,
 ) -> Result<ninja_pricing_service::PricingSnapshot, String> {
     if force.unwrap_or(false) {
-        ninja_pricing_service::clear_cache().await;
+        // Smart refresh: skip API if upstream sample data is <45 min old
+        ninja_pricing_service::fetch_pricing_smart(&league, is_poe2).await
+    } else {
+        // Normal path (uses Moka cache as-is)
+        ninja_pricing_service::fetch_pricing(&league, is_poe2).await
     }
-    ninja_pricing_service::fetch_pricing(&league, is_poe2).await
 }
 
 /// Tauri command: Convert between two currencies using poe.ninja pricing data
@@ -1732,11 +1752,11 @@ pub fn run() {
                 let notification = results.build_notification();
                 emit_startup_notification(&app_handle, notification);
 
-                // Spawn background pricing refresh task (every 5 minutes)
+                // Spawn background pricing refresh task (every 60 minutes, matching poe.ninja update cycle)
                 let pricing_app_handle = app_handle.clone();
                 tokio::spawn(async move {
                     loop {
-                        tokio::time::sleep(tokio::time::Duration::from_secs(300)).await;
+                        tokio::time::sleep(tokio::time::Duration::from_secs(3600)).await;
 
                         // Get the current league for each game version and refresh pricing
                         for is_poe2 in [true, false] {
@@ -1860,6 +1880,9 @@ pub fn run() {
             search_currency_exchange,
             get_currency_trade_tag,
             get_currency_entries,
+            detect_active_game,
+            get_last_game_is_poe2,
+            set_last_game_is_poe2,
             fetch_currency_pricing,
             convert_currency,
             show_popup,

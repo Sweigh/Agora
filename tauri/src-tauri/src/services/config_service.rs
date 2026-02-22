@@ -186,6 +186,11 @@ pub struct AgoraTauriConfig {
     /// When true: "T5 Prefix", "T2 Suffix", "Implicit", "Crafted"
     #[serde(default)]
     pub descriptive_affix_labels: bool,
+
+    /// Last detected/selected game version (true = PoE2, false = PoE1)
+    /// Used on startup when no game is currently running
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_game_is_poe2: Option<bool>,
 }
 
 impl Default for AgoraTauriConfig {
@@ -208,6 +213,7 @@ impl Default for AgoraTauriConfig {
             search_defaults: SearchDefaults::default(),
             auto_close_on_blur: true,
             descriptive_affix_labels: false,
+            last_game_is_poe2: None,
         }
     }
 }
@@ -589,6 +595,22 @@ pub fn set_descriptive_affix_labels(enabled: bool) -> Result<(), String> {
     save_config(&config)
 }
 
+// ============================================
+// Game Version Persistence Functions
+// ============================================
+
+/// Get the last saved game version (default: false = PoE1)
+pub fn get_last_game_is_poe2() -> bool {
+    get_config().last_game_is_poe2.unwrap_or(false)
+}
+
+/// Set the last active game version
+pub fn set_last_game_is_poe2(is_poe2: bool) -> Result<(), String> {
+    let mut config = get_config();
+    config.last_game_is_poe2 = Some(is_poe2);
+    save_config(&config)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -620,6 +642,7 @@ mod tests {
             search_defaults: SearchDefaults::default(),
             auto_close_on_blur: true,
             descriptive_affix_labels: false,
+            last_game_is_poe2: None,
         };
 
         let json = serde_json::to_string(&config).unwrap();

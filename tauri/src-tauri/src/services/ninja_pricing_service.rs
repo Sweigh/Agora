@@ -24,7 +24,11 @@ pub struct PricingSnapshot {
     pub categories: Vec<String>,
     pub error_message: Option<String>,
     pub data_timestamp: Option<String>,
+    pub data_source: Option<String>,
     pub fetch_time: String,
+    /// True when data hasn't changed since last fetch (upstream updates ~hourly)
+    #[serde(default)]
+    pub data_unchanged: bool,
 }
 
 /// Individual currency/item pricing data
@@ -58,8 +62,8 @@ static PRICING_CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
 static PRICING_CACHE: Lazy<Cache<String, PricingSnapshot>> = Lazy::new(|| {
     Cache::builder()
         .max_capacity(50)
-        .time_to_live(Duration::from_secs(300)) // 5 min
-        .time_to_idle(Duration::from_secs(600)) // 10 min idle
+        .time_to_live(Duration::from_secs(3600)) // 60 min (matches poe.ninja update cycle)
+        .time_to_idle(Duration::from_secs(7200)) // 2 hr idle
         .build()
 });
 
@@ -111,11 +115,21 @@ struct NinjaCurrencyResponse {
 }
 
 #[derive(Debug, Deserialize)]
+struct NinjaCurrencyReceive {
+    #[serde(default)]
+    value: f64,
+    #[serde(default)]
+    sample_time_utc: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct NinjaCurrencyLine {
     #[serde(rename = "currencyTypeName")]
     currency_type_name: String,
     #[serde(rename = "chaosEquivalent", default)]
     chaos_equivalent: f64,
+    #[serde(default)]
+    receive: Option<NinjaCurrencyReceive>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -264,6 +278,49 @@ pub async fn clear_cache() {
     PRICING_CACHE.invalidate_all();
 }
 
+/// Smart refresh: returns cached data with `data_unchanged=true` if the
+/// upstream sample is less than 45 minutes old. Otherwise fetches fresh.
+/// poe.ninja updates ~hourly, so refreshing more often returns identical data.
+pub async fn fetch_pricing_smart(league: &str, is_poe2: bool) -> Result<PricingSnapshot, String> {
+    let cache_key = format!("{}_{}", league, if is_poe2 { "poe2" } else { "poe1" });
+
+    if let Some(cached) = PRICING_CACHE.get(&cache_key).await {
+        let is_recent = if let Some(ref ts) = cached.data_timestamp {
+            // PoE1: data_timestamp is ISO 8601 UTC from poe.ninja
+            parse_sample_age_minutes(ts).map(|age| age < 45).unwrap_or(false)
+        } else {
+            // PoE2: no data_timestamp, use fetch_time (local time)
+            chrono::NaiveDateTime::parse_from_str(&cached.fetch_time, "%Y-%m-%d %H:%M:%S")
+                .map(|ft| (chrono::Local::now().naive_local() - ft).num_minutes() < 45)
+                .unwrap_or(false)
+        };
+
+        if is_recent {
+            let mut snapshot = cached.clone();
+            snapshot.data_unchanged = true;
+            return Ok(snapshot);
+        }
+    }
+
+    // Cache miss or data is old enough — clear cache and fetch fresh
+    PRICING_CACHE.remove(&cache_key).await;
+    fetch_pricing(league, is_poe2).await
+}
+
+/// Parse age in minutes from an ISO 8601 UTC timestamp (handles fractional seconds)
+fn parse_sample_age_minutes(ts: &str) -> Option<i64> {
+    // Truncate fractional seconds for rfc3339 parsing:
+    // "2026-02-22T21:51:01.8317891Z" → "2026-02-22T21:51:01Z"
+    let normalized = if let Some(dot_pos) = ts.find('.') {
+        format!("{}Z", &ts[..dot_pos])
+    } else {
+        ts.to_string()
+    };
+    chrono::DateTime::parse_from_rfc3339(&normalized)
+        .ok()
+        .map(|dt| (chrono::Utc::now() - dt.to_utc()).num_minutes())
+}
+
 /// Get the market ratio for a specific currency in chaos (from cached data)
 pub async fn get_market_ratio(item_name: &str, league: &str, is_poe2: bool) -> Option<f64> {
     let cache_key = format!("{}_{}", league, if is_poe2 { "poe2" } else { "poe1" });
@@ -281,24 +338,34 @@ pub async fn get_market_ratio(item_name: &str, league: &str, is_poe2: bool) -> O
 async fn fetch_poe1_pricing(league: &str) -> Result<PricingSnapshot, String> {
     let mut all_items: Vec<PricingItem> = Vec::new();
     let mut categories: Vec<String> = vec!["All".to_string()];
+    let mut divine_receive_value: Option<f64> = None;
+    let mut ninja_sample_time: Option<String> = None;
     let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
 
     for &(api_name, display_name, is_currency_type) in POE1_CATEGORIES {
         categories.push(display_name.to_string());
 
-        let result = if is_currency_type {
-            fetch_poe1_currency_category(league, api_name, display_name).await
-        } else {
-            fetch_poe1_item_category(league, api_name, display_name).await
-        };
-
-        match result {
-            Ok(items) => {
-                println!("[NinjaPricing] PoE1 {}: {} items", api_name, items.len());
-                all_items.extend(items);
+        if is_currency_type {
+            match fetch_poe1_currency_category(league, api_name, display_name).await {
+                Ok((items, divine_recv, sample_time)) => {
+                    println!("[NinjaPricing] PoE1 {}: {} items", api_name, items.len());
+                    if let Some(recv) = divine_recv {
+                        divine_receive_value = Some(recv);
+                    }
+                    if sample_time.is_some() {
+                        ninja_sample_time = sample_time;
+                    }
+                    all_items.extend(items);
+                }
+                Err(e) => eprintln!("[NinjaPricing] PoE1 {} failed: {}", api_name, e),
             }
-            Err(e) => {
-                eprintln!("[NinjaPricing] PoE1 {} failed: {}", api_name, e);
+        } else {
+            match fetch_poe1_item_category(league, api_name, display_name).await {
+                Ok(items) => {
+                    println!("[NinjaPricing] PoE1 {}: {} items", api_name, items.len());
+                    all_items.extend(items);
+                }
+                Err(e) => eprintln!("[NinjaPricing] PoE1 {} failed: {}", api_name, e),
             }
         }
 
@@ -306,16 +373,32 @@ async fn fetch_poe1_pricing(league: &str) -> Result<PricingSnapshot, String> {
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
 
-    // Calculate high-tier values (Divine Orb for PoE1)
-    let divine_chaos = all_items.iter()
+    // Use receive.value for divine rate (actual exchange rate, more accurate than chaosEquivalent)
+    // Fall back to chaosEquivalent if receive.value unavailable
+    let chaos_equivalent = all_items.iter()
         .find(|i| i.name == "Divine Orb")
         .map(|i| i.chaos_value)
         .unwrap_or(1.0);
+    let divine_chaos = divine_receive_value.unwrap_or(chaos_equivalent);
 
+    println!("[NinjaPricing] Divine Orb: chaosEquivalent={}, receive.value={:?}, using={}",
+        chaos_equivalent, divine_receive_value, divine_chaos);
+
+    // Calculate high-tier values (Divine Orb for PoE1)
+    // Only for items that don't already have an API-provided divine value
+    // (itemoverview provides divineValue directly; currencyoverview does not)
     if divine_chaos > 0.0 {
         for item in &mut all_items {
-            item.high_tier_value = item.chaos_value / divine_chaos;
+            if item.high_tier_value == 0.0 {
+                item.high_tier_value = item.chaos_value / divine_chaos;
+            }
         }
+    }
+
+    // Log notable currencies for diagnostic comparison with poe.ninja website
+    if let Some(mirror) = all_items.iter().find(|i| i.name == "Mirror of Kalandra") {
+        println!("[NinjaPricing] Mirror of Kalandra: chaos={}, divine={:.1} (divine_chaos={})",
+            mirror.chaos_value, mirror.high_tier_value, divine_chaos);
     }
 
     if all_items.is_empty() {
@@ -324,8 +407,10 @@ async fn fetch_poe1_pricing(league: &str) -> Result<PricingSnapshot, String> {
             high_tier_currency_name: "Divine Orb".to_string(),
             categories,
             error_message: Some(format!("No currency data available for league \"{}\". The league may not be supported.", league)),
-            data_timestamp: None,
+            data_timestamp: ninja_sample_time,
+            data_source: Some("poe.ninja".to_string()),
             fetch_time: now,
+            data_unchanged: false,
         });
     }
 
@@ -337,12 +422,17 @@ async fn fetch_poe1_pricing(league: &str) -> Result<PricingSnapshot, String> {
         high_tier_currency_name: "Divine Orb".to_string(),
         categories,
         error_message: None,
-        data_timestamp: None,
+        data_timestamp: ninja_sample_time,
+        data_source: Some("poe.ninja".to_string()),
         fetch_time: now,
+        data_unchanged: false,
     })
 }
 
-async fn fetch_poe1_currency_category(league: &str, api_name: &str, display_name: &str) -> Result<Vec<PricingItem>, String> {
+/// Returns (items, divine_receive_value, sample_time_utc) where:
+/// - divine_receive_value is the Divine Orb's receive.value if found (more accurate than chaosEquivalent)
+/// - sample_time_utc is when poe.ninja last sampled the data
+async fn fetch_poe1_currency_category(league: &str, api_name: &str, display_name: &str) -> Result<(Vec<PricingItem>, Option<f64>, Option<String>), String> {
     let url = format!(
         "https://poe.ninja/api/data/currencyoverview?league={}&type={}",
         urlencoding::encode(league),
@@ -358,6 +448,17 @@ async fn fetch_poe1_currency_category(league: &str, api_name: &str, display_name
 
     let data: NinjaCurrencyResponse = resp.json().await
         .map_err(|e| format!("JSON parse error: {}", e))?;
+
+    // Extract Divine Orb's receive.value (actual exchange rate, more accurate than chaosEquivalent)
+    let divine_receive = data.lines.iter()
+        .find(|l| l.currency_type_name == "Divine Orb")
+        .and_then(|l| l.receive.as_ref())
+        .map(|r| r.value)
+        .filter(|&v| v > 0.0);
+
+    // Extract sample_time_utc from any currency's receive data (all share the same sample time)
+    let sample_time = data.lines.iter()
+        .find_map(|l| l.receive.as_ref().and_then(|r| r.sample_time_utc.clone()));
 
     // Build icon lookup from details
     let mut icon_map = std::collections::HashMap::new();
@@ -385,7 +486,7 @@ async fn fetch_poe1_currency_category(league: &str, api_name: &str, display_name
         })
         .collect();
 
-    Ok(items)
+    Ok((items, divine_receive, sample_time))
 }
 
 async fn fetch_poe1_item_category(league: &str, api_name: &str, display_name: &str) -> Result<Vec<PricingItem>, String> {
@@ -537,7 +638,9 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
         categories,
         error_message: None,
         data_timestamp: None,
+        data_source: Some("poe.ninja".to_string()),
         fetch_time: now,
+        data_unchanged: false,
     })
 }
 
@@ -601,7 +704,9 @@ async fn fetch_poe2_scout(league: &str) -> Result<PricingSnapshot, String> {
             categories,
             error_message: Some(format!("No currency data available for league \"{}\". Poe2Scout may not have data yet.", league)),
             data_timestamp: None,
+            data_source: Some("poe2scout".to_string()),
             fetch_time: now,
+            data_unchanged: false,
         });
     }
 
@@ -613,7 +718,9 @@ async fn fetch_poe2_scout(league: &str) -> Result<PricingSnapshot, String> {
         categories,
         error_message: None,
         data_timestamp: None,
+        data_source: Some("poe2scout".to_string()),
         fetch_time: now,
+        data_unchanged: false,
     })
 }
 

@@ -164,7 +164,9 @@ export interface PricingSnapshot {
   categories: string[];
   error_message: string | null;
   data_timestamp: string | null;
+  data_source: string | null;
   fetch_time: string;
+  data_unchanged: boolean;
 }
 
 /** Individual currency pricing item */
