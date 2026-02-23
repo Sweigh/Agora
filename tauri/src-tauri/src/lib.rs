@@ -936,8 +936,9 @@ async fn fetch_currency_pricing(
     });
 
     if force.unwrap_or(false) {
-        // Smart refresh: skip API if upstream sample data is <45 min old
-        ninja_pricing_service::fetch_pricing_smart(&league, is_poe2, Some(progress)).await
+        // Manual refresh: clear cache and fetch fresh data
+        ninja_pricing_service::clear_pricing_cache(&league, is_poe2).await;
+        ninja_pricing_service::fetch_pricing_with_progress(&league, is_poe2, Some(progress)).await
     } else {
         // Normal path (uses Moka cache as-is)
         ninja_pricing_service::fetch_pricing_with_progress(&league, is_poe2, Some(progress)).await

@@ -36,7 +36,7 @@ function formatLocalTime(isoDate: string): string {
   if (!isoDate) return "";
   const d = new Date(isoDate);
   if (isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
 }
 
 function statusDot(status: string): string {
@@ -68,7 +68,9 @@ interface CurrencyViewProps {
   pricingError: string | null;
   pricingDataTimestamp: string | null;
   pricingDataSource: string | null;
+  pricingFetchTime: string | null;
   onFetchPricing: () => void;
+  onRefreshPricing: () => void;
   highlightedCurrency: string | null;
   onHighlightCurrency: (name: string | null) => void;
 
@@ -89,11 +91,21 @@ interface CurrencyViewProps {
 export function CurrencyView(props: CurrencyViewProps) {
   const [showConverter, setShowConverter] = createSignal(false);
   const [pricingLoaded, setPricingLoaded] = createSignal(false);
-  const [tick, setTick] = createSignal(0);
+  const [refreshCooldown, setRefreshCooldown] = createSignal(0);
 
-  // Tick every 30s for countdown updates
-  const tickInterval = setInterval(() => setTick(t => t + 1), 30000);
-  onCleanup(() => clearInterval(tickInterval));
+  // Cooldown ticker — counts down 1s at a time after refresh
+  let cooldownInterval: ReturnType<typeof setInterval> | undefined;
+  const startCooldown = () => {
+    setRefreshCooldown(60);
+    clearInterval(cooldownInterval);
+    cooldownInterval = setInterval(() => {
+      setRefreshCooldown(c => {
+        if (c <= 1) { clearInterval(cooldownInterval); return 0; }
+        return c - 1;
+      });
+    }, 1000);
+  };
+  onCleanup(() => clearInterval(cooldownInterval));
 
   // Auto-fetch pricing when view opens (if not already loaded)
   onMount(() => {
@@ -111,15 +123,10 @@ export function CurrencyView(props: CurrencyViewProps) {
     }
   });
 
-  // Minutes until next background refresh (~60 min cycle from sample time)
-  const minutesUntilRefresh = () => {
-    tick(); // re-evaluate on tick
-    if (!props.pricingDataTimestamp) return null;
-    const sampleTime = new Date(props.pricingDataTimestamp).getTime();
-    if (isNaN(sampleTime)) return null;
-    const minutesSinceSample = (Date.now() - sampleTime) / 60000;
-    const remaining = Math.ceil(60 - minutesSinceSample);
-    return remaining > 0 ? remaining : null;
+  // Handle refresh with cooldown
+  const handleRefresh = () => {
+    props.onRefreshPricing();
+    startCooldown();
   };
 
   // Handle row click in pricing table
@@ -265,17 +272,24 @@ export function CurrencyView(props: CurrencyViewProps) {
               {(cat) => <option value={cat}>{cat}</option>}
             </For>
           </select>
-          <Show when={props.pricingDataSource || props.pricingDataTimestamp}>
-            <span class="currency-view__data-source-area">
-              {[
-                props.pricingDataSource,
-                props.pricingDataTimestamp ? `Sampled: ${formatLocalTime(props.pricingDataTimestamp)}` : null,
-              ].filter(Boolean).join(' \u2022 ')}
-            </span>
+          <Show when={props.pricingDataSource}>
+            <span class="currency-view__data-source">{props.pricingDataSource}</span>
           </Show>
-          <Show when={minutesUntilRefresh() !== null}>
-            <span class="currency-view__next-refresh">Next refresh in ~{minutesUntilRefresh()}m</span>
-          </Show>
+          <span class="currency-view__data-info">
+            <Show when={props.pricingFetchTime}>
+              Last updated: {formatLocalTime(props.pricingFetchTime!.replace(' ', 'T'))}
+            </Show>
+          </span>
+          <button
+            class="currency-view__refresh-btn"
+            onClick={handleRefresh}
+            disabled={props.isPricingLoading || refreshCooldown() > 0}
+            title={refreshCooldown() > 0 ? `Available in ${refreshCooldown()}s` : "Refresh pricing data"}
+          >
+            <Show when={refreshCooldown() > 0} fallback={<>&#x21bb;</>}>
+              {refreshCooldown()}s
+            </Show>
+          </button>
         </div>
 
         <Show when={props.pricingError}>

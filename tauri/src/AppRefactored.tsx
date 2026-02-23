@@ -1047,6 +1047,37 @@ function AppRefactored() {
     }
   };
 
+  // Manual refresh — clears cache and fetches fresh data from poe.ninja
+  const refreshPricing = async () => {
+    // Clear table so the loading spinner shows
+    setPricingStore('items', []);
+    setIsPricingLoading(true);
+    setPricingLoadingStatus("Refreshing currency data...");
+    try {
+      const snapshot = await invoke<PricingSnapshot>("fetch_currency_pricing", {
+        league: selectedLeague(),
+        isPoe2: currentGameIsPoe2(),
+        force: true,
+      });
+
+      setPricingStore(reconcile({
+        items: snapshot.items,
+        categories: snapshot.categories,
+        highTierName: snapshot.high_tier_currency_name,
+        errorMessage: snapshot.error_message,
+        dataTimestamp: snapshot.data_timestamp,
+        dataSource: snapshot.data_source,
+        fetchTime: snapshot.fetch_time,
+      }));
+      setConverterTo(currentGameIsPoe2() ? "Exalted Orb" : "Divine Orb");
+    } catch (e) {
+      console.error("Failed to refresh pricing:", e);
+      setPricingStore('errorMessage', String(e));
+    } finally {
+      setIsPricingLoading(false);
+    }
+  };
+
   // Currency converter
   const handleConvert = async () => {
     try {
@@ -1339,7 +1370,9 @@ function AppRefactored() {
                   pricingError={pricingStore.errorMessage}
                   pricingDataTimestamp={pricingStore.dataTimestamp}
                   pricingDataSource={pricingStore.dataSource}
+                  pricingFetchTime={pricingStore.fetchTime}
                   onFetchPricing={fetchPricing}
+                  onRefreshPricing={refreshPricing}
                   highlightedCurrency={highlightedCurrency()}
                   onHighlightCurrency={setHighlightedCurrency}
                   converterAmount={converterAmount()}
