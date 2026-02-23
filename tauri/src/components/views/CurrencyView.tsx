@@ -238,27 +238,52 @@ export function CurrencyView(props: CurrencyViewProps) {
     }
   };
 
-  // Get the active history points based on the selected chart mode.
-  // When mode is 'chaos', prefer the "chaos" pair; when 'highTier', prefer "divine"/"exalted".
-  // Falls back to the pair with the most data points if the preferred pair has <5 points.
+  // Chaos-per-highTier rate for denomination conversion
+  const chaosPerHighTier = () => {
+    const htItem = props.allPricingItems.find(i => i.name === props.highTierName);
+    return htItem ? htItem.chaos_value : 1;
+  };
+
+  // Get history points converted to the selected display denomination.
+  // Always uses the richest pair (most data points), then converts values
+  // so the chart shows the same trend line in either Chaos or Divine.
   const getActiveHistory = (): CurrencyHistoryPoint[] => {
     const response = historyData();
     if (!response || response.pairs.length === 0) return [];
 
-    const preferredId = chartMode() === 'chaos' ? 'chaos' : 'divine';
-    const preferred = response.pairs.find(p => p.id === preferredId);
-
-    // If preferred pair has enough data, use it
-    if (preferred && preferred.points.length >= 5) return preferred.points;
-
-    // Fall back to the pair with the most data points
+    // Always use the pair with the most data points
     const richest = response.pairs.reduce((best, cur) =>
       cur.points.length > best.points.length ? cur : best
     );
 
-    // Use preferred if it exists (even sparse), otherwise use richest
-    if (preferred && preferred.points.length > 0) return preferred.points;
-    return richest.points;
+    const sourceIsChaos = richest.id === 'chaos';
+    const displayChaos = chartMode() === 'chaos';
+    const rate = chaosPerHighTier();
+
+    // No conversion needed if source denomination matches display denomination
+    if ((sourceIsChaos && displayChaos) || (!sourceIsChaos && !displayChaos)) {
+      return richest.points;
+    }
+
+    // Convert: source is chaos, display is highTier → divide by rate
+    // Convert: source is divine/exalted, display is chaos → multiply by rate
+    const factor = sourceIsChaos ? (1 / rate) : rate;
+    return richest.points.map(p => ({ ...p, value: p.value * factor }));
+  };
+
+  // Calculate % change for the selected timeframe from history data
+  const periodChange = (): number | null => {
+    const points = getActiveHistory();
+    if (points.length < 2) return null;
+
+    const range = historyRange();
+    const inRange = points.filter(p => p.daysAgo <= range).sort((a, b) => a.daysAgo - b.daysAgo);
+    if (inRange.length < 2) return null;
+
+    const oldest = inRange[inRange.length - 1].value;
+    const newest = inRange[0].value;
+    if (oldest === 0) return null;
+    return ((newest - oldest) / oldest) * 100;
   };
 
   // Auto-fetch history when highlighted currency changes
@@ -307,17 +332,6 @@ export function CurrencyView(props: CurrencyViewProps) {
                   {formatValue(selectedPricing()!.high_tier_value)}
                   <span class="currency-view__detail-value-label"> {props.highTierName.split(' ')[0]}</span>
                 </span>
-                <Show when={selectedPricing()!.change_7d != null}>
-                  <span
-                    class="currency-view__detail-change"
-                    classList={{
-                      'currency-view__detail-change--positive': (selectedPricing()!.change_7d ?? 0) > 0,
-                      'currency-view__detail-change--negative': (selectedPricing()!.change_7d ?? 0) < 0,
-                    }}
-                  >
-                    {formatChange(selectedPricing()!.change_7d!)}
-                  </span>
-                </Show>
               </div>
             </Show>
           </div>
@@ -359,6 +373,17 @@ export function CurrencyView(props: CurrencyViewProps) {
                   </button>
                 )}
               </For>
+              <Show when={periodChange() != null}>
+                <span
+                  class="currency-view__detail-change"
+                  classList={{
+                    'currency-view__detail-change--positive': periodChange()! > 0,
+                    'currency-view__detail-change--negative': periodChange()! < 0,
+                  }}
+                >
+                  {formatChange(periodChange()!)}
+                </span>
+              </Show>
               <span class="currency-view__controls-spacer" />
               <button
                 class="currency-view__range-btn"
