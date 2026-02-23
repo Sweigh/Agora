@@ -957,6 +957,15 @@ async fn convert_currency(
     ninja_pricing_service::convert_currency(&from_currency, &to_currency, amount, &league, is_poe2).await
 }
 
+#[tauri::command]
+async fn fetch_currency_history(
+    league: String,
+    ninja_type: String,
+    ninja_id: i32,
+) -> Result<Vec<ninja_pricing_service::NinjaHistoryPoint>, String> {
+    ninja_pricing_service::fetch_currency_history(&league, &ninja_type, ninja_id).await
+}
+
 // =============================================================================
 // Popup Window Management Commands
 // =============================================================================
@@ -1890,6 +1899,7 @@ pub fn run() {
             get_last_game_is_poe2,
             set_last_game_is_poe2,
             fetch_currency_pricing,
+            fetch_currency_history,
             convert_currency,
             show_popup,
             hide_popup,

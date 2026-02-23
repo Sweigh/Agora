@@ -179,6 +179,14 @@ export interface PricingItem {
   high_tier_value: number;
   change_7d: number | null;
   ninja_id: number | null;
+  ninja_type: string | null;
+}
+
+/** A single data point from poe.ninja's currency history endpoint */
+export interface CurrencyHistoryPoint {
+  count: number;
+  value: number;
+  daysAgo: number;
 }
 
 /** Currency entry from Currency.json/CurrencyTwo.json */

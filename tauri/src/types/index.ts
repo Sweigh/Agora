@@ -31,6 +31,7 @@ export type {
   ExchangeListing,
   PricingSnapshot,
   PricingItem,
+  CurrencyHistoryPoint,
   CurrencyEntry,
 } from './trade';
 

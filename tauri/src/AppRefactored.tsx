@@ -1385,6 +1385,7 @@ function AppRefactored() {
                   onConvert={handleConvert}
                   onSwapCurrencies={swapConverterCurrencies}
                   isPoe2={currentGameIsPoe2()}
+                  league={selectedLeague()}
                 />
               </Show>
 

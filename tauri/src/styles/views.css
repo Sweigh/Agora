@@ -700,7 +700,7 @@
 
 .currency-view__pricing-row {
   display: grid;
-  grid-template-columns: 24px 1fr 60px 60px 55px;
+  grid-template-columns: 24px 1fr 60px 60px 55px 20px;
   gap: var(--spacing-xs);
   padding: 3px var(--spacing-md);
   align-items: center;
@@ -780,6 +780,102 @@
 
 .currency-view__change--negative {
   color: #ef4444;
+}
+
+/* Expanded row indicator */
+.currency-view__pricing-row--expanded {
+  background: rgba(175, 96, 37, 0.06);
+  border-bottom-color: transparent;
+}
+
+/* Chart icon column */
+.currency-view__pcol--chart {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.currency-view__chart-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--color-text-muted);
+  opacity: 0.4;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition: opacity 0.15s, color 0.15s;
+}
+
+.currency-view__chart-btn:hover {
+  opacity: 1;
+  color: var(--color-accent-bright);
+}
+
+.currency-view__chart-btn--active {
+  opacity: 1;
+  color: var(--color-accent-bright);
+}
+
+/* History expansion panel (below row) */
+.currency-view__history-expansion {
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: rgba(15, 15, 15, 0.9);
+  border-bottom: 1px solid var(--color-border);
+  border-left: 2px solid var(--color-accent);
+}
+
+.currency-view__history-loading {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-md);
+  justify-content: center;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.currency-view__history-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  margin-bottom: var(--spacing-xs);
+}
+
+.currency-view__controls-spacer {
+  flex: 1;
+}
+
+.currency-view__range-btn {
+  padding: 2px 8px;
+  font-size: 10px;
+  font-weight: 600;
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: var(--transition-fast);
+}
+
+.currency-view__range-btn:hover {
+  border-color: var(--color-border-light);
+  color: var(--color-text-secondary);
+}
+
+.currency-view__range-btn--active {
+  background: rgba(175, 96, 37, 0.25);
+  color: var(--color-accent-bright);
+  border-color: rgba(175, 96, 37, 0.5);
+}
+
+.currency-view__history-chart {
+  height: 180px;
+  width: 100%;
 }
 
 .currency-view__loading {

@@ -48,6 +48,8 @@ pub struct PricingItem {
     pub change_7d: Option<f64>,
     /// poe.ninja numeric ID for history endpoint lookups (Currency/Fragment types only)
     pub ninja_id: Option<i32>,
+    /// poe.ninja API type for history endpoint ("Currency" or "Fragment")
+    pub ninja_type: Option<String>,
 }
 
 // ============================================================================
@@ -383,9 +385,9 @@ pub async fn get_market_ratio(item_name: &str, league: &str, is_poe2: bool) -> O
 // Fetches currencyoverview to get currencyDetails[].id keyed by tradeId
 // ============================================================================
 
-/// Fetch the tradeId → numericId mapping from poe.ninja's currencyoverview endpoint.
+/// Fetch the tradeId → (numericId, apiType) mapping from poe.ninja's currencyoverview endpoint.
 /// Covers Currency and Fragment types. Returns empty map on error (best-effort).
-async fn fetch_ninja_id_map(league: &str) -> std::collections::HashMap<String, i32> {
+async fn fetch_ninja_id_map(league: &str) -> std::collections::HashMap<String, (i32, String)> {
     let mut map = std::collections::HashMap::new();
 
     for api_type in &["Currency", "Fragment"] {
@@ -401,7 +403,7 @@ async fn fetch_ninja_id_map(league: &str) -> std::collections::HashMap<String, i
                     Ok(data) => {
                         for detail in &data.currency_details {
                             if let Some(ref trade_id) = detail.trade_id {
-                                map.insert(trade_id.clone(), detail.id);
+                                map.entry(trade_id.clone()).or_insert((detail.id, api_type.to_string()));
                             }
                         }
                         println!("[NinjaPricing] ID map {}: {} entries", api_type, data.currency_details.len());
@@ -514,7 +516,7 @@ async fn fetch_poe1_exchange_category(
     league: &str,
     api_name: &str,
     display_name: &str,
-    ninja_id_map: &std::collections::HashMap<String, i32>,
+    ninja_id_map: &std::collections::HashMap<String, (i32, String)>,
 ) -> Result<(Vec<PricingItem>, Option<f64>), String> {
     let url = format!(
         "https://poe.ninja/poe1/api/economy/exchange/current/overview?league={}&type={}",
@@ -579,7 +581,8 @@ async fn fetch_poe1_exchange_category(
                 chaos_value: line.primary_value,
                 high_tier_value: 0.0, // calculated later in fetch_poe1_pricing
                 change_7d: line.sparkline.as_ref().map(|s| s.total_change),
-                ninja_id: ninja_id_map.get(&line.id).copied(),
+                ninja_id: ninja_id_map.get(&line.id).map(|(id, _)| *id),
+                ninja_type: ninja_id_map.get(&line.id).map(|(_, t)| t.clone()),
             })
         })
         .collect();
@@ -660,6 +663,7 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
                 high_tier_value: 0.0, // calculated below
                 change_7d: None, // PoE2 poe.ninja doesn't provide sparklines
                 ninja_id: None,
+                ninja_type: None,
             });
         }
     }
@@ -675,6 +679,7 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
             high_tier_value: 0.0,
             change_7d: None,
             ninja_id: None,
+            ninja_type: None,
         });
     }
 
@@ -746,6 +751,7 @@ async fn fetch_poe2_scout(league: &str) -> Result<PricingSnapshot, String> {
             high_tier_value: 0.0,
             change_7d: None,
             ninja_id: None,
+            ninja_type: None,
         });
     }
 
@@ -790,6 +796,61 @@ async fn fetch_poe2_scout(league: &str) -> Result<PricingSnapshot, String> {
         data_unchanged: false,
     })
 }
+
+// ============================================================================
+// poe.ninja History API (for inline charts)
+// Returns daily price history for a currency item by numeric ID
+// ============================================================================
+
+#[derive(Debug, Deserialize)]
+struct NinjaHistoryResponse {
+    #[serde(rename = "receiveCurrencyGraphData", default)]
+    receive_data: Vec<NinjaHistoryPoint>,
+}
+
+/// A single data point from the poe.ninja history endpoint
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NinjaHistoryPoint {
+    pub count: i32,
+    pub value: f64,
+    #[serde(rename = "daysAgo")]
+    pub days_ago: i32,
+}
+
+/// Fetch historical pricing data for a currency item from poe.ninja.
+/// Returns up to 366 daily data points with (count, value, daysAgo).
+pub async fn fetch_currency_history(
+    league: &str,
+    ninja_type: &str,
+    ninja_id: i32,
+) -> Result<Vec<NinjaHistoryPoint>, String> {
+    // Note: The history endpoint always requires type=Currency, even for Fragment items.
+    // Passing type=Fragment returns 404.
+    let url = format!(
+        "https://poe.ninja/poe1/api/economy/stash/current/currency/history?league={}&type=Currency&id={}",
+        urlencoding::encode(league),
+        ninja_id
+    );
+
+    println!("[NinjaPricing] Fetching history: type={}, id={}", ninja_type, ninja_id);
+
+    let resp = PRICING_CLIENT.get(&url).send().await
+        .map_err(|e| format!("HTTP error: {}", e))?;
+
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    let data: NinjaHistoryResponse = resp.json().await
+        .map_err(|e| format!("JSON parse error: {}", e))?;
+
+    println!("[NinjaPricing] History: {} data points", data.receive_data.len());
+    Ok(data.receive_data)
+}
+
+// ============================================================================
+// Poe2Scout (fallback for PoE2)
+// ============================================================================
 
 async fn fetch_poe2_scout_category(league: &str, api_name: &str, display_name: &str) -> Result<Vec<PricingItem>, String> {
     let mut all_items = Vec::new();
@@ -843,6 +904,7 @@ async fn fetch_poe2_scout_category(league: &str, api_name: &str, display_name: &
                 high_tier_value: 0.0, // calculated later
                 change_7d: None, // Poe2Scout doesn't provide sparklines
                 ninja_id: None,
+                ninja_type: None,
             });
         }
 

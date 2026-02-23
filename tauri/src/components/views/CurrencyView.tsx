@@ -9,7 +9,8 @@
 
 import { Show, For, createSignal, onMount, createEffect, onCleanup } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
-import type { ItemData, ExchangeResult, ExchangeListing, PricingItem } from "../../types";
+import { createChart, LineSeries, type IChartApi } from "lightweight-charts";
+import type { ItemData, ExchangeResult, ExchangeListing, PricingItem, CurrencyHistoryPoint } from "../../types";
 
 // Value formatting helpers (ported from C# CurrencyRateViewModel)
 function formatValue(value: number): string {
@@ -54,6 +55,101 @@ function statusDot(status: string): string {
   }
 }
 
+// --- Inline History Chart Component ---
+// Extracted to its own component so that `onMount` guarantees the DOM container
+// is inserted and laid out before lightweight-charts measures it.
+
+interface HistoryChartProps {
+  data: CurrencyHistoryPoint[];
+  range: number;
+  chaosPerHighTier: number; // chaos value of 1 Divine/Exalted for conversion
+  mode: 'chaos' | 'highTier';
+}
+
+function HistoryChart(props: HistoryChartProps) {
+  let containerRef!: HTMLDivElement;
+  let chartInstance: IChartApi | null = null;
+
+  const dateFromDaysAgo = (daysAgo: number): string => {
+    const d = new Date();
+    d.setDate(d.getDate() - daysAgo);
+    return d.toISOString().slice(0, 10);
+  };
+
+  const buildChart = () => {
+    const filtered = props.data
+      .filter(p => p.daysAgo <= props.range)
+      .sort((a, b) => b.daysAgo - a.daysAgo);
+    if (filtered.length === 0) return;
+
+    if (chartInstance) { chartInstance.remove(); chartInstance = null; }
+
+    const divisor = props.mode === 'highTier' && props.chaosPerHighTier > 0
+      ? props.chaosPerHighTier : 1;
+
+    const chart = createChart(containerRef, {
+      width: containerRef.clientWidth || 300,
+      height: 180,
+      layout: {
+        background: { color: 'transparent' },
+        textColor: '#999',
+        fontSize: 11,
+        attributionLogo: false,
+      },
+      grid: {
+        vertLines: { color: '#1a1a1a' },
+        horzLines: { color: '#1a1a1a' },
+      },
+      timeScale: {
+        borderColor: '#333',
+        timeVisible: false,
+      },
+      rightPriceScale: {
+        borderColor: '#333',
+      },
+      crosshair: {
+        horzLine: { color: '#555', style: 3 },
+        vertLine: { color: '#555', style: 3 },
+      },
+    });
+
+    const series = chart.addSeries(LineSeries, {
+      color: '#af6025',
+      lineWidth: 2,
+      priceFormat: {
+        type: 'price',
+        precision: 2,
+        minMove: 0.01,
+      },
+    });
+
+    series.setData(
+      filtered.map(p => ({
+        time: dateFromDaysAgo(p.daysAgo),
+        value: p.value / divisor,
+      }))
+    );
+
+    chart.timeScale().fitContent();
+    chartInstance = chart;
+  };
+
+  onMount(buildChart);
+
+  // Rebuild when range or mode changes (skip initial run handled by onMount)
+  createEffect((prev: string | undefined) => {
+    const key = `${props.range}-${props.mode}`;
+    if (prev !== undefined && prev !== key) buildChart();
+    return key;
+  });
+
+  onCleanup(() => {
+    if (chartInstance) { chartInstance.remove(); chartInstance = null; }
+  });
+
+  return <div class="currency-view__history-chart" ref={containerRef} />;
+}
+
 interface CurrencyViewProps {
   // Item lookup
   currencyItem: ItemData | null;
@@ -93,6 +189,7 @@ interface CurrencyViewProps {
   onSwapCurrencies: () => void;
 
   isPoe2: boolean;
+  league: string;
 }
 
 export function CurrencyView(props: CurrencyViewProps) {
@@ -134,6 +231,47 @@ export function CurrencyView(props: CurrencyViewProps) {
   const handleRefresh = () => {
     props.onRefreshPricing();
     startCooldown();
+  };
+
+  // History chart state
+  const [expandedCurrency, setExpandedCurrency] = createSignal<string | null>(null);
+  const [historyData, setHistoryData] = createSignal<CurrencyHistoryPoint[]>([]);
+  const [isLoadingHistory, setIsLoadingHistory] = createSignal(false);
+  const [historyError, setHistoryError] = createSignal<string | null>(null);
+  const [historyRange, setHistoryRange] = createSignal<number>(30); // days to show
+  const [chartMode, setChartMode] = createSignal<'chaos' | 'highTier'>('chaos');
+
+  // Toggle history chart for a pricing row
+  const handleToggleHistory = async (item: PricingItem, e: MouseEvent) => {
+    e.stopPropagation(); // Don't trigger row click
+
+    if (expandedCurrency() === item.name) {
+      // Collapse
+      setExpandedCurrency(null);
+      setHistoryData([]);
+      setHistoryError(null);
+      return;
+    }
+
+    // Expand new item
+    setExpandedCurrency(item.name);
+    setHistoryData([]);
+    setHistoryError(null);
+    setIsLoadingHistory(true);
+
+    try {
+      const data = await invoke<CurrencyHistoryPoint[]>("fetch_currency_history", {
+        league: props.league,
+        ninjaType: item.ninja_type!,
+        ninjaId: item.ninja_id!,
+      });
+      setHistoryData(data);
+      setHistoryError(null);
+    } catch (err) {
+      setHistoryError(String(err));
+    } finally {
+      setIsLoadingHistory(false);
+    }
   };
 
   // Handle row click in pricing table
@@ -311,34 +449,105 @@ export function CurrencyView(props: CurrencyViewProps) {
               <span class="currency-view__pcol--value">Chaos</span>
               <span class="currency-view__pcol--value">{props.highTierName.split(' ')[0]}</span>
               <span class="currency-view__pcol--change">7d</span>
+              <span class="currency-view__pcol--chart"></span>
             </div>
             <For each={props.pricingItems}>
               {(item: PricingItem) => (
-                <div
-                  class="currency-view__pricing-row"
-                  classList={{
-                    'currency-view__pricing-row--highlighted': props.highlightedCurrency === item.name,
-                  }}
-                  onClick={() => handlePricingRowClick(item)}
-                >
-                  <span class="currency-view__pcol--icon">
-                    <Show when={item.icon} fallback={<span class="currency-view__icon-placeholder">?</span>}>
-                      <img src={item.icon!} alt="" class="currency-view__currency-icon" loading="lazy" />
-                    </Show>
-                  </span>
-                  <span class="currency-view__pcol--name">{item.name}</span>
-                  <span class="currency-view__pcol--value">{formatValue(item.chaos_value)}</span>
-                  <span class="currency-view__pcol--value">{formatValue(item.high_tier_value)}</span>
-                  <span
-                    class="currency-view__pcol--change"
+                <>
+                  <div
+                    class="currency-view__pricing-row"
                     classList={{
-                      'currency-view__change--positive': (item.change_7d ?? 0) > 0,
-                      'currency-view__change--negative': (item.change_7d ?? 0) < 0,
+                      'currency-view__pricing-row--highlighted': props.highlightedCurrency === item.name,
+                      'currency-view__pricing-row--expanded': expandedCurrency() === item.name,
                     }}
+                    onClick={() => handlePricingRowClick(item)}
                   >
-                    {item.change_7d != null ? formatChange(item.change_7d) : '\u2014'}
-                  </span>
-                </div>
+                    <span class="currency-view__pcol--icon">
+                      <Show when={item.icon} fallback={<span class="currency-view__icon-placeholder">?</span>}>
+                        <img src={item.icon!} alt="" class="currency-view__currency-icon" loading="lazy" />
+                      </Show>
+                    </span>
+                    <span class="currency-view__pcol--name">{item.name}</span>
+                    <span class="currency-view__pcol--value">{formatValue(item.chaos_value)}</span>
+                    <span class="currency-view__pcol--value">{formatValue(item.high_tier_value)}</span>
+                    <span
+                      class="currency-view__pcol--change"
+                      classList={{
+                        'currency-view__change--positive': (item.change_7d ?? 0) > 0,
+                        'currency-view__change--negative': (item.change_7d ?? 0) < 0,
+                      }}
+                    >
+                      {item.change_7d != null ? formatChange(item.change_7d) : '\u2014'}
+                    </span>
+                    <span class="currency-view__pcol--chart">
+                      <Show when={item.ninja_id != null}>
+                        <button
+                          class="currency-view__chart-btn"
+                          classList={{ 'currency-view__chart-btn--active': expandedCurrency() === item.name }}
+                          onClick={(e) => handleToggleHistory(item, e)}
+                          title="Show price history"
+                        >
+                          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                            <polyline points="1,11 4,7 7,9 10,4 13,6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+                          </svg>
+                        </button>
+                      </Show>
+                    </span>
+                  </div>
+                  {/* Inline chart expansion */}
+                  <Show when={expandedCurrency() === item.name}>
+                    <div class="currency-view__history-expansion">
+                      <Show when={isLoadingHistory()}>
+                        <div class="currency-view__history-loading">
+                          <div class="currency-view__loading-spinner" />
+                          <span>Loading history...</span>
+                        </div>
+                      </Show>
+                      <Show when={historyError()}>
+                        <div class="currency-view__error">{historyError()}</div>
+                      </Show>
+                      <Show when={historyData().length > 0}>
+                        <div class="currency-view__history-controls">
+                          <For each={[7, 30, 90, 365]}>
+                            {(days) => (
+                              <button
+                                class="currency-view__range-btn"
+                                classList={{ 'currency-view__range-btn--active': historyRange() === days }}
+                                onClick={() => setHistoryRange(days)}
+                              >
+                                {days === 365 ? '1y' : `${days}d`}
+                              </button>
+                            )}
+                          </For>
+                          <span class="currency-view__controls-spacer" />
+                          <button
+                            class="currency-view__range-btn"
+                            classList={{ 'currency-view__range-btn--active': chartMode() === 'chaos' }}
+                            onClick={() => setChartMode('chaos')}
+                          >
+                            Chaos
+                          </button>
+                          <button
+                            class="currency-view__range-btn"
+                            classList={{ 'currency-view__range-btn--active': chartMode() === 'highTier' }}
+                            onClick={() => setChartMode('highTier')}
+                          >
+                            {props.highTierName.split(' ')[0]}
+                          </button>
+                        </div>
+                        <HistoryChart
+                          data={historyData()}
+                          range={historyRange()}
+                          mode={chartMode()}
+                          chaosPerHighTier={(() => {
+                            const htItem = props.pricingItems.find(i => i.name === props.highTierName);
+                            return htItem ? htItem.chaos_value : 1;
+                          })()}
+                        />
+                      </Show>
+                    </div>
+                  </Show>
+                </>
               )}
             </For>
           </div>
