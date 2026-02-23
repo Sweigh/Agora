@@ -258,37 +258,22 @@ export function CurrencyView(props: CurrencyViewProps) {
     }
   };
 
-  // Chaos-per-highTier rate for denomination conversion
-  const chaosPerHighTier = () => {
-    const htItem = props.allPricingItems.find(i => i.name === props.highTierName);
-    return htItem ? htItem.chaos_value : 1;
-  };
+  // Get the pair ID that matches the selected chart mode.
+  // PoE1 uses "divine", PoE2 uses "exalted" as the high-tier currency.
+  const highTierPairId = () =>
+    props.highTierName.toLowerCase().includes('exalted') ? 'exalted' : 'divine';
 
-  // Get history points converted to the selected display denomination.
-  // Always uses the richest pair (most data points), then converts values
-  // so the chart shows the same trend line in either Chaos or Divine.
+  // Get native history points for the selected denomination.
+  // Uses the actual pair data from poe.ninja — no conversion between currencies.
+  // This shows real trade data for each denomination independently.
   const getActiveHistory = (): CurrencyHistoryPoint[] => {
     const response = historyData();
     if (!response || response.pairs.length === 0) return [];
 
-    // Always use the pair with the most data points
-    const richest = response.pairs.reduce((best, cur) =>
-      cur.points.length > best.points.length ? cur : best
-    );
+    const targetId = chartMode() === 'chaos' ? 'chaos' : highTierPairId();
+    const pair = response.pairs.find(p => p.id === targetId);
 
-    const sourceIsChaos = richest.id === 'chaos';
-    const displayChaos = chartMode() === 'chaos';
-    const rate = chaosPerHighTier();
-
-    // No conversion needed if source denomination matches display denomination
-    if ((sourceIsChaos && displayChaos) || (!sourceIsChaos && !displayChaos)) {
-      return richest.points;
-    }
-
-    // Convert: source is chaos, display is highTier → divide by rate
-    // Convert: source is divine/exalted, display is chaos → multiply by rate
-    const factor = sourceIsChaos ? (1 / rate) : rate;
-    return richest.points.map(p => ({ ...p, value: p.value * factor }));
+    return (pair && pair.points.length > 0) ? pair.points : [];
   };
 
   // Calculate % change across the full history period
@@ -377,7 +362,7 @@ export function CurrencyView(props: CurrencyViewProps) {
           <Show when={historyError()}>
             <div class="currency-view__error">{historyError()}</div>
           </Show>
-          <Show when={getActiveHistory().length > 0}>
+          <Show when={historyData() && historyData()!.pairs.length > 0}>
             <div class="currency-view__history-controls">
               <Show when={periodChange() != null}>
                 <span
@@ -406,12 +391,18 @@ export function CurrencyView(props: CurrencyViewProps) {
                 {props.highTierName.split(' ')[0]}
               </button>
             </div>
-            <HistoryChart
-              data={getActiveHistory()}
-              showLeagueDays={!PERMANENT_LEAGUES.includes(props.league)}
-            />
+            <Show when={getActiveHistory().length > 0} fallback={
+              <div class="currency-view__history-unavailable">
+                No {chartMode() === 'chaos' ? 'Chaos' : props.highTierName.split(' ')[0]} history available.
+              </div>
+            }>
+              <HistoryChart
+                data={getActiveHistory()}
+                showLeagueDays={!PERMANENT_LEAGUES.includes(props.league)}
+              />
+            </Show>
           </Show>
-          <Show when={!isLoadingHistory() && !historyError() && getActiveHistory().length === 0 &&
+          <Show when={!isLoadingHistory() && !historyError() && (!historyData() || historyData()!.pairs.length === 0) &&
             selectedPricing() && !selectedPricing()!.details_id}>
             <div class="currency-view__history-unavailable">
               History not available for this currency.
