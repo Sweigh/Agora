@@ -201,6 +201,7 @@ function AppRefactored() {
   const [isExchangeSearching, setIsExchangeSearching] = createSignal(false);
   const [exchangeError, setExchangeError] = createSignal<string | null>(null);
   const [isPricingLoading, setIsPricingLoading] = createSignal(false);
+  const [pricingLoadingStatus, setPricingLoadingStatus] = createSignal("Loading currency data from poe.ninja...");
   const [selectedCategory, setSelectedCategory] = createSignal("All");
   const [highlightedCurrency, setHighlightedCurrency] = createSignal<string | null>(null);
   const [haveCurrency, setHaveCurrency] = createSignal<string>("chaos");
@@ -261,6 +262,7 @@ function AppRefactored() {
   let unlistenFocus: UnlistenFn | null = null;
   let unlistenRateLimit: UnlistenFn | null = null;
   let unlistenPricingUpdate: UnlistenFn | null = null;
+  let unlistenPricingStatus: UnlistenFn | null = null;
   let blurTimeout: ReturnType<typeof setTimeout> | null = null;
   let savePositionTimeout: ReturnType<typeof setTimeout> | null = null;
   let saveSizeTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -506,6 +508,11 @@ function AppRefactored() {
         setRateWaitCountdown(Math.ceil(event.payload.wait_secs));
       });
 
+      // Listen for pricing loading status updates from backend
+      unlistenPricingStatus = await listen<string>("pricing-loading-status", (event) => {
+        setPricingLoadingStatus(event.payload);
+      });
+
       // Listen for background pricing refresh events (only accept snapshots matching current game version)
       unlistenPricingUpdate = await listen<PricingSnapshot>("currency-pricing-updated", (event) => {
         const snapshot = event.payload;
@@ -581,6 +588,7 @@ function AppRefactored() {
     unlistenFocus?.();
     unlistenRateLimit?.();
     unlistenPricingUpdate?.();
+    unlistenPricingStatus?.();
     if (blurTimeout) clearTimeout(blurTimeout);
     if (savePositionTimeout) clearTimeout(savePositionTimeout);
     if (saveSizeTimeout) clearTimeout(saveSizeTimeout);
@@ -1011,6 +1019,7 @@ function AppRefactored() {
   // Fetch currency pricing from poe.ninja / Poe2Scout
   const fetchPricing = async () => {
     setIsPricingLoading(true);
+    setPricingLoadingStatus("Loading currency data from poe.ninja...");
     try {
       const league = selectedLeague();
       const isPoe2 = currentGameIsPoe2();
@@ -1326,6 +1335,7 @@ function AppRefactored() {
                   onCategoryChange={setSelectedCategory}
                   highTierName={pricingStore.highTierName}
                   isPricingLoading={isPricingLoading()}
+                  pricingLoadingStatus={pricingLoadingStatus()}
                   pricingError={pricingStore.errorMessage}
                   pricingDataTimestamp={pricingStore.dataTimestamp}
                   pricingDataSource={pricingStore.dataSource}

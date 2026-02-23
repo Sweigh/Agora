@@ -64,6 +64,7 @@ interface CurrencyViewProps {
   onCategoryChange: (category: string) => void;
   highTierName: string;
   isPricingLoading: boolean;
+  pricingLoadingStatus: string;
   pricingError: string | null;
   pricingDataTimestamp: string | null;
   pricingDataSource: string | null;
@@ -315,7 +316,7 @@ export function CurrencyView(props: CurrencyViewProps) {
         <Show when={props.isPricingLoading && props.pricingItems.length === 0}>
           <div class="currency-view__loading">
             <div class="currency-view__loading-spinner" />
-            <span class="currency-view__loading-text">Loading currency data from poe.ninja...</span>
+            <span class="currency-view__loading-text">{props.pricingLoadingStatus}</span>
           </div>
         </Show>
 

@@ -926,16 +926,21 @@ fn detect_active_game() -> Option<u8> {
 /// Tauri command: Fetch currency pricing from poe.ninja / Poe2Scout
 #[tauri::command]
 async fn fetch_currency_pricing(
+    app: tauri::AppHandle,
     league: String,
     is_poe2: bool,
     force: Option<bool>,
 ) -> Result<ninja_pricing_service::PricingSnapshot, String> {
+    let progress: ninja_pricing_service::ProgressFn = std::sync::Arc::new(move |msg: &str| {
+        let _ = app.emit("pricing-loading-status", msg);
+    });
+
     if force.unwrap_or(false) {
         // Smart refresh: skip API if upstream sample data is <45 min old
-        ninja_pricing_service::fetch_pricing_smart(&league, is_poe2).await
+        ninja_pricing_service::fetch_pricing_smart(&league, is_poe2, Some(progress)).await
     } else {
         // Normal path (uses Moka cache as-is)
-        ninja_pricing_service::fetch_pricing(&league, is_poe2).await
+        ninja_pricing_service::fetch_pricing_with_progress(&league, is_poe2, Some(progress)).await
     }
 }
 
