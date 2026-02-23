@@ -37,7 +37,6 @@ import type {
   StartupNotificationPayload,
   ViewType,
   ThemeId,
-  ExchangeResult,
   PricingSnapshot,
   PricingItem,
 } from "./types";
@@ -197,14 +196,10 @@ function AppRefactored() {
 
   // Currency state
   const [currencyItem, setCurrencyItem] = createSignal<ItemData | null>(null);
-  const [exchangeResults, setExchangeResults] = createSignal<ExchangeResult | null>(null);
-  const [isExchangeSearching, setIsExchangeSearching] = createSignal(false);
-  const [exchangeError, setExchangeError] = createSignal<string | null>(null);
   const [isPricingLoading, setIsPricingLoading] = createSignal(false);
   const [pricingLoadingStatus, setPricingLoadingStatus] = createSignal("Loading currency data from poe.ninja...");
   const [selectedCategory, setSelectedCategory] = createSignal("All");
   const [highlightedCurrency, setHighlightedCurrency] = createSignal<string | null>(null);
-  const [haveCurrency, setHaveCurrency] = createSignal<string>("chaos");
 
   // Pricing store — fine-grained reactivity, only changed rows re-render
   const [pricingStore, setPricingStore] = createStore<{
@@ -624,10 +619,6 @@ function AppRefactored() {
       setCurrentView('currency');
       setCurrencyItem(item);
       setHighlightedCurrency(item.type_line);
-      // Set default "have" currency based on game version
-      setHaveCurrency(isPoe2 ? "exalted" : "chaos");
-      // Auto-trigger exchange search
-      searchCurrencyExchange(item);
     } else {
       setCurrentView(isMapCheckMode ? 'mods' : 'trade');
       setCurrencyItem(null);
@@ -990,32 +981,6 @@ function AppRefactored() {
     }
   };
 
-  // Currency exchange search
-  const searchCurrencyExchange = async (item?: ItemData | null) => {
-    const currItem = item || currencyItem();
-    if (!currItem) return;
-
-    setIsExchangeSearching(true);
-    setExchangeError(null);
-
-    try {
-      const league = selectedLeague();
-      const result = await invoke<ExchangeResult>("search_currency_exchange", {
-        itemName: currItem.type_line,
-        league,
-        isPoe2: currItem.is_poe2,
-        haveCurrency: haveCurrency(),
-      });
-      setExchangeResults(result);
-    } catch (e) {
-      console.error("Currency exchange search failed:", e);
-      setExchangeError(String(e));
-      setExchangeResults(null);
-    } finally {
-      setIsExchangeSearching(false);
-    }
-  };
-
   // Fetch currency pricing from poe.ninja / Poe2Scout
   const fetchPricing = async () => {
     setIsPricingLoading(true);
@@ -1102,12 +1067,6 @@ function AppRefactored() {
     setConverterFrom(to);
     setConverterTo(from);
     handleConvert();
-  };
-
-  // Handle "have" currency change (toggle between chaos/divine or chaos/exalted)
-  const handleHaveCurrencyChange = (tag: string) => {
-    setHaveCurrency(tag);
-    searchCurrencyExchange();
   };
 
   // Navigation
@@ -1354,13 +1313,8 @@ function AppRefactored() {
               <Show when={currentView() === 'currency'}>
                 <CurrencyView
                   currencyItem={currencyItem()}
-                  exchangeResults={exchangeResults()}
-                  isExchangeSearching={isExchangeSearching()}
-                  exchangeError={exchangeError()}
-                  haveCurrency={haveCurrency()}
-                  onHaveCurrencyChange={handleHaveCurrencyChange}
-                  onSearchExchange={() => searchCurrencyExchange()}
                   pricingItems={filteredPricingItems()}
+                  allPricingItems={pricingStore.items}
                   pricingCategories={pricingStore.categories}
                   selectedCategory={selectedCategory()}
                   onCategoryChange={setSelectedCategory}

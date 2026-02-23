@@ -27,11 +27,11 @@ export type {
   ItemInfluences,
   PopupPosition,
   PinnedPopup,
-  ExchangeResult,
-  ExchangeListing,
   PricingSnapshot,
   PricingItem,
   CurrencyHistoryPoint,
+  HistoryPairData,
+  CurrencyHistoryResponse,
   CurrencyEntry,
 } from './trade';
 

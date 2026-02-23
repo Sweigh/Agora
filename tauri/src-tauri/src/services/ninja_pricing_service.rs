@@ -823,6 +823,19 @@ pub struct NinjaHistoryPoint {
     pub days_ago: i32,
 }
 
+/// History data for one currency pair (e.g. "chaos", "divine")
+#[derive(Debug, Clone, Serialize)]
+pub struct HistoryPairData {
+    pub id: String,
+    pub points: Vec<NinjaHistoryPoint>,
+}
+
+/// Full history response containing all available pairs
+#[derive(Debug, Clone, Serialize)]
+pub struct CurrencyHistoryResponse {
+    pub pairs: Vec<HistoryPairData>,
+}
+
 /// Convert an ISO timestamp (e.g. "2026-02-23T00:00:00Z") to days ago from today.
 fn days_ago_from_timestamp(timestamp: &str) -> i32 {
     use chrono::{NaiveDate, Utc};
@@ -837,11 +850,13 @@ fn days_ago_from_timestamp(timestamp: &str) -> i32 {
 
 /// Fetch historical pricing data for any item type from poe.ninja.
 /// Uses the unified exchange/details endpoint with detailsId slug.
+/// Returns all available pairs (e.g. "chaos", "divine") so the frontend
+/// can select the appropriate denomination for display.
 pub async fn fetch_currency_history(
     league: &str,
     api_type: &str,
     details_id: &str,
-) -> Result<Vec<NinjaHistoryPoint>, String> {
+) -> Result<CurrencyHistoryResponse, String> {
     let url = format!(
         "https://poe.ninja/poe1/api/economy/exchange/current/details?league={}&type={}&id={}",
         urlencoding::encode(league),
@@ -861,20 +876,25 @@ pub async fn fetch_currency_history(
     let data: NinjaExchangeDetailsResponse = resp.json().await
         .map_err(|e| format!("JSON parse error: {}", e))?;
 
-    let chaos_pair = data.pairs.iter()
-        .find(|p| p.id == "chaos")
-        .ok_or_else(|| "No chaos pair in exchange details".to_string())?;
+    let pairs: Vec<HistoryPairData> = data.pairs.iter().map(|pair| {
+        let points: Vec<NinjaHistoryPoint> = pair.history.iter().map(|entry| {
+            NinjaHistoryPoint {
+                count: 0,
+                value: entry.rate,
+                days_ago: days_ago_from_timestamp(&entry.timestamp),
+            }
+        }).collect();
 
-    let points: Vec<NinjaHistoryPoint> = chaos_pair.history.iter().map(|entry| {
-        NinjaHistoryPoint {
-            count: 0,
-            value: entry.rate,
-            days_ago: days_ago_from_timestamp(&entry.timestamp),
+        println!("[NinjaPricing] History pair '{}': {} data points", pair.id, points.len());
+
+        HistoryPairData {
+            id: pair.id.clone(),
+            points,
         }
     }).collect();
 
-    println!("[NinjaPricing] History: {} data points for {} ({})", points.len(), details_id, api_type);
-    Ok(points)
+    println!("[NinjaPricing] History: {} pairs for {} ({})", pairs.len(), details_id, api_type);
+    Ok(CurrencyHistoryResponse { pairs })
 }
 
 // ============================================================================

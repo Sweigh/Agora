@@ -887,23 +887,6 @@ fn validate_install_path(path: String, is_poe2: bool) -> Result<bool, String> {
 // Currency Exchange & Pricing Commands
 // =============================================================================
 
-/// Tauri command: Search the bulk exchange API for currency trades
-#[tauri::command]
-async fn search_currency_exchange(
-    item_name: String,
-    league: String,
-    is_poe2: bool,
-    have_currency: Option<String>,
-) -> Result<trade_api::ExchangeResult, String> {
-    trade_api::search_bulk_exchange(
-        &item_name,
-        &league,
-        is_poe2,
-        have_currency.as_deref(),
-        None,
-    ).await
-}
-
 /// Tauri command: Get the trade tag for a currency item by display name
 #[tauri::command]
 fn get_currency_trade_tag(item_name: String, is_poe2: bool) -> Option<String> {
@@ -962,7 +945,7 @@ async fn fetch_currency_history(
     league: String,
     api_type: String,
     details_id: String,
-) -> Result<Vec<ninja_pricing_service::NinjaHistoryPoint>, String> {
+) -> Result<ninja_pricing_service::CurrencyHistoryResponse, String> {
     ninja_pricing_service::fetch_currency_history(&league, &api_type, &details_id).await
 }
 
@@ -1892,7 +1875,6 @@ pub fn run() {
             get_search_defaults,
             set_search_defaults,
             validate_install_path,
-            search_currency_exchange,
             get_currency_trade_tag,
             get_currency_entries,
             detect_active_game,
