@@ -36,11 +36,15 @@ function formatLocalTime(isoDate: string): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
 }
 
+// Known permanent leagues (no meaningful "Day 1")
+const PERMANENT_LEAGUES = ['Standard', 'Hardcore', 'Ruthless', 'Hardcore Ruthless',
+  'SSF Standard', 'SSF Hardcore'];
+
 // --- History Chart Component ---
 
 interface HistoryChartProps {
   data: CurrencyHistoryPoint[];
-  range: number;
+  showLeagueDays: boolean;
 }
 
 function HistoryChart(props: HistoryChartProps) {
@@ -54,12 +58,14 @@ function HistoryChart(props: HistoryChartProps) {
   };
 
   const buildChart = () => {
-    const filtered = props.data
-      .filter(p => p.daysAgo <= props.range)
-      .sort((a, b) => b.daysAgo - a.daysAgo);
-    if (filtered.length === 0) return;
+    const sorted = [...props.data].sort((a, b) => b.daysAgo - a.daysAgo);
+    if (sorted.length === 0) return;
 
     if (chartInstance) { chartInstance.remove(); chartInstance = null; }
+
+    // Derive league start from oldest data point for "Day X" labels
+    const maxDaysAgo = Math.max(...sorted.map(p => p.daysAgo));
+    const leagueStartMs = Date.now() - (maxDaysAgo * 86400000);
 
     const chart = createChart(containerRef, {
       autoSize: true,
@@ -78,6 +84,20 @@ function HistoryChart(props: HistoryChartProps) {
       timeScale: {
         borderColor: '#333',
         timeVisible: false,
+        tickMarkFormatter: props.showLeagueDays
+          ? (time: any) => {
+              let dateMs: number;
+              if (typeof time === 'object' && 'year' in time) {
+                dateMs = new Date(time.year, time.month - 1, time.day).getTime();
+              } else if (typeof time === 'string') {
+                dateMs = new Date(time + 'T00:00:00').getTime();
+              } else {
+                dateMs = time * 1000;
+              }
+              const dayNum = Math.round((dateMs - leagueStartMs) / 86400000) + 1;
+              return `D${dayNum}`;
+            }
+          : undefined,
       },
       rightPriceScale: {
         borderColor: '#333',
@@ -99,20 +119,21 @@ function HistoryChart(props: HistoryChartProps) {
     });
 
     series.setData(
-      filtered.map(p => ({
+      sorted.map(p => ({
         time: dateFromDaysAgo(p.daysAgo),
         value: p.value,
       }))
     );
 
     chart.timeScale().fitContent();
+
     chartInstance = chart;
   };
 
   onMount(buildChart);
 
   createEffect((prev: string | undefined) => {
-    const key = `${props.range}-${props.data.length}-${props.data[0]?.value ?? 0}`;
+    const key = `${props.data.length}-${props.data[0]?.value ?? 0}`;
     if (prev !== undefined && prev !== key) buildChart();
     return key;
   });
@@ -205,7 +226,6 @@ export function CurrencyView(props: CurrencyViewProps) {
   const [historyData, setHistoryData] = createSignal<CurrencyHistoryResponse | null>(null);
   const [isLoadingHistory, setIsLoadingHistory] = createSignal(false);
   const [historyError, setHistoryError] = createSignal<string | null>(null);
-  const [historyRange, setHistoryRange] = createSignal<number>(30);
   const [chartMode, setChartMode] = createSignal<'chaos' | 'highTier'>('chaos');
 
   // Track which currency we last fetched history for (to avoid redundant fetches)
@@ -271,17 +291,14 @@ export function CurrencyView(props: CurrencyViewProps) {
     return richest.points.map(p => ({ ...p, value: p.value * factor }));
   };
 
-  // Calculate % change for the selected timeframe from history data
+  // Calculate % change across the full history period
   const periodChange = (): number | null => {
     const points = getActiveHistory();
     if (points.length < 2) return null;
 
-    const range = historyRange();
-    const inRange = points.filter(p => p.daysAgo <= range).sort((a, b) => a.daysAgo - b.daysAgo);
-    if (inRange.length < 2) return null;
-
-    const oldest = inRange[inRange.length - 1].value;
-    const newest = inRange[0].value;
+    const sorted = [...points].sort((a, b) => a.daysAgo - b.daysAgo);
+    const oldest = sorted[sorted.length - 1].value;
+    const newest = sorted[0].value;
     if (oldest === 0) return null;
     return ((newest - oldest) / oldest) * 100;
   };
@@ -362,17 +379,6 @@ export function CurrencyView(props: CurrencyViewProps) {
           </Show>
           <Show when={getActiveHistory().length > 0}>
             <div class="currency-view__history-controls">
-              <For each={[7, 30, 90, 365]}>
-                {(days) => (
-                  <button
-                    class="currency-view__range-btn"
-                    classList={{ 'currency-view__range-btn--active': historyRange() === days }}
-                    onClick={() => setHistoryRange(days)}
-                  >
-                    {days === 365 ? '1y' : `${days}d`}
-                  </button>
-                )}
-              </For>
               <Show when={periodChange() != null}>
                 <span
                   class="currency-view__detail-change"
@@ -402,7 +408,7 @@ export function CurrencyView(props: CurrencyViewProps) {
             </div>
             <HistoryChart
               data={getActiveHistory()}
-              range={historyRange()}
+              showLeagueDays={!PERMANENT_LEAGUES.includes(props.league)}
             />
           </Show>
           <Show when={!isLoadingHistory() && !historyError() && getActiveHistory().length === 0 &&
