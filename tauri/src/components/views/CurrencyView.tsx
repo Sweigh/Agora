@@ -45,6 +45,7 @@ const PERMANENT_LEAGUES = ['Standard', 'Hardcore', 'Ruthless', 'Hardcore Ruthles
 interface HistoryChartProps {
   data: CurrencyHistoryPoint[];
   showLeagueDays: boolean;
+  leagueMaxDaysAgo: number; // Total league length from unfiltered data (for correct day labels)
 }
 
 function HistoryChart(props: HistoryChartProps) {
@@ -63,9 +64,8 @@ function HistoryChart(props: HistoryChartProps) {
 
     if (chartInstance) { chartInstance.remove(); chartInstance = null; }
 
-    // Derive league start from oldest data point for "Day X" labels
-    const maxDaysAgo = Math.max(...sorted.map(p => p.daysAgo));
-    const leagueStartMs = Date.now() - (maxDaysAgo * 86400000);
+    // Use the full league length (not filtered data) so day labels stay correct when filtering
+    const leagueStartMs = Date.now() - (props.leagueMaxDaysAgo * 86400000);
 
     const chart = createChart(containerRef, {
       autoSize: true,
@@ -227,6 +227,7 @@ export function CurrencyView(props: CurrencyViewProps) {
   const [isLoadingHistory, setIsLoadingHistory] = createSignal(false);
   const [historyError, setHistoryError] = createSignal<string | null>(null);
   const [chartMode, setChartMode] = createSignal<'chaos' | 'highTier'>('chaos');
+  const [historyRange, setHistoryRange] = createSignal<'7d' | '14d' | '30d' | 'all'>('all');
 
   // Track which currency we last fetched history for (to avoid redundant fetches)
   let lastHistoryFetch = "";
@@ -276,9 +277,18 @@ export function CurrencyView(props: CurrencyViewProps) {
     return (pair && pair.points.length > 0) ? pair.points : [];
   };
 
-  // Calculate % change across the full history period
-  const periodChange = (): number | null => {
+  // Filter history points by the selected time range
+  const getFilteredHistory = (): CurrencyHistoryPoint[] => {
     const points = getActiveHistory();
+    const range = historyRange();
+    if (range === 'all') return points;
+    const maxDays = range === '7d' ? 7 : range === '14d' ? 14 : 30;
+    return points.filter(p => p.daysAgo <= maxDays);
+  };
+
+  // Calculate % change across the selected time range
+  const periodChange = (): number | null => {
+    const points = getFilteredHistory();
     if (points.length < 2) return null;
 
     const sorted = [...points].sort((a, b) => a.daysAgo - b.daysAgo);
@@ -292,6 +302,7 @@ export function CurrencyView(props: CurrencyViewProps) {
   createEffect(() => {
     const name = props.highlightedCurrency;
     if (!name) return;
+    setHistoryRange('all'); // Reset range for new currency
     // Look up in allPricingItems (unfiltered) so it works even if category filter hides the item
     const item = props.allPricingItems.find(i => i.name === name);
     if (item) fetchHistory(item);
@@ -364,6 +375,17 @@ export function CurrencyView(props: CurrencyViewProps) {
           </Show>
           <Show when={historyData() && historyData()!.pairs.length > 0}>
             <div class="currency-view__history-controls">
+              <For each={(['7d', '14d', '30d', 'all'] as const)}>
+                {(range) => (
+                  <button
+                    class="currency-view__range-btn"
+                    classList={{ 'currency-view__range-btn--active': historyRange() === range }}
+                    onClick={() => setHistoryRange(range)}
+                  >
+                    {range === 'all' ? 'All' : range}
+                  </button>
+                )}
+              </For>
               <Show when={periodChange() != null}>
                 <span
                   class="currency-view__detail-change"
@@ -397,8 +419,9 @@ export function CurrencyView(props: CurrencyViewProps) {
               </div>
             }>
               <HistoryChart
-                data={getActiveHistory()}
+                data={getFilteredHistory()}
                 showLeagueDays={!PERMANENT_LEAGUES.includes(props.league)}
+                leagueMaxDaysAgo={Math.max(...getActiveHistory().map(p => p.daysAgo), 0)}
               />
             </Show>
           </Show>
