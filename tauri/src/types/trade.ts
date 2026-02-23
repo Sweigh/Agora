@@ -181,6 +181,19 @@ export interface CurrencyHistoryResponse {
   pairs: HistoryPairData[];
 }
 
+/** Timestamped price point from hourly pricing updates (session-only) */
+export interface HourlyPricePoint {
+  timestamp: number;      // Unix seconds (UTC)
+  chaosValue: number;
+  highTierValue: number;
+}
+
+/** Unified chart data point using Unix timestamps */
+export interface ChartDataPoint {
+  time: number;           // Unix seconds for lightweight-charts UTCTimestamp
+  value: number;
+}
+
 /** Currency entry from Currency.json/CurrencyTwo.json */
 export interface CurrencyEntry {
   id: string;

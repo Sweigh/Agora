@@ -39,6 +39,7 @@ import type {
   ThemeId,
   PricingSnapshot,
   PricingItem,
+  HourlyPricePoint,
 } from "./types";
 import { ModHighlightTier } from "./types";
 
@@ -256,6 +257,33 @@ function AppRefactored() {
   const [converterTo, setConverterTo] = createSignal("Divine Orb");
   const [converterResult, setConverterResult] = createSignal<number | null>(null);
 
+  // Hourly price history — session-only, keyed by currency name
+  // Captures timestamped price snapshots from pricing refreshes for intra-day chart data
+  const [hourlyPriceHistory, setHourlyPriceHistory] = createSignal<Map<string, HourlyPricePoint[]>>(new Map());
+
+  /** Capture a price snapshot for all currencies from a pricing update */
+  const captureHourlySnapshot = (items: PricingItem[], fetchTime: string) => {
+    const timestamp = Math.floor(new Date(fetchTime.replace(' ', 'T')).getTime() / 1000);
+    if (isNaN(timestamp)) return;
+
+    setHourlyPriceHistory(prev => {
+      const next = new Map(prev);
+      for (const item of items) {
+        const points = next.get(item.name) || [];
+        // Dedup: skip if last point for this currency is < 5 minutes old
+        const lastTs = points.length > 0 ? points[points.length - 1].timestamp : 0;
+        if (timestamp - lastTs < 300) continue;
+
+        next.set(item.name, [...points, {
+          timestamp,
+          chaosValue: item.chaos_value,
+          highTierValue: item.high_tier_value,
+        }]);
+      }
+      return next;
+    });
+  };
+
   // Item popup state - hover timeout for mouse leave delay
   let hoverHideTimeout: ReturnType<typeof setTimeout> | null = null;
   // Track last hover item and position for pinning
@@ -298,6 +326,10 @@ function AppRefactored() {
     try {
       const leagueData = await invoke<LeagueResult[]>("get_leagues", { isPoe2 });
       setLeagues(leagueData);
+      // Clear hourly price history when game version changes (prices differ between games)
+      if (isPoe2 !== currentGameIsPoe2()) {
+        setHourlyPriceHistory(new Map());
+      }
       setCurrentGameIsPoe2(isPoe2);
 
       // Persist game version so next startup remembers
@@ -547,6 +579,7 @@ function AppRefactored() {
           dataSource: snapshot.data_source,
           fetchTime: snapshot.fetch_time,
         }));
+        captureHourlySnapshot(snapshot.items, snapshot.fetch_time);
       });
 
       // Auto-close when window loses focus (user clicks back to game)
@@ -1025,6 +1058,7 @@ function AppRefactored() {
         dataSource: snapshot.data_source,
         fetchTime: snapshot.fetch_time,
       }));
+      captureHourlySnapshot(snapshot.items, snapshot.fetch_time);
       // Update converter "to" currency based on game
       setConverterTo(isPoe2 ? "Exalted Orb" : "Divine Orb");
     } catch (e) {
@@ -1057,6 +1091,7 @@ function AppRefactored() {
         dataSource: snapshot.data_source,
         fetchTime: snapshot.fetch_time,
       }));
+      captureHourlySnapshot(snapshot.items, snapshot.fetch_time);
       setConverterTo(currentGameIsPoe2() ? "Exalted Orb" : "Divine Orb");
     } catch (e) {
       console.error("Failed to refresh pricing:", e);
@@ -1353,6 +1388,7 @@ function AppRefactored() {
                   onRefreshPricing={refreshPricing}
                   highlightedCurrency={highlightedCurrency()}
                   onHighlightCurrency={setHighlightedCurrency}
+                  hourlyPriceHistory={hourlyPriceHistory()}
                   converterAmount={converterAmount()}
                   converterFrom={converterFrom()}
                   converterTo={converterTo()}

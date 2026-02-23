@@ -32,6 +32,8 @@ export type {
   CurrencyHistoryPoint,
   HistoryPairData,
   CurrencyHistoryResponse,
+  HourlyPricePoint,
+  ChartDataPoint,
   CurrencyEntry,
 } from './trade';
 

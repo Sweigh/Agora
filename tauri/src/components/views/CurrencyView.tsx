@@ -9,8 +9,8 @@
 
 import { Show, For, createSignal, onMount, createEffect, onCleanup } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
-import { createChart, LineSeries, type IChartApi } from "lightweight-charts";
-import type { ItemData, PricingItem, CurrencyHistoryPoint, CurrencyHistoryResponse } from "../../types";
+import { createChart, LineSeries, type IChartApi, type UTCTimestamp } from "lightweight-charts";
+import type { ItemData, PricingItem, CurrencyHistoryPoint, CurrencyHistoryResponse, HourlyPricePoint, ChartDataPoint } from "../../types";
 
 // Value formatting helpers (ported from C# CurrencyRateViewModel)
 function formatValue(value: number): string {
@@ -43,29 +43,58 @@ const PERMANENT_LEAGUES = ['Standard', 'Hardcore', 'Ruthless', 'Hardcore Ruthles
 // --- History Chart Component ---
 
 interface HistoryChartProps {
-  data: CurrencyHistoryPoint[];
+  data: ChartDataPoint[];
   showLeagueDays: boolean;
-  leagueMaxDaysAgo: number; // Total league length from unfiltered data (for correct day labels)
+  leagueStartTimestamp: number; // Unix seconds of league start (for day labels)
+  showLocalTime: boolean; // true when "Today" filter is active — show local time on x-axis
 }
 
 function HistoryChart(props: HistoryChartProps) {
   let containerRef!: HTMLDivElement;
   let chartInstance: IChartApi | null = null;
 
-  const dateFromDaysAgo = (daysAgo: number): string => {
-    const d = new Date();
-    d.setDate(d.getDate() - daysAgo);
-    return d.toISOString().slice(0, 10);
+  // Detect if data has sub-day (intraday) granularity
+  const hasIntradayData = (sorted: ChartDataPoint[]): boolean => {
+    if (sorted.length < 2) return false;
+    for (let i = 1; i < sorted.length; i++) {
+      if (sorted[i].time - sorted[i - 1].time < 86400) return true;
+    }
+    return false;
   };
 
   const buildChart = () => {
-    const sorted = [...props.data].sort((a, b) => b.daysAgo - a.daysAgo);
+    const sorted = [...props.data].sort((a, b) => a.time - b.time);
     if (sorted.length === 0) return;
 
     if (chartInstance) { chartInstance.remove(); chartInstance = null; }
 
-    // Use the full league length (not filtered data) so day labels stay correct when filtering
-    const leagueStartMs = Date.now() - (props.leagueMaxDaysAgo * 86400000);
+    const leagueStartSecs = props.leagueStartTimestamp;
+    const showTime = props.showLocalTime || hasIntradayData(sorted);
+
+    // Build the tick mark formatter based on display mode
+    let tickMarkFormatter: ((time: any) => string) | undefined;
+    if (props.showLocalTime) {
+      // "Today" mode: show local time (e.g., "2:00 PM")
+      tickMarkFormatter = (time: any) => {
+        const epochMs = (typeof time === 'number' ? time : 0) * 1000;
+        const d = new Date(epochMs);
+        return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      };
+    } else if (props.showLeagueDays) {
+      // Temp league mode: show "D1", "D2", etc.
+      tickMarkFormatter = (time: any) => {
+        let epochSecs: number;
+        if (typeof time === 'object' && 'year' in time) {
+          epochSecs = Math.floor(new Date(time.year, time.month - 1, time.day).getTime() / 1000);
+        } else if (typeof time === 'string') {
+          epochSecs = Math.floor(new Date(time + 'T00:00:00').getTime() / 1000);
+        } else {
+          epochSecs = time;
+        }
+        const dayNum = Math.round((epochSecs - leagueStartSecs) / 86400) + 1;
+        return `D${dayNum}`;
+      };
+    }
 
     const chart = createChart(containerRef, {
       autoSize: true,
@@ -83,21 +112,9 @@ function HistoryChart(props: HistoryChartProps) {
       },
       timeScale: {
         borderColor: '#333',
-        timeVisible: false,
-        tickMarkFormatter: props.showLeagueDays
-          ? (time: any) => {
-              let dateMs: number;
-              if (typeof time === 'object' && 'year' in time) {
-                dateMs = new Date(time.year, time.month - 1, time.day).getTime();
-              } else if (typeof time === 'string') {
-                dateMs = new Date(time + 'T00:00:00').getTime();
-              } else {
-                dateMs = time * 1000;
-              }
-              const dayNum = Math.round((dateMs - leagueStartMs) / 86400000) + 1;
-              return `D${dayNum}`;
-            }
-          : undefined,
+        timeVisible: showTime,
+        secondsVisible: false,
+        tickMarkFormatter,
       },
       rightPriceScale: {
         borderColor: '#333',
@@ -120,7 +137,7 @@ function HistoryChart(props: HistoryChartProps) {
 
     series.setData(
       sorted.map(p => ({
-        time: dateFromDaysAgo(p.daysAgo),
+        time: p.time as UTCTimestamp,
         value: p.value,
       }))
     );
@@ -133,7 +150,8 @@ function HistoryChart(props: HistoryChartProps) {
   onMount(buildChart);
 
   createEffect((prev: string | undefined) => {
-    const key = `${props.data.length}-${props.data[0]?.value ?? 0}`;
+    const d = props.data;
+    const key = `${d.length}-${d[0]?.value ?? 0}-${d[d.length - 1]?.time ?? 0}`;
     if (prev !== undefined && prev !== key) buildChart();
     return key;
   });
@@ -167,6 +185,9 @@ interface CurrencyViewProps {
   onRefreshPricing: () => void;
   highlightedCurrency: string | null;
   onHighlightCurrency: (name: string | null) => void;
+
+  // Hourly price history (session-only, keyed by currency name)
+  hourlyPriceHistory: Map<string, HourlyPricePoint[]>;
 
   // Converter
   converterAmount: number;
@@ -227,7 +248,7 @@ export function CurrencyView(props: CurrencyViewProps) {
   const [isLoadingHistory, setIsLoadingHistory] = createSignal(false);
   const [historyError, setHistoryError] = createSignal<string | null>(null);
   const [chartMode, setChartMode] = createSignal<'chaos' | 'highTier'>('chaos');
-  const [historyRange, setHistoryRange] = createSignal<'7d' | '14d' | '30d' | 'all'>('all');
+  const [historyRange, setHistoryRange] = createSignal<'today' | '7d' | '14d' | '30d' | 'all'>('all');
 
   // Track which currency we last fetched history for (to avoid redundant fetches)
   let lastHistoryFetch = "";
@@ -277,25 +298,118 @@ export function CurrencyView(props: CurrencyViewProps) {
     return (pair && pair.points.length > 0) ? pair.points : [];
   };
 
-  // Filter history points by the selected time range
+  // Filter history points by the selected time range (excludes 'today' which is handled separately)
   const getFilteredHistory = (): CurrencyHistoryPoint[] => {
     const points = getActiveHistory();
     const range = historyRange();
-    if (range === 'all') return points;
+    if (range === 'all' || range === 'today') return points;
     const maxDays = range === '7d' ? 7 : range === '14d' ? 14 : 30;
     return points.filter(p => p.daysAgo <= maxDays);
   };
 
-  // Calculate % change across the selected time range
+  // Get hourly points for the highlighted currency in the selected denomination
+  const getHourlyChartPoints = (): ChartDataPoint[] => {
+    const currencyName = props.highlightedCurrency;
+    if (!currencyName) return [];
+
+    const hourlyPoints = props.hourlyPriceHistory.get(currencyName) || [];
+    if (hourlyPoints.length === 0) return [];
+
+    const mode = chartMode();
+    return hourlyPoints.map(hp => ({
+      time: hp.timestamp,
+      value: mode === 'chaos' ? hp.chaosValue : hp.highTierValue,
+    }));
+  };
+
+  // Convert daily history (daysAgo-based) to timestamp-based ChartDataPoints
+  const dailyToChartPoints = (daily: CurrencyHistoryPoint[]): ChartDataPoint[] => {
+    const now = new Date();
+    const todayMidnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    const todayMidnightSecs = Math.floor(todayMidnight / 1000);
+
+    return daily.map(p => ({
+      time: todayMidnightSecs - (p.daysAgo * 86400),
+      value: p.value,
+    }));
+  };
+
+  // Merge daily history with hourly data into unified ChartDataPoint[]
+  const getMergedChartData = (): ChartDataPoint[] => {
+    const range = historyRange();
+
+    // "Today" mode: only show hourly data
+    if (range === 'today') {
+      return getHourlyChartPoints();
+    }
+
+    // For other ranges: merge daily + hourly
+    const dailyPoints = getFilteredHistory();
+    const dailyChartPoints = dailyToChartPoints(dailyPoints);
+    const hourlyChartPoints = getHourlyChartPoints();
+
+    if (hourlyChartPoints.length === 0) return dailyChartPoints;
+
+    // Apply time range filter to hourly points
+    let cutoffTimestamp = 0;
+    if (range !== 'all') {
+      const maxDays = range === '7d' ? 7 : range === '14d' ? 14 : 30;
+      cutoffTimestamp = Math.floor(Date.now() / 1000) - (maxDays * 86400);
+    }
+    const filteredHourly = cutoffTimestamp > 0
+      ? hourlyChartPoints.filter(p => p.time >= cutoffTimestamp)
+      : hourlyChartPoints;
+
+    if (filteredHourly.length === 0) return dailyChartPoints;
+
+    // Remove the daily daysAgo=0 point (today) if we have hourly data for today
+    // (hourly data provides more granular info for today)
+    const now = new Date();
+    const todayMidnightSecs = Math.floor(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) / 1000);
+    const hasHourlyToday = filteredHourly.some(p => p.time >= todayMidnightSecs);
+    const deduplicatedDaily = hasHourlyToday
+      ? dailyChartPoints.filter(p => p.time < todayMidnightSecs)
+      : dailyChartPoints;
+
+    // Combine, deduplicate by timestamp, sort ascending
+    const merged = [...deduplicatedDaily, ...filteredHourly];
+    const seen = new Map<number, ChartDataPoint>();
+    for (const point of merged) {
+      seen.set(point.time, point);
+    }
+    return Array.from(seen.values()).sort((a, b) => a.time - b.time);
+  };
+
+  // Calculate % change across the selected time range using merged data
   const periodChange = (): number | null => {
-    const points = getFilteredHistory();
+    const points = getMergedChartData();
     if (points.length < 2) return null;
 
-    const sorted = [...points].sort((a, b) => a.daysAgo - b.daysAgo);
-    const oldest = sorted[sorted.length - 1].value;
-    const newest = sorted[0].value;
+    // Points are sorted ascending by time
+    const oldest = points[0].value;
+    const newest = points[points.length - 1].value;
     if (oldest === 0) return null;
     return ((newest - oldest) / oldest) * 100;
+  };
+
+  // Compute league start timestamp from unfiltered daily history
+  const leagueStartTimestamp = (): number => {
+    const allPoints = getActiveHistory();
+    if (allPoints.length === 0) return 0;
+    const maxDaysAgo = Math.max(...allPoints.map(p => p.daysAgo), 0);
+    const now = new Date();
+    const todayMidnightSecs = Math.floor(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) / 1000);
+    return todayMidnightSecs - (maxDaysAgo * 86400);
+  };
+
+  // Check if there's any chart data available (history or hourly)
+  const hasChartData = (): boolean => {
+    const histData = historyData();
+    const hasHistory = histData && histData.pairs.length > 0;
+    const hasHourly = props.highlightedCurrency
+      ? (props.hourlyPriceHistory.get(props.highlightedCurrency)?.length ?? 0) > 0
+      : false;
+    return !!(hasHistory || hasHourly);
   };
 
   // Auto-fetch history when highlighted currency changes
@@ -373,16 +487,16 @@ export function CurrencyView(props: CurrencyViewProps) {
           <Show when={historyError()}>
             <div class="currency-view__error">{historyError()}</div>
           </Show>
-          <Show when={historyData() && historyData()!.pairs.length > 0}>
+          <Show when={hasChartData()}>
             <div class="currency-view__history-controls">
-              <For each={(['7d', '14d', '30d', 'all'] as const)}>
+              <For each={(['today', '7d', '14d', '30d', 'all'] as const)}>
                 {(range) => (
                   <button
                     class="currency-view__range-btn"
                     classList={{ 'currency-view__range-btn--active': historyRange() === range }}
                     onClick={() => setHistoryRange(range)}
                   >
-                    {range === 'all' ? 'All' : range}
+                    {range === 'all' ? 'All' : range === 'today' ? 'Today' : range}
                   </button>
                 )}
               </For>
@@ -413,19 +527,22 @@ export function CurrencyView(props: CurrencyViewProps) {
                 {props.highTierName.split(' ')[0]}
               </button>
             </div>
-            <Show when={getActiveHistory().length > 0} fallback={
+            <Show when={getMergedChartData().length > 0} fallback={
               <div class="currency-view__history-unavailable">
-                No {chartMode() === 'chaos' ? 'Chaos' : props.highTierName.split(' ')[0]} history available.
+                {historyRange() === 'today'
+                  ? 'No hourly data captured yet. Data is collected each time pricing refreshes.'
+                  : `No ${chartMode() === 'chaos' ? 'Chaos' : props.highTierName.split(' ')[0]} history available.`}
               </div>
             }>
               <HistoryChart
-                data={getFilteredHistory()}
-                showLeagueDays={!PERMANENT_LEAGUES.includes(props.league)}
-                leagueMaxDaysAgo={Math.max(...getActiveHistory().map(p => p.daysAgo), 0)}
+                data={getMergedChartData()}
+                showLeagueDays={!PERMANENT_LEAGUES.includes(props.league) && historyRange() !== 'today'}
+                leagueStartTimestamp={leagueStartTimestamp()}
+                showLocalTime={historyRange() === 'today'}
               />
             </Show>
           </Show>
-          <Show when={!isLoadingHistory() && !historyError() && (!historyData() || historyData()!.pairs.length === 0) &&
+          <Show when={!isLoadingHistory() && !historyError() && !hasChartData() &&
             selectedPricing() && !selectedPricing()!.details_id}>
             <div class="currency-view__history-unavailable">
               History not available for this currency.
@@ -550,7 +667,7 @@ export function CurrencyView(props: CurrencyViewProps) {
               onInput={(e) => props.onConverterFromChange(e.currentTarget.value)}
               placeholder="From currency"
             />
-            <button class="currency-view__swap-btn" onClick={props.onSwapCurrencies}>\u21c4</button>
+            <button class="currency-view__swap-btn" onClick={props.onSwapCurrencies}>{'\u21c4'}</button>
             <input
               type="text"
               class="currency-view__converter-currency"
