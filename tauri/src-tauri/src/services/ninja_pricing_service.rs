@@ -44,6 +44,8 @@ pub struct PricingItem {
     pub category: String,
     pub chaos_value: f64,
     pub high_tier_value: f64,
+    /// 7-day total change percentage from poe.ninja sparkline data
+    pub change_7d: Option<f64>,
 }
 
 // ============================================================================
@@ -154,6 +156,8 @@ struct NinjaExchangeLine {
 struct NinjaSparkline {
     #[serde(rename = "totalChange", default)]
     total_change: f64,
+    #[serde(default)]
+    data: Vec<Option<f64>>,
 }
 
 #[allow(dead_code)]
@@ -505,6 +509,7 @@ async fn fetch_poe1_exchange_category(
                 category: display_name.to_string(),
                 chaos_value: line.primary_value,
                 high_tier_value: 0.0, // calculated later in fetch_poe1_pricing
+                change_7d: line.sparkline.as_ref().map(|s| s.total_change),
             })
         })
         .collect();
@@ -583,6 +588,7 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
                 category: "Currency".to_string(),
                 chaos_value,
                 high_tier_value: 0.0, // calculated below
+                change_7d: None, // PoE2 poe.ninja doesn't provide sparklines
             });
         }
     }
@@ -596,6 +602,7 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
             category: "Currency".to_string(),
             chaos_value: 1.0,
             high_tier_value: 0.0,
+            change_7d: None,
         });
     }
 
@@ -665,6 +672,7 @@ async fn fetch_poe2_scout(league: &str) -> Result<PricingSnapshot, String> {
             category: "Currency".to_string(),
             chaos_value: 1.0,
             high_tier_value: 0.0,
+            change_7d: None,
         });
     }
 
@@ -760,6 +768,7 @@ async fn fetch_poe2_scout_category(league: &str, api_name: &str, display_name: &
                 category: display_name.to_string(),
                 chaos_value,
                 high_tier_value: 0.0, // calculated later
+                change_7d: None, // Poe2Scout doesn't provide sparklines
             });
         }
 

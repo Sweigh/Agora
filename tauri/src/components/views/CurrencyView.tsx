@@ -21,6 +21,13 @@ function formatValue(value: number): string {
   return "0";
 }
 
+function formatChange(value: number): string {
+  const sign = value > 0 ? '+' : '';
+  if (Math.abs(value) >= 100) return `${sign}${value.toFixed(0)}%`;
+  if (Math.abs(value) >= 10) return `${sign}${value.toFixed(1)}%`;
+  return `${sign}${value.toFixed(1)}%`;
+}
+
 function formatTimeAgo(isoDate: string): string {
   if (!isoDate) return "";
   const elapsed = Date.now() - new Date(isoDate).getTime();
@@ -303,6 +310,7 @@ export function CurrencyView(props: CurrencyViewProps) {
               <span class="currency-view__pcol--name">Name</span>
               <span class="currency-view__pcol--value">Chaos</span>
               <span class="currency-view__pcol--value">{props.highTierName.split(' ')[0]}</span>
+              <span class="currency-view__pcol--change">7d</span>
             </div>
             <For each={props.pricingItems}>
               {(item: PricingItem) => (
@@ -321,6 +329,15 @@ export function CurrencyView(props: CurrencyViewProps) {
                   <span class="currency-view__pcol--name">{item.name}</span>
                   <span class="currency-view__pcol--value">{formatValue(item.chaos_value)}</span>
                   <span class="currency-view__pcol--value">{formatValue(item.high_tier_value)}</span>
+                  <span
+                    class="currency-view__pcol--change"
+                    classList={{
+                      'currency-view__change--positive': (item.change_7d ?? 0) > 0,
+                      'currency-view__change--negative': (item.change_7d ?? 0) < 0,
+                    }}
+                  >
+                    {item.change_7d != null ? formatChange(item.change_7d) : '\u2014'}
+                  </span>
                 </div>
               )}
             </For>

@@ -700,7 +700,7 @@
 
 .currency-view__pricing-row {
   display: grid;
-  grid-template-columns: 24px 1fr 65px 65px;
+  grid-template-columns: 24px 1fr 60px 60px 55px;
   gap: var(--spacing-xs);
   padding: 3px var(--spacing-md);
   align-items: center;
@@ -765,6 +765,21 @@
   text-align: right;
   color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
+}
+
+.currency-view__pcol--change {
+  text-align: right;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+
+.currency-view__change--positive {
+  color: #22c55e;
+}
+
+.currency-view__change--negative {
+  color: #ef4444;
 }
 
 .currency-view__loading {
