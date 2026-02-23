@@ -227,6 +227,29 @@ function AppRefactored() {
     return pricingStore.items.filter(item => item.category === category);
   });
 
+  // Derived: exchange rate text for header
+  const exchangeRateText = createMemo<string | null>(() => {
+    const items = pricingStore.items;
+    if (!items || items.length === 0) return null;
+
+    const isPoe2 = currentGameIsPoe2();
+
+    if (!isPoe2) {
+      // PoE1: "1 div = XXX chaos"
+      const divine = items.find(i => i.name === "Divine Orb");
+      if (divine) return `1 div = ${Math.round(divine.chaos_value)} chaos`;
+    } else {
+      // PoE2: Show Divine and Exalted in chaos
+      const divine = items.find(i => i.name === "Divine Orb");
+      const exalted = items.find(i => i.name === "Exalted Orb");
+      const parts: string[] = [];
+      if (divine) parts.push(`1 div = ${Math.round(divine.chaos_value)}c`);
+      if (exalted) parts.push(`1 exa = ${Math.round(exalted.chaos_value)}c`);
+      if (parts.length > 0) return parts.join(" · ");
+    }
+    return null;
+  });
+
   // Converter state
   const [converterAmount, setConverterAmount] = createSignal(1);
   const [converterFrom, setConverterFrom] = createSignal("Chaos Orb");
@@ -1220,6 +1243,7 @@ function AppRefactored() {
       {/* Window Chrome */}
       <WindowChrome
         title="Agora"
+        exchangeRate={exchangeRateText()}
         leagues={leagues()}
         selectedLeague={selectedLeague()}
         onLeagueChange={handleLeagueChange}

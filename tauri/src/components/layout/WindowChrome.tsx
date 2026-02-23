@@ -9,6 +9,7 @@ import { RateLimitIndicator } from "./RateLimitIndicator";
 
 interface WindowChromeProps {
   title: string;
+  exchangeRate?: string | null;
   leagues?: LeagueResult[];
   selectedLeague?: string;
   onLeagueChange?: (league: string) => void;
@@ -20,6 +21,9 @@ export function WindowChrome(props: WindowChromeProps) {
     <div class="window-chrome">
       <div class="window-chrome__left">
         <RateLimitIndicator />
+        <Show when={props.exchangeRate}>
+          <span class="window-chrome__exchange-rate">{props.exchangeRate}</span>
+        </Show>
       </div>
       <div class="window-chrome__center">
         <span class="window-chrome__title">{props.title}</span>

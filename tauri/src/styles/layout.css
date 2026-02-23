@@ -164,6 +164,13 @@
   text-shadow: 0 0 8px rgba(175, 96, 37, 0.3);
 }
 
+.window-chrome__exchange-rate {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  margin-left: var(--spacing-sm);
+  white-space: nowrap;
+}
+
 /* Compact league dropdown in header */
 .window-chrome__league-select {
   padding: 2px 20px 2px 6px;
