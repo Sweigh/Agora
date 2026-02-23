@@ -960,10 +960,10 @@ async fn convert_currency(
 #[tauri::command]
 async fn fetch_currency_history(
     league: String,
-    ninja_type: String,
-    ninja_id: i32,
+    api_type: String,
+    details_id: String,
 ) -> Result<Vec<ninja_pricing_service::NinjaHistoryPoint>, String> {
-    ninja_pricing_service::fetch_currency_history(&league, &ninja_type, ninja_id).await
+    ninja_pricing_service::fetch_currency_history(&league, &api_type, &details_id).await
 }
 
 // =============================================================================

@@ -178,8 +178,8 @@ export interface PricingItem {
   chaos_value: number;
   high_tier_value: number;
   change_7d: number | null;
-  ninja_id: number | null;
-  ninja_type: string | null;
+  ninja_api_type: string | null;
+  details_id: string | null;
 }
 
 /** A single data point from poe.ninja's currency history endpoint */

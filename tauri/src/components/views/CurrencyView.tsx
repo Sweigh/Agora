@@ -262,8 +262,8 @@ export function CurrencyView(props: CurrencyViewProps) {
     try {
       const data = await invoke<CurrencyHistoryPoint[]>("fetch_currency_history", {
         league: props.league,
-        ninjaType: item.ninja_type!,
-        ninjaId: item.ninja_id!,
+        apiType: item.ninja_api_type!,
+        detailsId: item.details_id!,
       });
       setHistoryData(data);
       setHistoryError(null);
@@ -480,7 +480,7 @@ export function CurrencyView(props: CurrencyViewProps) {
                       {item.change_7d != null ? formatChange(item.change_7d) : '\u2014'}
                     </span>
                     <span class="currency-view__pcol--chart">
-                      <Show when={item.ninja_id != null}>
+                      <Show when={item.details_id != null}>
                         <button
                           class="currency-view__chart-btn"
                           classList={{ 'currency-view__chart-btn--active': expandedCurrency() === item.name }}

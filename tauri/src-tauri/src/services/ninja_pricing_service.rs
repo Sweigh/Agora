@@ -46,10 +46,10 @@ pub struct PricingItem {
     pub high_tier_value: f64,
     /// 7-day total change percentage from poe.ninja sparkline data
     pub change_7d: Option<f64>,
-    /// poe.ninja numeric ID for history endpoint lookups (Currency/Fragment types only)
-    pub ninja_id: Option<i32>,
-    /// poe.ninja API type for history endpoint ("Currency" or "Fragment")
-    pub ninja_type: Option<String>,
+    /// poe.ninja API type name for history endpoint (e.g., "Currency", "Fragment", "Oil", "DivinationCard")
+    pub ninja_api_type: Option<String>,
+    /// poe.ninja detailsId slug for history endpoint (e.g., "divine-orb", "offering-to-the-goddess")
+    pub details_id: Option<String>,
 }
 
 // ============================================================================
@@ -430,12 +430,6 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
     let mut divine_rate: Option<f64> = None;
     let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
 
-    // Fetch numeric ID mapping for history endpoint lookups (Currency + Fragment types)
-    if let Some(p) = progress.as_ref() {
-        p("Loading currency ID mapping...");
-    }
-    let ninja_id_map = fetch_ninja_id_map(league).await;
-
     for &(api_name, display_name) in POE1_CATEGORIES {
         categories.push(display_name.to_string());
 
@@ -443,7 +437,7 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
             p(&format!("Fetching {} prices...", display_name));
         }
 
-        match fetch_poe1_exchange_category(league, api_name, display_name, &ninja_id_map).await {
+        match fetch_poe1_exchange_category(league, api_name, display_name).await {
             Ok((items, divine_chaos)) => {
                 println!("[NinjaPricing] PoE1 {}: {} items", api_name, items.len());
                 if let Some(rate) = divine_chaos {
@@ -516,7 +510,6 @@ async fn fetch_poe1_exchange_category(
     league: &str,
     api_name: &str,
     display_name: &str,
-    ninja_id_map: &std::collections::HashMap<String, (i32, String)>,
 ) -> Result<(Vec<PricingItem>, Option<f64>), String> {
     let url = format!(
         "https://poe.ninja/poe1/api/economy/exchange/current/overview?league={}&type={}",
@@ -581,8 +574,8 @@ async fn fetch_poe1_exchange_category(
                 chaos_value: line.primary_value,
                 high_tier_value: 0.0, // calculated later in fetch_poe1_pricing
                 change_7d: line.sparkline.as_ref().map(|s| s.total_change),
-                ninja_id: ninja_id_map.get(&line.id).map(|(id, _)| *id),
-                ninja_type: ninja_id_map.get(&line.id).map(|(_, t)| t.clone()),
+                ninja_api_type: Some(api_name.to_string()),
+                details_id: item_info.and_then(|i| i.details_id.clone()),
             })
         })
         .collect();
@@ -662,8 +655,8 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
                 chaos_value,
                 high_tier_value: 0.0, // calculated below
                 change_7d: None, // PoE2 poe.ninja doesn't provide sparklines
-                ninja_id: None,
-                ninja_type: None,
+                ninja_api_type: None,
+                details_id: None,
             });
         }
     }
@@ -678,8 +671,8 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
             chaos_value: 1.0,
             high_tier_value: 0.0,
             change_7d: None,
-            ninja_id: None,
-            ninja_type: None,
+            ninja_api_type: None,
+            details_id: None,
         });
     }
 
@@ -750,8 +743,8 @@ async fn fetch_poe2_scout(league: &str) -> Result<PricingSnapshot, String> {
             chaos_value: 1.0,
             high_tier_value: 0.0,
             change_7d: None,
-            ninja_id: None,
-            ninja_type: None,
+            ninja_api_type: None,
+            details_id: None,
         });
     }
 
@@ -799,16 +792,29 @@ async fn fetch_poe2_scout(league: &str) -> Result<PricingSnapshot, String> {
 
 // ============================================================================
 // poe.ninja History API (for inline charts)
-// Returns daily price history for a currency item by numeric ID
+// All types use the same unified endpoint: /economy/exchange/current/details
+// with type={api_type}&id={detailsId} (slug)
 // ============================================================================
 
+/// Exchange details response: { pairs: [{ id, history: [{ timestamp, rate }] }] }
 #[derive(Debug, Deserialize)]
-struct NinjaHistoryResponse {
-    #[serde(rename = "receiveCurrencyGraphData", default)]
-    receive_data: Vec<NinjaHistoryPoint>,
+struct NinjaExchangeDetailsResponse {
+    pairs: Vec<NinjaExchangePair>,
 }
 
-/// A single data point from the poe.ninja history endpoint
+#[derive(Debug, Deserialize)]
+struct NinjaExchangePair {
+    id: String,
+    history: Vec<NinjaExchangeHistoryEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct NinjaExchangeHistoryEntry {
+    timestamp: String,
+    rate: f64,
+}
+
+/// A single data point returned to the frontend for charting
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NinjaHistoryPoint {
     pub count: i32,
@@ -817,22 +823,33 @@ pub struct NinjaHistoryPoint {
     pub days_ago: i32,
 }
 
-/// Fetch historical pricing data for a currency item from poe.ninja.
-/// Returns up to 366 daily data points with (count, value, daysAgo).
+/// Convert an ISO timestamp (e.g. "2026-02-23T00:00:00Z") to days ago from today.
+fn days_ago_from_timestamp(timestamp: &str) -> i32 {
+    use chrono::{NaiveDate, Utc};
+    let date_str = &timestamp[..10.min(timestamp.len())];
+    if let Ok(date) = NaiveDate::parse_from_str(date_str, "%Y-%m-%d") {
+        let today = Utc::now().date_naive();
+        (today - date).num_days().max(0) as i32
+    } else {
+        0
+    }
+}
+
+/// Fetch historical pricing data for any item type from poe.ninja.
+/// Uses the unified exchange/details endpoint with detailsId slug.
 pub async fn fetch_currency_history(
     league: &str,
-    ninja_type: &str,
-    ninja_id: i32,
+    api_type: &str,
+    details_id: &str,
 ) -> Result<Vec<NinjaHistoryPoint>, String> {
-    // Note: The history endpoint always requires type=Currency, even for Fragment items.
-    // Passing type=Fragment returns 404.
     let url = format!(
-        "https://poe.ninja/poe1/api/economy/stash/current/currency/history?league={}&type=Currency&id={}",
+        "https://poe.ninja/poe1/api/economy/exchange/current/details?league={}&type={}&id={}",
         urlencoding::encode(league),
-        ninja_id
+        urlencoding::encode(api_type),
+        urlencoding::encode(details_id)
     );
 
-    println!("[NinjaPricing] Fetching history: type={}, id={}", ninja_type, ninja_id);
+    println!("[NinjaPricing] Fetching history: type={}, details_id={}", api_type, details_id);
 
     let resp = PRICING_CLIENT.get(&url).send().await
         .map_err(|e| format!("HTTP error: {}", e))?;
@@ -841,11 +858,23 @@ pub async fn fetch_currency_history(
         return Err(format!("HTTP {}", resp.status()));
     }
 
-    let data: NinjaHistoryResponse = resp.json().await
+    let data: NinjaExchangeDetailsResponse = resp.json().await
         .map_err(|e| format!("JSON parse error: {}", e))?;
 
-    println!("[NinjaPricing] History: {} data points", data.receive_data.len());
-    Ok(data.receive_data)
+    let chaos_pair = data.pairs.iter()
+        .find(|p| p.id == "chaos")
+        .ok_or_else(|| "No chaos pair in exchange details".to_string())?;
+
+    let points: Vec<NinjaHistoryPoint> = chaos_pair.history.iter().map(|entry| {
+        NinjaHistoryPoint {
+            count: 0,
+            value: entry.rate,
+            days_ago: days_ago_from_timestamp(&entry.timestamp),
+        }
+    }).collect();
+
+    println!("[NinjaPricing] History: {} data points for {} ({})", points.len(), details_id, api_type);
+    Ok(points)
 }
 
 // ============================================================================
@@ -903,8 +932,8 @@ async fn fetch_poe2_scout_category(league: &str, api_name: &str, display_name: &
                 chaos_value,
                 high_tier_value: 0.0, // calculated later
                 change_7d: None, // Poe2Scout doesn't provide sparklines
-                ninja_id: None,
-                ninja_type: None,
+                ninja_api_type: None,
+                details_id: None,
             });
         }
 
