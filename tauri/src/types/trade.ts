@@ -178,6 +178,7 @@ export interface PricingItem {
   chaos_value: number;
   high_tier_value: number;
   change_7d: number | null;
+  ninja_id: number | null;
 }
 
 /** Currency entry from Currency.json/CurrencyTwo.json */
