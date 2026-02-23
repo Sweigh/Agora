@@ -50,6 +50,12 @@ pub struct PricingItem {
     pub ninja_api_type: Option<String>,
     /// poe.ninja detailsId slug for history endpoint (e.g., "divine-orb", "offering-to-the-goddess")
     pub details_id: Option<String>,
+    /// Trade volume in chaos-equivalent from poe.ninja (volumePrimaryValue)
+    pub volume: Option<f64>,
+    /// Which denomination has the highest trading volume (e.g., "divine", "chaos")
+    pub max_volume_currency: Option<String>,
+    /// Exchange rate for the highest-volume denomination
+    pub max_volume_rate: Option<f64>,
 }
 
 // ============================================================================
@@ -151,6 +157,10 @@ struct NinjaExchangeLine {
     primary_value: f64,
     #[serde(rename = "volumePrimaryValue", default)]
     volume_primary_value: f64,
+    #[serde(rename = "maxVolumeCurrency", default)]
+    max_volume_currency: Option<String>,
+    #[serde(rename = "maxVolumeRate", default)]
+    max_volume_rate: Option<f64>,
     #[serde(default)]
     sparkline: Option<NinjaSparkline>,
 }
@@ -216,6 +226,10 @@ struct NinjaPoe2Line {
     primary_value: f64,
     #[serde(rename = "volumePrimaryValue", default)]
     volume_primary_value: f64,
+    #[serde(rename = "maxVolumeCurrency", default)]
+    max_volume_currency: Option<String>,
+    #[serde(rename = "maxVolumeRate", default)]
+    max_volume_rate: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -576,6 +590,9 @@ async fn fetch_poe1_exchange_category(
                 change_7d: line.sparkline.as_ref().map(|s| s.total_change),
                 ninja_api_type: Some(api_name.to_string()),
                 details_id: item_info.and_then(|i| i.details_id.clone()),
+                volume: if line.volume_primary_value > 0.0 { Some(line.volume_primary_value) } else { None },
+                max_volume_currency: line.max_volume_currency.clone(),
+                max_volume_rate: line.max_volume_rate,
             })
         })
         .collect();
@@ -657,6 +674,9 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
                 change_7d: None, // PoE2 poe.ninja doesn't provide sparklines
                 ninja_api_type: None,
                 details_id: None,
+                volume: if line.volume_primary_value > 0.0 { Some(line.volume_primary_value) } else { None },
+                max_volume_currency: line.max_volume_currency.clone(),
+                max_volume_rate: line.max_volume_rate,
             });
         }
     }
@@ -673,6 +693,9 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
             change_7d: None,
             ninja_api_type: None,
             details_id: None,
+            volume: None,
+            max_volume_currency: None,
+            max_volume_rate: None,
         });
     }
 
@@ -745,6 +768,9 @@ async fn fetch_poe2_scout(league: &str) -> Result<PricingSnapshot, String> {
             change_7d: None,
             ninja_api_type: None,
             details_id: None,
+            volume: None,
+            max_volume_currency: None,
+            max_volume_rate: None,
         });
     }
 
@@ -954,6 +980,9 @@ async fn fetch_poe2_scout_category(league: &str, api_name: &str, display_name: &
                 change_7d: None, // Poe2Scout doesn't provide sparklines
                 ninja_api_type: None,
                 details_id: None,
+                volume: None, // Poe2Scout doesn't provide volume data
+                max_volume_currency: None,
+                max_volume_rate: None,
             });
         }
 

@@ -17,7 +17,7 @@ mod services;
 
 use overlay::MouseTracker;
 use parser::ItemData;
-use services::{detect_games, send_ctrl_alt_c, send_alt_release, send_key_release, wait_for_modifiers_released, filter_service, trade_api, league_service, config_service, game_data_service, base_service, rate_limit_service, currency_service, ninja_pricing_service};
+use services::{detect_games, send_ctrl_alt_c, send_alt_release, send_key_release, wait_for_modifiers_released, filter_service, trade_api, league_service, config_service, game_data_service, base_service, rate_limit_service, currency_service, ninja_pricing_service, price_history_service};
 
 /// Wrapper for GlobalHotKeyManager that implements Sync
 /// SAFETY: The GlobalHotKeyManager is only accessed from the main thread during setup
@@ -949,6 +949,28 @@ async fn fetch_currency_history(
     ninja_pricing_service::fetch_currency_history(&league, &api_type, &details_id).await
 }
 
+/// Tauri command: Load persisted hourly price history for a league/game.
+/// Returns a map of currency name -> array of price points.
+/// Trims entries older than 14 days before returning.
+#[tauri::command]
+fn load_hourly_price_history(
+    league: String,
+    is_poe2: bool,
+) -> HashMap<String, Vec<price_history_service::HourlyPricePoint>> {
+    price_history_service::load_price_history(&league, is_poe2)
+}
+
+/// Tauri command: Save hourly price history for a league/game to disk.
+/// Called after each captureHourlySnapshot in the frontend.
+#[tauri::command]
+fn save_hourly_price_history(
+    league: String,
+    is_poe2: bool,
+    data: HashMap<String, Vec<price_history_service::HourlyPricePoint>>,
+) -> Result<(), String> {
+    price_history_service::save_price_history(&league, is_poe2, data)
+}
+
 // =============================================================================
 // Popup Window Management Commands
 // =============================================================================
@@ -1765,6 +1787,7 @@ pub fn run() {
                                 continue;
                             }
 
+                            ninja_pricing_service::clear_pricing_cache(&league, is_poe2).await;
                             match ninja_pricing_service::fetch_pricing(&league, is_poe2).await {
                                 Ok(snapshot) => {
                                     println!("[PricingRefresh] Updated pricing for {} ({})", league, if is_poe2 { "PoE2" } else { "PoE1" });
@@ -1883,6 +1906,8 @@ pub fn run() {
             fetch_currency_pricing,
             fetch_currency_history,
             convert_currency,
+            load_hourly_price_history,
+            save_hourly_price_history,
             show_popup,
             hide_popup,
             pin_popup,

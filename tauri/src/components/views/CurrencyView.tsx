@@ -22,6 +22,30 @@ function formatValue(value: number): string {
   return "0";
 }
 
+function formatVolume(value: number): string {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
+  if (value >= 1) return value.toFixed(0);
+  if (value > 0) return value.toFixed(1);
+  return "\u2014";
+}
+
+function capitalize(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** Build a descriptive tooltip for the volume cell */
+function volumeTooltip(item: PricingItem): string {
+  const parts: string[] = [];
+  if (item.volume != null) {
+    parts.push(`Trade volume: ${formatVolume(item.volume)} chaos-equivalent`);
+  }
+  if (item.max_volume_currency && item.max_volume_rate != null) {
+    parts.push(`Most traded via ${capitalize(item.max_volume_currency)} at ${formatValue(item.max_volume_rate)}/${capitalize(item.max_volume_currency)}`);
+  }
+  return parts.length > 0 ? parts.join('\n') : '';
+}
+
 function formatChange(value: number): string {
   const sign = value > 0 ? '+' : '';
   if (Math.abs(value) >= 100) return `${sign}${value.toFixed(0)}%`;
@@ -459,6 +483,21 @@ export function CurrencyView(props: CurrencyViewProps) {
                   {formatValue(selectedPricing()!.high_tier_value)}
                   <span class="currency-view__detail-value-label"> {props.highTierName.split(' ')[0]}</span>
                 </span>
+                <Show when={selectedPricing()?.volume != null}>
+                  <span class="currency-view__detail-volume"
+                    title="Chaos-equivalent trade volume from poe.ninja">
+                    Vol: {formatVolume(selectedPricing()!.volume!)}
+                  </span>
+                </Show>
+                <Show when={selectedPricing()?.max_volume_currency != null}>
+                  <span class="currency-view__detail-traded-via"
+                    title={`Most trades for this currency use ${capitalize(selectedPricing()!.max_volume_currency!)} as the exchange denomination`}>
+                    via {capitalize(selectedPricing()!.max_volume_currency!)}
+                    <Show when={selectedPricing()?.max_volume_rate != null}>
+                      {' '}@ {formatValue(selectedPricing()!.max_volume_rate!)}
+                    </Show>
+                  </span>
+                </Show>
               </div>
             </Show>
           </div>
@@ -594,6 +633,7 @@ export function CurrencyView(props: CurrencyViewProps) {
               <span class="currency-view__pcol--name">Name</span>
               <span class="currency-view__pcol--value">Chaos</span>
               <span class="currency-view__pcol--value">{props.highTierName.split(' ')[0]}</span>
+              <span class="currency-view__pcol--volume">Vol</span>
               <span class="currency-view__pcol--change">7d</span>
             </div>
             <For each={props.pricingItems}>
@@ -613,6 +653,9 @@ export function CurrencyView(props: CurrencyViewProps) {
                   <span class="currency-view__pcol--name">{item.name}</span>
                   <span class="currency-view__pcol--value">{formatValue(item.chaos_value)}</span>
                   <span class="currency-view__pcol--value">{formatValue(item.high_tier_value)}</span>
+                  <span class="currency-view__pcol--volume" title={volumeTooltip(item)}>
+                    {item.volume != null ? formatVolume(item.volume) : '\u2014'}
+                  </span>
                   <span
                     class="currency-view__pcol--change"
                     classList={{

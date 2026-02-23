@@ -161,6 +161,11 @@ export interface PricingItem {
   change_7d: number | null;
   ninja_api_type: string | null;
   details_id: string | null;
+  volume: number | null;
+  /** Which denomination has the highest trading volume (e.g., "divine", "chaos") */
+  max_volume_currency: string | null;
+  /** Exchange rate for the highest-volume denomination */
+  max_volume_rate: number | null;
 }
 
 /** A single data point from poe.ninja's currency history endpoint */

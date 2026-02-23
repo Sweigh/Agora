@@ -257,7 +257,7 @@ function AppRefactored() {
   const [converterTo, setConverterTo] = createSignal("Divine Orb");
   const [converterResult, setConverterResult] = createSignal<number | null>(null);
 
-  // Hourly price history — session-only, keyed by currency name
+  // Hourly price history — persisted to disk, keyed by currency name
   // Captures timestamped price snapshots from pricing refreshes for intra-day chart data
   const [hourlyPriceHistory, setHourlyPriceHistory] = createSignal<Map<string, HourlyPricePoint[]>>(new Map());
 
@@ -282,6 +282,18 @@ function AppRefactored() {
       }
       return next;
     });
+
+    // Persist to disk (fire-and-forget, after signal update)
+    setTimeout(() => {
+      const history = hourlyPriceHistory();
+      const data: Record<string, HourlyPricePoint[]> = {};
+      history.forEach((points, name) => { data[name] = points; });
+      invoke("save_hourly_price_history", {
+        league: selectedLeague(),
+        isPoe2: currentGameIsPoe2(),
+        data,
+      }).catch(e => console.error("Failed to persist hourly price history:", e));
+    }, 0);
   };
 
   // Item popup state - hover timeout for mouse leave delay
@@ -326,7 +338,7 @@ function AppRefactored() {
     try {
       const leagueData = await invoke<LeagueResult[]>("get_leagues", { isPoe2 });
       setLeagues(leagueData);
-      // Clear hourly price history when game version changes (prices differ between games)
+      // Clear hourly price history immediately when game version changes
       if (isPoe2 !== currentGameIsPoe2()) {
         setHourlyPriceHistory(new Map());
       }
@@ -336,10 +348,28 @@ function AppRefactored() {
       invoke("set_last_game_is_poe2", { isPoe2 }).catch(() => {});
 
       const savedLeague = await invoke<string | null>("get_selected_league", { isPoe2 });
+      let resolvedLeague: string;
       if (savedLeague && leagueData.some(l => l.id === savedLeague)) {
+        resolvedLeague = savedLeague;
         setSelectedLeague(savedLeague);
       } else if (leagueData.length > 0) {
+        resolvedLeague = leagueData[0].id;
         setSelectedLeague(leagueData[0].id);
+      } else {
+        resolvedLeague = "Standard";
+      }
+
+      // Load persisted hourly history for the resolved league/game
+      try {
+        const persisted = await invoke<Record<string, HourlyPricePoint[]>>(
+          "load_hourly_price_history",
+          { league: resolvedLeague, isPoe2 }
+        );
+        if (persisted && Object.keys(persisted).length > 0) {
+          setHourlyPriceHistory(new Map(Object.entries(persisted)));
+        }
+      } catch (e) {
+        console.error("Failed to load hourly price history on game switch:", e);
       }
     } catch (e) {
       console.error("Failed to load leagues:", e);
@@ -355,6 +385,21 @@ function AppRefactored() {
       await invoke("set_selected_league", { league: newLeague, isPoe2: currentGameIsPoe2() });
     } catch (e) {
       console.error("Failed to save league selection:", e);
+    }
+    // Load persisted hourly history for the new league
+    try {
+      const persisted = await invoke<Record<string, HourlyPricePoint[]>>(
+        "load_hourly_price_history",
+        { league: newLeague, isPoe2: currentGameIsPoe2() }
+      );
+      setHourlyPriceHistory(
+        persisted && Object.keys(persisted).length > 0
+          ? new Map(Object.entries(persisted))
+          : new Map()
+      );
+    } catch (e) {
+      console.error("Failed to load hourly price history for new league:", e);
+      setHourlyPriceHistory(new Map());
     }
   };
 
@@ -490,6 +535,19 @@ function AppRefactored() {
         // Fallback: default PoE1
       }
       await loadLeagues(startupIsPoe2);
+
+      // Load persisted hourly price history for the current league/game
+      try {
+        const persisted = await invoke<Record<string, HourlyPricePoint[]>>(
+          "load_hourly_price_history",
+          { league: selectedLeague(), isPoe2: startupIsPoe2 }
+        );
+        if (persisted && Object.keys(persisted).length > 0) {
+          setHourlyPriceHistory(new Map(Object.entries(persisted)));
+        }
+      } catch (e) {
+        console.error("Failed to load persisted hourly price history:", e);
+      }
 
       // Load search defaults from config
       try {
