@@ -70,6 +70,7 @@ interface HistoryChartProps {
 
 function HistoryChart(props: HistoryChartProps) {
   let containerRef!: HTMLDivElement;
+  let tooltipRef!: HTMLDivElement;
   let chartInstance: IChartApi | null = null;
 
   // Detect if data has sub-day (intraday) granularity
@@ -180,6 +181,76 @@ function HistoryChart(props: HistoryChartProps) {
 
     chart.timeScale().fitContent();
 
+    // Build timestamp → ChartDataPoint lookup for tooltip volume data
+    const pointsByTime = new Map<number, ChartDataPoint>();
+    for (const p of sorted) {
+      pointsByTime.set(p.time, p);
+    }
+
+    // Custom tooltip on crosshair hover
+    chart.subscribeCrosshairMove((param) => {
+      if (!tooltipRef) return;
+
+      if (
+        param.point === undefined ||
+        !param.time ||
+        param.point.x < 0 ||
+        param.point.y < 0
+      ) {
+        tooltipRef.style.display = 'none';
+        return;
+      }
+
+      const seriesData = param.seriesData.get(series);
+      if (!seriesData || !('value' in seriesData)) {
+        tooltipRef.style.display = 'none';
+        return;
+      }
+
+      const price = (seriesData as { value: number }).value;
+      const timestamp = param.time as number;
+      const dataPoint = pointsByTime.get(timestamp);
+      const volume = dataPoint?.volume;
+
+      // Format time
+      const d = new Date(timestamp * 1000);
+      let timeStr: string;
+      if (props.showLocalTime) {
+        timeStr = d.toLocaleString(undefined, {
+          month: 'short', day: 'numeric',
+          hour: 'numeric', minute: '2-digit',
+        });
+      } else {
+        timeStr = d.toLocaleDateString(undefined, {
+          month: 'short', day: 'numeric', year: 'numeric',
+        });
+      }
+
+      // Build tooltip content
+      let html = `<div class="chart-tooltip__time">${timeStr}</div>`;
+      html += `<div class="chart-tooltip__price">${price.toFixed(2)}</div>`;
+      if (volume != null && volume > 0) {
+        html += `<div class="chart-tooltip__volume">Vol: ${formatVolume(volume)}</div>`;
+      }
+      tooltipRef.innerHTML = html;
+      tooltipRef.style.display = 'block';
+
+      // Position tooltip near crosshair, flip if near edge
+      const wrapperWidth = containerRef.parentElement?.clientWidth ?? containerRef.clientWidth;
+      const tooltipWidth = tooltipRef.offsetWidth;
+      const tooltipHeight = tooltipRef.offsetHeight;
+
+      let left = param.point.x + 12;
+      if (left + tooltipWidth > wrapperWidth) {
+        left = param.point.x - tooltipWidth - 12;
+      }
+      let top = param.point.y - tooltipHeight / 2;
+      top = Math.max(0, Math.min(top, (containerRef.clientHeight || 180) - tooltipHeight));
+
+      tooltipRef.style.left = `${left}px`;
+      tooltipRef.style.top = `${top}px`;
+    });
+
     // Subscribe to click events for date drill-down
     if (props.onDataPointClick) {
       chart.subscribeClick((param) => {
@@ -205,11 +276,16 @@ function HistoryChart(props: HistoryChartProps) {
     if (chartInstance) { chartInstance.remove(); chartInstance = null; }
   });
 
-  return <div
-    class="currency-view__history-chart"
-    classList={{ 'currency-view__history-chart--clickable': !!props.onDataPointClick }}
-    ref={containerRef}
-  />;
+  return (
+    <div class="currency-view__history-chart-wrapper">
+      <div
+        class="currency-view__history-chart"
+        classList={{ 'currency-view__history-chart--clickable': !!props.onDataPointClick }}
+        ref={containerRef}
+      />
+      <div class="chart-tooltip" ref={tooltipRef} />
+    </div>
+  );
 }
 
 interface CurrencyViewProps {
@@ -370,6 +446,7 @@ export function CurrencyView(props: CurrencyViewProps) {
     return hourlyPoints.map(hp => ({
       time: hp.timestamp,
       value: mode === 'chaos' ? hp.chaosValue : hp.highTierValue,
+      volume: hp.volume,
     }));
   };
 
@@ -389,6 +466,7 @@ export function CurrencyView(props: CurrencyViewProps) {
       .map(hp => ({
         time: hp.timestamp,
         value: mode === 'chaos' ? hp.chaosValue : hp.highTierValue,
+        volume: hp.volume,
       }));
   };
 

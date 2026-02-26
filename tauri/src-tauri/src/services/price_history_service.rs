@@ -20,6 +20,8 @@ pub struct HourlyPricePoint {
     pub chaos_value: f64,
     #[serde(rename = "highTierValue")]
     pub high_tier_value: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume: Option<f64>,
 }
 
 /// All hourly price data for one league/game combination.

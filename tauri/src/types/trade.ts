@@ -191,12 +191,14 @@ export interface HourlyPricePoint {
   timestamp: number;      // Unix seconds (UTC)
   chaosValue: number;
   highTierValue: number;
+  volume?: number | null;  // Trade volume (optional, absent in old data)
 }
 
 /** Unified chart data point using Unix timestamps */
 export interface ChartDataPoint {
   time: number;           // Unix seconds for lightweight-charts UTCTimestamp
   value: number;
+  volume?: number | null; // Trade volume (only present for hourly data points)
 }
 
 /** Currency entry from Currency.json/CurrencyTwo.json */

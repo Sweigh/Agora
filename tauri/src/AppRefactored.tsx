@@ -278,6 +278,7 @@ function AppRefactored() {
           timestamp,
           chaosValue: item.chaos_value,
           highTierValue: item.high_tier_value,
+          volume: item.volume,
         }]);
       }
       return next;
