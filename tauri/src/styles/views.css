@@ -607,11 +607,30 @@
   font-weight: 600;
   border-bottom: 1px solid var(--color-border);
   padding-bottom: var(--spacing-xs);
-  cursor: default;
   position: sticky;
   top: 0;
   background: var(--color-bg-panel);
   z-index: 10;
+}
+
+/* Sortable column headers */
+.currency-view__pcol--sortable {
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.15s;
+}
+
+.currency-view__pcol--sortable:hover {
+  color: var(--color-text-secondary);
+}
+
+.currency-view__sort-arrow {
+  font-size: 8px;
+  margin-left: 2px;
+}
+
+.currency-view__sort-arrow--active {
+  color: var(--color-accent-bright);
 }
 
 .currency-view__pricing-row--highlighted {

@@ -7,7 +7,7 @@
  * C. Currency Converter - convert between currencies
  */
 
-import { Show, For, createSignal, onMount, createEffect, onCleanup } from "solid-js";
+import { Show, For, createSignal, createMemo, onMount, createEffect, onCleanup } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { createChart, LineSeries, type IChartApi, type UTCTimestamp } from "lightweight-charts";
 import type { ItemData, PricingItem, CurrencyHistoryPoint, CurrencyHistoryResponse, HourlyPricePoint, ChartDataPoint } from "../../types";
@@ -329,10 +329,61 @@ interface CurrencyViewProps {
   league: string;
 }
 
+type SortColumn = 'name' | 'chaos' | 'highTier' | 'volume' | 'change';
+type SortDirection = 'asc' | 'desc';
+
 export function CurrencyView(props: CurrencyViewProps) {
   const [showConverter, setShowConverter] = createSignal(false);
   const [pricingLoaded, setPricingLoaded] = createSignal(false);
   const [refreshCooldown, setRefreshCooldown] = createSignal(0);
+
+  // Column sorting state
+  const [sortColumn, setSortColumn] = createSignal<SortColumn>('chaos');
+  const [sortDirection, setSortDirection] = createSignal<SortDirection>('desc');
+
+  const toggleSort = (col: SortColumn) => {
+    if (sortColumn() === col) {
+      setSortDirection(d => d === 'asc' ? 'desc' : 'asc');
+    } else {
+      setSortColumn(col);
+      setSortDirection(col === 'name' ? 'asc' : 'desc');
+    }
+  };
+
+  const sortArrow = (col: SortColumn): string => {
+    if (sortColumn() !== col) return '';
+    return sortDirection() === 'asc' ? '\u25b4' : '\u25be';
+  };
+
+  const sortedPricingItems = createMemo(() => {
+    const items = [...props.pricingItems];
+    const col = sortColumn();
+    const dir = sortDirection();
+
+    items.sort((a, b) => {
+      let cmp = 0;
+      switch (col) {
+        case 'name':
+          cmp = a.name.localeCompare(b.name);
+          break;
+        case 'chaos':
+          cmp = a.chaos_value - b.chaos_value;
+          break;
+        case 'highTier':
+          cmp = a.high_tier_value - b.high_tier_value;
+          break;
+        case 'volume':
+          cmp = (a.volume ?? -1) - (b.volume ?? -1);
+          break;
+        case 'change':
+          cmp = (a.change_7d ?? 0) - (b.change_7d ?? 0);
+          break;
+      }
+      return dir === 'asc' ? cmp : -cmp;
+    });
+
+    return items;
+  });
 
   // Cooldown ticker
   let cooldownInterval: ReturnType<typeof setInterval> | undefined;
@@ -767,13 +818,23 @@ export function CurrencyView(props: CurrencyViewProps) {
           <div class="currency-view__pricing-table">
             <div class="currency-view__pricing-row currency-view__pricing-row--header">
               <span class="currency-view__pcol--icon"></span>
-              <span class="currency-view__pcol--name">Name</span>
-              <span class="currency-view__pcol--value">Chaos</span>
-              <span class="currency-view__pcol--value">{props.highTierName.split(' ')[0]}</span>
-              <span class="currency-view__pcol--volume">Vol</span>
-              <span class="currency-view__pcol--change">7d</span>
+              <span class="currency-view__pcol--name currency-view__pcol--sortable" onClick={() => toggleSort('name')}>
+                Name<Show when={sortArrow('name')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('name')}</span></Show>
+              </span>
+              <span class="currency-view__pcol--value currency-view__pcol--sortable" onClick={() => toggleSort('chaos')}>
+                Chaos<Show when={sortArrow('chaos')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('chaos')}</span></Show>
+              </span>
+              <span class="currency-view__pcol--value currency-view__pcol--sortable" onClick={() => toggleSort('highTier')}>
+                {props.highTierName.split(' ')[0]}<Show when={sortArrow('highTier')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('highTier')}</span></Show>
+              </span>
+              <span class="currency-view__pcol--volume currency-view__pcol--sortable" onClick={() => toggleSort('volume')}>
+                Vol<Show when={sortArrow('volume')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('volume')}</span></Show>
+              </span>
+              <span class="currency-view__pcol--change currency-view__pcol--sortable" onClick={() => toggleSort('change')}>
+                7d<Show when={sortArrow('change')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('change')}</span></Show>
+              </span>
             </div>
-            <For each={props.pricingItems}>
+            <For each={sortedPricingItems()}>
               {(item: PricingItem) => (
                 <div
                   class="currency-view__pricing-row"
