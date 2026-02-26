@@ -1157,10 +1157,14 @@ export function CurrencyView(props: CurrencyViewProps) {
           </Show>
 
           {/* Flip Profit Estimator */}
-          <Show when={selectedPricing() && signalMap().get(selectedPricing()!.name)?.strength !== 'none'}>
-            {(() => {
-              const pricing = selectedPricing()!;
-              const signal = signalMap().get(pricing.name)!;
+          <Show when={(() => {
+            const p = selectedPricing();
+            if (!p) return false;
+            const s = signalMap().get(p.name);
+            return s && s.strength !== 'none' ? { pricing: p, signal: s } : false;
+          })()}>
+            {(data) => {
+              const { pricing, signal } = data();
               const currentPrice = pricing.chaos_value;
               const medianPrice = signal.medianPrice;
               const profitPerUnit = Math.abs(medianPrice - currentPrice);
@@ -1185,7 +1189,7 @@ export function CurrencyView(props: CurrencyViewProps) {
                   </span>
                 </div>
               );
-            })()}
+            }}
           </Show>
         </div>
       </Show>
@@ -1196,7 +1200,7 @@ export function CurrencyView(props: CurrencyViewProps) {
           <select
             class="currency-view__category-select"
             value={props.selectedCategory}
-            onChange={(e) => props.onCategoryChange(e.currentTarget.value)}
+            on:change={(e) => props.onCategoryChange((e.currentTarget as HTMLSelectElement).value)}
           >
             <For each={props.pricingCategories}>
               {(cat) => <option value={cat}>{cat}</option>}
