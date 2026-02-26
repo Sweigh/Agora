@@ -120,6 +120,8 @@ function HistoryChart(props: HistoryChartProps) {
       autoSize: true,
       width: containerRef.clientWidth || 300,
       height: 180,
+      handleScale: false,
+      handleScroll: false,
       layout: {
         background: { color: 'transparent' },
         textColor: '#999',
@@ -142,6 +144,20 @@ function HistoryChart(props: HistoryChartProps) {
       crosshair: {
         horzLine: { color: '#555', style: 3 },
         vertLine: { color: '#555', style: 3 },
+      },
+      localization: {
+        timeFormatter: (time: number) => {
+          const d = new Date(time * 1000);
+          if (props.showLocalTime) {
+            return d.toLocaleString(undefined, {
+              month: 'short', day: 'numeric',
+              hour: 'numeric', minute: '2-digit',
+            });
+          }
+          return d.toLocaleDateString(undefined, {
+            month: 'short', day: 'numeric', year: 'numeric',
+          });
+        },
       },
     });
 
@@ -180,7 +196,7 @@ function HistoryChart(props: HistoryChartProps) {
 
   createEffect((prev: string | undefined) => {
     const d = props.data;
-    const key = `${d.length}-${d[0]?.value ?? 0}-${d[d.length - 1]?.time ?? 0}`;
+    const key = `${d.length}-${d[0]?.time ?? 0}-${d[0]?.value ?? 0}-${d[d.length - 1]?.time ?? 0}-${props.showLocalTime}`;
     if (prev !== undefined && prev !== key) buildChart();
     return key;
   });
