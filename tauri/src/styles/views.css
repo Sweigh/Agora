@@ -589,7 +589,7 @@
 
 .currency-view__pricing-row {
   display: grid;
-  grid-template-columns: 24px 1fr 60px 60px 45px 55px;
+  grid-template-columns: 24px 1fr 54px 54px 40px 44px 44px;
   gap: var(--spacing-xs);
   padding: 3px var(--spacing-md);
   align-items: center;
@@ -636,6 +636,25 @@
 .currency-view__pricing-row--highlighted {
   background: rgba(175, 96, 37, 0.08);
   border-left: 2px solid var(--color-accent);
+}
+
+/* Outlier signal row highlights */
+.currency-view__pricing-row--signal-buy-strong {
+  background: rgba(34, 197, 94, 0.06);
+  border-left: 2px solid rgba(34, 197, 94, 0.5);
+}
+
+.currency-view__pricing-row--signal-buy-moderate {
+  background: rgba(34, 197, 94, 0.03);
+}
+
+.currency-view__pricing-row--signal-sell-strong {
+  background: rgba(249, 115, 22, 0.06);
+  border-left: 2px solid rgba(249, 115, 22, 0.5);
+}
+
+.currency-view__pricing-row--signal-sell-moderate {
+  background: rgba(249, 115, 22, 0.03);
 }
 
 .currency-view__pcol--icon {
@@ -695,6 +714,22 @@
 
 .currency-view__change--negative {
   color: #ef4444;
+}
+
+/* Signal (deviation) column */
+.currency-view__pcol--signal {
+  text-align: right;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+
+.currency-view__signal--buy {
+  color: #22c55e;
+}
+
+.currency-view__signal--sell {
+  color: #f97316;
 }
 
 /* History chart styles */

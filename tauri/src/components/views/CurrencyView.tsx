@@ -60,6 +60,133 @@ function formatLocalTime(isoDate: string): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
 }
 
+// --- Outlier Detection (Modified Z-Score with Volume Dampening) ---
+
+function arrMedian(arr: number[]): number {
+  const sorted = [...arr].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 !== 0
+    ? sorted[mid]
+    : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function medianAbsoluteDeviation(arr: number[], med: number): number {
+  const deviations = arr.map(v => Math.abs(v - med));
+  return arrMedian(deviations) * 1.4826; // Scale constant for normal distribution equivalence
+}
+
+interface DeviationSignal {
+  score: number;             // Modified z-score (negative = below average, positive = above)
+  pctDeviation: number;      // % deviation from median for display
+  direction: 'buy' | 'sell' | 'neutral';
+  strength: 'strong' | 'moderate' | 'weak' | 'none';
+  medianPrice: number;
+  dataPoints: number;
+  volumeConfidence: 'high' | 'low' | 'none';
+}
+
+const WINDOW_HOURS = 48;
+const MIN_POINTS = 6;
+
+function computeDeviationSignals(
+  items: PricingItem[],
+  history: Map<string, HourlyPricePoint[]>,
+): Map<string, DeviationSignal> {
+  const result = new Map<string, DeviationSignal>();
+  const cutoff = Math.floor(Date.now() / 1000) - (WINDOW_HOURS * 3600);
+
+  const noSignal = (dataPoints: number): DeviationSignal => ({
+    score: 0, pctDeviation: 0, direction: 'neutral', strength: 'none',
+    medianPrice: 0, dataPoints, volumeConfidence: 'none',
+  });
+
+  // Pre-compute category median volumes for dampening
+  const categoryVolumes = new Map<string, number[]>();
+  for (const item of items) {
+    if (item.volume != null && item.volume > 0) {
+      const vols = categoryVolumes.get(item.category) || [];
+      vols.push(item.volume);
+      categoryVolumes.set(item.category, vols);
+    }
+  }
+  const categoryMedianVol = new Map<string, number>();
+  for (const [cat, vols] of categoryVolumes) {
+    categoryMedianVol.set(cat, arrMedian(vols));
+  }
+
+  for (const item of items) {
+    const points = (history.get(item.name) || [])
+      .filter(p => p.timestamp >= cutoff)
+      .map(p => p.chaosValue);
+
+    if (points.length < MIN_POINTS) {
+      result.set(item.name, noSignal(points.length));
+      continue;
+    }
+
+    const med = arrMedian(points);
+    const mad = medianAbsoluteDeviation(points, med);
+
+    if (mad === 0 || med === 0) {
+      result.set(item.name, noSignal(points.length));
+      continue;
+    }
+
+    let score = (item.chaos_value - med) / mad;
+    const pctDeviation = ((item.chaos_value - med) / med) * 100;
+
+    // Volume dampening: low-volume currencies get weakened signals
+    const catMedVol = categoryMedianVol.get(item.category) || 0;
+    let volumeConfidence: 'high' | 'low' | 'none' = 'none';
+    if (item.volume != null && catMedVol > 0) {
+      const volRatio = item.volume / catMedVol;
+      volumeConfidence = volRatio >= 0.5 ? 'high' : 'low';
+      if (volRatio < 1.0) {
+        score *= Math.max(0.3, volRatio);
+      }
+    }
+
+    const absScore = Math.abs(score);
+    const strength: DeviationSignal['strength'] =
+      absScore >= 2.5 ? 'strong' :
+      absScore >= 1.8 ? 'moderate' :
+      absScore >= 1.2 ? 'weak' : 'none';
+    const direction: DeviationSignal['direction'] =
+      score < -1.2 ? 'buy' : score > 1.2 ? 'sell' : 'neutral';
+
+    result.set(item.name, {
+      score, pctDeviation, direction, strength,
+      medianPrice: med, dataPoints: points.length, volumeConfidence,
+    });
+  }
+
+  return result;
+}
+
+function formatDeviation(pct: number): string {
+  const sign = pct > 0 ? '+' : '';
+  if (Math.abs(pct) >= 100) return `${sign}${pct.toFixed(0)}%`;
+  if (Math.abs(pct) >= 10) return `${sign}${pct.toFixed(1)}%`;
+  return `${sign}${pct.toFixed(1)}%`;
+}
+
+function signalTooltip(signal: DeviationSignal, currentPrice: number): string {
+  if (signal.strength === 'none' && signal.dataPoints < MIN_POINTS) {
+    return `Not enough data (${signal.dataPoints}/${MIN_POINTS} points).\nKeep Agora running to collect price history.`;
+  }
+  if (signal.strength === 'none') {
+    return `Price is within normal range.\n48h median: ${formatValue(signal.medianPrice)} chaos\nData points: ${signal.dataPoints}`;
+  }
+  const lines = [
+    `Current: ${formatValue(currentPrice)} chaos`,
+    `48h median: ${formatValue(signal.medianPrice)} chaos`,
+    `Deviation: ${formatDeviation(signal.pctDeviation)}`,
+    `Volume: ${signal.volumeConfidence === 'high' ? 'High' : signal.volumeConfidence === 'low' ? 'Low' : 'N/A'}`,
+    `Data points: ${signal.dataPoints}`,
+  ];
+  return lines.join('\n');
+}
+
 // --- History Chart Component ---
 
 interface HistoryChartProps {
@@ -329,7 +456,7 @@ interface CurrencyViewProps {
   league: string;
 }
 
-type SortColumn = 'name' | 'chaos' | 'highTier' | 'volume' | 'change';
+type SortColumn = 'name' | 'chaos' | 'highTier' | 'volume' | 'change' | 'signal';
 type SortDirection = 'asc' | 'desc';
 
 export function CurrencyView(props: CurrencyViewProps) {
@@ -355,10 +482,16 @@ export function CurrencyView(props: CurrencyViewProps) {
     return sortDirection() === 'asc' ? '\u25b4' : '\u25be';
   };
 
+  // Outlier detection signals
+  const signalMap = createMemo(() =>
+    computeDeviationSignals(props.pricingItems, props.hourlyPriceHistory)
+  );
+
   const sortedPricingItems = createMemo(() => {
     const items = [...props.pricingItems];
     const col = sortColumn();
     const dir = sortDirection();
+    const signals = signalMap();
 
     items.sort((a, b) => {
       let cmp = 0;
@@ -377,6 +510,9 @@ export function CurrencyView(props: CurrencyViewProps) {
           break;
         case 'change':
           cmp = (a.change_7d ?? 0) - (b.change_7d ?? 0);
+          break;
+        case 'signal':
+          cmp = Math.abs(signals.get(a.name)?.score ?? 0) - Math.abs(signals.get(b.name)?.score ?? 0);
           break;
       }
       return dir === 'asc' ? cmp : -cmp;
@@ -818,53 +954,99 @@ export function CurrencyView(props: CurrencyViewProps) {
           <div class="currency-view__pricing-table">
             <div class="currency-view__pricing-row currency-view__pricing-row--header">
               <span class="currency-view__pcol--icon"></span>
-              <span class="currency-view__pcol--name currency-view__pcol--sortable" onClick={() => toggleSort('name')}>
+              <span
+                class="currency-view__pcol--name currency-view__pcol--sortable"
+                onClick={() => toggleSort('name')}
+                title={"Currency name.\nClick to sort alphabetically."}
+              >
                 Name<Show when={sortArrow('name')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('name')}</span></Show>
               </span>
-              <span class="currency-view__pcol--value currency-view__pcol--sortable" onClick={() => toggleSort('chaos')}>
+              <span
+                class="currency-view__pcol--value currency-view__pcol--sortable"
+                onClick={() => toggleSort('chaos')}
+                title={"Current value in Chaos Orbs from poe.ninja.\nClick to sort by chaos value."}
+              >
                 Chaos<Show when={sortArrow('chaos')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('chaos')}</span></Show>
               </span>
-              <span class="currency-view__pcol--value currency-view__pcol--sortable" onClick={() => toggleSort('highTier')}>
+              <span
+                class="currency-view__pcol--value currency-view__pcol--sortable"
+                onClick={() => toggleSort('highTier')}
+                title={`Current value in ${props.highTierName}s from poe.ninja.\nClick to sort by ${props.highTierName.split(' ')[0].toLowerCase()} value.`}
+              >
                 {props.highTierName.split(' ')[0]}<Show when={sortArrow('highTier')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('highTier')}</span></Show>
               </span>
-              <span class="currency-view__pcol--volume currency-view__pcol--sortable" onClick={() => toggleSort('volume')}>
+              <span
+                class="currency-view__pcol--volume currency-view__pcol--sortable"
+                onClick={() => toggleSort('volume')}
+                title={"Chaos-equivalent trade volume from poe.ninja.\nHigher volume = more liquid, easier to trade.\nClick to sort by volume."}
+              >
                 Vol<Show when={sortArrow('volume')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('volume')}</span></Show>
               </span>
-              <span class="currency-view__pcol--change currency-view__pcol--sortable" onClick={() => toggleSort('change')}>
+              <span
+                class="currency-view__pcol--change currency-view__pcol--sortable"
+                onClick={() => toggleSort('change')}
+                title={"7-day price change percentage from poe.ninja.\nGreen = price increased, Red = price decreased.\nClick to sort by 7-day change."}
+              >
                 7d<Show when={sortArrow('change')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('change')}</span></Show>
+              </span>
+              <span
+                class="currency-view__pcol--signal currency-view__pcol--sortable"
+                onClick={() => toggleSort('signal')}
+                title={"Price deviation from 48h median.\nGreen = below average (buy opportunity).\nAmber = above average (sell opportunity).\nUses volume-weighted statistical analysis.\nNeeds 6+ data points to activate."}
+              >
+                &Delta;<Show when={sortArrow('signal')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('signal')}</span></Show>
               </span>
             </div>
             <For each={sortedPricingItems()}>
-              {(item: PricingItem) => (
-                <div
-                  class="currency-view__pricing-row"
-                  classList={{
-                    'currency-view__pricing-row--highlighted': props.highlightedCurrency === item.name,
-                  }}
-                  onClick={() => handlePricingRowClick(item)}
-                >
-                  <span class="currency-view__pcol--icon">
-                    <Show when={item.icon} fallback={<span class="currency-view__icon-placeholder">?</span>}>
-                      <img src={item.icon!} alt="" class="currency-view__currency-icon" loading="lazy" />
-                    </Show>
-                  </span>
-                  <span class="currency-view__pcol--name">{item.name}</span>
-                  <span class="currency-view__pcol--value">{formatValue(item.chaos_value)}</span>
-                  <span class="currency-view__pcol--value">{formatValue(item.high_tier_value)}</span>
-                  <span class="currency-view__pcol--volume" title={volumeTooltip(item)}>
-                    {item.volume != null ? formatVolume(item.volume) : '\u2014'}
-                  </span>
-                  <span
-                    class="currency-view__pcol--change"
+              {(item: PricingItem) => {
+                const signal = () => signalMap().get(item.name);
+                return (
+                  <div
+                    class="currency-view__pricing-row"
                     classList={{
-                      'currency-view__change--positive': (item.change_7d ?? 0) > 0,
-                      'currency-view__change--negative': (item.change_7d ?? 0) < 0,
+                      'currency-view__pricing-row--highlighted': props.highlightedCurrency === item.name,
+                      'currency-view__pricing-row--signal-buy-strong': signal()?.direction === 'buy' && signal()?.strength === 'strong',
+                      'currency-view__pricing-row--signal-buy-moderate': signal()?.direction === 'buy' && signal()?.strength === 'moderate',
+                      'currency-view__pricing-row--signal-sell-strong': signal()?.direction === 'sell' && signal()?.strength === 'strong',
+                      'currency-view__pricing-row--signal-sell-moderate': signal()?.direction === 'sell' && signal()?.strength === 'moderate',
                     }}
+                    onClick={() => handlePricingRowClick(item)}
                   >
-                    {item.change_7d != null ? formatChange(item.change_7d) : '\u2014'}
-                  </span>
-                </div>
-              )}
+                    <span class="currency-view__pcol--icon">
+                      <Show when={item.icon} fallback={<span class="currency-view__icon-placeholder">?</span>}>
+                        <img src={item.icon!} alt="" class="currency-view__currency-icon" loading="lazy" />
+                      </Show>
+                    </span>
+                    <span class="currency-view__pcol--name">{item.name}</span>
+                    <span class="currency-view__pcol--value">{formatValue(item.chaos_value)}</span>
+                    <span class="currency-view__pcol--value">{formatValue(item.high_tier_value)}</span>
+                    <span class="currency-view__pcol--volume" title={volumeTooltip(item)}>
+                      {item.volume != null ? formatVolume(item.volume) : '\u2014'}
+                    </span>
+                    <span
+                      class="currency-view__pcol--change"
+                      classList={{
+                        'currency-view__change--positive': (item.change_7d ?? 0) > 0,
+                        'currency-view__change--negative': (item.change_7d ?? 0) < 0,
+                      }}
+                    >
+                      {item.change_7d != null ? formatChange(item.change_7d) : '\u2014'}
+                    </span>
+                    <span
+                      class="currency-view__pcol--signal"
+                      classList={{
+                        'currency-view__signal--buy': signal()?.direction === 'buy',
+                        'currency-view__signal--sell': signal()?.direction === 'sell',
+                      }}
+                      title={signal() ? signalTooltip(signal()!, item.chaos_value) : ''}
+                    >
+                      {signal() && signal()!.strength !== 'none'
+                        ? formatDeviation(signal()!.pctDeviation)
+                        : '\u2014'}
+                    </span>
+                  </div>
+                );
+              }}
             </For>
           </div>
         </Show>
