@@ -62,6 +62,7 @@ fn default_hotkeys() -> Vec<HotkeyConfig> {
         HotkeyConfig { enabled: false, modifier: 0x6, keycode: 68, fonction: "ninja".into(), value: None },   // Ctrl+Shift+D (disabled)
         HotkeyConfig { enabled: false, modifier: 0x4, keycode: 84, fonction: "coe".into(), value: None },     // Shift+T (disabled)
         HotkeyConfig { enabled: false, modifier: 0, keycode: 116, fonction: "hideout".into(), value: None },  // F5 (disabled)
+        HotkeyConfig { enabled: false, modifier: 0x6, keycode: 67, fonction: "signal_summary".into(), value: None }, // Ctrl+Shift+C (disabled)
     ]
 }
 
@@ -195,6 +196,14 @@ pub struct AgoraTauriConfig {
     /// Used on startup when no game is currently running
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_game_is_poe2: Option<bool>,
+
+    /// Favorite currencies for PoE1 (pinned to top of pricing table)
+    #[serde(default)]
+    pub currency_favorites_poe1: Vec<String>,
+
+    /// Favorite currencies for PoE2 (pinned to top of pricing table)
+    #[serde(default)]
+    pub currency_favorites_poe2: Vec<String>,
 }
 
 impl Default for AgoraTauriConfig {
@@ -218,6 +227,8 @@ impl Default for AgoraTauriConfig {
             auto_close_on_blur: true,
             descriptive_affix_labels: false,
             last_game_is_poe2: None,
+            currency_favorites_poe1: Vec::new(),
+            currency_favorites_poe2: Vec::new(),
         }
     }
 }
@@ -306,6 +317,36 @@ pub fn set_selected_league(league: &str, is_poe2: bool) -> Result<(), String> {
     }
 
     save_config(&config)
+}
+
+/// Get currency favorites for a game version
+pub fn get_currency_favorites(is_poe2: bool) -> Vec<String> {
+    let config = get_config();
+    if is_poe2 {
+        config.currency_favorites_poe2
+    } else {
+        config.currency_favorites_poe1
+    }
+}
+
+/// Toggle a currency favorite (add if not present, remove if present)
+pub fn toggle_currency_favorite(name: &str, is_poe2: bool) -> Result<Vec<String>, String> {
+    let mut config = get_config();
+    let favorites = if is_poe2 {
+        &mut config.currency_favorites_poe2
+    } else {
+        &mut config.currency_favorites_poe1
+    };
+
+    if let Some(pos) = favorites.iter().position(|f| f == name) {
+        favorites.remove(pos);
+    } else {
+        favorites.push(name.to_string());
+    }
+
+    let result = favorites.clone();
+    save_config(&config)?;
+    Ok(result)
 }
 
 /// Normalize mod text for comparison (replace numbers with #)
@@ -658,6 +699,8 @@ mod tests {
             auto_close_on_blur: true,
             descriptive_affix_labels: false,
             last_game_is_poe2: None,
+            currency_favorites_poe1: vec!["Divine Orb".to_string()],
+            currency_favorites_poe2: vec![],
         };
 
         let json = serde_json::to_string(&config).unwrap();

@@ -166,6 +166,8 @@ export interface PricingItem {
   max_volume_currency: string | null;
   /** Exchange rate for the highest-volume denomination */
   max_volume_rate: number | null;
+  /** 7-day sparkline data points from poe.ninja (PoE1 only) */
+  sparkline_data?: (number | null)[] | null;
 }
 
 /** A single data point from poe.ninja's currency history endpoint */

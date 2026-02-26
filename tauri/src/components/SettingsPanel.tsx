@@ -74,6 +74,7 @@ function getHotkeyLabel(fonction: string): string {
     'ninja': 'Open Ninja',
     'coe': 'Craft of Exile',
     'hideout': 'Hideout',
+    'signal_summary': 'Signal Summary',
   };
   return labels[fonction] || fonction;
 }
@@ -89,6 +90,7 @@ function getHotkeyDescription(fonction: string): string {
     'ninja': 'Opens poe.ninja price page for the item under cursor',
     'coe': 'Opens Craft of Exile with the item data imported',
     'hideout': 'Sends /hideout command to the game chat',
+    'signal_summary': 'Shows a summary of current currency buy/sell signals',
   };
   return descriptions[fonction] || '';
 }

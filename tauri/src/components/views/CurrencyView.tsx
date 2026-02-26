@@ -187,6 +187,50 @@ function signalTooltip(signal: DeviationSignal, currentPrice: number): string {
   return lines.join('\n');
 }
 
+// --- 24h Change (computed from hourly history) ---
+
+function compute24hChanges(
+  items: PricingItem[],
+  history: Map<string, HourlyPricePoint[]>,
+): Map<string, number> {
+  const result = new Map<string, number>();
+  const now = Math.floor(Date.now() / 1000);
+  const cutoff24h = now - (24 * 3600);
+  // Accept data from 18h–30h ago as the "24h ago" reference point
+  const windowStart = now - (30 * 3600);
+
+  for (const item of items) {
+    const points = history.get(item.name);
+    if (!points || points.length === 0) continue;
+
+    // Find the oldest point in the 18h–30h window as our baseline
+    const baselinePoints = points
+      .filter(p => p.timestamp >= windowStart && p.timestamp <= cutoff24h)
+      .sort((a, b) => a.timestamp - b.timestamp);
+
+    if (baselinePoints.length === 0) continue;
+
+    // Use the point closest to 24h ago
+    const target24h = cutoff24h;
+    let closest = baselinePoints[0];
+    let closestDist = Math.abs(closest.timestamp - target24h);
+    for (const p of baselinePoints) {
+      const dist = Math.abs(p.timestamp - target24h);
+      if (dist < closestDist) {
+        closest = p;
+        closestDist = dist;
+      }
+    }
+
+    if (closest.chaosValue > 0) {
+      const change = ((item.chaos_value - closest.chaosValue) / closest.chaosValue) * 100;
+      result.set(item.name, change);
+    }
+  }
+
+  return result;
+}
+
 // --- History Chart Component ---
 
 interface HistoryChartProps {
@@ -415,6 +459,184 @@ function HistoryChart(props: HistoryChartProps) {
   );
 }
 
+// --- Inline Sparkline (SVG mini-chart) ---
+
+interface SparklineProps {
+  data: (number | null)[];
+  width?: number;
+  height?: number;
+  positive?: boolean; // true = green (price rose), false = red (price fell)
+}
+
+function Sparkline(props: SparklineProps) {
+  const w = props.width ?? 36;
+  const h = props.height ?? 14;
+  const padding = 1;
+
+  const points = createMemo(() => {
+    const valid = props.data.filter((v): v is number => v != null);
+    if (valid.length < 2) return '';
+
+    const min = Math.min(...valid);
+    const max = Math.max(...valid);
+    const range = max - min || 1;
+
+    return valid.map((v, i) => {
+      const x = padding + (i / (valid.length - 1)) * (w - padding * 2);
+      const y = padding + (1 - (v - min) / range) * (h - padding * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    }).join(' ');
+  });
+
+  return (
+    <Show when={points()}>
+      <svg
+        class="currency-view__sparkline"
+        width={w}
+        height={h}
+        viewBox={`0 0 ${w} ${h}`}
+      >
+        <polyline
+          points={points()}
+          fill="none"
+          stroke={props.positive ? '#22c55e' : '#ef4444'}
+          stroke-width="1.2"
+          stroke-linejoin="round"
+          stroke-linecap="round"
+        />
+      </svg>
+    </Show>
+  );
+}
+
+/** Compute synthetic 7-day sparkline from hourly history (for PoE2 or when poe.ninja has no sparkline) */
+function computeSyntheticSparkline(
+  itemName: string,
+  history: Map<string, HourlyPricePoint[]>,
+): (number | null)[] | null {
+  const points = history.get(itemName);
+  if (!points || points.length === 0) return null;
+
+  const now = Math.floor(Date.now() / 1000);
+  const sevenDaysAgo = now - (7 * 24 * 3600);
+  const relevantPoints = points.filter(p => p.timestamp >= sevenDaysAgo);
+  if (relevantPoints.length < 2) return null;
+
+  // Aggregate into 7 daily buckets
+  const buckets: number[][] = Array.from({ length: 7 }, () => []);
+  for (const p of relevantPoints) {
+    const dayIndex = Math.min(6, Math.floor((p.timestamp - sevenDaysAgo) / (24 * 3600)));
+    buckets[dayIndex].push(p.chaosValue);
+  }
+
+  return buckets.map(b => b.length > 0 ? b.reduce((a, c) => a + c, 0) / b.length : null);
+}
+
+// --- Currency Autocomplete Component ---
+
+interface CurrencyAutocompleteProps {
+  value: string;
+  onChange: (value: string) => void;
+  items: PricingItem[];
+  placeholder?: string;
+}
+
+function CurrencyAutocomplete(props: CurrencyAutocompleteProps) {
+  const [query, setQuery] = createSignal('');
+  const [isOpen, setIsOpen] = createSignal(false);
+  const [selectedIndex, setSelectedIndex] = createSignal(0);
+  let inputRef!: HTMLInputElement;
+
+  // Display the actual value when not typing
+  const displayValue = () => isOpen() ? query() : props.value;
+
+  const filtered = createMemo(() => {
+    const q = query().toLowerCase().trim();
+    if (!q) return props.items.slice(0, 10);
+    return props.items
+      .filter(item => item.name.toLowerCase().includes(q))
+      .slice(0, 10);
+  });
+
+  const handleInput = (e: InputEvent) => {
+    const val = (e.currentTarget as HTMLInputElement).value;
+    setQuery(val);
+    setIsOpen(true);
+    setSelectedIndex(0);
+  };
+
+  const handleFocus = () => {
+    setQuery(props.value);
+    setIsOpen(true);
+    setSelectedIndex(0);
+    // Select all text on focus for easy replacement
+    setTimeout(() => inputRef.select(), 0);
+  };
+
+  const selectItem = (name: string) => {
+    props.onChange(name);
+    setIsOpen(false);
+    setQuery('');
+  };
+
+  const handleKeyDown = (e: KeyboardEvent) => {
+    const items = filtered();
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setSelectedIndex(i => Math.min(i + 1, items.length - 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setSelectedIndex(i => Math.max(i - 1, 0));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (items[selectedIndex()]) {
+        selectItem(items[selectedIndex()].name);
+      }
+    } else if (e.key === 'Escape') {
+      setIsOpen(false);
+    }
+  };
+
+  const handleBlur = () => {
+    // Delay to allow click on dropdown item to register
+    setTimeout(() => setIsOpen(false), 150);
+  };
+
+  return (
+    <div class="currency-view__autocomplete">
+      <input
+        ref={inputRef}
+        type="text"
+        class="currency-view__converter-currency"
+        value={displayValue()}
+        onInput={handleInput}
+        onFocus={handleFocus}
+        onBlur={handleBlur}
+        onKeyDown={handleKeyDown}
+        placeholder={props.placeholder}
+      />
+      <Show when={isOpen() && filtered().length > 0}>
+        <div class="currency-view__autocomplete-dropdown">
+          <For each={filtered()}>
+            {(item, index) => (
+              <div
+                class="currency-view__autocomplete-item"
+                classList={{ 'currency-view__autocomplete-item--selected': index() === selectedIndex() }}
+                onMouseDown={() => selectItem(item.name)}
+              >
+                <Show when={item.icon}>
+                  <img src={item.icon!} alt="" class="currency-view__autocomplete-icon" />
+                </Show>
+                <span>{item.name}</span>
+              </div>
+            )}
+          </For>
+        </div>
+      </Show>
+    </div>
+  );
+}
+
 interface CurrencyViewProps {
   // Item lookup (from CTRL+D)
   currencyItem: ItemData | null;
@@ -449,14 +671,17 @@ interface CurrencyViewProps {
   onConverterAmountChange: (amount: number) => void;
   onConverterFromChange: (currency: string) => void;
   onConverterToChange: (currency: string) => void;
-  onConvert: () => void;
   onSwapCurrencies: () => void;
+
+  // Favorites
+  currencyFavorites: Set<string>;
+  onToggleFavorite: (name: string) => void;
 
   isPoe2: boolean;
   league: string;
 }
 
-type SortColumn = 'name' | 'chaos' | 'highTier' | 'volume' | 'change' | 'signal';
+type SortColumn = 'name' | 'chaos' | 'highTier' | 'volume' | 'change24h' | 'change' | 'signal';
 type SortDirection = 'asc' | 'desc';
 
 export function CurrencyView(props: CurrencyViewProps) {
@@ -487,13 +712,20 @@ export function CurrencyView(props: CurrencyViewProps) {
     computeDeviationSignals(props.pricingItems, props.hourlyPriceHistory)
   );
 
+  // 24h change computed from hourly history
+  const change24hMap = createMemo(() =>
+    compute24hChanges(props.pricingItems, props.hourlyPriceHistory)
+  );
+
   const sortedPricingItems = createMemo(() => {
     const items = [...props.pricingItems];
     const col = sortColumn();
     const dir = sortDirection();
     const signals = signalMap();
+    const changes24h = change24hMap();
+    const favs = props.currencyFavorites;
 
-    items.sort((a, b) => {
+    const sortFn = (a: PricingItem, b: PricingItem) => {
       let cmp = 0;
       switch (col) {
         case 'name':
@@ -508,6 +740,9 @@ export function CurrencyView(props: CurrencyViewProps) {
         case 'volume':
           cmp = (a.volume ?? -1) - (b.volume ?? -1);
           break;
+        case 'change24h':
+          cmp = (changes24h.get(a.name) ?? 0) - (changes24h.get(b.name) ?? 0);
+          break;
         case 'change':
           cmp = (a.change_7d ?? 0) - (b.change_7d ?? 0);
           break;
@@ -516,8 +751,18 @@ export function CurrencyView(props: CurrencyViewProps) {
           break;
       }
       return dir === 'asc' ? cmp : -cmp;
-    });
+    };
 
+    // Partition favorites to top, sort each group independently
+    if (favs.size > 0) {
+      const favItems = items.filter(i => favs.has(i.name));
+      const nonFavItems = items.filter(i => !favs.has(i.name));
+      favItems.sort(sortFn);
+      nonFavItems.sort(sortFn);
+      return [...favItems, ...nonFavItems];
+    }
+
+    items.sort(sortFn);
     return items;
   });
 
@@ -765,7 +1010,6 @@ export function CurrencyView(props: CurrencyViewProps) {
   const handlePricingRowClick = (item: PricingItem) => {
     props.onHighlightCurrency(item.name);
     props.onConverterFromChange(item.name);
-    props.onConvert();
   };
 
   return (
@@ -911,6 +1155,38 @@ export function CurrencyView(props: CurrencyViewProps) {
               History not available for this currency.
             </div>
           </Show>
+
+          {/* Flip Profit Estimator */}
+          <Show when={selectedPricing() && signalMap().get(selectedPricing()!.name)?.strength !== 'none'}>
+            {(() => {
+              const pricing = selectedPricing()!;
+              const signal = signalMap().get(pricing.name)!;
+              const currentPrice = pricing.chaos_value;
+              const medianPrice = signal.medianPrice;
+              const profitPerUnit = Math.abs(medianPrice - currentPrice);
+              const isBuy = signal.direction === 'buy';
+              return (
+                <div class="currency-view__flip-estimate">
+                  <span class="currency-view__flip-label">Flip estimate</span>
+                  <span class="currency-view__flip-detail">
+                    {isBuy ? 'Buy' : 'Sell'} @ {formatValue(currentPrice)}c
+                    {' '}&rarr;{' '}
+                    {isBuy ? 'Sell' : 'Buy'} @ {formatValue(medianPrice)}c
+                  </span>
+                  <span
+                    class="currency-view__flip-profit"
+                    classList={{
+                      'currency-view__signal--buy': isBuy,
+                      'currency-view__signal--sell': !isBuy,
+                    }}
+                  >
+                    {isBuy ? '+' : '+'}{formatValue(profitPerUnit)}c/unit
+                    {signal.volumeConfidence === 'low' ? ' (low vol)' : ''}
+                  </span>
+                </div>
+              );
+            })()}
+          </Show>
         </div>
       </Show>
 
@@ -953,6 +1229,7 @@ export function CurrencyView(props: CurrencyViewProps) {
         <Show when={props.pricingItems.length > 0}>
           <div class="currency-view__pricing-table">
             <div class="currency-view__pricing-row currency-view__pricing-row--header">
+              <span class="currency-view__pcol--fav" title={"Click the star on any row to pin it to the top.\nFavorites are remembered between sessions."}>&starf;</span>
               <span class="currency-view__pcol--icon"></span>
               <span
                 class="currency-view__pcol--name currency-view__pcol--sortable"
@@ -984,6 +1261,13 @@ export function CurrencyView(props: CurrencyViewProps) {
               </span>
               <span
                 class="currency-view__pcol--change currency-view__pcol--sortable"
+                onClick={() => toggleSort('change24h')}
+                title={"24-hour price change computed from Agora's hourly snapshots.\nGreen = price increased, Red = price decreased.\nRequires 24h of collected data to show values.\nClick to sort by 24h change."}
+              >
+                24h<Show when={sortArrow('change24h')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('change24h')}</span></Show>
+              </span>
+              <span
+                class="currency-view__pcol--change currency-view__pcol--sortable"
                 onClick={() => toggleSort('change')}
                 title={"7-day price change percentage from poe.ninja.\nGreen = price increased, Red = price decreased.\nClick to sort by 7-day change."}
               >
@@ -1000,6 +1284,7 @@ export function CurrencyView(props: CurrencyViewProps) {
             <For each={sortedPricingItems()}>
               {(item: PricingItem) => {
                 const signal = () => signalMap().get(item.name);
+                const change24h = () => change24hMap().get(item.name);
                 return (
                   <div
                     class="currency-view__pricing-row"
@@ -1012,6 +1297,14 @@ export function CurrencyView(props: CurrencyViewProps) {
                     }}
                     onClick={() => handlePricingRowClick(item)}
                   >
+                    <span
+                      class="currency-view__pcol--fav"
+                      classList={{ 'currency-view__pcol--fav--active': props.currencyFavorites.has(item.name) }}
+                      onClick={(e) => { e.stopPropagation(); props.onToggleFavorite(item.name); }}
+                      title={props.currencyFavorites.has(item.name) ? "Remove from favorites" : "Add to favorites"}
+                    >
+                      &starf;
+                    </span>
                     <span class="currency-view__pcol--icon">
                       <Show when={item.icon} fallback={<span class="currency-view__icon-placeholder">?</span>}>
                         <img src={item.icon!} alt="" class="currency-view__currency-icon" loading="lazy" />
@@ -1026,11 +1319,27 @@ export function CurrencyView(props: CurrencyViewProps) {
                     <span
                       class="currency-view__pcol--change"
                       classList={{
+                        'currency-view__change--positive': (change24h() ?? 0) > 0,
+                        'currency-view__change--negative': (change24h() ?? 0) < 0,
+                      }}
+                    >
+                      {change24h() != null ? formatChange(change24h()!) : '\u2014'}
+                    </span>
+                    <span
+                      class="currency-view__pcol--change currency-view__pcol--sparkline-cell"
+                      classList={{
                         'currency-view__change--positive': (item.change_7d ?? 0) > 0,
                         'currency-view__change--negative': (item.change_7d ?? 0) < 0,
                       }}
+                      title={item.change_7d != null ? `7d: ${formatChange(item.change_7d)}` : '7-day trend'}
                     >
-                      {item.change_7d != null ? formatChange(item.change_7d) : '\u2014'}
+                      {(() => {
+                        const sparkData = item.sparkline_data ?? computeSyntheticSparkline(item.name, props.hourlyPriceHistory);
+                        if (sparkData && sparkData.filter(v => v != null).length >= 2) {
+                          return <Sparkline data={sparkData} positive={(item.change_7d ?? 0) >= 0} />;
+                        }
+                        return item.change_7d != null ? formatChange(item.change_7d) : '\u2014';
+                      })()}
                     </span>
                     <span
                       class="currency-view__pcol--signal"
@@ -1083,35 +1392,34 @@ export function CurrencyView(props: CurrencyViewProps) {
               min="0"
               step="1"
             />
-            <input
-              type="text"
-              class="currency-view__converter-currency"
+            <CurrencyAutocomplete
               value={props.converterFrom}
-              onInput={(e) => props.onConverterFromChange(e.currentTarget.value)}
+              onChange={props.onConverterFromChange}
+              items={props.allPricingItems}
               placeholder="From currency"
             />
-            <button class="currency-view__swap-btn" onClick={props.onSwapCurrencies}>{'\u21c4'}</button>
-            <input
-              type="text"
-              class="currency-view__converter-currency"
+          </div>
+          <div class="currency-view__converter-row">
+            <button class="currency-view__swap-btn" onClick={props.onSwapCurrencies} title="Swap currencies">{'\u21c4'}</button>
+            <CurrencyAutocomplete
               value={props.converterTo}
-              onInput={(e) => props.onConverterToChange(e.currentTarget.value)}
+              onChange={props.onConverterToChange}
+              items={props.allPricingItems}
               placeholder="To currency"
             />
-            <button class="currency-view__convert-btn" onClick={props.onConvert}>
-              Convert
-            </button>
           </div>
-          <Show when={props.converterResult != null}>
-            <div class="currency-view__converter-result">
-              = {formatValue(props.converterResult!)} {props.converterTo}
-            </div>
-          </Show>
-          <Show when={props.converterResult === null && props.converterFrom && props.converterTo}>
-            <div class="currency-view__converter-result currency-view__converter-result--empty">
-              Enter amount and click Convert
-            </div>
-          </Show>
+          <div class="currency-view__converter-result-row">
+            <Show when={props.converterResult != null}>
+              <span class="currency-view__converter-result">
+                = {formatValue(props.converterResult!)} {props.converterTo}
+              </span>
+            </Show>
+            <Show when={props.converterResult === null && props.converterFrom && props.converterTo}>
+              <span class="currency-view__converter-result currency-view__converter-result--empty">
+                Select currencies to convert
+              </span>
+            </Show>
+          </div>
         </Show>
       </div>
     </div>

@@ -302,59 +302,88 @@ struct StartupNotification {
     notification_type: String, // "success", "warning", "error"
 }
 
+/// Show the desktop toast window with given content, positioned at bottom-right of screen.
+/// Reusable by startup notifications and on-demand commands (e.g. signal summary hotkey).
+async fn show_toast_window(
+    app: &tauri::AppHandle,
+    title: String,
+    message: String,
+    toast_type: String,
+    duration_ms: u64,
+) {
+    if let Some(toast_window) = app.get_webview_window("toast") {
+        // Position at bottom-right of primary monitor
+        if let Ok(Some(monitor)) = toast_window.primary_monitor() {
+            let size = monitor.size();
+            let scale = monitor.scale_factor();
+            // Window is 380x180, add margin for padding from screen edge
+            // Use larger bottom margin (60px) to clear Windows taskbar (~40-48px)
+            let window_width = 380.0;
+            let window_height = 180.0;
+            let margin = 60.0;
+
+            let x = (size.width as f64 / scale) - window_width - margin;
+            let y = (size.height as f64 / scale) - window_height - margin;
+
+            let _ = toast_window.set_position(tauri::Position::Logical(
+                tauri::LogicalPosition::new(x, y)
+            ));
+        }
+
+        // Show window first to trigger DOM load
+        let _ = toast_window.show();
+
+        // Wait for webview DOM to be ready
+        tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
+
+        // Call showToast() directly via eval - bypasses Tauri event system
+        let title_escaped = title.replace('\'', "\\'");
+        let message_escaped = message.replace('\'', "\\'").replace('\n', "\\n");
+        let js = format!(
+            "showToast('{}', '{}', '{}', {})",
+            title_escaped, message_escaped, toast_type, duration_ms
+        );
+        let _ = toast_window.eval(&js);
+
+        // Auto-hide window after toast dismisses (duration + animation + buffer)
+        let hide_delay = duration_ms + 500;
+        tokio::time::sleep(tokio::time::Duration::from_millis(hide_delay)).await;
+        let _ = toast_window.hide();
+    } else {
+        eprintln!("[Toast] Warning: Toast window not found");
+    }
+}
+
 /// Emit startup notification via system-level toast window (positioned at screen corner)
-/// Uses direct JS evaluation instead of Tauri events (which don't work in secondary windows)
 fn emit_startup_notification(app: &tauri::AppHandle, notification: StartupNotification) {
     println!("[Startup] Emitting notification: {} - {}", notification.title, notification.message);
 
     let app_clone = app.clone();
     tauri::async_runtime::spawn(async move {
-        // Use the dedicated toast window positioned at screen corner
-        if let Some(toast_window) = app_clone.get_webview_window("toast") {
-            // Position at bottom-right of primary monitor
-            if let Ok(Some(monitor)) = toast_window.primary_monitor() {
-                let size = monitor.size();
-                let scale = monitor.scale_factor();
-                // Window is 380x180, add margin for padding from screen edge
-                // Use larger bottom margin (60px) to clear Windows taskbar (~40-48px)
-                let window_width = 380.0;
-                let window_height = 180.0;
-                let margin = 60.0;
-
-                let x = (size.width as f64 / scale) - window_width - margin;
-                let y = (size.height as f64 / scale) - window_height - margin;
-
-                println!("[Startup] Positioning toast at ({}, {})", x, y);
-                let _ = toast_window.set_position(tauri::Position::Logical(
-                    tauri::LogicalPosition::new(x, y)
-                ));
-            }
-
-            // Show window first to trigger DOM load
-            let _ = toast_window.show();
-            println!("[Startup] Toast window shown, waiting for DOM to be ready...");
-
-            // Wait for webview DOM to be ready (shorter delay since we're using eval)
-            tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
-
-            // Call showToast() directly via eval - bypasses Tauri event system
-            let title = notification.title.replace('\'', "\\'");
-            let message = notification.message.replace('\'', "\\'").replace('\n', "\\n");
-            let js = format!(
-                "showToast('{}', '{}', '{}')",
-                title, message, notification.notification_type
-            );
-            let _ = toast_window.eval(&js);
-            println!("[Startup] Toast showToast() called via eval");
-
-            // Auto-hide window after toast dismisses (5s + 300ms animation + buffer)
-            tokio::time::sleep(tokio::time::Duration::from_millis(5500)).await;
-            let _ = toast_window.hide();
-            println!("[Startup] Toast window hidden");
-        } else {
-            println!("[Startup] Warning: Toast window not found");
-        }
+        show_toast_window(
+            &app_clone,
+            notification.title,
+            notification.message,
+            notification.notification_type,
+            5000,
+        ).await;
     });
+}
+
+/// Tauri command: show a desktop-level toast notification
+#[tauri::command]
+async fn show_desktop_toast(
+    app: tauri::AppHandle,
+    title: String,
+    message: String,
+    toast_type: String,
+    duration_ms: Option<u64>,
+) -> Result<(), String> {
+    let duration = duration_ms.unwrap_or(5000);
+    tauri::async_runtime::spawn(async move {
+        show_toast_window(&app, title, message, toast_type, duration).await;
+    });
+    Ok(())
 }
 
 /// Results of startup data loading
@@ -847,6 +876,18 @@ fn get_search_defaults() -> config_service::SearchDefaults {
 #[tauri::command]
 fn set_search_defaults(defaults: config_service::SearchDefaults) -> Result<(), String> {
     config_service::set_search_defaults(defaults)
+}
+
+/// Tauri command: Get currency favorites for a game version
+#[tauri::command]
+fn get_currency_favorites(is_poe2: bool) -> Vec<String> {
+    config_service::get_currency_favorites(is_poe2)
+}
+
+/// Tauri command: Toggle a currency favorite (add/remove)
+#[tauri::command]
+fn toggle_currency_favorite(name: String, is_poe2: bool) -> Result<Vec<String>, String> {
+    config_service::toggle_currency_favorite(&name, is_poe2)
 }
 
 /// Tauri command: Validate an install path (checks for game exe)
@@ -1463,6 +1504,9 @@ fn setup_hotkeys(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 "hideout" => {
                     handle_hideout(app_handle.clone());
                 }
+                "signal_summary" => {
+                    let _ = app_handle.emit("signal-summary-requested", ());
+                }
                 "close" => {
                     // Close hotkey - hide window and unregister
                     if let Some(window) = app_handle.get_webview_window("main") {
@@ -2066,6 +2110,8 @@ pub fn run() {
             set_poe2_install_path,
             get_search_defaults,
             set_search_defaults,
+            get_currency_favorites,
+            toggle_currency_favorite,
             validate_install_path,
             get_currency_trade_tag,
             get_currency_entries,
@@ -2083,7 +2129,8 @@ pub fn run() {
             pin_popup_in_place,
             create_pinned_popup,
             move_popup,
-            close_popup
+            close_popup,
+            show_desktop_toast
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

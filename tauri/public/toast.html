@@ -186,11 +186,12 @@
     };
 
     // Called directly from Rust via eval()
-    function showToast(title, message, type) {
-      const toast = document.getElementById('toast');
-      const toastTitle = document.getElementById('toast-title');
-      const toastMessage = document.getElementById('toast-message');
-      const toastIcon = document.getElementById('toast-icon');
+    // durationMs is optional (defaults to 5000ms)
+    function showToast(title, message, type, durationMs) {
+      var toast = document.getElementById('toast');
+      var toastTitle = document.getElementById('toast-title');
+      var toastMessage = document.getElementById('toast-message');
+      var toastIcon = document.getElementById('toast-icon');
 
       // Clear any existing timeout
       if (dismissTimeout) {
@@ -215,10 +216,11 @@
       // Show toast
       toast.classList.add('visible');
 
-      // Auto-dismiss after 5 seconds
+      // Auto-dismiss after configured duration (default 5s)
+      var timeout = (durationMs && durationMs > 0) ? durationMs : 5000;
       dismissTimeout = setTimeout(function() {
         dismissToast();
-      }, 5000);
+      }, timeout);
     }
 
     function dismissToast() {

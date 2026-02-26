@@ -56,6 +56,9 @@ pub struct PricingItem {
     pub max_volume_currency: Option<String>,
     /// Exchange rate for the highest-volume denomination
     pub max_volume_rate: Option<f64>,
+    /// 7-day sparkline data points from poe.ninja (PoE1 only)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sparkline_data: Option<Vec<Option<f64>>>,
 }
 
 // ============================================================================
@@ -593,6 +596,7 @@ async fn fetch_poe1_exchange_category(
                 volume: if line.volume_primary_value > 0.0 { Some(line.volume_primary_value) } else { None },
                 max_volume_currency: line.max_volume_currency.clone(),
                 max_volume_rate: line.max_volume_rate,
+                sparkline_data: line.sparkline.as_ref().map(|s| s.data.clone()),
             })
         })
         .collect();
@@ -677,6 +681,7 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
                 volume: if line.volume_primary_value > 0.0 { Some(line.volume_primary_value) } else { None },
                 max_volume_currency: line.max_volume_currency.clone(),
                 max_volume_rate: line.max_volume_rate,
+                sparkline_data: None,
             });
         }
     }
@@ -696,6 +701,7 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
             volume: None,
             max_volume_currency: None,
             max_volume_rate: None,
+            sparkline_data: None,
         });
     }
 
@@ -771,6 +777,7 @@ async fn fetch_poe2_scout(league: &str) -> Result<PricingSnapshot, String> {
             volume: None,
             max_volume_currency: None,
             max_volume_rate: None,
+            sparkline_data: None,
         });
     }
 
@@ -983,6 +990,7 @@ async fn fetch_poe2_scout_category(league: &str, api_name: &str, display_name: &
                 volume: None, // Poe2Scout doesn't provide volume data
                 max_volume_currency: None,
                 max_volume_rate: None,
+                sparkline_data: None,
             });
         }
 

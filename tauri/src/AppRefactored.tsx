@@ -201,6 +201,7 @@ function AppRefactored() {
   const [pricingLoadingStatus, setPricingLoadingStatus] = createSignal("Loading currency data from poe.ninja...");
   const [selectedCategory, setSelectedCategory] = createSignal("All");
   const [highlightedCurrency, setHighlightedCurrency] = createSignal<string | null>(null);
+  const [currencyFavorites, setCurrencyFavorites] = createSignal<Set<string>>(new Set());
 
   // Pricing store — fine-grained reactivity, only changed rows re-render
   const [pricingStore, setPricingStore] = createStore<{
@@ -322,6 +323,7 @@ function AppRefactored() {
   let unlistenRateLimit: UnlistenFn | null = null;
   let unlistenPricingUpdate: UnlistenFn | null = null;
   let unlistenPricingStatus: UnlistenFn | null = null;
+  let unlistenSignalSummary: UnlistenFn | null = null;
   let blurTimeout: ReturnType<typeof setTimeout> | null = null;
   let savePositionTimeout: ReturnType<typeof setTimeout> | null = null;
   let saveSizeTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -344,6 +346,12 @@ function AppRefactored() {
         setHourlyPriceHistory(new Map());
       }
       setCurrentGameIsPoe2(isPoe2);
+
+      // Reload currency favorites for this game version
+      try {
+        const favs = await invoke<string[]>("get_currency_favorites", { isPoe2 });
+        setCurrencyFavorites(new Set(favs));
+      } catch { /* keep current */ }
 
       // Persist game version so next startup remembers
       invoke("set_last_game_is_poe2", { isPoe2 }).catch(() => {});
@@ -523,6 +531,14 @@ function AppRefactored() {
         // Default to false (abbreviated)
       }
 
+      // Load currency favorites
+      try {
+        const favs = await invoke<string[]>("get_currency_favorites", { isPoe2: false });
+        if (favs && favs.length > 0) setCurrencyFavorites(new Set(favs));
+      } catch (e) {
+        // Default to empty
+      }
+
       // Detect which game is running, fall back to last saved, default PoE1
       let startupIsPoe2 = false;
       try {
@@ -641,6 +657,79 @@ function AppRefactored() {
         captureHourlySnapshot(snapshot.items, snapshot.fetch_time);
       });
 
+      // Signal summary hotkey — show desktop toast with top buy/sell signals
+      unlistenSignalSummary = await listen("signal-summary-requested", async () => {
+        const items = pricingStore.items;
+        const history = hourlyPriceHistory();
+        if (items.length === 0 || history.size === 0) {
+          await invoke("show_desktop_toast", {
+            title: "Signal Summary",
+            message: "No pricing data or history available yet.",
+            toastType: "warning",
+            durationMs: 3000,
+          });
+          return;
+        }
+
+        // Inline simplified outlier detection (same algorithm as CurrencyView)
+        const now = Math.floor(Date.now() / 1000);
+        const cutoff = now - (48 * 3600);
+
+        const median = (arr: number[]) => {
+          const s = [...arr].sort((a, b) => a - b);
+          const m = Math.floor(s.length / 2);
+          return s.length % 2 !== 0 ? s[m] : (s[m - 1] + s[m]) / 2;
+        };
+
+        const signals: { name: string; pct: number; direction: 'buy' | 'sell' }[] = [];
+
+        for (const item of items) {
+          const points = (history.get(item.name) || [])
+            .filter((p: HourlyPricePoint) => p.timestamp >= cutoff)
+            .map((p: HourlyPricePoint) => p.chaosValue);
+          if (points.length < 6) continue;
+
+          const med = median(points);
+          const mad = median(points.map((v: number) => Math.abs(v - med))) * 1.4826;
+          if (mad === 0 || med === 0) continue;
+
+          const score = (item.chaos_value - med) / mad;
+          const pct = ((item.chaos_value - med) / med) * 100;
+
+          if (Math.abs(score) >= 1.8) {
+            signals.push({
+              name: item.name,
+              pct,
+              direction: score < 0 ? 'buy' : 'sell',
+            });
+          }
+        }
+
+        if (signals.length === 0) {
+          await invoke("show_desktop_toast", {
+            title: "Signal Summary",
+            message: "No strong signals detected right now.",
+            toastType: "success",
+            durationMs: 3000,
+          });
+          return;
+        }
+
+        // Sort by absolute deviation, show top 5
+        signals.sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct));
+        const top = signals.slice(0, 5);
+        const lines = top.map(s => {
+          const sign = s.pct > 0 ? '+' : '';
+          return `${s.direction === 'buy' ? 'BUY' : 'SELL'}: ${s.name} (${sign}${s.pct.toFixed(1)}%)`;
+        });
+        await invoke("show_desktop_toast", {
+          title: "Currency Signals",
+          message: lines.join('\n'),
+          toastType: "warning",
+          durationMs: 8000,
+        });
+      });
+
       // Auto-close when window loses focus (user clicks back to game)
       // Uses a short delay so clicking within the window (blur→refocus) doesn't close it
       unlistenBlur = await listen("tauri://blur", () => {
@@ -699,6 +788,7 @@ function AppRefactored() {
     unlistenRateLimit?.();
     unlistenPricingUpdate?.();
     unlistenPricingStatus?.();
+    unlistenSignalSummary?.();
     if (blurTimeout) clearTimeout(blurTimeout);
     if (savePositionTimeout) clearTimeout(savePositionTimeout);
     if (saveSizeTimeout) clearTimeout(saveSizeTimeout);
@@ -1183,7 +1273,28 @@ function AppRefactored() {
     const to = converterTo();
     setConverterFrom(to);
     setConverterTo(from);
-    handleConvert();
+  };
+
+  // Auto-convert whenever inputs change
+  createEffect(() => {
+    const amount = converterAmount();
+    const from = converterFrom();
+    const to = converterTo();
+    if (amount > 0 && from && to && from !== to) {
+      handleConvert();
+    }
+  });
+
+  const toggleCurrencyFavorite = async (name: string) => {
+    try {
+      const updated = await invoke<string[]>("toggle_currency_favorite", {
+        name,
+        isPoe2: currentGameIsPoe2(),
+      });
+      setCurrencyFavorites(new Set(updated));
+    } catch (e) {
+      console.error("Failed to toggle currency favorite:", e);
+    }
   };
 
   // Navigation
@@ -1455,8 +1566,9 @@ function AppRefactored() {
                   onConverterAmountChange={setConverterAmount}
                   onConverterFromChange={setConverterFrom}
                   onConverterToChange={setConverterTo}
-                  onConvert={handleConvert}
                   onSwapCurrencies={swapConverterCurrencies}
+                  currencyFavorites={currencyFavorites()}
+                  onToggleFavorite={toggleCurrencyFavorite}
                   isPoe2={currentGameIsPoe2()}
                   league={selectedLeague()}
                 />
