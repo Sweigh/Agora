@@ -70,6 +70,10 @@ function getHotkeyLabel(fonction: string): string {
     'mapcheck': 'Map/Waystone Check',
     'config': 'Open Settings',
     'close': 'Close Window',
+    'wiki': 'Open Wiki',
+    'ninja': 'Open Ninja',
+    'coe': 'Craft of Exile',
+    'hideout': 'Hideout',
   };
   return labels[fonction] || fonction;
 }
@@ -81,6 +85,10 @@ function getHotkeyDescription(fonction: string): string {
     'mapcheck': 'Shows dangerous mod highlighting for maps/waystones',
     'config': 'Opens the settings panel',
     'close': 'Hides the Agora overlay window',
+    'wiki': 'Opens the PoE wiki page for the item under cursor',
+    'ninja': 'Opens poe.ninja price page for the item under cursor',
+    'coe': 'Opens Craft of Exile with the item data imported',
+    'hideout': 'Sends /hideout command to the game chat',
   };
   return descriptions[fonction] || '';
 }

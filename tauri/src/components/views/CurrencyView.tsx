@@ -60,17 +60,12 @@ function formatLocalTime(isoDate: string): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
 }
 
-// Known permanent leagues (no meaningful "Day 1")
-const PERMANENT_LEAGUES = ['Standard', 'Hardcore', 'Ruthless', 'Hardcore Ruthless',
-  'SSF Standard', 'SSF Hardcore'];
-
 // --- History Chart Component ---
 
 interface HistoryChartProps {
   data: ChartDataPoint[];
-  showLeagueDays: boolean;
-  leagueStartTimestamp: number; // Unix seconds of league start (for day labels)
-  showLocalTime: boolean; // true when "Today" filter is active — show local time on x-axis
+  showLocalTime: boolean; // true when "Today" or drill-down is active — show local time on x-axis
+  onDataPointClick?: (timestamp: number) => void; // Called when user clicks a data point (for drill-down)
 }
 
 function HistoryChart(props: HistoryChartProps) {
@@ -92,31 +87,32 @@ function HistoryChart(props: HistoryChartProps) {
 
     if (chartInstance) { chartInstance.remove(); chartInstance = null; }
 
-    const leagueStartSecs = props.leagueStartTimestamp;
     const showTime = props.showLocalTime || hasIntradayData(sorted);
 
     // Build the tick mark formatter based on display mode
     let tickMarkFormatter: ((time: any) => string) | undefined;
     if (props.showLocalTime) {
-      // "Today" mode: show local time (e.g., "2:00 PM")
+      // "Today" / drill-down mode: show local time (e.g., "2:00 PM")
       tickMarkFormatter = (time: any) => {
         const epochMs = (typeof time === 'number' ? time : 0) * 1000;
         const d = new Date(epochMs);
         return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
       };
-    } else if (props.showLeagueDays) {
-      // Temp league mode: show "D1", "D2", etc.
+    } else {
+      // Overview mode: show dates (e.g., "Feb 20")
       tickMarkFormatter = (time: any) => {
-        let epochSecs: number;
-        if (typeof time === 'object' && 'year' in time) {
-          epochSecs = Math.floor(new Date(time.year, time.month - 1, time.day).getTime() / 1000);
+        let epochMs: number;
+        if (typeof time === 'number') {
+          epochMs = time * 1000;
+        } else if (typeof time === 'object' && 'year' in time) {
+          epochMs = new Date(time.year, time.month - 1, time.day).getTime();
         } else if (typeof time === 'string') {
-          epochSecs = Math.floor(new Date(time + 'T00:00:00').getTime() / 1000);
+          epochMs = new Date(time + 'T00:00:00').getTime();
         } else {
-          epochSecs = time;
+          epochMs = 0;
         }
-        const dayNum = Math.round((epochSecs - leagueStartSecs) / 86400) + 1;
-        return `D${dayNum}`;
+        const d = new Date(epochMs);
+        return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
       };
     }
 
@@ -168,6 +164,15 @@ function HistoryChart(props: HistoryChartProps) {
 
     chart.timeScale().fitContent();
 
+    // Subscribe to click events for date drill-down
+    if (props.onDataPointClick) {
+      chart.subscribeClick((param) => {
+        if (param.time && typeof param.time === 'number') {
+          props.onDataPointClick!(param.time as number);
+        }
+      });
+    }
+
     chartInstance = chart;
   };
 
@@ -184,7 +189,11 @@ function HistoryChart(props: HistoryChartProps) {
     if (chartInstance) { chartInstance.remove(); chartInstance = null; }
   });
 
-  return <div class="currency-view__history-chart" ref={containerRef} />;
+  return <div
+    class="currency-view__history-chart"
+    classList={{ 'currency-view__history-chart--clickable': !!props.onDataPointClick }}
+    ref={containerRef}
+  />;
 }
 
 interface CurrencyViewProps {
@@ -273,6 +282,8 @@ export function CurrencyView(props: CurrencyViewProps) {
   const [historyError, setHistoryError] = createSignal<string | null>(null);
   const [chartMode, setChartMode] = createSignal<'chaos' | 'highTier'>('chaos');
   const [historyRange, setHistoryRange] = createSignal<'today' | '7d' | '14d' | '30d' | 'all'>('all');
+  const [drillDownDate, setDrillDownDate] = createSignal<number | null>(null); // UTC midnight timestamp for day drill-down
+  const [drillDownHint, setDrillDownHint] = createSignal<string | null>(null); // Transient hint message
 
   // Track which currency we last fetched history for (to avoid redundant fetches)
   let lastHistoryFetch = "";
@@ -346,6 +357,25 @@ export function CurrencyView(props: CurrencyViewProps) {
     }));
   };
 
+  // Get hourly data points for a specific date (for drill-down view)
+  const getHourlyPointsForDate = (dateMidnightUtc: number): ChartDataPoint[] => {
+    const currencyName = props.highlightedCurrency;
+    if (!currencyName) return [];
+
+    const hourlyPoints = props.hourlyPriceHistory.get(currencyName) || [];
+    if (hourlyPoints.length === 0) return [];
+
+    const mode = chartMode();
+    const dayEnd = dateMidnightUtc + 86400;
+
+    return hourlyPoints
+      .filter(hp => hp.timestamp >= dateMidnightUtc && hp.timestamp < dayEnd)
+      .map(hp => ({
+        time: hp.timestamp,
+        value: mode === 'chaos' ? hp.chaosValue : hp.highTierValue,
+      }));
+  };
+
   // Convert daily history (daysAgo-based) to timestamp-based ChartDataPoints
   const dailyToChartPoints = (daily: CurrencyHistoryPoint[]): ChartDataPoint[] => {
     const now = new Date();
@@ -358,50 +388,24 @@ export function CurrencyView(props: CurrencyViewProps) {
     }));
   };
 
-  // Merge daily history with hourly data into unified ChartDataPoint[]
+  // Get chart data based on current mode: overview (daily only), today (hourly), or drill-down (hourly for one day)
   const getMergedChartData = (): ChartDataPoint[] => {
     const range = historyRange();
+    const drillDate = drillDownDate();
 
     // "Today" mode: only show hourly data
     if (range === 'today') {
       return getHourlyChartPoints();
     }
 
-    // For other ranges: merge daily + hourly
+    // Drill-down mode: show hourly data for the selected date
+    if (drillDate != null) {
+      return getHourlyPointsForDate(drillDate);
+    }
+
+    // Overview mode (7d, 14d, 30d, All): only daily data from poe.ninja
     const dailyPoints = getFilteredHistory();
-    const dailyChartPoints = dailyToChartPoints(dailyPoints);
-    const hourlyChartPoints = getHourlyChartPoints();
-
-    if (hourlyChartPoints.length === 0) return dailyChartPoints;
-
-    // Apply time range filter to hourly points
-    let cutoffTimestamp = 0;
-    if (range !== 'all') {
-      const maxDays = range === '7d' ? 7 : range === '14d' ? 14 : 30;
-      cutoffTimestamp = Math.floor(Date.now() / 1000) - (maxDays * 86400);
-    }
-    const filteredHourly = cutoffTimestamp > 0
-      ? hourlyChartPoints.filter(p => p.time >= cutoffTimestamp)
-      : hourlyChartPoints;
-
-    if (filteredHourly.length === 0) return dailyChartPoints;
-
-    // Remove the daily daysAgo=0 point (today) if we have hourly data for today
-    // (hourly data provides more granular info for today)
-    const now = new Date();
-    const todayMidnightSecs = Math.floor(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) / 1000);
-    const hasHourlyToday = filteredHourly.some(p => p.time >= todayMidnightSecs);
-    const deduplicatedDaily = hasHourlyToday
-      ? dailyChartPoints.filter(p => p.time < todayMidnightSecs)
-      : dailyChartPoints;
-
-    // Combine, deduplicate by timestamp, sort ascending
-    const merged = [...deduplicatedDaily, ...filteredHourly];
-    const seen = new Map<number, ChartDataPoint>();
-    for (const point of merged) {
-      seen.set(point.time, point);
-    }
-    return Array.from(seen.values()).sort((a, b) => a.time - b.time);
+    return dailyToChartPoints(dailyPoints);
   };
 
   // Calculate % change across the selected time range using merged data
@@ -416,14 +420,36 @@ export function CurrencyView(props: CurrencyViewProps) {
     return ((newest - oldest) / oldest) * 100;
   };
 
-  // Compute league start timestamp from unfiltered daily history
-  const leagueStartTimestamp = (): number => {
-    const allPoints = getActiveHistory();
-    if (allPoints.length === 0) return 0;
-    const maxDaysAgo = Math.max(...allPoints.map(p => p.daysAgo), 0);
-    const now = new Date();
-    const todayMidnightSecs = Math.floor(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) / 1000);
-    return todayMidnightSecs - (maxDaysAgo * 86400);
+  // Handle click on chart data point for drill-down into a specific date
+  const handleChartClick = (timestamp: number) => {
+    const range = historyRange();
+
+    // Only allow drill-down in overview modes (not "today" and not already drilled in)
+    if (range === 'today') return;
+    if (drillDownDate() != null) return;
+
+    // Compute midnight UTC for the clicked timestamp
+    const d = new Date(timestamp * 1000);
+    const midnightUtc = Math.floor(
+      Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) / 1000
+    );
+
+    // Check if we have hourly data for this date
+    const hourlyData = getHourlyPointsForDate(midnightUtc);
+    if (hourlyData.length === 0) {
+      setDrillDownHint("No hourly data recorded for this date");
+      setTimeout(() => setDrillDownHint(null), 3000);
+      return;
+    }
+
+    setDrillDownHint(null);
+    setDrillDownDate(midnightUtc);
+  };
+
+  // Format a UTC midnight timestamp as a readable date
+  const formatDrillDownDate = (midnightUtc: number): string => {
+    const d = new Date(midnightUtc * 1000);
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
   };
 
   // Check if there's any chart data available (history or hourly)
@@ -441,6 +467,7 @@ export function CurrencyView(props: CurrencyViewProps) {
     const name = props.highlightedCurrency;
     if (!name) return;
     setHistoryRange('all'); // Reset range for new currency
+    setDrillDownDate(null); // Reset drill-down for new currency
     // Look up in allPricingItems (unfiltered) so it works even if category filter hides the item
     const item = props.allPricingItems.find(i => i.name === name);
     if (item) fetchHistory(item);
@@ -528,17 +555,29 @@ export function CurrencyView(props: CurrencyViewProps) {
           </Show>
           <Show when={hasChartData()}>
             <div class="currency-view__history-controls">
-              <For each={(['today', '7d', '14d', '30d', 'all'] as const)}>
-                {(range) => (
-                  <button
-                    class="currency-view__range-btn"
-                    classList={{ 'currency-view__range-btn--active': historyRange() === range }}
-                    onClick={() => setHistoryRange(range)}
-                  >
-                    {range === 'all' ? 'All' : range === 'today' ? 'Today' : range}
-                  </button>
-                )}
-              </For>
+              <Show when={drillDownDate() != null} fallback={
+                <For each={(['today', '7d', '14d', '30d', 'all'] as const)}>
+                  {(range) => (
+                    <button
+                      class="currency-view__range-btn"
+                      classList={{ 'currency-view__range-btn--active': historyRange() === range }}
+                      onClick={() => { setHistoryRange(range); setDrillDownDate(null); setDrillDownHint(null); }}
+                    >
+                      {range === 'all' ? 'All' : range === 'today' ? 'Today' : range}
+                    </button>
+                  )}
+                </For>
+              }>
+                <button
+                  class="currency-view__range-btn"
+                  onClick={() => { setDrillDownDate(null); setDrillDownHint(null); }}
+                >
+                  &larr; Back
+                </button>
+                <span class="currency-view__drilldown-label">
+                  {formatDrillDownDate(drillDownDate()!)}
+                </span>
+              </Show>
               <Show when={periodChange() != null}>
                 <span
                   class="currency-view__detail-change"
@@ -554,30 +593,34 @@ export function CurrencyView(props: CurrencyViewProps) {
               <button
                 class="currency-view__range-btn"
                 classList={{ 'currency-view__range-btn--active': chartMode() === 'chaos' }}
-                onClick={() => setChartMode('chaos')}
+                onClick={() => { setChartMode('chaos'); setDrillDownDate(null); }}
               >
                 Chaos
               </button>
               <button
                 class="currency-view__range-btn"
                 classList={{ 'currency-view__range-btn--active': chartMode() === 'highTier' }}
-                onClick={() => setChartMode('highTier')}
+                onClick={() => { setChartMode('highTier'); setDrillDownDate(null); }}
               >
                 {props.highTierName.split(' ')[0]}
               </button>
             </div>
+            <Show when={drillDownHint()}>
+              <div class="currency-view__drilldown-hint">{drillDownHint()}</div>
+            </Show>
             <Show when={getMergedChartData().length > 0} fallback={
               <div class="currency-view__history-unavailable">
                 {historyRange() === 'today'
                   ? 'No hourly data captured yet. Data is collected each time pricing refreshes.'
-                  : `No ${chartMode() === 'chaos' ? 'Chaos' : props.highTierName.split(' ')[0]} history available.`}
+                  : drillDownDate() != null
+                    ? 'No hourly data recorded for this date. Data is captured during active sessions.'
+                    : `No ${chartMode() === 'chaos' ? 'Chaos' : props.highTierName.split(' ')[0]} history available.`}
               </div>
             }>
               <HistoryChart
                 data={getMergedChartData()}
-                showLeagueDays={!PERMANENT_LEAGUES.includes(props.league) && historyRange() !== 'today'}
-                leagueStartTimestamp={leagueStartTimestamp()}
-                showLocalTime={historyRange() === 'today'}
+                showLocalTime={historyRange() === 'today' || drillDownDate() != null}
+                onDataPointClick={drillDownDate() == null && historyRange() !== 'today' ? handleChartClick : undefined}
               />
             </Show>
           </Show>

@@ -178,6 +178,62 @@ fn send_inputs(inputs: &[INPUT]) {
     }
 }
 
+/// Virtual key codes for chat command input
+#[cfg(windows)]
+const VK_RETURN: u16 = 0x0D;
+#[cfg(windows)]
+const VK_SHIFT: u16 = 0x10;
+#[cfg(windows)]
+const VK_HOME: u16 = 0x24;
+#[cfg(windows)]
+const VK_DELETE: u16 = 0x2E;
+#[cfg(windows)]
+const VK_V: u16 = 0x56;
+
+/// Send a chat command to the game.
+/// Assumes clipboard already contains the command text.
+/// Sequence: Enter (open chat) → Shift+Home (select all) → Delete (clear) → Ctrl+V (paste) → Enter (submit)
+/// Mirrors C# CleanChatAndPasteClipboard() + PasteClipboard()
+#[cfg(windows)]
+pub fn send_chat_command() {
+    use std::time::Duration;
+    use std::thread::sleep;
+
+    // Enter - open chat
+    send_inputs(&[create_key_input(VK_RETURN, false)]);
+    send_inputs(&[create_key_input(VK_RETURN, true)]);
+    sleep(Duration::from_millis(50));
+
+    // Shift+Home - select all text in chat input
+    send_inputs(&[create_key_input(VK_SHIFT, false)]);
+    send_inputs(&[create_key_input(VK_HOME, false)]);
+    send_inputs(&[create_key_input(VK_HOME, true)]);
+    send_inputs(&[create_key_input(VK_SHIFT, true)]);
+    sleep(Duration::from_millis(20));
+
+    // Delete - clear selected text
+    send_inputs(&[create_key_input(VK_DELETE, false)]);
+    send_inputs(&[create_key_input(VK_DELETE, true)]);
+    sleep(Duration::from_millis(30));
+
+    // Ctrl+V - paste command from clipboard
+    send_inputs(&[create_key_input(VK_CONTROL, false)]);
+    send_inputs(&[create_key_input(VK_V, false)]);
+    send_inputs(&[create_key_input(VK_V, true)]);
+    send_inputs(&[create_key_input(VK_CONTROL, true)]);
+    sleep(Duration::from_millis(30));
+
+    // Enter - submit command
+    send_inputs(&[create_key_input(VK_RETURN, false)]);
+    send_inputs(&[create_key_input(VK_RETURN, true)]);
+}
+
+/// Non-Windows stub for send_chat_command
+#[cfg(not(windows))]
+pub fn send_chat_command() {
+    // No-op on non-Windows platforms
+}
+
 // Non-Windows stubs
 #[cfg(not(windows))]
 pub fn send_ctrl_c() {

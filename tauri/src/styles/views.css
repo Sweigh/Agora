@@ -729,6 +729,25 @@
   width: 100%;
 }
 
+.currency-view__history-chart--clickable {
+  cursor: pointer;
+}
+
+.currency-view__drilldown-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-accent-bright);
+  padding: 2px 8px;
+}
+
+.currency-view__drilldown-hint {
+  text-align: center;
+  font-size: 10px;
+  color: var(--color-text-muted);
+  padding: 2px 0;
+  opacity: 0.8;
+}
+
 .currency-view__loading {
   flex: 1;
   display: flex;

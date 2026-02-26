@@ -58,6 +58,10 @@ fn default_hotkeys() -> Vec<HotkeyConfig> {
         HotkeyConfig { enabled: true, modifier: 0x2, keycode: 88, fonction: "mapcheck".into(), value: None }, // Ctrl+X
         HotkeyConfig { enabled: true, modifier: 0x2, keycode: 79, fonction: "config".into(), value: None },   // Ctrl+O
         HotkeyConfig { enabled: true, modifier: 0, keycode: 27, fonction: "close".into(), value: None },       // Escape
+        HotkeyConfig { enabled: false, modifier: 0x3, keycode: 68, fonction: "wiki".into(), value: None },    // Ctrl+Alt+D (disabled)
+        HotkeyConfig { enabled: false, modifier: 0x6, keycode: 68, fonction: "ninja".into(), value: None },   // Ctrl+Shift+D (disabled)
+        HotkeyConfig { enabled: false, modifier: 0x4, keycode: 84, fonction: "coe".into(), value: None },     // Shift+T (disabled)
+        HotkeyConfig { enabled: false, modifier: 0, keycode: 116, fonction: "hideout".into(), value: None },  // F5 (disabled)
     ]
 }
 
@@ -395,9 +399,20 @@ pub fn get_all_mod_tiers(is_poe1_map: bool) -> Vec<TieredModConfig> {
 // Hotkey Configuration Functions
 // ============================================
 
-/// Get all configured hotkeys
+/// Get all configured hotkeys, merging in any new defaults that were added since the config was saved.
+/// This ensures new hotkeys appear in the settings panel for existing users.
 pub fn get_hotkeys() -> Vec<HotkeyConfig> {
-    get_config().hotkeys
+    let mut hotkeys = get_config().hotkeys;
+    let defaults = default_hotkeys();
+
+    // Add any default hotkeys that don't exist in the saved config
+    for default_hk in &defaults {
+        if !hotkeys.iter().any(|h| h.fonction == default_hk.fonction) {
+            hotkeys.push(default_hk.clone());
+        }
+    }
+
+    hotkeys
 }
 
 /// Set a hotkey configuration by fonction identifier

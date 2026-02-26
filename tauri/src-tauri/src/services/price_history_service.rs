@@ -73,7 +73,7 @@ fn save_to_disk(store: &PriceHistoryStore) -> Result<(), String> {
         fs::create_dir_all(parent)
             .map_err(|e| format!("Failed to create directory: {}", e))?;
     }
-    let json = serde_json::to_string(store)
+    let json = serde_json::to_string_pretty(store)
         .map_err(|e| format!("Failed to serialize price history: {}", e))?;
     fs::write(&path, json)
         .map_err(|e| format!("Failed to write price history: {}", e))?;

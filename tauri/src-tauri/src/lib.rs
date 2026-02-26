@@ -17,7 +17,7 @@ mod services;
 
 use overlay::MouseTracker;
 use parser::ItemData;
-use services::{detect_games, send_ctrl_alt_c, send_alt_release, send_key_release, wait_for_modifiers_released, filter_service, trade_api, league_service, config_service, game_data_service, base_service, rate_limit_service, currency_service, ninja_pricing_service, price_history_service};
+use services::{detect_games, send_ctrl_alt_c, send_alt_release, send_key_release, send_chat_command, wait_for_modifiers_released, filter_service, trade_api, league_service, config_service, game_data_service, base_service, rate_limit_service, currency_service, ninja_pricing_service, price_history_service};
 
 /// Wrapper for GlobalHotKeyManager that implements Sync
 /// SAFETY: The GlobalHotKeyManager is only accessed from the main thread during setup
@@ -1451,6 +1451,18 @@ fn setup_hotkeys(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 "config" => {
                     handle_open_settings(app_handle.clone());
                 }
+                "wiki" => {
+                    handle_open_wiki(app_handle.clone());
+                }
+                "ninja" => {
+                    handle_open_ninja(app_handle.clone());
+                }
+                "coe" => {
+                    handle_open_coe(app_handle.clone());
+                }
+                "hideout" => {
+                    handle_hideout(app_handle.clone());
+                }
                 "close" => {
                     // Close hotkey - hide window and unregister
                     if let Some(window) = app_handle.get_webview_window("main") {
@@ -1507,25 +1519,16 @@ fn handle_open_settings(app: tauri::AppHandle) {
     }
 }
 
-/// Handle item lookup hotkey (CTRL+D or CTRL+X)
-fn handle_item_lookup(app: tauri::AppHandle, hotkey: &'static str) {
-    // Check if PoE is focused
+/// Common logic for hotkeys that need to copy an item from the game.
+/// Checks PoE focus, releases the hotkey's main key, sends Ctrl+Alt+C, waits for modifiers.
+/// Returns game_version if PoE is focused, None otherwise.
+fn copy_item_from_game(hotkey_vk: u16) -> Option<u8> {
     let game_state = detect_games();
-
     if !game_state.is_any_poe_focused() {
-        // PoE is not focused, don't intercept the hotkey
-        // (Let it pass through to whatever app is focused)
-        return;
+        return None;
     }
 
     // IMMEDIATELY release the hotkey's main key to cancel any movement
-    // that might have occurred before our handler could process the hotkey.
-    // This sends a keyup event to stop any movement caused by the key press.
-    let hotkey_vk = match hotkey {
-        "run" => 0x44,      // D key
-        "mapcheck" => 0x58, // X key
-        _ => 0,
-    };
     if hotkey_vk != 0 {
         send_key_release(hotkey_vk);
     }
@@ -1533,39 +1536,44 @@ fn handle_item_lookup(app: tauri::AppHandle, hotkey: &'static str) {
     let game_version = game_state.get_active_game().unwrap_or(1); // Default to PoE2
 
     // Send CTRL+ALT+C to copy item details to clipboard
-    // (CTRL+ALT+C gives extended item info in PoE)
     send_ctrl_alt_c();
 
     // Wait for modifier keys (CTRL, ALT) to be fully released
-    // This prevents the PoE2 in-game tooltip from getting stuck on screen
-    // (SendInput is non-blocking, so we need to verify keys are released)
     if !wait_for_modifiers_released(200) {
-        // Fallback: if verification timed out, use fixed delay
         thread::sleep(Duration::from_millis(100));
     }
 
     // Send explicit ALT release to ensure PoE2 dismisses the item tooltip
-    // PoE2 shows tooltips when ALT is held, and may not properly process
-    // the ALT keyup from the batched CTRL+ALT+C sequence
     send_alt_release();
-
-    // Small delay to let PoE2 process the ALT release
     thread::sleep(Duration::from_millis(50));
+
+    Some(game_version)
+}
+
+/// Handle item lookup hotkey (CTRL+D or CTRL+X)
+fn handle_item_lookup(app: tauri::AppHandle, hotkey: &'static str) {
+    let hotkey_vk = match hotkey {
+        "run" => 0x44,      // D key
+        "mapcheck" => 0x58, // X key
+        _ => 0,
+    };
+
+    let game_version = match copy_item_from_game(hotkey_vk) {
+        Some(v) => v,
+        None => return,
+    };
 
     // Spawn async task to read clipboard and emit event
     let app_clone = app.clone();
     let hotkey_owned = hotkey.to_string();
 
     tauri::async_runtime::spawn(async move {
-        // Read clipboard using the plugin
         match app_clone.clipboard().read_text() {
             Ok(text) => {
-                // Parse the item from clipboard
                 let is_poe2 = game_version == 1;
                 let item = ItemData::parse(&text, is_poe2);
                 let parsed_item = if item.is_valid() { Some(item) } else { None };
 
-                // Emit event to frontend with clipboard content and parsed item
                 let payload = ItemCopiedPayload {
                     clipboard_text: text,
                     game_version,
@@ -1578,6 +1586,167 @@ fn handle_item_lookup(app: tauri::AppHandle, hotkey: &'static str) {
                 eprintln!("Failed to read clipboard: {}", e);
             }
         }
+    });
+}
+
+/// Handle Open Wiki hotkey - copies item from game and opens wiki page in browser
+fn handle_open_wiki(app: tauri::AppHandle) {
+    let game_version = match copy_item_from_game(0x44) { // D key (default binding)
+        Some(v) => v,
+        None => return,
+    };
+
+    tauri::async_runtime::spawn(async move {
+        match app.clipboard().read_text() {
+            Ok(text) => {
+                let is_poe2 = game_version == 1;
+                let item = ItemData::parse(&text, is_poe2);
+                if item.is_valid() {
+                    let base_url = if is_poe2 {
+                        "https://www.poe2wiki.net/wiki/"
+                    } else {
+                        "https://www.poewiki.net/wiki/"
+                    };
+                    // Unique items → use name; otherwise → use base type
+                    let name = if item.flag.unique && !item.name.is_empty() {
+                        &item.name
+                    } else {
+                        &item.type_line
+                    };
+                    let url = format!("{}{}", base_url, name.replace(' ', "_"));
+                    let _ = open::that(&url);
+                }
+            }
+            Err(e) => {
+                eprintln!("Failed to read clipboard for wiki: {}", e);
+            }
+        }
+    });
+}
+
+/// Handle Open Ninja hotkey - copies item from game and opens poe.ninja page in browser
+fn handle_open_ninja(app: tauri::AppHandle) {
+    let game_version = match copy_item_from_game(0x44) { // D key (default binding)
+        Some(v) => v,
+        None => return,
+    };
+
+    tauri::async_runtime::spawn(async move {
+        match app.clipboard().read_text() {
+            Ok(text) => {
+                let is_poe2 = game_version == 1;
+                let item = ItemData::parse(&text, is_poe2);
+                if item.is_valid() {
+                    let league = config_service::get_selected_league(is_poe2)
+                        .unwrap_or_else(|| "Standard".to_string());
+                    let url = build_ninja_url(&item, &league);
+                    let _ = open::that(&url);
+                }
+            }
+            Err(e) => {
+                eprintln!("Failed to read clipboard for ninja: {}", e);
+            }
+        }
+    });
+}
+
+/// Build a poe.ninja URL for the given item and league.
+/// Handles uniques (mapped by item class) and currency. Falls back to base page.
+fn build_ninja_url(item: &ItemData, league: &str) -> String {
+    let base = if item.is_poe2 {
+        "https://poe2.ninja/economy/"
+    } else {
+        "https://poe.ninja/economy/"
+    };
+    let lg = normalize_for_ninja(league);
+
+    if item.flag.currency {
+        return format!("{}{}/currency/{}", base, lg, normalize_for_ninja(&item.type_line));
+    }
+
+    if item.flag.unique && !item.name.is_empty() {
+        let cat = ninja_category_from_class(&item.item_class);
+        return format!("{}{}/{}/{}", base, lg, cat, normalize_for_ninja(&item.name));
+    }
+
+    // Fallback: open base page for the league
+    format!("{}{}", base, lg)
+}
+
+/// Normalize a string for poe.ninja URL: lowercase, spaces→hyphens, remove apostrophes/commas
+fn normalize_for_ninja(s: &str) -> String {
+    s.to_lowercase()
+        .replace(' ', "-")
+        .replace('\'', "")
+        .replace(',', "")
+}
+
+/// Map item class to poe.ninja category for unique items
+fn ninja_category_from_class(class: &str) -> &'static str {
+    let c = class.to_lowercase();
+    if c.contains("body armour") || c.contains("helmet") || c.contains("glove")
+        || c.contains("boot") || c.contains("shield") {
+        "unique-armours"
+    } else if c.contains("sword") || c.contains("axe") || c.contains("mace")
+        || c.contains("bow") || c.contains("wand") || c.contains("staff")
+        || c.contains("dagger") || c.contains("claw") || c.contains("sceptre")
+        || c.contains("weapon") || c.contains("crossbow") || c.contains("flail")
+        || c.contains("spear") || c.contains("quarterstaff") || c.contains("trap") {
+        "unique-weapons"
+    } else if c.contains("amulet") || c.contains("ring") || c.contains("belt") {
+        "unique-accessories"
+    } else if c.contains("jewel") {
+        "unique-jewels"
+    } else if c.contains("flask") {
+        "unique-flasks"
+    } else {
+        "unique-armours" // reasonable fallback for uniques
+    }
+}
+
+/// Handle Craft of Exile hotkey - copies item from game and opens CoE import page
+fn handle_open_coe(app: tauri::AppHandle) {
+    let game_version = match copy_item_from_game(0x54) { // T key (default binding)
+        Some(v) => v,
+        None => return,
+    };
+
+    tauri::async_runtime::spawn(async move {
+        match app.clipboard().read_text() {
+            Ok(text) => {
+                let is_poe2 = game_version == 1;
+                let base_url = if is_poe2 {
+                    "https://craftofexile.com/?game=poe2&eimport="
+                } else {
+                    "https://craftofexile.com/?game=poe1&eimport="
+                };
+                // URL-encode the raw clipboard text and append (mirrors C# CoE class)
+                let url = format!("{}{}", base_url, urlencoding::encode(&text));
+                let _ = open::that(&url);
+            }
+            Err(e) => {
+                eprintln!("Failed to read clipboard for CoE: {}", e);
+            }
+        }
+    });
+}
+
+/// Handle Hideout hotkey - sends /hideout chat command to the game
+fn handle_hideout(app: tauri::AppHandle) {
+    let game_state = detect_games();
+    if !game_state.is_any_poe_focused() {
+        return;
+    }
+
+    // Set clipboard to /hideout command and send it via chat keystrokes
+    tauri::async_runtime::spawn(async move {
+        let _ = app.clipboard().write_text("/hideout");
+        // Small delay to ensure clipboard is set before sending keystrokes
+        tokio::time::sleep(tokio::time::Duration::from_millis(30)).await;
+        send_chat_command();
+        // Clear clipboard after command is sent
+        tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
+        let _ = app.clipboard().write_text("");
     });
 }
 
