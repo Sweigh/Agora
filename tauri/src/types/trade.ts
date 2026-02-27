@@ -54,6 +54,9 @@ export interface StatFilters {
   magic_monsters: StatFilter;
   rare_monsters: StatFilter;
   item_rarity_bonus: StatFilter;
+  // socket_filters (PoE1)
+  sockets: StatFilter;
+  links: StatFilter;
 }
 
 /** Search result from trade API (includes query info for fetching) */

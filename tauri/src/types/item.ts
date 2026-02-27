@@ -17,7 +17,7 @@ export interface AffixFlag {
 }
 
 /** Modifier kind (prefix, suffix, implicit, etc.) */
-export type ModKind = 'prefix' | 'suffix' | 'implicit' | 'rune' | 'unique' | 'crafted' | 'enchant' | 'fractured' | 'desecrated' | 'scourge' | 'unknown';
+export type ModKind = 'prefix' | 'suffix' | 'implicit' | 'rune' | 'unique' | 'crafted' | 'enchant' | 'fractured' | 'desecrated' | 'scourge' | 'searingexarch' | 'eaterofworlds' | 'shaper' | 'elder' | 'crusader' | 'redeemer' | 'hunter' | 'warlord' | 'unknown';
 
 /** Single modifier on an item */
 export interface ItemModifier {
@@ -132,6 +132,8 @@ export interface ItemData {
   memory_strands: number | null;
   stored_experience: number | null;
   sockets: string | null;
+  socket_count: number | null;
+  largest_link: number | null;
   implicits: ItemModifier[];
   explicits: ItemModifier[];
   enchants: ItemModifier[];

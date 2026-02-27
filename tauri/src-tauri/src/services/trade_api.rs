@@ -271,6 +271,34 @@ pub struct TradeFilters {
     pub map_filters: Option<MapFilterGroup>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub misc_filters: Option<MiscFilterGroup>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub socket_filters: Option<SocketFilterGroup>,
+}
+
+/// Socket filter group (PoE1: socket count & link count)
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct SocketFilterGroup {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disabled: Option<bool>,
+    pub filters: SocketFilterOptions,
+}
+
+/// Integer min/max (trade API requires integers for sockets/links)
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct MinMaxInt {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max: Option<i32>,
+}
+
+/// Socket filter options
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct SocketFilterOptions {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sockets: Option<MinMaxInt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub links: Option<MinMaxInt>,
 }
 
 /// Trade filters (indexed, price)
@@ -971,6 +999,9 @@ pub struct ItemStatFilters {
     pub magic_monsters: ItemStatFilter,        // → map_magic_monsters
     pub rare_monsters: ItemStatFilter,         // → map_rare_monsters
     pub item_rarity_bonus: ItemStatFilter,     // → map_iir
+    // socket_filters (PoE1)
+    pub sockets: ItemStatFilter,
+    pub links: ItemStatFilter,
 }
 
 // ============================================================================
@@ -1387,6 +1418,41 @@ pub fn build_trade_request(
                 disabled: Some(false),
                 filters: misc_opts,
             });
+        }
+    }
+
+    // ===== Socket Filters (PoE1 only) =====
+    if !item.is_poe2 {
+        if let Some(ref stat_filters) = stat_filters {
+            let mut has_socket_filter = false;
+            let mut socket_opts = SocketFilterOptions::default();
+
+            if stat_filters.sockets.enabled {
+                if let Some(min) = stat_filters.sockets.min {
+                    socket_opts.sockets = Some(MinMaxInt {
+                        min: Some(min as i32),
+                        max: stat_filters.sockets.max.map(|v| v as i32),
+                    });
+                    has_socket_filter = true;
+                }
+            }
+
+            if stat_filters.links.enabled {
+                if let Some(min) = stat_filters.links.min {
+                    socket_opts.links = Some(MinMaxInt {
+                        min: Some(min as i32),
+                        max: stat_filters.links.max.map(|v| v as i32),
+                    });
+                    has_socket_filter = true;
+                }
+            }
+
+            if has_socket_filter {
+                request.query.filters.socket_filters = Some(SocketFilterGroup {
+                    disabled: Some(false),
+                    filters: socket_opts,
+                });
+            }
         }
     }
 

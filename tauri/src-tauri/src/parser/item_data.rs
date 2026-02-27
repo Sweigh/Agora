@@ -295,6 +295,12 @@ pub struct ItemData {
     /// Sockets (e.g., "R-G-B")
     pub sockets: Option<String>,
 
+    /// Total number of sockets (computed from sockets string)
+    pub socket_count: Option<u32>,
+
+    /// Largest linked group size (computed from sockets string)
+    pub largest_link: Option<u32>,
+
     /// Implicit mods
     pub implicits: Vec<ItemModifier>,
 
@@ -366,6 +372,8 @@ impl Default for ItemData {
             memory_strands: None,
             stored_experience: None,
             sockets: None,
+            socket_count: None,
+            largest_link: None,
             implicits: Vec::new(),
             explicits: Vec::new(),
             enchants: Vec::new(),
@@ -615,6 +623,21 @@ impl ItemData {
 
         if section_lower.contains("sockets:") {
             self.parse_sockets(section);
+            // Compute socket count and largest link from parsed socket string
+            if let Some(ref socket_str) = self.sockets {
+                let total = socket_str.chars().filter(|c| c.is_alphabetic()).count();
+                if total > 0 {
+                    self.socket_count = Some(total as u32);
+                }
+                let max_link = socket_str
+                    .split_whitespace()
+                    .map(|group| group.chars().filter(|c| c.is_alphabetic()).count())
+                    .max()
+                    .unwrap_or(0);
+                if max_link > 1 {
+                    self.largest_link = Some(max_link as u32);
+                }
+            }
         }
 
         if section_lower.contains("requirements:") {

@@ -127,6 +127,8 @@ function AppRefactored() {
     magic_monsters: createDefaultStatFilter(),
     rare_monsters: createDefaultStatFilter(),
     item_rarity_bonus: createDefaultStatFilter(),
+    sockets: createDefaultStatFilter(),
+    links: createDefaultStatFilter(),
   });
 
   const initStatFiltersFromItem = (item: ItemData): StatFilters => {
@@ -148,6 +150,8 @@ function AppRefactored() {
     if (item.magic_monsters) filters.magic_monsters.min = item.magic_monsters;
     if (item.rare_monsters) filters.rare_monsters.min = item.rare_monsters;
     if (item.item_rarity_bonus) filters.item_rarity_bonus.min = item.item_rarity_bonus;
+    if (item.socket_count) filters.sockets.min = item.socket_count;
+    if (item.largest_link) filters.links.min = item.largest_link;
     // Physical DPS needs calculation from physical_damage
     if (item.physical_damage && item.attack_speed) {
       const avgPhys = (item.physical_damage[0] + item.physical_damage[1]) / 2;

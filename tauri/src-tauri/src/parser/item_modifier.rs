@@ -21,6 +21,15 @@ pub enum ModKind {
     Fractured,
     Desecrated,
     Scourge,
+    // Influence-specific implicits (PoE1)
+    SearingExarch,
+    EaterOfWorlds,
+    Shaper,
+    Elder,
+    Crusader,
+    Redeemer,
+    Hunter,
+    Warlord,
     #[default]
     Unknown,
 }
@@ -39,6 +48,14 @@ impl ModKind {
             ModKind::Fractured => "F",
             ModKind::Desecrated => "D",
             ModKind::Scourge => "S", // Scourge uses S too
+            ModKind::SearingExarch => "SE",
+            ModKind::EaterOfWorlds => "EW",
+            ModKind::Shaper => "Sh",
+            ModKind::Elder => "El",
+            ModKind::Crusader => "Cr",
+            ModKind::Redeemer => "Re",
+            ModKind::Hunter => "Hu",
+            ModKind::Warlord => "Wa",
             ModKind::Unknown => "M", // Generic mod
         }
     }
@@ -50,6 +67,23 @@ impl ModKind {
             ModKind::Prefix
         } else if text_lower.contains("suffix") {
             ModKind::Suffix
+        // Influence-specific implicits must be checked BEFORE generic "implicit"
+        } else if text_lower.contains("searing exarch") {
+            ModKind::SearingExarch
+        } else if text_lower.contains("eater of worlds") {
+            ModKind::EaterOfWorlds
+        } else if text_lower.contains("shaper") {
+            ModKind::Shaper
+        } else if text_lower.contains("elder") {
+            ModKind::Elder
+        } else if text_lower.contains("crusader") {
+            ModKind::Crusader
+        } else if text_lower.contains("redeemer") {
+            ModKind::Redeemer
+        } else if text_lower.contains("hunter") {
+            ModKind::Hunter
+        } else if text_lower.contains("warlord") {
+            ModKind::Warlord
         } else if text_lower.contains("implicit") {
             ModKind::Implicit
         } else if text_lower.contains("rune") {
@@ -316,6 +350,9 @@ impl ItemModifier {
 /// Output: (ModKind::Prefix, Some(6))
 fn parse_descriptor_info(descriptor: &str) -> (ModKind, Option<u32>) {
     // Extract mod kind from descriptor
+    // Standard descriptors match regex: { Prefix Modifier "Name" (Tier: 6) — Tags }
+    // Influence descriptors don't match: { Searing Exarch Implicit Modifier (Grand) }
+    // Fallback to full-text matching for influence descriptors
     let mod_kind = if let Some(caps) = MOD_DESCRIPTOR_REGEX.captures(descriptor) {
         if let Some(kind_match) = caps.get(1) {
             ModKind::from_descriptor(kind_match.as_str())
@@ -323,7 +360,7 @@ fn parse_descriptor_info(descriptor: &str) -> (ModKind, Option<u32>) {
             ModKind::Unknown
         }
     } else {
-        ModKind::Unknown
+        ModKind::from_descriptor(descriptor)
     };
 
     // Extract tier number from "(Tier: X)"

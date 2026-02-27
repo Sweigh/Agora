@@ -331,9 +331,6 @@ export function TradeView(props: TradeViewProps) {
                 <Show when={item().flag.split && !item().is_poe2}>
                   <TriStateChip label="Split" state={props.searchToggles.split} onCycle={() => props.onCycleFilterState('split')} />
                 </Show>
-                <Show when={item().flag.crafted_mod && !item().is_poe2}>
-                  <TriStateChip label="Crafted" state={props.searchToggles.crafted} onCycle={() => props.onCycleFilterState('crafted')} />
-                </Show>
                 <Show when={item().flag.veiled && !item().is_poe2}>
                   <TriStateChip label="Veiled" state={props.searchToggles.veiled} onCycle={() => props.onCycleFilterState('veiled')} />
                 </Show>
@@ -502,6 +499,28 @@ export function TradeView(props: TradeViewProps) {
                     filterMin={props.statFilters.area_level.min}
                     onToggle={() => props.onToggleStatFilter('area_level')}
                     onValueChange={(v) => props.onUpdateStatMin('area_level', v)}
+                  />
+                </Show>
+
+                {/* Socket/Link filters (PoE1 only) */}
+                <Show when={item().socket_count && !item().is_poe2}>
+                  <StatFilterChip
+                    label="Sockets"
+                    value={item().socket_count}
+                    enabled={props.statFilters.sockets.enabled}
+                    filterMin={props.statFilters.sockets.min}
+                    onToggle={() => props.onToggleStatFilter('sockets')}
+                    onValueChange={(v) => props.onUpdateStatMin('sockets', v)}
+                  />
+                </Show>
+                <Show when={item().largest_link && !item().is_poe2}>
+                  <StatFilterChip
+                    label="Links"
+                    value={item().largest_link}
+                    enabled={props.statFilters.links.enabled}
+                    filterMin={props.statFilters.links.min}
+                    onToggle={() => props.onToggleStatFilter('links')}
+                    onValueChange={(v) => props.onUpdateStatMin('links', v)}
                   />
                 </Show>
               </div>

@@ -36,6 +36,14 @@ const DESCRIPTIVE_NAMES: Record<string, string> = {
   'fractured': 'Fractured',
   'desecrated': 'Desecrated',
   'scourge': 'Scourge',
+  'searingexarch': 'Searing',
+  'eaterofworlds': 'Eater',
+  'shaper': 'Shaper',
+  'elder': 'Elder',
+  'crusader': 'Crusader',
+  'redeemer': 'Redeemer',
+  'hunter': 'Hunter',
+  'warlord': 'Warlord',
 };
 
 /** Get CSS class for the standalone tier number badge */
