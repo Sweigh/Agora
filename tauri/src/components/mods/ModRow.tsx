@@ -145,6 +145,7 @@ export function ModRow(props: ModRowProps) {
       classList={{
         'mod-row--disabled': !props.enabled,
         'mod-row--unsearchable': props.isSearchable === false,
+        'mod-row--mutated': props.mod.affix_flag.mutated,
         'mod-row--clickable': props.showTierHighlight,
         [getTierClass(tier())]: props.showTierHighlight,
       }}
@@ -170,14 +171,17 @@ export function ModRow(props: ModRowProps) {
         </Show>
 
         {/* Mod-kind badge (Prefix, Suffix, Implicit, etc.) */}
+        {/* Mutated (foulborn) mods override the badge to show "Foulborn" instead of "Unique" */}
         <Show when={props.mod.tier_label}>
           <span
-            class={`tier-label-badge tier-label-badge--${props.mod.mod_kind}`}
-            title={!props.descriptiveAffixLabels ? (DESCRIPTIVE_NAMES[props.mod.mod_kind] || props.mod.tier_label) ?? undefined : undefined}
+            class={`tier-label-badge tier-label-badge--${props.mod.affix_flag.mutated ? 'mutated' : props.mod.mod_kind}`}
+            title={!props.descriptiveAffixLabels
+              ? (props.mod.affix_flag.mutated ? 'Foulborn' : (DESCRIPTIVE_NAMES[props.mod.mod_kind] || props.mod.tier_label)) ?? undefined
+              : undefined}
           >
             {props.descriptiveAffixLabels
-              ? (DESCRIPTIVE_NAMES[props.mod.mod_kind] || props.mod.tier_label)
-              : props.mod.tier_label!.charAt(0)}
+              ? (props.mod.affix_flag.mutated ? 'Foulborn' : (DESCRIPTIVE_NAMES[props.mod.mod_kind] || props.mod.tier_label))
+              : (props.mod.affix_flag.mutated ? 'F' : props.mod.tier_label!.charAt(0))}
           </span>
         </Show>
 
@@ -241,7 +245,7 @@ export function ModRow(props: ModRowProps) {
           type="checkbox"
           checked={props.enabled}
           onChange={props.onToggle}
-          disabled={props.isSearchable !== undefined && !props.isSearchable}
+          disabled={(props.isSearchable !== undefined && !props.isSearchable) || isFixedValue()}
         />
         <span class="toggle-slider"></span>
       </label>

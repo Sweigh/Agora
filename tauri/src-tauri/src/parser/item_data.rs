@@ -548,7 +548,8 @@ impl ItemData {
             self.parse_item_level(section);
         }
 
-        if section_lower.contains("quality:") {
+        if section_lower.contains("quality:") ||
+           (section_lower.contains("quality (") && section_lower.contains("):")) {
             self.parse_quality(section);
         }
 
@@ -688,7 +689,10 @@ impl ItemData {
 
     fn parse_quality(&mut self, section: &str) {
         for line in section.lines() {
-            if line.contains("Quality:") {
+            // Match both "Quality: +20%" and "Quality (Attribute Modifiers): +20%"
+            let line_lower = line.to_lowercase();
+            if line_lower.starts_with("quality:") ||
+               (line_lower.starts_with("quality (") && line_lower.contains("):")) {
                 // Quality often shown as "+20% (augmented)" - extract the number
                 if let Some(caps) = Regex::new(r"\+?(\d+)%").unwrap().captures(line) {
                     if let Some(val) = caps.get(1) {
@@ -1070,6 +1074,39 @@ Item Level: 43
         assert_eq!(item.name, "Headhunter");
         assert_eq!(item.type_line, "Leather Belt");
         assert_eq!(item.implicits.len(), 1);
+    }
+
+    #[test]
+    fn test_parse_quality_with_type_qualifier() {
+        // Quality with type qualifier (e.g., from catalysts) should be parsed as a property,
+        // NOT as a mod in the mod list
+        let clipboard = r#"Item Class: Belts
+Rarity: Unique
+Headhunter
+Leather Belt
+--------
+Quality (Attribute Modifiers): +20% (augmented)
+--------
+Item Level: 43
+--------
++30 to maximum Life (implicit)
+--------
++60 to Strength
++70 to Dexterity
++50 to maximum Life"#;
+
+        let item = ItemData::parse(clipboard, false);
+
+        // Quality should be extracted as a property
+        assert_eq!(item.quality, Some(20));
+
+        // "Quality (Attribute Modifiers)" should NOT appear as a mod
+        for m in &item.all_mods {
+            assert!(
+                !m.parsed_text.to_lowercase().contains("quality"),
+                "Quality line should not appear as a mod: '{}'", m.parsed_text
+            );
+        }
     }
 
     #[test]

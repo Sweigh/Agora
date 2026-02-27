@@ -69,6 +69,7 @@
   --poe-fractured: #a29162;
   --poe-synthesised: #88d;
   --poe-mirrored: #d4a84b;
+  --poe-foulborn: #d946ef;
 
   /* Tier badge backgrounds */
   --poe-tier-prefix-bg: rgba(42, 74, 106, 0.8);
@@ -88,6 +89,8 @@
   --poe-tier-desecrated: #d02090;
   --poe-tier-scourge-bg: rgba(74, 42, 42, 0.8);
   --poe-tier-scourge: #ff6666;
+  --poe-tier-mutated-bg: rgba(120, 40, 130, 0.8);
+  --poe-tier-mutated: #d946ef;
   --poe-tier-pseudo-bg: rgba(90, 90, 140, 0.8);
   --poe-tier-pseudo: #b4b4ff;
 

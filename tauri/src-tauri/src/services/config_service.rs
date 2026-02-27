@@ -362,7 +362,7 @@ pub fn toggle_currency_favorite(name: &str, is_poe2: bool) -> Result<Vec<String>
 }
 
 /// Normalize mod text for comparison (replace numbers with #)
-fn normalize_mod_text(text: &str) -> String {
+pub(crate) fn normalize_mod_text(text: &str) -> String {
     lazy_static::lazy_static! {
         static ref NUM_RE: Regex = Regex::new(r"\d+(\.\d+)?").unwrap();
     }
@@ -741,6 +741,7 @@ mod tests {
             last_game_is_poe2: None,
             currency_favorites_poe1: vec!["Divine Orb".to_string()],
             currency_favorites_poe2: vec![],
+            currency_history_timeframe: "1w".to_string(),
         };
 
         let json = serde_json::to_string(&config).unwrap();

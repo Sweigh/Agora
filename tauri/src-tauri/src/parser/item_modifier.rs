@@ -564,6 +564,11 @@ fn is_property_line(line: &str) -> bool {
     // ========================================
     // Category 7: Property Lines (colon-prefixed)
     // ========================================
+    // Quality with type qualifier: "Quality (Attribute Modifiers): +20% (augmented)"
+    if line_lower.starts_with("quality (") && line_lower.contains("):") {
+        return true;
+    }
+
     let property_prefixes = [
         // Core properties
         "quality:",
@@ -876,6 +881,10 @@ mod tests {
     fn test_property_lines_filtered() {
         // Core properties
         assert!(is_property_line("Quality: +20%"));
+        // Quality with type qualifier (catalyst/currency quality types)
+        assert!(is_property_line("Quality (Attribute Modifiers): +20% (augmented)"));
+        assert!(is_property_line("Quality (Defence): +20%"));
+        assert!(is_property_line("Quality (Attack): +15% (augmented)"));
         assert!(is_property_line("Armour: 450"));
         assert!(is_property_line("Energy Shield: 120"));
         assert!(is_property_line("Evasion Rating: 300"));

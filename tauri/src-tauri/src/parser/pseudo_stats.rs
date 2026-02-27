@@ -184,6 +184,7 @@ mod tests {
             mod_kind: super::super::item_modifier::ModKind::Unknown,
             tier: None,
             tier_label: None,
+            is_continuation: false,
         }
     }
 

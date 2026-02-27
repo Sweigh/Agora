@@ -27,6 +27,9 @@ export function InfluenceChip(props: InfluenceChipProps) {
       <Show when={props.flag.elder}>
         <span class="influence-chip influence-chip--elder">Elder</span>
       </Show>
+      <Show when={props.flag.foulborn}>
+        <span class="influence-chip influence-chip--foulborn">Foulborn</span>
+      </Show>
     </>
   );
 }

@@ -122,6 +122,11 @@
   transition: var(--transition-normal);
 }
 
+input:disabled + .toggle-slider {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 input:checked + .toggle-slider {
   background: var(--color-accent);
 }
@@ -224,6 +229,12 @@ input:checked + .toggle-slider::before {
   background: var(--poe-tier-desecrated-bg);
   color: var(--poe-tier-desecrated);
   border: 1px solid rgba(208, 32, 144, 0.4);
+}
+
+.tier-badge--mutated {
+  background: var(--poe-tier-mutated-bg);
+  color: #f0b0f0;
+  border: 1px solid rgba(217, 70, 239, 0.4);
 }
 
 .tier-badge--scourge {
@@ -364,7 +375,11 @@ input:checked + .toggle-slider::before {
 }
 
 .mod-row--disabled {
-  opacity: 0.5;
+  opacity: 0.7;
+}
+
+.mod-row--disabled .mod-row__text {
+  color: var(--color-text-secondary);
 }
 
 .mod-row--unsearchable {
@@ -374,6 +389,11 @@ input:checked + .toggle-slider::before {
 .mod-row--unsearchable .toggle-slider {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+.mod-row--mutated .mod-row__text,
+.mod-row--disabled.mod-row--mutated .mod-row__text {
+  color: var(--poe-foulborn);
 }
 
 /* Fixed-value badge (shown inline on mods with no tier range) */
@@ -568,8 +588,8 @@ input:checked + .toggle-slider::before {
 }
 
 .tier-label-badge--implicit {
-  background: rgba(106, 42, 106, 0.8);
-  color: #d6a6d6;
+  background: var(--poe-tier-implicit-bg);
+  color: #b0b0ff;
 }
 
 .tier-label-badge--crafted {
@@ -595,7 +615,12 @@ input:checked + .toggle-slider::before {
 
 .tier-label-badge--unique {
   background: rgba(175, 96, 37, 0.3);
-  color: var(--poe-rarity-unique);
+  color: #e0a050;
+}
+
+.tier-label-badge--mutated {
+  background: var(--poe-tier-mutated-bg);
+  color: #f0b0f0;
 }
 
 /* Influence-specific implicit badges (PoE1) */
@@ -657,10 +682,11 @@ input:checked + .toggle-slider::before {
 }
 
 .tier-number-badge--t1 {
-  color: #d4a84b;
-  background: rgba(90, 50, 15, 0.8);
-  border: 1px solid rgba(200, 140, 50, 0.7);
-  text-shadow: 0 0 4px rgba(212, 168, 75, 0.5);
+  color: #dd2222;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid #dd2222;
+  text-shadow: none;
+  font-weight: 700;
 }
 
 .tier-number-badge--t2 {
@@ -1059,6 +1085,11 @@ input:checked + .toggle-slider::before {
 .influence-chip--elder {
   color: #a070d0;
   background: rgba(160, 112, 208, 0.15);
+}
+
+.influence-chip--foulborn {
+  color: var(--poe-foulborn);
+  background: rgba(217, 70, 239, 0.15);
 }
 
 /* =========================================
