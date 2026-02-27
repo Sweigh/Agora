@@ -646,8 +646,8 @@
 }
 
 .currency-view__pricing-row--highlighted {
-  background: rgba(175, 96, 37, 0.08);
-  border-left: 2px solid var(--color-accent);
+  background: rgba(147, 197, 253, 0.08);
+  border-left: 2px solid rgba(147, 197, 253, 0.5);
 }
 
 /* Outlier signal row highlights */
