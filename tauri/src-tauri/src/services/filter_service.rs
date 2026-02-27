@@ -247,6 +247,7 @@ pub fn get_cached_filter_data(is_poe2: bool) -> Option<FilterData> {
 }
 
 /// Get flattened filter entries for matching
+#[allow(dead_code)]
 pub fn get_flat_entries(is_poe2: bool) -> Vec<FilterResultEntrie> {
     let (_, flat_entries) = get_statics(is_poe2);
     flat_entries
@@ -256,6 +257,7 @@ pub fn get_flat_entries(is_poe2: bool) -> Vec<FilterResultEntrie> {
 }
 
 /// Find filter entry by ID
+#[allow(dead_code)]
 pub fn find_entry_by_id(id: &str, is_poe2: bool) -> Option<FilterResultEntrie> {
     let (_, flat_entries) = get_statics(is_poe2);
     flat_entries.read().ok().and_then(|entries| {
@@ -264,6 +266,7 @@ pub fn find_entry_by_id(id: &str, is_poe2: bool) -> Option<FilterResultEntrie> {
 }
 
 /// Find filter entries by category label (e.g., "Explicit", "Implicit")
+#[allow(dead_code)]
 pub fn find_entries_by_label(label: &str, is_poe2: bool) -> Vec<FilterResultEntrie> {
     let (filter_data, _) = get_statics(is_poe2);
     filter_data

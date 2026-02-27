@@ -284,6 +284,7 @@ impl ItemFlag {
     }
 
     /// Check if item has any influence
+    #[allow(dead_code)]
     pub fn has_influence(&self) -> bool {
         self.shaper
             || self.elder
@@ -317,11 +318,13 @@ impl ItemFlag {
     }
 
     /// Check if this is a searchable equipment item
+    #[allow(dead_code)]
     pub fn is_equipment(&self) -> bool {
         self.weapon || self.armour || self.accessory || self.jewel || self.flask
     }
 
     /// Check if this is a map-type item (map or waystone)
+    #[allow(dead_code)]
     pub fn is_map_type(&self) -> bool {
         self.map || self.waystones
     }

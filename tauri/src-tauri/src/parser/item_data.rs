@@ -895,6 +895,7 @@ impl ItemData {
     }
 
     /// Get display name (name for Rare/Unique, type for Normal/Magic)
+    #[allow(dead_code)]
     pub fn display_name(&self) -> &str {
         if !self.name.is_empty() {
             &self.name
@@ -909,6 +910,7 @@ impl ItemData {
     }
 
     /// Get calculated DPS for weapons
+    #[allow(dead_code)]
     pub fn calculate_pdps(&self) -> Option<f64> {
         if let (Some((min, max)), Some(aps)) = (self.physical_damage, self.attack_speed) {
             Some(((min + max) as f64 / 2.0) * aps)

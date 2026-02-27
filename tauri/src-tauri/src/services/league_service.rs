@@ -134,6 +134,7 @@ pub fn load_league_data(is_poe2: bool) -> Result<LeagueData, String> {
 }
 
 /// Get cached league data (returns None if not loaded)
+#[allow(dead_code)]
 pub fn get_cached_leagues(is_poe2: bool) -> Option<LeagueData> {
     let cache = if is_poe2 { &LEAGUE_DATA_POE2 } else { &LEAGUE_DATA_POE1 };
     cache.read().ok().and_then(|guard| guard.clone())
@@ -187,6 +188,7 @@ pub fn get_default_league(is_poe2: bool) -> String {
 
 /// Format a league ID for the trade API URL
 /// PoE2 requires "poe2/" prefix, PoE1 uses league ID directly
+#[allow(dead_code)]
 pub fn format_league_for_api(league_id: &str, is_poe2: bool) -> String {
     if is_poe2 {
         format!("poe2/{}", league_id)
@@ -196,6 +198,7 @@ pub fn format_league_for_api(league_id: &str, is_poe2: bool) -> String {
 }
 
 /// Check if a league ID is valid for a game version
+#[allow(dead_code)]
 pub fn is_league_valid(league_id: &str, is_poe2: bool) -> bool {
     match load_league_data(is_poe2) {
         Ok(data) => data.result.iter().any(|l| l.id == league_id),

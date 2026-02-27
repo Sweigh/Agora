@@ -145,6 +145,7 @@ pub struct ItemModifier {
 
 impl ItemModifier {
     /// Parse a single mod line from clipboard
+    #[allow(dead_code)]
     pub fn parse(line: &str) -> Self {
         Self::parse_with_descriptor(line, None)
     }
@@ -285,22 +286,26 @@ impl ItemModifier {
     }
 
     /// Get the primary value of this mod (first extracted value)
+    #[allow(dead_code)]
     pub fn primary_value(&self) -> Option<f64> {
         self.values.first().copied()
     }
 
     /// Get the mod value to use for trade search
     /// Returns tier_min if available, otherwise primary value
+    #[allow(dead_code)]
     pub fn search_value(&self) -> Option<f64> {
         self.tier_min.or_else(|| self.primary_value())
     }
 
     /// Check if this mod has tier information
+    #[allow(dead_code)]
     pub fn has_tier(&self) -> bool {
         self.tier_min.is_some() || self.tier_max.is_some()
     }
 
     /// Get display text for the mod type
+    #[allow(dead_code)]
     pub fn get_type_display(&self) -> &str {
         self.affix_flag.get_type_name()
     }

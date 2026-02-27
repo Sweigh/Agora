@@ -314,6 +314,7 @@ pub async fn convert_currency(
 }
 
 /// Clear the pricing cache (for manual refresh)
+#[allow(dead_code)]
 pub async fn clear_cache() {
     PRICING_CACHE.invalidate_all();
 }
@@ -321,6 +322,7 @@ pub async fn clear_cache() {
 /// Smart refresh: returns cached data with `data_unchanged=true` if the
 /// upstream sample is less than 45 minutes old. Otherwise fetches fresh.
 /// poe.ninja updates ~hourly, so refreshing more often returns identical data.
+#[allow(dead_code)]
 pub async fn fetch_pricing_smart(league: &str, is_poe2: bool, progress: Option<ProgressFn>) -> Result<PricingSnapshot, String> {
     let cache_key = format!("{}_{}", league, if is_poe2 { "poe2" } else { "poe1" });
 
@@ -354,6 +356,7 @@ pub async fn clear_pricing_cache(league: &str, is_poe2: bool) {
 }
 
 /// Parse age in minutes from an ISO 8601 UTC timestamp (handles fractional seconds)
+#[allow(dead_code)]
 fn parse_sample_age_minutes(ts: &str) -> Option<i64> {
     // Truncate fractional seconds for rfc3339 parsing:
     // "2026-02-22T21:51:01.8317891Z" → "2026-02-22T21:51:01Z"
@@ -368,6 +371,7 @@ fn parse_sample_age_minutes(ts: &str) -> Option<i64> {
 }
 
 /// Get the market ratio for a specific currency in chaos (from cached data)
+#[allow(dead_code)]
 pub async fn get_market_ratio(item_name: &str, league: &str, is_poe2: bool) -> Option<f64> {
     let cache_key = format!("{}_{}", league, if is_poe2 { "poe2" } else { "poe1" });
     let snapshot = PRICING_CACHE.get(&cache_key).await?;

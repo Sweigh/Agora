@@ -21,6 +21,7 @@ pub struct BaseResult {
 
 /// A single base type entry
 #[derive(Debug, Clone, Deserialize)]
+#[allow(dead_code)]
 pub struct BaseEntry {
     pub id: String,
     pub name: String,
@@ -106,6 +107,7 @@ pub fn get_all_base_names() -> Option<Vec<String>> {
 }
 
 /// Find base entry by name
+#[allow(dead_code)]
 pub fn find_base_by_name(name: &str) -> Option<BaseEntry> {
     BASE_DATA.read().ok().and_then(|guard| {
         guard.as_ref().and_then(|data| {
@@ -143,6 +145,7 @@ pub fn extract_base_type_from_magic_name(magic_name: &str) -> Option<String> {
 }
 
 /// Clear cached base data (for testing)
+#[allow(dead_code)]
 pub fn clear_cache() {
     if let Ok(mut guard) = BASE_DATA.write() {
         *guard = None;

@@ -27,6 +27,7 @@ pub struct GameState {
 
 impl GameState {
     /// Check if any PoE game is running
+    #[allow(dead_code)]
     pub fn is_any_poe_running(&self) -> bool {
         self.poe1_hwnd.is_some() || self.poe2_hwnd.is_some()
     }
@@ -52,6 +53,7 @@ impl GameState {
     }
 
     /// Get the focused game's window handle
+    #[allow(dead_code)]
     pub fn get_focused_hwnd(&self) -> Option<isize> {
         if self.is_poe2_focused {
             self.poe2_hwnd

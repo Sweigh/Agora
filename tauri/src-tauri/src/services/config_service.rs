@@ -479,6 +479,7 @@ pub fn set_hotkey(fonction: &str, enabled: bool, modifier: u8, keycode: u32) -> 
 }
 
 /// Get a specific hotkey by fonction identifier
+#[allow(dead_code)]
 pub fn get_hotkey(fonction: &str) -> Option<HotkeyConfig> {
     get_config().hotkeys.into_iter().find(|h| h.fonction == fonction)
 }
@@ -582,6 +583,7 @@ pub fn set_poe2_install_path(path: Option<String>) -> Result<(), String> {
 }
 
 /// Get install path for a game version
+#[allow(dead_code)]
 pub fn get_install_path(is_poe2: bool) -> Option<String> {
     if is_poe2 {
         get_poe2_install_path()

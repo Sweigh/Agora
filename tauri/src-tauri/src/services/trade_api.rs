@@ -449,6 +449,7 @@ impl OptionTxt {
 
 /// Response from trade search API
 #[derive(Debug, Clone, Deserialize)]
+#[allow(dead_code)]
 pub struct TradeResponse {
     pub id: String,
     #[serde(default)]
@@ -493,6 +494,7 @@ pub struct FetchListing {
 
 /// Price info
 #[derive(Debug, Clone, Deserialize)]
+#[allow(dead_code)]
 pub struct FetchPrice {
     #[serde(rename = "type")]
     pub price_type: String,
@@ -502,6 +504,7 @@ pub struct FetchPrice {
 
 /// Account/seller info
 #[derive(Debug, Clone, Deserialize)]
+#[allow(dead_code)]
 pub struct FetchAccount {
     pub name: String,
     #[serde(default)]
@@ -511,6 +514,7 @@ pub struct FetchAccount {
 /// Online status (can be bool or object with "league" field)
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
+#[allow(dead_code)]
 pub enum OnlineStatus {
     Bool(bool),
     Object { league: Option<String> },
@@ -530,6 +534,7 @@ pub struct ItemProperty {
 
 /// Item requirement from fetch API
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[allow(dead_code)]
 pub struct ItemRequirement {
     pub name: String,
     #[serde(default)]
@@ -540,6 +545,7 @@ pub struct ItemRequirement {
 
 /// Item socket from fetch API
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[allow(dead_code)]
 pub struct ItemSocket {
     #[serde(default)]
     pub group: i32,
@@ -575,6 +581,7 @@ pub struct ItemInfluences {
 /// Item data from fetch API (expanded for full details)
 /// Note: Uses serde(default) on all optional fields to handle missing/extra API fields gracefully
 #[derive(Debug, Clone, Deserialize)]
+#[allow(dead_code)]
 pub struct FetchItemData {
     // Basic item info
     #[serde(default)]
@@ -711,6 +718,7 @@ pub struct TradeResultItem {
 
 /// Result of matching a mod against the filter database
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct ModMatchResult {
     pub id: String,
     pub affix_type: String, // "explicit", "implicit", "rune", etc.

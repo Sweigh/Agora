@@ -285,6 +285,7 @@ pub async fn refresh_currency_data(is_poe2: bool) -> Result<(), String> {
 
 /// Get the display name for a trade tag
 /// e.g., "chaos" → Some("Chaos Orb")
+#[allow(dead_code)]
 pub fn get_display_name(trade_tag: &str, is_poe2: bool) -> Option<String> {
     let cache = if is_poe2 { &CURRENCY_DATA_POE2 } else { &CURRENCY_DATA_POE1 };
     let guard = cache.read().ok()?;
