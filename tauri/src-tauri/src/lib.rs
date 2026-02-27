@@ -1818,6 +1818,25 @@ pub fn run() {
             // Initialize rate limiter with app handle for event emission
             rate_limit_service::init(app.handle().clone());
 
+            // Position splash screen at bottom-center of primary monitor, then show it
+            if let Some(splash) = app.get_webview_window("splashscreen") {
+                if let Ok(Some(monitor)) = splash.primary_monitor() {
+                    let monitor_size = monitor.size();
+                    let scale = monitor.scale_factor();
+                    let monitor_w = monitor_size.width as f64 / scale;
+                    let monitor_h = monitor_size.height as f64 / scale;
+                    let win_w = 550.0;
+                    let win_h = 550.0;
+                    // Halfway between center and bottom, horizontally centered
+                    let x = (monitor_w - win_w) / 2.0;
+                    let y = (monitor_h + monitor_h / 2.0 - win_h) / 2.0; // midpoint of center and bottom
+                    let _ = splash.set_position(tauri::Position::Logical(
+                        tauri::LogicalPosition::new(x, y),
+                    ));
+                }
+                let _ = splash.show();
+            }
+
             // Spawn async task for splash screen initialization and data loading
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {

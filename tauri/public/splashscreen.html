@@ -110,7 +110,8 @@
 
     /* 4. Status text styling - CSS animation starts IMMEDIATELY */
     .status-text {
-      margin-top: 16px;
+      margin-bottom: 16px;
+      padding: 6px 20px;
       font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
       font-size: 13px;
       font-weight: 500;
@@ -118,7 +119,9 @@
       text-align: center;
       letter-spacing: 2px;
       text-transform: uppercase;
-      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+      background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.7) 0%, rgba(0, 0, 0, 0.4) 50%, transparent 80%);
+      border-radius: 4px;
       /* Fade in immediately */
       animation: fadeIn 0.4s ease-out forwards;
     }
@@ -129,13 +132,13 @@
   </style>
 </head>
 <body>
+  <p class="status-text" id="status">Initializing...</p>
   <div class="logo-container" id="logo-container">
     <div class="ripple ripple-1"></div>
     <div class="ripple ripple-2"></div>
     <div class="ripple ripple-3"></div>
     <img src="splash.png" class="splash-logo" alt="Agora" />
   </div>
-  <p class="status-text" id="status">Initializing...</p>
 
   <script>
     // Simple functions called directly from Rust via eval()

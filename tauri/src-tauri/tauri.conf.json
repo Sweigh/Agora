@@ -37,8 +37,8 @@
         "backgroundColor": "#00000000",
         "alwaysOnTop": true,
         "skipTaskbar": true,
-        "center": true,
-        "visible": true,
+        "center": false,
+        "visible": false,
         "resizable": false,
         "url": "splashscreen.html"
       },

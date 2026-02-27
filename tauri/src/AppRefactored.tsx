@@ -685,9 +685,8 @@ function AppRefactored() {
         }, 500);
       });
 
-      unlistenStartupNotification = await listen<StartupNotificationPayload>("startup-notification", (event) => {
-        const { title, message, notification_type } = event.payload;
-        showToast({ title, message, type: notification_type, duration: 5000 });
+      unlistenStartupNotification = await listen<StartupNotificationPayload>("startup-notification", (_event) => {
+        // Desktop toast is already shown by the Rust backend via the toast window
         // Load area mods now that startup data (filters) is ready
         loadAreaMods();
       });
