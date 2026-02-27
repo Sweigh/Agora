@@ -85,7 +85,7 @@ export function ModsView(props: ModsViewProps) {
   return (
     <div class="mods-view">
       {/* Item Mods Section (from current CTRL+X lookup) */}
-      <Show when={props.item}>
+      <Show when={props.item && (props.item.flag.map || props.item.flag.waystones) ? props.item : null}>
         {(item) => (
           <div class="mods-view__item-section">
             {/* Minimal Header */}
@@ -132,7 +132,7 @@ export function ModsView(props: ModsViewProps) {
       </Show>
 
       {/* Divider (only when both sections are visible) */}
-      <Show when={props.item && (props.areaMods?.length ?? 0) > 0}>
+      <Show when={props.item && (props.item.flag.map || props.item.flag.waystones) && (props.areaMods?.length ?? 0) > 0}>
         <div class="mods-view__divider" />
       </Show>
 
