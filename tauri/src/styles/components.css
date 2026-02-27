@@ -367,6 +367,18 @@ input:checked + .toggle-slider::before {
   opacity: 0.5;
 }
 
+/* Fixed-value badge (shown inline on mods with no tier range) */
+.mod-row__fixed-hint {
+  font-size: var(--font-size-xs);
+  color: #ffffff;
+  background: #c0392b;
+  border: 1px solid #e74c3c;
+  border-radius: var(--radius-sm);
+  padding: 2px 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .mod-row--negative {
   background: rgba(210, 0, 0, 0.1);
 }

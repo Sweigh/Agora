@@ -29,6 +29,7 @@ interface ModRowProps {
   showTierHighlight: boolean;
   isFracturedAsExplicit?: boolean;
   isSearchable?: boolean;
+  isFixedValue?: boolean;
   descriptiveAffixLabels?: boolean;
   continuationMods?: ContinuationMod[];
   onToggle: () => void;
@@ -127,6 +128,15 @@ export function ModRow(props: ModRowProps) {
     }
   };
 
+  // Compute fixed-value status locally from mod data (avoids SolidJS reactive timing issues)
+  const isFixedValue = () => {
+    const mod = props.mod;
+    if (mod.values.length === 0) return false;
+    if (mod.tier_min == null && mod.tier_max == null) return true;
+    if (mod.tier_min != null && mod.tier_max != null && mod.tier_min === mod.tier_max) return true;
+    return false;
+  };
+
   // Don't render unsearchable mods as mod rows — they're shown as description text instead
   if (props.isSearchable === false) {
     return null;
@@ -219,6 +229,11 @@ export function ModRow(props: ModRowProps) {
           )}
         </For>
       </div>
+
+      {/* Fixed value indicator */}
+      <Show when={isFixedValue()}>
+        <span class="mod-row__fixed-hint">fixed value</span>
+      </Show>
 
       {/* Right section: toggle (vertically centered) */}
       <label class="toggle-switch" onClick={(e) => e.stopPropagation()}>

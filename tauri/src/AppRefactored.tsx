@@ -86,6 +86,8 @@ function AppRefactored() {
   const [fracturedAsExplicit, setFracturedAsExplicit] = createSignal<Set<number>>(new Set());
   // Mod searchability: which mods exist in the trade API filter database
   const [modSearchability, setModSearchability] = createSignal<boolean[]>([]);
+  // Fixed-value mods: unique item mods with no tier range (value never varies)
+  const [fixedValueMods, setFixedValueMods] = createSignal<boolean[]>([]);
   // Area mod pool (all known map/waystone mods from RePoE)
   const [areaMods, setAreaMods] = createSignal<AreaModEntry[]>([]);
 
@@ -977,11 +979,26 @@ function AppRefactored() {
       setModSearchability([]);
     }
 
-    // Enable only searchable mods by default
+    // Compute fixed-value flags for unique items (mods with values but no tier range)
+    let fixedFlags: boolean[] = [];
+    if (item && item.flag.unique && item.all_mods.length > 0) {
+      fixedFlags = item.all_mods.map((mod, i) => {
+        if (searchability[i] === false) return false;
+        if (mod.values.length === 0) return false;
+        if (mod.tier_min === null && mod.tier_max === null) return true;
+        if (mod.tier_min !== null && mod.tier_max !== null && mod.tier_min === mod.tier_max) return true;
+        return false;
+      });
+      setFixedValueMods(fixedFlags);
+    } else {
+      setFixedValueMods([]);
+    }
+
+    // Enable only searchable mods by default (exclude fixed-value unique mods)
     if (item && item.all_mods.length > 0) {
       const allEnabled = new Set<number>();
       for (let i = 0; i < item.all_mods.length; i++) {
-        if (searchability[i] !== false) {
+        if (searchability[i] !== false && !fixedFlags[i]) {
           allEnabled.add(i);
         }
       }
@@ -1145,15 +1162,22 @@ function AppRefactored() {
     const item = parsedItem();
     if (!item) return;
 
-    const allEnabled = enabledMods().size === item.all_mods.length;
-    if (allEnabled) {
+    const fixedFlags = fixedValueMods();
+    const searchable = modSearchability();
+
+    // Collect indices of mods that can be bulk-enabled (not fixed-value, not unsearchable)
+    const enableableIndices: number[] = [];
+    for (let i = 0; i < item.all_mods.length; i++) {
+      if (searchable[i] !== false && !fixedFlags[i]) {
+        enableableIndices.push(i);
+      }
+    }
+
+    const allEnableableEnabled = enableableIndices.every(i => enabledMods().has(i));
+    if (allEnableableEnabled) {
       setEnabledMods(new Set<number>());
     } else {
-      const all = new Set<number>();
-      for (let i = 0; i < item.all_mods.length; i++) {
-        all.add(i);
-      }
-      setEnabledMods(all);
+      setEnabledMods(new Set(enableableIndices));
     }
   };
 
@@ -1696,6 +1720,7 @@ function AppRefactored() {
                   modTiers={modTiers()}
                   fracturedAsExplicit={fracturedAsExplicit()}
                   modSearchability={modSearchability()}
+                  fixedValueMods={fixedValueMods()}
                   pseudoFilters={pseudoFilters()}
                   statFilters={statFilters()}
                   isSearching={isSearching()}
