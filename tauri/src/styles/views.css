@@ -437,6 +437,47 @@
   flex-shrink: 0;
 }
 
+/* --- Tier filter chips --- */
+.mods-view__filters {
+  display: flex;
+  gap: 4px;
+  margin-bottom: var(--spacing-xs);
+  flex-shrink: 0;
+}
+
+.mods-view__filter-chip {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.mods-view__filter-chip:hover {
+  border-color: var(--color-text-secondary);
+}
+
+.mods-view__filter-chip--good.mods-view__filter-chip--active {
+  border-color: var(--color-success);
+  color: var(--color-success);
+  background: rgba(34, 197, 94, 0.1);
+}
+
+.mods-view__filter-chip--warning.mods-view__filter-chip--active {
+  border-color: var(--color-warning);
+  color: var(--color-warning);
+  background: rgba(234, 179, 8, 0.1);
+}
+
+.mods-view__filter-chip--dangerous.mods-view__filter-chip--active {
+  border-color: var(--color-error);
+  color: var(--color-error);
+  background: rgba(239, 68, 68, 0.1);
+}
+
 /* --- Scrollable area mod list --- */
 .mods-view__area-list {
   flex: 1;

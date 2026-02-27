@@ -4,7 +4,7 @@
  * Includes searchable list of all known area mods
  */
 
-import { Show, For, createSignal, createMemo } from "solid-js";
+import { Show, For, createSignal, createMemo, createEffect } from "solid-js";
 import type { ItemData, ModHighlightTierType, ItemModifier, AreaModEntry } from "../../types";
 import { ModHighlightTier } from "../../types";
 import { TierBadge } from "../mods";
@@ -42,12 +42,44 @@ function getTierClass(tier: ModHighlightTierType): string {
 
 export function ModsView(props: ModsViewProps) {
   const [searchQuery, setSearchQuery] = createSignal("");
+  const [tierFilter, setTierFilter] = createSignal<Set<number>>(new Set());
+
+  // Clear search and tier filter on new lookup
+  createEffect(() => {
+    props.item; // track dependency
+    setSearchQuery("");
+    setTierFilter(new Set<number>());
+  });
+
+  const toggleTierFilter = (tier: number) => {
+    setTierFilter(prev => {
+      const next = new Set(prev);
+      if (next.has(tier)) next.delete(tier);
+      else next.add(tier);
+      return next;
+    });
+  };
 
   const filteredAreaMods = createMemo(() => {
-    const mods = props.areaMods ?? [];
+    let mods = props.areaMods ?? [];
+
+    // Tier filter
+    const tiers = tierFilter();
+    if (tiers.size > 0) {
+      mods = mods.filter(m => tiers.has(m.tier));
+    }
+
+    // Fuzzy word-based search
     const query = searchQuery().toLowerCase().trim();
-    if (!query) return mods;
-    return mods.filter(m => m.text.toLowerCase().includes(query));
+    if (query) {
+      const words = query.split(/\s+/);
+      mods = mods.filter(m => {
+        const text = m.text.toLowerCase();
+        return words.every(w => text.includes(w));
+      });
+    }
+
+    return mods;
   });
 
   return (
@@ -111,12 +143,31 @@ export function ModsView(props: ModsViewProps) {
             All Map/Waystone Mods ({filteredAreaMods().length})
           </div>
 
+          {/* Tier Filters */}
+          <div class="mods-view__filters">
+            <button
+              class="mods-view__filter-chip mods-view__filter-chip--good"
+              classList={{ 'mods-view__filter-chip--active': tierFilter().has(1) }}
+              onClick={() => toggleTierFilter(1)}
+            >&#10003; Good</button>
+            <button
+              class="mods-view__filter-chip mods-view__filter-chip--warning"
+              classList={{ 'mods-view__filter-chip--active': tierFilter().has(2) }}
+              onClick={() => toggleTierFilter(2)}
+            >! Warning</button>
+            <button
+              class="mods-view__filter-chip mods-view__filter-chip--dangerous"
+              classList={{ 'mods-view__filter-chip--active': tierFilter().has(3) }}
+              onClick={() => toggleTierFilter(3)}
+            >&#10007; Dangerous</button>
+          </div>
+
           {/* Search */}
           <div class="mods-view__search">
             <input
               class="mods-view__search-input"
               type="text"
-              placeholder="Search mods..."
+              placeholder="Search mods... (e.g. fire res)"
               value={searchQuery()}
               onInput={(e) => setSearchQuery(e.currentTarget.value)}
             />
