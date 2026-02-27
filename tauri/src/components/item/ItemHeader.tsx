@@ -65,13 +65,17 @@ export function ItemHeader(props: ItemHeaderProps) {
             </h2>
             <InfluenceChip flag={item().flag} />
           </div>
-          {/* Row 2: Item Class - Base Type */}
+          {/* Row 2: Item Class - Base Type - Sockets */}
           <Show when={item().item_class}>
             <p class="item-header__type-row">
               <span class="item-header__class">{item().item_class}</span>
               <Show when={item().name && item().type_line && item().type_line !== item().name}>
                 <span class="item-header__separator"> - </span>
                 <span class="item-header__base">{item().type_line}</span>
+              </Show>
+              <Show when={item().sockets}>
+                <span class="item-header__separator"> - </span>
+                <span class="item-header__sockets">Sockets: {item().sockets}</span>
               </Show>
             </p>
           </Show>

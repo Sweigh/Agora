@@ -639,6 +639,9 @@ impl ItemData {
                     self.largest_link = Some(max_link as u32);
                 }
             }
+            // Already parsed as sockets data - don't let it fall through to
+            // description parsing (no digits = is_flavor_section returns true)
+            return;
         }
 
         if section_lower.contains("requirements:") {

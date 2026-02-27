@@ -131,6 +131,8 @@ export function ModRow(props: ModRowProps) {
   // Compute fixed-value status locally from mod data (avoids SolidJS reactive timing issues)
   const isFixedValue = () => {
     const mod = props.mod;
+    // Searing/Eater implicits vary by tier (Lesser/Greater/Grand/Exceptional) - never fixed
+    if (mod.mod_kind === 'searingexarch' || mod.mod_kind === 'eaterofworlds') return false;
     // Text-only unscalable mods are effectively fixed (e.g., "Shocks you cause are reflected back to you")
     if (mod.is_unscalable && mod.values.length === 0) return true;
     if (mod.values.length === 0) return false;

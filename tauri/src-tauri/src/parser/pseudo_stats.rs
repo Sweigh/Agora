@@ -109,7 +109,9 @@ impl PseudoStats {
         }
 
         // Exclude percent increased resistance (e.g., "10% increased Fire Resistance")
-        if mod_lower.contains("increased") {
+        // Exclude maximum resistance mods (e.g., "+2% to Maximum Lightning Resistance")
+        // Maximum resistance only raises the cap, it doesn't grant actual resistance
+        if mod_lower.contains("increased") || mod_lower.contains("maximum") {
             return 0;
         }
 
@@ -264,6 +266,18 @@ mod tests {
         let flag = ItemFlag::default();
         let stats = PseudoStats::calculate(&flag, &mods);
         assert!(stats.is_none()); // No flat mods, should be None
+    }
+
+    #[test]
+    fn test_total_resistance_excludes_maximum() {
+        let mods = vec![
+            make_mod("+30% to Fire Resistance", vec![30.0]),
+            make_mod("+2% to Maximum Lightning Resistance", vec![2.0]),
+            make_mod("+1% to Maximum Fire Resistance", vec![1.0]),
+        ];
+        let flag = ItemFlag::default();
+        let stats = PseudoStats::calculate(&flag, &mods).unwrap();
+        assert_eq!(stats.total_resistance, 30); // Only flat fire res, not maximum mods
     }
 
     #[test]
