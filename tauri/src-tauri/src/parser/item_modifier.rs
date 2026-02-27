@@ -63,7 +63,11 @@ impl ModKind {
     /// Parse ModKind from descriptor text
     pub fn from_descriptor(text: &str) -> Self {
         let text_lower = text.to_lowercase();
-        if text_lower.contains("prefix") {
+        // Check "crafted" BEFORE prefix/suffix because "Master Crafted Suffix Modifier"
+        // contains both "suffix" and "crafted" — crafted should take priority
+        if text_lower.contains("crafted") {
+            ModKind::Crafted
+        } else if text_lower.contains("prefix") {
             ModKind::Prefix
         } else if text_lower.contains("suffix") {
             ModKind::Suffix
@@ -90,8 +94,6 @@ impl ModKind {
             ModKind::Rune
         } else if text_lower.contains("unique") {
             ModKind::Unique
-        } else if text_lower.contains("crafted") {
-            ModKind::Crafted
         } else if text_lower.contains("enchant") {
             ModKind::Enchant
         } else {
@@ -175,6 +177,10 @@ pub struct ItemModifier {
 
     /// Combined tier label like "P1", "S3", "I" - for display
     pub tier_label: Option<String>,
+
+    /// Whether this is a continuation line of a multi-line mod (shares descriptor with previous line)
+    #[serde(default)]
+    pub is_continuation: bool,
 }
 
 impl ItemModifier {
@@ -208,11 +214,20 @@ impl ItemModifier {
             mod_kind,
             tier,
             tier_label,
+            is_continuation: false,
         };
 
         // First, parse affix flags (crafted, implicit, etc.)
         modifier.affix_flag = AffixFlag::parse(line);
         let mut text = modifier.affix_flag.parsed_data.clone();
+
+        // If text has (crafted) marker, override descriptor-based mod_kind
+        // This handles "Master Crafted Suffix Modifier" descriptors where the
+        // descriptor parsing returns Suffix but the mod is actually Crafted
+        if modifier.affix_flag.crafted && modifier.mod_kind != ModKind::Crafted {
+            modifier.mod_kind = ModKind::Crafted;
+            modifier.tier_label = make_tier_label(ModKind::Crafted, modifier.tier);
+        }
 
         // If mod_kind is still Unknown, try to infer from affix_flag
         if modifier.mod_kind == ModKind::Unknown {
@@ -412,7 +427,11 @@ fn infer_mod_kind_from_affix(affix: &AffixFlag) -> ModKind {
 }
 
 /// Parse multiple mod lines from a section
-/// Pairs descriptor lines with following mod lines for tier info
+/// Pairs descriptor lines with following mod lines for tier info.
+/// A single descriptor may apply to multiple consecutive stat lines
+/// (e.g., "Seraphim's" prefix with both "increased Armour and Energy Shield"
+/// and "increased Stun and Block Recovery"). The descriptor is kept active
+/// until a new descriptor is encountered.
 pub fn parse_mod_section(section: &str) -> Vec<ItemModifier> {
     let lines: Vec<&str> = section
         .lines()
@@ -422,16 +441,23 @@ pub fn parse_mod_section(section: &str) -> Vec<ItemModifier> {
 
     let mut modifiers = Vec::new();
     let mut pending_descriptor: Option<&str> = None;
+    let mut first_line_consumed = false;
 
     for line in lines {
         if is_descriptor_line(line) {
-            // Store descriptor for next mod line
+            // Store descriptor - overwrites any previous descriptor
             pending_descriptor = Some(line);
+            first_line_consumed = false;
         } else if !is_property_line(line) {
-            // This is a mod line - parse it with pending descriptor
-            let modifier = ItemModifier::parse_with_descriptor(line, pending_descriptor);
+            // This is a mod line - parse it with pending descriptor.
+            // Don't clear pending_descriptor: multi-line mods share the same descriptor.
+            let mut modifier = ItemModifier::parse_with_descriptor(line, pending_descriptor);
+            // Mark continuation lines (2nd+ stat line under same descriptor)
+            if pending_descriptor.is_some() && first_line_consumed {
+                modifier.is_continuation = true;
+            }
+            first_line_consumed = true;
             modifiers.push(modifier);
-            pending_descriptor = None;
         }
     }
 

@@ -22,15 +22,36 @@ interface ModListProps {
   onToggleFracturedAsExplicit?: (index: number) => void;
 }
 
+/** Group of a primary mod + its continuation lines (multi-line mods from one descriptor) */
+interface ModGroup {
+  primary: number;
+  continuations: number[];
+}
+
 export function ModList(props: ModListProps) {
   const enabledCount = () => props.enabledMods.size;
   const totalCount = () => props.mods.length;
   const allEnabled = () => enabledCount() === totalCount();
 
+  // Group mods: primary + continuation lines become one visual unit
+  const groupedMods = (): ModGroup[] => {
+    const groups: ModGroup[] = [];
+    for (let i = 0; i < props.mods.length; i++) {
+      if (props.mods[i].is_continuation && groups.length > 0) {
+        groups[groups.length - 1].continuations.push(i);
+      } else {
+        groups.push({ primary: i, continuations: [] });
+      }
+    }
+    return groups;
+  };
+
   // Calculate tier counts for prefix/suffix mods, bucketed as T1, T2, T3+
+  // Exclude continuation lines (they share the parent's tier)
   const tierBuckets = () => {
     let t1 = 0, t2 = 0, t3plus = 0;
     for (const mod of props.mods) {
+      if (mod.is_continuation) continue;
       if (mod.tier && (mod.mod_kind === 'prefix' || mod.mod_kind === 'suffix')) {
         if (mod.tier === 1) t1++;
         else if (mod.tier === 2) t2++;
@@ -80,24 +101,34 @@ export function ModList(props: ModListProps) {
       </div>
 
       <div class="mod-list__items">
-        <For each={props.mods}>
-          {(mod, index) => (
-            <ModRow
-              mod={mod}
-              index={index()}
-              enabled={props.enabledMods.has(index())}
-              adjustment={props.modAdjustments.get(index())}
-              tier={props.modTiers.get(index())}
-              showTierHighlight={props.showTierHighlight}
-              isFracturedAsExplicit={props.fracturedAsExplicit?.has(index())}
-              isSearchable={props.modSearchability?.[index()] ?? true}
-              descriptiveAffixLabels={props.descriptiveAffixLabels}
-              onToggle={() => props.onToggleMod(index())}
-              onAdjustmentChange={(field, value) => props.onUpdateAdjustment(index(), field, value)}
-              onTierCycle={() => props.onCycleTier(index())}
-              onToggleFracturedAsExplicit={() => props.onToggleFracturedAsExplicit?.(index())}
-            />
-          )}
+        <For each={groupedMods()}>
+          {(group) => {
+            const allIndices = () => [group.primary, ...group.continuations];
+            const isEnabled = () => allIndices().some(i => props.enabledMods.has(i));
+            return (
+              <ModRow
+                mod={props.mods[group.primary]}
+                index={group.primary}
+                continuationMods={group.continuations.map(i => ({
+                  mod: props.mods[i],
+                  index: i,
+                  adjustment: props.modAdjustments.get(i),
+                  enabled: props.enabledMods.has(i),
+                }))}
+                enabled={isEnabled()}
+                adjustment={props.modAdjustments.get(group.primary)}
+                tier={props.modTiers.get(group.primary)}
+                showTierHighlight={props.showTierHighlight}
+                isFracturedAsExplicit={props.fracturedAsExplicit?.has(group.primary)}
+                isSearchable={props.modSearchability?.[group.primary] ?? true}
+                descriptiveAffixLabels={props.descriptiveAffixLabels}
+                onToggle={() => allIndices().forEach(i => props.onToggleMod(i))}
+                onAdjustmentChange={(field, value) => props.onUpdateAdjustment(group.primary, field, value)}
+                onTierCycle={() => props.onCycleTier(group.primary)}
+                onToggleFracturedAsExplicit={() => props.onToggleFracturedAsExplicit?.(group.primary)}
+              />
+            );
+          }}
         </For>
       </div>
     </div>

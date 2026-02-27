@@ -19,6 +19,8 @@ interface ModSliderProps {
   tierMax?: number | null;
   /** Callback when value changes */
   onValueChange: (value: number) => void;
+  /** Use compact layout (smaller track, inline value) for multi-line mods */
+  condensed?: boolean;
 }
 
 export function ModSlider(props: ModSliderProps) {
@@ -106,7 +108,7 @@ export function ModSlider(props: ModSliderProps) {
   };
 
   return (
-    <div class="mod-slider" onClick={(e) => e.stopPropagation()}>
+    <div class={`mod-slider${props.condensed ? ' mod-slider--condensed' : ''}`} onClick={(e) => e.stopPropagation()}>
       <span class="mod-slider__min">{sliderMin()}</span>
       <div class="mod-slider__track-wrapper">
         <input

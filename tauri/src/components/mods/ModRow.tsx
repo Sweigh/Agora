@@ -1,12 +1,24 @@
 /**
  * ModRow - Single mod row with toggle, tier badge, and value inputs
+ * Supports multi-line mods via continuationMods prop
+ *
+ * Layout: [badges] [stat lines stacked] [toggle]
+ * Badges and toggle are vertically centered; stat lines stack vertically.
  */
 
-import { Show } from "solid-js";
+import { For, Show } from "solid-js";
 import type { ItemModifier, ModHighlightTierType } from "../../types";
 import { ModHighlightTier } from "../../types";
 import { TierBadge } from "./TierBadge";
 import { ModSlider } from "./ModSlider";
+
+/** A continuation stat line from the same affix descriptor */
+export interface ContinuationMod {
+  mod: ItemModifier;
+  index: number;
+  adjustment?: { min?: number; max?: number };
+  enabled: boolean;
+}
 
 interface ModRowProps {
   mod: ItemModifier;
@@ -18,6 +30,7 @@ interface ModRowProps {
   isFracturedAsExplicit?: boolean;
   isSearchable?: boolean;
   descriptiveAffixLabels?: boolean;
+  continuationMods?: ContinuationMod[];
   onToggle: () => void;
   onAdjustmentChange: (field: 'min' | 'max', value: string) => void;
   onTierCycle?: () => void;
@@ -54,8 +67,41 @@ function getTierNumberBadgeClass(tier: number | null | undefined): string {
   return '';
 }
 
+/** Renders a single stat line: text + slider (or tier range when disabled) */
+function StatLine(props: {
+  mod: ItemModifier;
+  enabled: boolean;
+  adjustment?: { min?: number; max?: number };
+  condensed?: boolean;
+  onAdjustmentChange: (field: 'min' | 'max', value: string) => void;
+}) {
+  return (
+    <div class="mod-row__stat-line">
+      <span class="mod-row__text">
+        {props.mod.parsed_text || props.mod.raw_text}
+      </span>
+      <Show when={props.enabled && props.mod.values.length > 0}>
+        <ModSlider
+          currentValue={props.adjustment?.min ?? props.mod.values[0] ?? 0}
+          originalValue={props.mod.values[0] ?? 0}
+          tierMin={props.mod.tier_min}
+          tierMax={props.mod.tier_max}
+          condensed={props.condensed}
+          onValueChange={(value) => props.onAdjustmentChange('min', String(value))}
+        />
+      </Show>
+      <Show when={!props.enabled && props.mod.tier_min !== null && props.mod.tier_max !== null}>
+        <span class="mod-row__range">
+          ({props.mod.tier_min}-{props.mod.tier_max})
+        </span>
+      </Show>
+    </div>
+  );
+}
+
 export function ModRow(props: ModRowProps) {
   const tier = () => props.tier ?? ModHighlightTier.None;
+  const hasContinuations = () => (props.continuationMods?.length ?? 0) > 0;
 
   const getTierIcon = (tier: ModHighlightTierType): string => {
     switch (tier) {
@@ -97,79 +143,84 @@ export function ModRow(props: ModRowProps) {
       onClick={handleClick}
       title={props.showTierHighlight ? "Click to cycle highlight tier" : undefined}
     >
-      {/* Tier highlight icon */}
-      <Show when={props.showTierHighlight && tier() !== ModHighlightTier.None}>
-        <span class={`tier-icon tier-icon--${tier()}`}>
-          {getTierIcon(tier())}
-        </span>
-      </Show>
+      {/* Left section: badges (vertically centered) */}
+      <div class="mod-row__badges">
+        {/* Tier highlight icon */}
+        <Show when={props.showTierHighlight && tier() !== ModHighlightTier.None}>
+          <span class={`tier-icon tier-icon--${tier()}`}>
+            {getTierIcon(tier())}
+          </span>
+        </Show>
 
-      {/* Tier number badge (T1, T2, etc.) - separate from mod-kind badge */}
-      <Show when={props.mod.tier_label && props.mod.tier}>
-        <span class={`tier-number-badge ${getTierNumberBadgeClass(props.mod.tier)}`}>
-          T{props.mod.tier}
-        </span>
-      </Show>
+        {/* Tier number badge (T1, T2, etc.) */}
+        <Show when={props.mod.tier_label && props.mod.tier}>
+          <span class={`tier-number-badge ${getTierNumberBadgeClass(props.mod.tier)}`}>
+            T{props.mod.tier}
+          </span>
+        </Show>
 
-      {/* Mod-kind badge (Prefix, Suffix, Implicit, etc.) */}
-      <Show when={props.mod.tier_label}>
-        <span
-          class={`tier-label-badge tier-label-badge--${props.mod.mod_kind}`}
-          title={!props.descriptiveAffixLabels ? (DESCRIPTIVE_NAMES[props.mod.mod_kind] || props.mod.tier_label) ?? undefined : undefined}
-        >
-          {props.descriptiveAffixLabels
-            ? (DESCRIPTIVE_NAMES[props.mod.mod_kind] || props.mod.tier_label)
-            : props.mod.tier_label!.charAt(0)}
-        </span>
-      </Show>
+        {/* Mod-kind badge (Prefix, Suffix, Implicit, etc.) */}
+        <Show when={props.mod.tier_label}>
+          <span
+            class={`tier-label-badge tier-label-badge--${props.mod.mod_kind}`}
+            title={!props.descriptiveAffixLabels ? (DESCRIPTIVE_NAMES[props.mod.mod_kind] || props.mod.tier_label) ?? undefined : undefined}
+          >
+            {props.descriptiveAffixLabels
+              ? (DESCRIPTIVE_NAMES[props.mod.mod_kind] || props.mod.tier_label)
+              : props.mod.tier_label!.charAt(0)}
+          </span>
+        </Show>
 
-      {/* Fractured badge - clickable toggle between Fractured/Explicit search */}
-      <Show when={props.mod.affix_flag.fractured}>
-        <span
-          class={`tier-badge tier-badge--clickable ${props.isFracturedAsExplicit ? 'tier-badge--explicit' : 'tier-badge--fractured'}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            props.onToggleFracturedAsExplicit?.();
-          }}
-          title={props.isFracturedAsExplicit
-            ? "Searching as Explicit (click for Fractured)"
-            : "Searching as Fractured (click for Explicit)"}
-        >
-          {props.isFracturedAsExplicit
-            ? (props.descriptiveAffixLabels ? 'Explicit' : 'Exp')
-            : (props.descriptiveAffixLabels ? 'Fractured' : 'Frac')}
-        </span>
-      </Show>
+        {/* Fractured badge */}
+        <Show when={props.mod.affix_flag.fractured}>
+          <span
+            class={`tier-badge tier-badge--clickable ${props.isFracturedAsExplicit ? 'tier-badge--explicit' : 'tier-badge--fractured'}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              props.onToggleFracturedAsExplicit?.();
+            }}
+            title={props.isFracturedAsExplicit
+              ? "Searching as Explicit (click for Fractured)"
+              : "Searching as Fractured (click for Explicit)"}
+          >
+            {props.isFracturedAsExplicit
+              ? (props.descriptiveAffixLabels ? 'Explicit' : 'Exp')
+              : (props.descriptiveAffixLabels ? 'Fractured' : 'Frac')}
+          </span>
+        </Show>
 
-      {/* Mod type badge (Exp, Craft, Imp, etc.) - only if no tier_label and not fractured */}
-      <Show when={!props.mod.tier_label && !props.mod.affix_flag.fractured}>
-        <TierBadge mod={props.mod} descriptive={props.descriptiveAffixLabels} />
-      </Show>
+        {/* Mod type badge (Exp, Craft, Imp, etc.) - only if no tier_label and not fractured */}
+        <Show when={!props.mod.tier_label && !props.mod.affix_flag.fractured}>
+          <TierBadge mod={props.mod} descriptive={props.descriptiveAffixLabels} />
+        </Show>
+      </div>
 
-      {/* Mod text */}
-      <span class="mod-row__text">
-        {props.mod.parsed_text || props.mod.raw_text}
-      </span>
-
-      {/* Value adjustment slider - shown when mod has numeric values and is enabled */}
-      <Show when={props.enabled && props.mod.values.length > 0}>
-        <ModSlider
-          currentValue={props.adjustment?.min ?? props.mod.values[0] ?? 0}
-          originalValue={props.mod.values[0] ?? 0}
-          tierMin={props.mod.tier_min}
-          tierMax={props.mod.tier_max}
-          onValueChange={(value) => props.onAdjustmentChange('min', String(value))}
+      {/* Center section: stat lines stacked vertically */}
+      <div class={`mod-row__content${hasContinuations() ? ' mod-row__content--multiline' : ''}`}>
+        {/* Primary stat line */}
+        <StatLine
+          mod={props.mod}
+          enabled={props.enabled}
+          adjustment={props.adjustment}
+          condensed={hasContinuations()}
+          onAdjustmentChange={props.onAdjustmentChange}
         />
-      </Show>
 
-      {/* Tier range display (shown when mod is disabled but has tier range) */}
-      <Show when={!props.enabled && props.mod.tier_min !== null && props.mod.tier_max !== null}>
-        <span class="mod-row__range">
-          ({props.mod.tier_min}-{props.mod.tier_max})
-        </span>
-      </Show>
+        {/* Continuation stat lines (additional stats from the same affix) */}
+        <For each={props.continuationMods ?? []}>
+          {(cont) => (
+            <StatLine
+              mod={cont.mod}
+              enabled={cont.enabled}
+              adjustment={cont.adjustment}
+              condensed
+              onAdjustmentChange={props.onAdjustmentChange}
+            />
+          )}
+        </For>
+      </div>
 
-      {/* Toggle switch */}
+      {/* Right section: toggle (vertically centered) */}
       <label class="toggle-switch" onClick={(e) => e.stopPropagation()}>
         <input
           type="checkbox"

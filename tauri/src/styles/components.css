@@ -338,6 +338,31 @@ input:checked + .toggle-slider::before {
   transition: var(--transition-normal);
 }
 
+.mod-row__badges {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  flex-shrink: 0;
+}
+
+.mod-row__content {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.mod-row__content--multiline {
+  gap: 0;
+}
+
+.mod-row__stat-line {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
 .mod-row--disabled {
   opacity: 0.5;
 }
@@ -527,8 +552,9 @@ input:checked + .toggle-slider::before {
 }
 
 .tier-label-badge--crafted {
-  background: rgba(106, 90, 42, 0.8);
-  color: #d4af37;
+  background: rgba(30, 60, 70, 0.8);
+  color: #a0e8e8;
+  border: 1px solid rgba(126, 207, 207, 0.4);
 }
 
 .tier-label-badge--enchant {
@@ -732,6 +758,41 @@ input:checked + .toggle-slider::before {
   border-radius: var(--radius-sm);
   pointer-events: none;
   white-space: nowrap;
+}
+
+/* Condensed variant for multi-line mods */
+.mod-slider--condensed {
+  min-width: 90px;
+}
+
+.mod-slider--condensed .mod-slider__track-wrapper {
+  padding-top: 12px;
+  min-width: 40px;
+}
+
+.mod-slider--condensed .mod-slider__range {
+  height: 4px;
+}
+
+.mod-slider--condensed .mod-slider__range::-webkit-slider-thumb {
+  width: 10px;
+  height: 10px;
+}
+
+.mod-slider--condensed .mod-slider__range::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+}
+
+.mod-slider--condensed .mod-slider__min,
+.mod-slider--condensed .mod-slider__max {
+  font-size: 9px;
+  min-width: 18px;
+}
+
+.mod-slider--condensed .mod-slider__thumb-value {
+  font-size: 9px;
+  padding: 0px 3px;
 }
 
 /* Legacy value class - kept for compatibility */

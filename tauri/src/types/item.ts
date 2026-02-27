@@ -35,6 +35,8 @@ export interface ItemModifier {
   tier: number | null;
   /** Combined tier label for display: "P5", "S2", "I", etc. */
   tier_label: string | null;
+  /** Whether this is a continuation line of a multi-line mod (shares descriptor with previous line) */
+  is_continuation: boolean;
 }
 
 /** Item type/state flags */
