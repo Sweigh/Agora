@@ -3,13 +3,15 @@
 // so they survive app restarts. Data is keyed by "{league}_{poe1|poe2}" and
 // trimmed to 14 days on every load/save.
 
-use chrono::Utc;
+use chrono::{Local, NaiveDateTime, TimeZone, Utc};
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::RwLock;
+
+use crate::services::ninja_pricing_service::PricingItem;
 
 /// A single hourly price data point.
 /// Field names use camelCase serde rename to match the TypeScript HourlyPricePoint interface.
@@ -39,6 +41,9 @@ pub struct PriceHistoryStore {
 
 // Maximum age for retained entries (14 days in seconds)
 const MAX_AGE_SECS: i64 = 14 * 24 * 3600;
+
+// Minimum interval between snapshots for the same currency (5 minutes in seconds)
+const MIN_SNAPSHOT_INTERVAL_SECS: i64 = 300;
 
 /// In-memory cache of all price history data, loaded once from disk on first access.
 static PRICE_HISTORY: Lazy<RwLock<PriceHistoryStore>> = Lazy::new(|| {
@@ -132,6 +137,65 @@ pub fn save_price_history(
     league_data.currencies.retain(|_, v| !v.is_empty());
 
     guard.leagues.insert(key, league_data);
+
+    save_to_disk(&guard)
+}
+
+/// Parse fetch_time string (local time, "%Y-%m-%d %H:%M:%S") into a Unix timestamp.
+fn parse_fetch_time(fetch_time: &str) -> Result<i64, String> {
+    let naive = NaiveDateTime::parse_from_str(fetch_time, "%Y-%m-%d %H:%M:%S")
+        .map_err(|e| format!("Failed to parse fetch_time '{}': {}", fetch_time, e))?;
+    let local_dt = Local
+        .from_local_datetime(&naive)
+        .single()
+        .ok_or_else(|| format!("Ambiguous local time: {}", fetch_time))?;
+    Ok(local_dt.timestamp())
+}
+
+/// Capture an hourly price snapshot directly from pricing items.
+/// Called from the backend (background loop and fetch_currency_pricing command)
+/// so snapshot persistence doesn't depend on the frontend WebView processing events.
+pub fn capture_snapshot(
+    league: &str,
+    is_poe2: bool,
+    items: &[PricingItem],
+    fetch_time: &str,
+) -> Result<(), String> {
+    let timestamp = parse_fetch_time(fetch_time)?;
+    let key = league_key(league, is_poe2);
+
+    let mut guard = PRICE_HISTORY
+        .write()
+        .map_err(|e| format!("Failed to acquire price history lock: {}", e))?;
+
+    let league_data = guard.leagues.entry(key).or_default();
+
+    for item in items {
+        let points = league_data
+            .currencies
+            .entry(item.name.clone())
+            .or_default();
+
+        // Dedup: skip if last point is less than 5 minutes old
+        if let Some(last) = points.last() {
+            if timestamp - last.timestamp < MIN_SNAPSHOT_INTERVAL_SECS {
+                continue;
+            }
+        }
+
+        points.push(HourlyPricePoint {
+            timestamp,
+            chaos_value: item.chaos_value,
+            high_tier_value: item.high_tier_value,
+            volume: item.volume,
+        });
+    }
+
+    // Trim old entries
+    for points in league_data.currencies.values_mut() {
+        trim_old_entries(points);
+    }
+    league_data.currencies.retain(|_, v| !v.is_empty());
 
     save_to_disk(&guard)
 }

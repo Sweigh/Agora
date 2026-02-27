@@ -314,7 +314,9 @@ function AppRefactored() {
   // Captures timestamped price snapshots from pricing refreshes for intra-day chart data
   const [hourlyPriceHistory, setHourlyPriceHistory] = createSignal<Map<string, HourlyPricePoint[]>>(new Map());
 
-  /** Capture a price snapshot for all currencies from a pricing update */
+  /** Update the in-memory price history signal from a pricing snapshot.
+   *  Disk persistence is handled by the backend (price_history_service::capture_snapshot)
+   *  so it runs reliably regardless of frontend/WebView state. */
   const captureHourlySnapshot = (items: PricingItem[], fetchTime: string) => {
     const timestamp = Math.floor(new Date(fetchTime.replace(' ', 'T')).getTime() / 1000);
     if (isNaN(timestamp)) return;
@@ -336,18 +338,6 @@ function AppRefactored() {
       }
       return next;
     });
-
-    // Persist to disk (fire-and-forget, after signal update)
-    setTimeout(() => {
-      const history = hourlyPriceHistory();
-      const data: Record<string, HourlyPricePoint[]> = {};
-      history.forEach((points, name) => { data[name] = points; });
-      invoke("save_hourly_price_history", {
-        league: selectedLeague(),
-        isPoe2: currentGameIsPoe2(),
-        data,
-      }).catch(e => console.error("Failed to persist hourly price history:", e));
-    }, 0);
   };
 
   // Item popup state - hover timeout for mouse leave delay

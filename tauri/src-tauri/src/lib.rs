@@ -970,14 +970,19 @@ async fn fetch_currency_pricing(
         let _ = app.emit("pricing-loading-status", msg);
     });
 
-    if force.unwrap_or(false) {
+    let snapshot = if force.unwrap_or(false) {
         // Manual refresh: clear cache and fetch fresh data
         ninja_pricing_service::clear_pricing_cache(&league, is_poe2).await;
-        ninja_pricing_service::fetch_pricing_with_progress(&league, is_poe2, Some(progress)).await
+        ninja_pricing_service::fetch_pricing_with_progress(&league, is_poe2, Some(progress)).await?
     } else {
         // Normal path (uses Moka cache as-is)
-        ninja_pricing_service::fetch_pricing_with_progress(&league, is_poe2, Some(progress)).await
-    }
+        ninja_pricing_service::fetch_pricing_with_progress(&league, is_poe2, Some(progress)).await?
+    };
+
+    // Capture hourly snapshot server-side (dedup prevents duplicate entries)
+    let _ = price_history_service::capture_snapshot(&league, is_poe2, &snapshot.items, &snapshot.fetch_time);
+
+    Ok(snapshot)
 }
 
 /// Tauri command: Convert between two currencies using poe.ninja pricing data
@@ -2022,12 +2027,13 @@ pub fn run() {
                 emit_startup_notification(&app_handle, notification);
 
                 // Spawn background pricing refresh task (every 60 minutes, matching poe.ninja update cycle)
+                // Fetches immediately on startup (T=0) then every 60 minutes after.
+                // Captures hourly snapshots directly in the backend so persistence
+                // doesn't depend on the frontend WebView processing events.
                 let pricing_app_handle = app_handle.clone();
                 tokio::spawn(async move {
                     loop {
-                        tokio::time::sleep(tokio::time::Duration::from_secs(3600)).await;
-
-                        // Get the current league for each game version and refresh pricing
+                        // Fetch pricing for each game version and capture snapshots
                         for is_poe2 in [true, false] {
                             let league = config_service::get_selected_league(is_poe2)
                                 .unwrap_or_else(|| league_service::get_default_league(is_poe2));
@@ -2040,6 +2046,14 @@ pub fn run() {
                             match ninja_pricing_service::fetch_pricing(&league, is_poe2).await {
                                 Ok(snapshot) => {
                                     println!("[PricingRefresh] Updated pricing for {} ({})", league, if is_poe2 { "PoE2" } else { "PoE1" });
+
+                                    // Capture hourly snapshot directly in backend (no frontend dependency)
+                                    if let Err(e) = price_history_service::capture_snapshot(
+                                        &league, is_poe2, &snapshot.items, &snapshot.fetch_time,
+                                    ) {
+                                        println!("[PricingRefresh] Failed to capture snapshot: {}", e);
+                                    }
+
                                     let _ = pricing_app_handle.emit("currency-pricing-updated", &snapshot);
                                 }
                                 Err(e) => {
@@ -2047,6 +2061,9 @@ pub fn run() {
                                 }
                             }
                         }
+
+                        // Sleep after fetching so the first snapshot is captured at startup
+                        tokio::time::sleep(tokio::time::Duration::from_secs(3600)).await;
                     }
                 });
             });
