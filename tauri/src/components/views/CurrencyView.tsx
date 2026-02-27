@@ -30,6 +30,20 @@ function formatVolume(value: number): string {
   return "\u2014";
 }
 
+/** Determine decimal precision based on the magnitude of values in the dataset */
+function autoPrecision(values: number[]): { precision: number; minMove: number } {
+  const maxVal = Math.max(...values.filter(v => v > 0), 0);
+  if (maxVal >= 1)     return { precision: 2, minMove: 0.01 };
+  if (maxVal >= 0.01)  return { precision: 4, minMove: 0.0001 };
+  if (maxVal >= 0.001) return { precision: 5, minMove: 0.00001 };
+  return { precision: 6, minMove: 0.000001 };
+}
+
+/** Convert chaos-equivalent volume to estimated unit count */
+function unitVolume(chaosVolume: number, chaosPrice: number): number {
+  return chaosPrice > 0 ? chaosVolume / chaosPrice : 0;
+}
+
 function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
@@ -38,7 +52,8 @@ function capitalize(s: string): string {
 function volumeTooltip(item: PricingItem): string {
   const parts: string[] = [];
   if (item.volume != null) {
-    parts.push(`Trade volume: ${formatVolume(item.volume)} chaos-equivalent`);
+    const units = unitVolume(item.volume, item.chaos_value);
+    parts.push(`~${formatVolume(units)} units/hr (${formatVolume(item.volume)} chaos-equivalent/hr)`);
   }
   if (item.max_volume_currency && item.max_volume_rate != null) {
     parts.push(`Most traded via ${capitalize(item.max_volume_currency)} at ${formatValue(item.max_volume_rate)}/${capitalize(item.max_volume_currency)}`);
@@ -237,6 +252,7 @@ interface HistoryChartProps {
   data: ChartDataPoint[];
   showLocalTime: boolean; // true when "Today" or drill-down is active — show local time on x-axis
   onDataPointClick?: (timestamp: number) => void; // Called when user clicks a data point (for drill-down)
+  chaosPrice?: number; // Current chaos price for converting volume to unit count
 }
 
 function HistoryChart(props: HistoryChartProps) {
@@ -333,13 +349,15 @@ function HistoryChart(props: HistoryChartProps) {
       },
     });
 
+    const { precision: pricePrecision, minMove } = autoPrecision(sorted.map(p => p.value));
+
     const series = chart.addSeries(LineSeries, {
       color: '#af6025',
       lineWidth: 2,
       priceFormat: {
         type: 'price',
-        precision: 2,
-        minMove: 0.01,
+        precision: pricePrecision,
+        minMove,
       },
     });
 
@@ -399,9 +417,12 @@ function HistoryChart(props: HistoryChartProps) {
 
       // Build tooltip content
       let html = `<div class="chart-tooltip__time">${timeStr}</div>`;
-      html += `<div class="chart-tooltip__price">${price.toFixed(2)}</div>`;
+      html += `<div class="chart-tooltip__price">${price.toFixed(pricePrecision)}</div>`;
       if (volume != null && volume > 0) {
-        html += `<div class="chart-tooltip__volume">Vol: ${formatVolume(volume)}</div>`;
+        const volDisplay = props.chaosPrice && props.chaosPrice > 0
+          ? `${formatVolume(unitVolume(volume, props.chaosPrice))}/hr`
+          : `${formatVolume(volume)}`;
+        html += `<div class="chart-tooltip__volume">Vol: ${volDisplay}</div>`;
       }
       tooltipRef.innerHTML = html;
       tooltipRef.style.display = 'block';
@@ -681,7 +702,7 @@ interface CurrencyViewProps {
   league: string;
 }
 
-type SortColumn = 'name' | 'chaos' | 'highTier' | 'volume' | 'change24h' | 'change' | 'signal';
+type SortColumn = 'name' | 'chaos' | 'highTier' | 'volume' | 'volumeUnit' | 'change24h' | 'change' | 'signal';
 type SortDirection = 'asc' | 'desc';
 
 export function CurrencyView(props: CurrencyViewProps) {
@@ -694,7 +715,25 @@ export function CurrencyView(props: CurrencyViewProps) {
   const [sortDirection, setSortDirection] = createSignal<SortDirection>('desc');
 
   const toggleSort = (col: SortColumn) => {
-    if (sortColumn() === col) {
+    const cur = sortColumn();
+    const dir = sortDirection();
+    // Volume column cycles: volumeUnit desc → asc → volume (chaos) desc → asc
+    if (col === 'volume') {
+      if (cur === 'volumeUnit' && dir === 'asc') {
+        setSortColumn('volume');
+        setSortDirection('desc');
+      } else if (cur === 'volume' && dir === 'asc') {
+        setSortColumn('volumeUnit');
+        setSortDirection('desc');
+      } else if (cur === 'volume' || cur === 'volumeUnit') {
+        setSortDirection('asc');
+      } else {
+        setSortColumn('volumeUnit');
+        setSortDirection('desc');
+      }
+      return;
+    }
+    if (cur === col) {
       setSortDirection(d => d === 'asc' ? 'desc' : 'asc');
     } else {
       setSortColumn(col);
@@ -703,7 +742,12 @@ export function CurrencyView(props: CurrencyViewProps) {
   };
 
   const sortArrow = (col: SortColumn): string => {
-    if (sortColumn() !== col) return '';
+    const cur = sortColumn();
+    // Volume header shows arrow for both volume and volumeUnit
+    if (col === 'volume' && (cur === 'volume' || cur === 'volumeUnit')) {
+      return sortDirection() === 'asc' ? '\u25b4' : '\u25be';
+    }
+    if (cur !== col) return '';
     return sortDirection() === 'asc' ? '\u25b4' : '\u25be';
   };
 
@@ -739,6 +783,10 @@ export function CurrencyView(props: CurrencyViewProps) {
           break;
         case 'volume':
           cmp = (a.volume ?? -1) - (b.volume ?? -1);
+          break;
+        case 'volumeUnit':
+          cmp = (a.volume != null ? unitVolume(a.volume, a.chaos_value) : -1)
+              - (b.volume != null ? unitVolume(b.volume, b.chaos_value) : -1);
           break;
         case 'change24h':
           cmp = (changes24h.get(a.name) ?? 0) - (changes24h.get(b.name) ?? 0);
@@ -1076,8 +1124,8 @@ export function CurrencyView(props: CurrencyViewProps) {
               <div class="currency-view__detail-meta">
                 <Show when={selectedPricing()?.volume != null}>
                   <span class="currency-view__detail-volume"
-                    title="Chaos-equivalent trade volume from poe.ninja">
-                    Vol: {formatVolume(selectedPricing()!.volume!)}
+                    title={`~${formatVolume(unitVolume(selectedPricing()!.volume!, selectedPricing()!.chaos_value))} units/hr (${formatVolume(selectedPricing()!.volume!)} chaos-equivalent/hr)`}>
+                    Vol: {formatVolume(unitVolume(selectedPricing()!.volume!, selectedPricing()!.chaos_value))}/hr
                   </span>
                 </Show>
                 <Show when={selectedPricing()?.max_volume_currency != null}>
@@ -1227,6 +1275,7 @@ export function CurrencyView(props: CurrencyViewProps) {
                 data={getMergedChartData()}
                 showLocalTime={historyRange() === 'today' || drillDownDate() != null}
                 onDataPointClick={drillDownDate() == null && historyRange() !== 'today' ? handleChartClick : undefined}
+                chaosPrice={selectedPricing()?.chaos_value}
               />
             </Show>
           </Show>
@@ -1305,9 +1354,11 @@ export function CurrencyView(props: CurrencyViewProps) {
               <span
                 class="currency-view__pcol--volume currency-view__pcol--sortable"
                 onClick={() => toggleSort('volume')}
-                title={"Chaos-equivalent trade volume from poe.ninja.\nHigher volume = more liquid, easier to trade.\nClick to sort by volume."}
+                title={sortColumn() === 'volume'
+                  ? "Sorting by chaos-equivalent volume.\nClick to switch to unit volume."
+                  : "Estimated units traded per hour.\nClick to sort. Cycles between unit and chaos-equivalent volume."}
               >
-                Vol<Show when={sortArrow('volume')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('volume')}</span></Show>
+                Vol{sortColumn() === 'volume' ? '(c)' : ''}<Show when={sortArrow('volume')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('volume')}</span></Show>
               </span>
               <span
                 class="currency-view__pcol--change currency-view__pcol--sortable"
@@ -1364,7 +1415,11 @@ export function CurrencyView(props: CurrencyViewProps) {
                     <span class="currency-view__pcol--value">{formatValue(item.chaos_value)}</span>
                     <span class="currency-view__pcol--value">{formatValue(item.high_tier_value)}</span>
                     <span class="currency-view__pcol--volume" title={volumeTooltip(item)}>
-                      {item.volume != null ? formatVolume(item.volume) : '\u2014'}
+                      {item.volume != null
+                        ? sortColumn() === 'volume'
+                          ? formatVolume(item.volume)
+                          : formatVolume(unitVolume(item.volume, item.chaos_value))
+                        : '\u2014'}
                     </span>
                     <span
                       class="currency-view__pcol--change"
