@@ -8,7 +8,7 @@
  * 2. Update App.css import to styles/index.css
  */
 
-import { createSignal, createMemo, onMount, onCleanup, Show, createEffect } from "solid-js";
+import { createSignal, createMemo, onMount, onCleanup, Show, createEffect, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
@@ -1269,13 +1269,19 @@ function AppRefactored() {
     setConverterTo(from);
   };
 
-  // Auto-convert whenever inputs change
+  // Auto-convert whenever converter inputs change (skip initial run to avoid
+  // triggering a poe.ninja pricing fetch on startup before the user interacts)
+  let converterInitialized = false;
   createEffect(() => {
     const amount = converterAmount();
     const from = converterFrom();
     const to = converterTo();
+    if (!converterInitialized) {
+      converterInitialized = true;
+      return;
+    }
     if (amount > 0 && from && to && from !== to) {
-      handleConvert();
+      untrack(() => handleConvert()); // untrack to avoid re-firing on league/game changes
     }
   });
 

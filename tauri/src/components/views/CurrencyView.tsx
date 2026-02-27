@@ -788,13 +788,6 @@ export function CurrencyView(props: CurrencyViewProps) {
     }
   });
 
-  createEffect(() => {
-    if (props.pricingItems.length === 0 && !props.isPricingLoading && !pricingLoaded()) {
-      props.onFetchPricing();
-      setPricingLoaded(true);
-    }
-  });
-
   const handleRefresh = () => {
     props.onRefreshPricing();
     startCooldown();
