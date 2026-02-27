@@ -35,6 +35,13 @@ export interface TieredModConfig {
   tier: ModHighlightTierType;
 }
 
+/** Area mod entry from Rust area_mod_service (matched against filter database) */
+export interface AreaModEntry {
+  stat_id: string;
+  text: string;
+  tier: number;
+}
+
 /** Startup notification payload from Rust */
 export interface StartupNotificationPayload {
   title: string;

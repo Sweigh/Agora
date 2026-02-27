@@ -43,6 +43,7 @@ export type {
   LeagueResult,
   ModHighlightTierType,
   TieredModConfig,
+  AreaModEntry,
   StartupNotificationPayload,
 } from './config';
 

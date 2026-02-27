@@ -19,7 +19,7 @@ use overlay::MouseTracker;
 use parser::ItemData;
 use services::game_detection::detect_games;
 use services::input_service::{send_ctrl_alt_c, send_alt_release, send_key_release, send_chat_command, wait_for_modifiers_released};
-use services::{filter_service, trade_api, league_service, config_service, game_data_service, base_service, rate_limit_service, currency_service, ninja_pricing_service, price_history_service};
+use services::{filter_service, trade_api, league_service, config_service, game_data_service, base_service, rate_limit_service, currency_service, ninja_pricing_service, price_history_service, area_mod_service};
 
 /// Wrapper for GlobalHotKeyManager that implements Sync
 /// SAFETY: The GlobalHotKeyManager is only accessed from the main thread during setup
@@ -338,6 +338,11 @@ async fn show_toast_window(
 /// Emit startup notification via system-level toast window (positioned at screen corner)
 fn emit_startup_notification(app: &tauri::AppHandle, notification: StartupNotification) {
     println!("[Startup] Emitting notification: {} - {}", notification.title, notification.message);
+
+    // Emit to main webview so frontend can react (e.g., reload area mods)
+    if let Some(main_window) = app.get_webview_window("main") {
+        let _ = main_window.emit("startup-notification", &notification);
+    }
 
     let app_clone = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -695,6 +700,12 @@ fn set_mod_tier(stat_id: String, mod_text: String, tier: u8, is_poe1_map: bool) 
 #[tauri::command]
 fn get_all_mod_tiers(is_poe1_map: bool) -> Vec<config_service::TieredModConfig> {
     config_service::get_all_mod_tiers(is_poe1_map)
+}
+
+/// Tauri command: Get all area mods matched against filter database with tier info
+#[tauri::command]
+fn get_area_mods(is_poe2: bool) -> Vec<area_mod_service::AreaModEntry> {
+    area_mod_service::get_area_mods(is_poe2)
 }
 
 /// Tauri command: Get all hotkey configurations
@@ -1955,6 +1966,12 @@ pub fn run() {
                     }
                 }
 
+                // Load area mod identification data from RePoE
+                // (depends on filter data being loaded for matching)
+                emit_splash_status(&app_handle, "Identifying area mods...");
+                area_mod_service::load_map_mod_data(true).await;  // PoE2
+                area_mod_service::load_map_mod_data(false).await; // PoE1
+
                 // Status: Ready
                 emit_splash_status(&app_handle, "Ready!");
 
@@ -2079,6 +2096,7 @@ pub fn run() {
             get_mod_tier,
             set_mod_tier,
             get_all_mod_tiers,
+            get_area_mods,
             get_hotkeys,
             set_hotkey,
             apply_hotkeys,

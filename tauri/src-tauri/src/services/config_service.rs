@@ -10,6 +10,8 @@ use std::path::PathBuf;
 use std::sync::RwLock;
 use std::fs;
 
+use super::mod_matching;
+
 /// Tier for mod highlighting (matches C# ModHighlightTier)
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub enum ModHighlightTier {
@@ -375,7 +377,10 @@ fn generate_text_id(mod_text: &str) -> String {
     format!("text_{:x}", hasher.finish())
 }
 
-/// Get the tier for a mod by stat ID or text
+/// Get the tier for a mod by stat ID or text.
+/// Supports fuzzy matching: if direct text match fails, tries variants
+/// (boolean↔percentage, reduced↔increased, plural↔singular) to bridge
+/// the gap between clipboard text and filter database text.
 pub fn get_mod_tier(stat_id: &str, mod_text: &str, is_poe1_map: bool) -> ModHighlightTier {
     let config = get_config();
     let mods = if is_poe1_map {
@@ -391,12 +396,23 @@ pub fn get_mod_tier(stat_id: &str, mod_text: &str, is_poe1_map: bool) -> ModHigh
         }
     }
 
-    // Fallback to text match (normalized)
+    // Direct text match (normalized)
     let normalized = normalize_mod_text(mod_text);
-    mods.iter()
-        .find(|m| normalize_mod_text(&m.text) == normalized)
-        .map(|m| m.tier)
-        .unwrap_or(ModHighlightTier::None)
+    if let Some(found) = mods.iter().find(|m| normalize_mod_text(&m.text) == normalized) {
+        return found.tier;
+    }
+
+    // Fuzzy variant matching: e.g., clipboard "monsters maim on hit with attacks"
+    // → variant "monsters have #% chance to maim on hit with attacks"
+    // which matches stored filter text from the area mod pool
+    let variants = mod_matching::generate_match_variants(&normalized);
+    for variant in &variants[1..] { // Skip index 0 (original, already tried above)
+        if let Some(found) = mods.iter().find(|m| normalize_mod_text(&m.text) == *variant) {
+            return found.tier;
+        }
+    }
+
+    ModHighlightTier::None
 }
 
 /// Set the tier for a mod

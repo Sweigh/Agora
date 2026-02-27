@@ -1,10 +1,11 @@
 /**
  * ModsView - View for map/waystone mod checking
  * Shows minimal header with tier highlighting focus
+ * Includes searchable list of all known area mods
  */
 
-import { Show, For } from "solid-js";
-import type { ItemData, ModHighlightTierType, ItemModifier } from "../../types";
+import { Show, For, createSignal, createMemo } from "solid-js";
+import type { ItemData, ModHighlightTierType, ItemModifier, AreaModEntry } from "../../types";
 import { ModHighlightTier } from "../../types";
 import { TierBadge } from "../mods";
 
@@ -13,6 +14,10 @@ interface ModsViewProps {
   modTiers: Map<number, ModHighlightTierType>;
   onCycleTier: (index: number) => void;
   descriptiveAffixLabels?: boolean;
+  /** All known area mods from RePoE (matched against filter database) */
+  areaMods?: AreaModEntry[];
+  /** Callback when an area mod tier is cycled */
+  onCycleAreaModTier?: (statId: string, text: string, newTier: number) => void;
 }
 
 /** Get tier icon for display */
@@ -36,20 +41,21 @@ function getTierClass(tier: ModHighlightTierType): string {
 }
 
 export function ModsView(props: ModsViewProps) {
+  const [searchQuery, setSearchQuery] = createSignal("");
+
+  const filteredAreaMods = createMemo(() => {
+    const mods = props.areaMods ?? [];
+    const query = searchQuery().toLowerCase().trim();
+    if (!query) return mods;
+    return mods.filter(m => m.text.toLowerCase().includes(query));
+  });
+
   return (
     <div class="mods-view">
-      {/* Empty State */}
-      <Show when={!props.item}>
-        <div class="mods-view__empty">
-          <p class="mods-view__empty-title">No map/waystone loaded</p>
-          <p class="mods-view__empty-hint">Press CTRL+X in PoE to check map mods</p>
-        </div>
-      </Show>
-
-      {/* Map/Waystone Content */}
+      {/* Item Mods Section (from current CTRL+X lookup) */}
       <Show when={props.item}>
         {(item) => (
-          <>
+          <div class="mods-view__item-section">
             {/* Minimal Header */}
             <div class="mods-view__header">
               <div class="mods-view__title-row">
@@ -89,8 +95,67 @@ export function ModsView(props: ModsViewProps) {
                 </For>
               </div>
             </div>
-          </>
+          </div>
         )}
+      </Show>
+
+      {/* Divider (only when both sections are visible) */}
+      <Show when={props.item && (props.areaMods?.length ?? 0) > 0}>
+        <div class="mods-view__divider" />
+      </Show>
+
+      {/* All Area Mods Section (always visible when data loaded) */}
+      <Show when={(props.areaMods?.length ?? 0) > 0}>
+        <div class="mods-view__area-section">
+          <div class="mods-view__section-title">
+            All Map/Waystone Mods ({filteredAreaMods().length})
+          </div>
+
+          {/* Search */}
+          <div class="mods-view__search">
+            <input
+              class="mods-view__search-input"
+              type="text"
+              placeholder="Search mods..."
+              value={searchQuery()}
+              onInput={(e) => setSearchQuery(e.currentTarget.value)}
+            />
+            <Show when={searchQuery()}>
+              <button
+                class="mods-view__search-clear"
+                onClick={() => setSearchQuery("")}
+                title="Clear search"
+              >
+                ×
+              </button>
+            </Show>
+          </div>
+
+          {/* Scrollable Area Mod List */}
+          <div class="mods-view__area-list">
+            <For each={filteredAreaMods()}>
+              {(mod) => (
+                <AreaModRow
+                  mod={mod}
+                  onCycleTier={() => {
+                    if (props.onCycleAreaModTier) {
+                      const nextTier = ((mod.tier + 1) % 4);
+                      props.onCycleAreaModTier(mod.stat_id, mod.text, nextTier);
+                    }
+                  }}
+                />
+              )}
+            </For>
+          </div>
+        </div>
+      </Show>
+
+      {/* Empty State (no item and no area mods) */}
+      <Show when={!props.item && (props.areaMods?.length ?? 0) === 0}>
+        <div class="mods-view__empty">
+          <p class="mods-view__empty-title">No map/waystone loaded</p>
+          <p class="mods-view__empty-hint">Press CTRL+X in PoE to check map mods</p>
+        </div>
       </Show>
     </div>
   );
@@ -171,6 +236,31 @@ function ModsViewRow(props: ModsViewRowProps) {
       {/* Mod Text */}
       <span class="mod-row__text" classList={{ 'mod-row__text--negative': props.mod.is_negative }}>
         {props.mod.parsed_text || props.mod.raw_text}
+      </span>
+    </div>
+  );
+}
+
+/** Single row for the area mod pool list */
+function AreaModRow(props: { mod: AreaModEntry; onCycleTier: () => void }) {
+  const tier = () => props.mod.tier as ModHighlightTierType;
+
+  return (
+    <div
+      class={`mod-row mod-row--clickable ${getTierClass(tier())}`}
+      onClick={props.onCycleTier}
+      title="Click to cycle highlight tier"
+    >
+      {/* Tier Icon */}
+      <Show when={tier() !== ModHighlightTier.None}>
+        <span class={`tier-icon tier-icon--${tier()}`}>
+          {getTierIcon(tier())}
+        </span>
+      </Show>
+
+      {/* Mod Text */}
+      <span class="mod-row__text">
+        {props.mod.text}
       </span>
     </div>
   );

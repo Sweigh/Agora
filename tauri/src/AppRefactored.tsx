@@ -34,6 +34,7 @@ import type {
   StatFilter,
   StatFilters,
   ModHighlightTierType,
+  AreaModEntry,
   StartupNotificationPayload,
   ViewType,
   ThemeId,
@@ -85,6 +86,8 @@ function AppRefactored() {
   const [fracturedAsExplicit, setFracturedAsExplicit] = createSignal<Set<number>>(new Set());
   // Mod searchability: which mods exist in the trade API filter database
   const [modSearchability, setModSearchability] = createSignal<boolean[]>([]);
+  // Area mod pool (all known map/waystone mods from RePoE)
+  const [areaMods, setAreaMods] = createSignal<AreaModEntry[]>([]);
 
   // Pseudo-mod state
   const [pseudoFilters, setPseudoFilters] = createSignal<PseudoModFilters>({
@@ -612,6 +615,8 @@ function AppRefactored() {
       unlistenStartupNotification = await listen<StartupNotificationPayload>("startup-notification", (event) => {
         const { title, message, notification_type } = event.payload;
         showToast({ title, message, type: notification_type, duration: 5000 });
+        // Load area mods now that startup data (filters) is ready
+        loadAreaMods();
       });
 
       // Rate limit status updates (push-based from Rust backend)
@@ -751,6 +756,15 @@ function AppRefactored() {
         } catch (e) { /* ignore */ }
       });
 
+      // Restore last game version before loading area mods
+      try {
+        const lastIsPoe2 = await invoke<boolean>("get_last_game_is_poe2");
+        setCurrentGameIsPoe2(lastIsPoe2);
+      } catch (e) { /* ignore, keep default */ }
+
+      // Initial load of area mods (will refresh on startup-notification when filters are ready)
+      loadAreaMods();
+
     } catch (e) {
       console.error("Failed to initialize:", e);
     }
@@ -821,6 +835,10 @@ function AppRefactored() {
     } else {
       setCurrentView(isMapCheckMode ? 'mods' : 'trade');
       setCurrencyItem(null);
+    }
+    // Ensure area mods are loaded for mapcheck view
+    if (isMapCheckMode && areaMods().length === 0) {
+      loadAreaMods();
     }
     setActiveTradeTab('filters');
 
@@ -1035,8 +1053,47 @@ function AppRefactored() {
         }
         return newMap;
       });
+
+      // Sync: reload area mods so the pool reflects the new tier
+      loadAreaMods();
     } catch (e) {
       console.error("Failed to save mod tier:", e);
+    }
+  };
+
+  // Area mod pool actions
+  const loadAreaMods = async () => {
+    try {
+      const isPoe2 = currentGameIsPoe2();
+      const mods = await invoke<AreaModEntry[]>("get_area_mods", { isPoe2 });
+      setAreaMods(mods);
+    } catch (e) {
+      console.error("Failed to load area mods:", e);
+    }
+  };
+
+  const cycleAreaModTier = async (statId: string, text: string, newTier: number) => {
+    try {
+      const isPoe2 = currentGameIsPoe2();
+      const isPoe1Map = !isPoe2;
+      await invoke("set_mod_tier", {
+        statId,
+        modText: text,
+        tier: newTier,
+        isPoe1Map,
+      });
+      // Update local state
+      setAreaMods(prev =>
+        prev.map(m => m.stat_id === statId ? { ...m, tier: newTier } : m)
+      );
+
+      // Sync: reload item mod tiers so the item list reflects the new tier
+      const item = parsedItem();
+      if (item && (item.flag.waystones || item.flag.map)) {
+        loadModTiers(item);
+      }
+    } catch (e) {
+      console.error("Failed to save area mod tier:", e);
     }
   };
 
@@ -1468,14 +1525,7 @@ function AppRefactored() {
           <Navigation
             currentView={currentView()}
             onViewChange={handleNavChange}
-            disabledItems={(() => {
-              const item = parsedItem();
-              const disabled = new Set<ViewType>();
-              if (!item || (!item.flag.map && !item.flag.waystones)) {
-                disabled.add('mods');
-              }
-              return disabled;
-            })()}
+            disabledItems={new Set<ViewType>()}
           />
 
           {/* View Content */}
@@ -1531,6 +1581,8 @@ function AppRefactored() {
                   modTiers={modTiers()}
                   onCycleTier={cycleTier}
                   descriptiveAffixLabels={descriptiveAffixLabels()}
+                  areaMods={areaMods()}
+                  onCycleAreaModTier={cycleAreaModTier}
                 />
               </Show>
 

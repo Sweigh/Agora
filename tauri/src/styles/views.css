@@ -358,7 +358,90 @@
 }
 
 .mods-view__mods {
+  flex-shrink: 0;
+}
+
+/* --- Item section (current lookup) --- */
+.mods-view__item-section {
+  flex-shrink: 0;
+}
+
+/* --- Divider between item mods and full list --- */
+.mods-view__divider {
+  height: 1px;
+  background: var(--color-border);
+  margin: var(--spacing-md) 0;
+  flex-shrink: 0;
+}
+
+/* --- Area mod section (always visible) --- */
+.mods-view__area-section {
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* --- Search bar --- */
+.mods-view__search {
+  position: relative;
+  flex-shrink: 0;
+  margin-bottom: var(--spacing-sm);
+}
+
+.mods-view__search-input {
+  width: 100%;
+  padding: 6px var(--spacing-md);
+  padding-right: 28px;
+  font-size: var(--font-size-sm);
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  box-sizing: border-box;
+}
+
+.mods-view__search-input:focus {
+  outline: none;
+  border-color: var(--color-accent);
+}
+
+.mods-view__search-input::placeholder {
+  color: var(--color-text-muted);
+}
+
+.mods-view__search-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  color: var(--color-text-muted);
+  font-size: 16px;
+  cursor: pointer;
+  padding: 2px 4px;
+  line-height: 1;
+}
+
+.mods-view__search-clear:hover {
+  color: var(--color-text-primary);
+}
+
+/* --- Section title --- */
+.mods-view__section-title {
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--color-text-muted);
+  margin-bottom: var(--spacing-xs);
+  flex-shrink: 0;
+}
+
+/* --- Scrollable area mod list --- */
+.mods-view__area-list {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
 }
 
 /* =========================================
