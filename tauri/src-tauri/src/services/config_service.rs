@@ -86,6 +86,11 @@ fn default_true() -> bool {
     true
 }
 
+/// Default history timeframe for currency view
+fn default_history_timeframe() -> String {
+    "7d".to_string()
+}
+
 /// Search defaults - which parameters to include in trade searches by default
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchDefaults {
@@ -204,6 +209,10 @@ pub struct AgoraTauriConfig {
     /// Favorite currencies for PoE2 (pinned to top of pricing table)
     #[serde(default)]
     pub currency_favorites_poe2: Vec<String>,
+
+    /// Default history timeframe for currency chart ("today", "7d", "14d", "30d", "all")
+    #[serde(default = "default_history_timeframe")]
+    pub currency_history_timeframe: String,
 }
 
 impl Default for AgoraTauriConfig {
@@ -229,6 +238,7 @@ impl Default for AgoraTauriConfig {
             last_game_is_poe2: None,
             currency_favorites_poe1: Vec::new(),
             currency_favorites_poe2: Vec::new(),
+            currency_history_timeframe: default_history_timeframe(),
         }
     }
 }
@@ -653,6 +663,31 @@ pub fn get_last_game_is_poe2() -> bool {
 pub fn set_last_game_is_poe2(is_poe2: bool) -> Result<(), String> {
     let mut config = get_config();
     config.last_game_is_poe2 = Some(is_poe2);
+    save_config(&config)
+}
+
+// ============================================
+// Currency History Timeframe Functions
+// ============================================
+
+/// Get the default history timeframe for currency chart
+pub fn get_currency_history_timeframe() -> String {
+    let config = get_config();
+    let tf = &config.currency_history_timeframe;
+    match tf.as_str() {
+        "today" | "7d" | "14d" | "30d" | "all" => tf.clone(),
+        _ => "all".to_string(),
+    }
+}
+
+/// Set the default history timeframe for currency chart
+pub fn set_currency_history_timeframe(timeframe: &str) -> Result<(), String> {
+    match timeframe {
+        "today" | "7d" | "14d" | "30d" | "all" => {},
+        _ => return Err(format!("Invalid timeframe: '{}'. Must be one of: today, 7d, 14d, 30d, all", timeframe)),
+    }
+    let mut config = get_config();
+    config.currency_history_timeframe = timeframe.to_string();
     save_config(&config)
 }
 

@@ -781,10 +781,22 @@ export function CurrencyView(props: CurrencyViewProps) {
   onCleanup(() => clearInterval(cooldownInterval));
 
   // Auto-fetch pricing when view opens (if not already loaded)
-  onMount(() => {
+  onMount(async () => {
     if (props.pricingItems.length === 0 && !props.isPricingLoading && !pricingLoaded()) {
       props.onFetchPricing();
       setPricingLoaded(true);
+    }
+
+    // Load default history timeframe from config
+    try {
+      const defaultTf = await invoke<string>("get_currency_history_timeframe");
+      const validRanges = ['today', '7d', '14d', '30d', 'all'] as const;
+      if ((validRanges as readonly string[]).includes(defaultTf)) {
+        setDefaultHistoryRange(defaultTf as typeof validRanges[number]);
+        setHistoryRange(defaultTf as typeof validRanges[number]);
+      }
+    } catch (_) {
+      // Default to 'all' (already set)
     }
   });
 
@@ -793,12 +805,26 @@ export function CurrencyView(props: CurrencyViewProps) {
     startCooldown();
   };
 
+  const handleRangeContextMenu = async (range: 'today' | '7d' | '14d' | '30d' | 'all', e: MouseEvent) => {
+    e.preventDefault();
+    try {
+      await invoke("set_currency_history_timeframe", { timeframe: range });
+      setDefaultHistoryRange(range);
+      setDefaultSavedFlash(range);
+      setTimeout(() => setDefaultSavedFlash(null), 1200);
+    } catch (err) {
+      console.error("Failed to save default timeframe:", err);
+    }
+  };
+
   // Detail panel history chart state
   const [historyData, setHistoryData] = createSignal<CurrencyHistoryResponse | null>(null);
   const [isLoadingHistory, setIsLoadingHistory] = createSignal(false);
   const [historyError, setHistoryError] = createSignal<string | null>(null);
   const [chartMode, setChartMode] = createSignal<'chaos' | 'highTier'>('chaos');
-  const [historyRange, setHistoryRange] = createSignal<'today' | '7d' | '14d' | '30d' | 'all'>('all');
+  const [historyRange, setHistoryRange] = createSignal<'today' | '7d' | '14d' | '30d' | 'all'>('7d');
+  const [defaultHistoryRange, setDefaultHistoryRange] = createSignal<'today' | '7d' | '14d' | '30d' | 'all'>('7d');
+  const [defaultSavedFlash, setDefaultSavedFlash] = createSignal<string | null>(null);
   const [drillDownDate, setDrillDownDate] = createSignal<number | null>(null); // UTC midnight timestamp for day drill-down
   const [drillDownHint, setDrillDownHint] = createSignal<string | null>(null); // Transient hint message
 
@@ -987,11 +1013,16 @@ export function CurrencyView(props: CurrencyViewProps) {
   createEffect(() => {
     const name = props.highlightedCurrency;
     if (!name) return;
-    setHistoryRange('all'); // Reset range for new currency
+    setHistoryRange(defaultHistoryRange()); // Reset range to saved default for new currency
     setDrillDownDate(null); // Reset drill-down for new currency
     // Look up in allPricingItems (unfiltered) so it works even if category filter hides the item
     const item = props.allPricingItems.find(i => i.name === name);
-    if (item) fetchHistory(item);
+    if (item) {
+      // Default chart to most-traded denomination
+      const mvCurrency = item.max_volume_currency;
+      setChartMode(mvCurrency && mvCurrency !== 'chaos' ? 'highTier' : 'chaos');
+      fetchHistory(item);
+    }
   });
 
   // Derive the selected PricingItem for the detail panel
@@ -1080,8 +1111,16 @@ export function CurrencyView(props: CurrencyViewProps) {
                   {(range) => (
                     <button
                       class="currency-view__range-btn"
-                      classList={{ 'currency-view__range-btn--active': historyRange() === range }}
+                      classList={{
+                        'currency-view__range-btn--active': historyRange() === range,
+                        'currency-view__range-btn--default': defaultHistoryRange() === range,
+                        'currency-view__range-btn--saved': defaultSavedFlash() === range,
+                      }}
                       onClick={() => { setHistoryRange(range); setDrillDownDate(null); setDrillDownHint(null); }}
+                      onContextMenu={(e) => handleRangeContextMenu(range, e)}
+                      title={defaultHistoryRange() === range
+                        ? `${range === 'all' ? 'All' : range === 'today' ? 'Today' : range} (default - right-click to change)`
+                        : `Right-click to set as default`}
                     >
                       {range === 'all' ? 'All' : range === 'today' ? 'Today' : range}
                     </button>

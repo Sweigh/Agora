@@ -87,6 +87,52 @@ static PRICING_CACHE: Lazy<Cache<String, PricingSnapshot>> = Lazy::new(|| {
 });
 
 // ============================================================================
+// Disk cache (persists PricingSnapshot across app restarts)
+// ============================================================================
+
+/// Get the disk cache file path for a league/game combination.
+fn get_pricing_cache_path(league: &str, is_poe2: bool) -> Option<std::path::PathBuf> {
+    let sanitized = league.replace(|c: char| !c.is_alphanumeric() && c != '-' && c != '_', "_");
+    let game = if is_poe2 { "poe2" } else { "poe1" };
+    dirs::config_dir().map(|p| p.join("Agora").join("Data").join(format!("PricingCache_{}_{}.json", sanitized, game)))
+}
+
+/// Save a pricing snapshot to disk for cross-restart caching.
+fn save_snapshot_to_disk(league: &str, is_poe2: bool, snapshot: &PricingSnapshot) {
+    if let Some(path) = get_pricing_cache_path(league, is_poe2) {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        match serde_json::to_string(snapshot) {
+            Ok(json) => {
+                if let Err(e) = std::fs::write(&path, json) {
+                    println!("[NinjaPricing] Failed to write disk cache: {}", e);
+                }
+            }
+            Err(e) => println!("[NinjaPricing] Failed to serialize snapshot for disk: {}", e),
+        }
+    }
+}
+
+/// Load a pricing snapshot from disk if it exists and is still fresh (< 45 minutes old).
+fn load_snapshot_from_disk(league: &str, is_poe2: bool) -> Option<PricingSnapshot> {
+    let path = get_pricing_cache_path(league, is_poe2)?;
+    let contents = std::fs::read_to_string(&path).ok()?;
+    let snapshot: PricingSnapshot = serde_json::from_str(&contents).ok()?;
+
+    // Check freshness using fetch_time
+    let fetch_time = chrono::NaiveDateTime::parse_from_str(&snapshot.fetch_time, "%Y-%m-%d %H:%M:%S").ok()?;
+    let age_minutes = (chrono::Local::now().naive_local() - fetch_time).num_minutes();
+    if age_minutes < 45 {
+        println!("[NinjaPricing] Disk cache hit for {}_{} ({}min old)", league, if is_poe2 { "poe2" } else { "poe1" }, age_minutes);
+        Some(snapshot)
+    } else {
+        println!("[NinjaPricing] Disk cache stale for {}_{} ({}min old, threshold 45min)", league, if is_poe2 { "poe2" } else { "poe1" }, age_minutes);
+        None
+    }
+}
+
+// ============================================================================
 // Category mappings (from C# NinjaPricingService)
 // ============================================================================
 
@@ -262,12 +308,18 @@ pub async fn fetch_pricing(league: &str, is_poe2: bool) -> Result<PricingSnapsho
 pub async fn fetch_pricing_with_progress(league: &str, is_poe2: bool, progress: Option<ProgressFn>) -> Result<PricingSnapshot, String> {
     let cache_key = format!("{}_{}", league, if is_poe2 { "poe2" } else { "poe1" });
 
-    // Check cache first
+    // Check in-memory cache first
     if let Some(cached) = PRICING_CACHE.get(&cache_key).await {
         return Ok(cached);
     }
 
-    // Fetch fresh data
+    // Check disk cache (survives app restarts, fresh if < 45 minutes old)
+    if let Some(disk_cached) = load_snapshot_from_disk(league, is_poe2) {
+        PRICING_CACHE.insert(cache_key.clone(), disk_cached.clone()).await;
+        return Ok(disk_cached);
+    }
+
+    // Fetch fresh data from API
     let snapshot = if is_poe2 {
         if let Some(ref p) = progress { p("Fetching PoE2 currency data..."); }
         fetch_poe2_pricing(league).await?
@@ -275,9 +327,10 @@ pub async fn fetch_pricing_with_progress(league: &str, is_poe2: bool, progress: 
         fetch_poe1_pricing(league, progress.as_ref()).await?
     };
 
-    // Cache successful results
+    // Cache successful results (memory + disk)
     if snapshot.error_message.is_none() && !snapshot.items.is_empty() {
         PRICING_CACHE.insert(cache_key, snapshot.clone()).await;
+        save_snapshot_to_disk(league, is_poe2, &snapshot);
     }
 
     Ok(snapshot)

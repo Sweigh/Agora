@@ -795,6 +795,16 @@ fn set_last_game_is_poe2(is_poe2: bool) -> Result<(), String> {
     config_service::set_last_game_is_poe2(is_poe2)
 }
 
+#[tauri::command]
+fn get_currency_history_timeframe() -> String {
+    config_service::get_currency_history_timeframe()
+}
+
+#[tauri::command]
+fn set_currency_history_timeframe(timeframe: String) -> Result<(), String> {
+    config_service::set_currency_history_timeframe(&timeframe)
+}
+
 /// Tauri command: Get the saved window position
 /// Returns (x, y) or (null, null) if not previously saved
 #[tauri::command]
@@ -2099,6 +2109,8 @@ pub fn run() {
             detect_active_game,
             get_last_game_is_poe2,
             set_last_game_is_poe2,
+            get_currency_history_timeframe,
+            set_currency_history_timeframe,
             fetch_currency_pricing,
             fetch_currency_history,
             convert_currency,

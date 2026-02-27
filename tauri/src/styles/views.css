@@ -838,6 +838,35 @@
   border-color: rgba(175, 96, 37, 0.5);
 }
 
+.currency-view__range-btn--default {
+  position: relative;
+}
+
+.currency-view__range-btn--default::after {
+  content: '';
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--color-accent-bright);
+  opacity: 0.7;
+}
+
+.currency-view__range-btn--active.currency-view__range-btn--default::after {
+  opacity: 1;
+}
+
+.currency-view__range-btn--saved {
+  animation: defaultSavedFlash 1.2s ease-out;
+}
+
+@keyframes defaultSavedFlash {
+  0% { box-shadow: 0 0 6px rgba(175, 96, 37, 0.8); }
+  100% { box-shadow: none; }
+}
+
 .currency-view__history-chart-wrapper {
   position: relative;
   height: 180px;
