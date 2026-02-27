@@ -13,6 +13,7 @@ export interface AffixFlag {
   augmented: boolean;
   rune: boolean;
   desecrated: boolean;
+  mutated: boolean;
   parsed_data: string;
 }
 

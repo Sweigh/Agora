@@ -367,6 +367,15 @@ input:checked + .toggle-slider::before {
   opacity: 0.5;
 }
 
+.mod-row--unsearchable {
+  opacity: 0.6;
+}
+
+.mod-row--unsearchable .toggle-slider {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 /* Fixed-value badge (shown inline on mods with no tier range) */
 .mod-row__fixed-hint {
   font-size: var(--font-size-xs);

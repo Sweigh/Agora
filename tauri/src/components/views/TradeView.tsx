@@ -201,17 +201,8 @@ export function TradeView(props: TradeViewProps) {
     const currentItem = props.item;
     if (!currentItem) return lines;
 
-    // Add unsearchable mod texts (mods not in the trade API filter database)
-    // These are item "effects" — functional text describing what the item does
-    if (props.modSearchability && props.modSearchability.length > 0) {
-      for (let i = 0; i < currentItem.all_mods.length; i++) {
-        if (props.modSearchability[i] === false) {
-          const mod = currentItem.all_mods[i];
-          const text = mod.parsed_text || mod.raw_text;
-          if (text) lines.push({ text, category: "effect" });
-        }
-      }
-    }
+    // Unsearchable mods are now displayed in the mod list (with disabled toggle),
+    // so we no longer add them here as description text.
 
     // Add item description/flavor text (already categorized from parser)
     if (currentItem.description && currentItem.description.length > 0) {

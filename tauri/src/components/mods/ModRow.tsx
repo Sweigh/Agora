@@ -131,27 +131,27 @@ export function ModRow(props: ModRowProps) {
   // Compute fixed-value status locally from mod data (avoids SolidJS reactive timing issues)
   const isFixedValue = () => {
     const mod = props.mod;
+    // Text-only unscalable mods are effectively fixed (e.g., "Shocks you cause are reflected back to you")
+    if (mod.is_unscalable && mod.values.length === 0) return true;
     if (mod.values.length === 0) return false;
     if (mod.tier_min == null && mod.tier_max == null) return true;
     if (mod.tier_min != null && mod.tier_max != null && mod.tier_min === mod.tier_max) return true;
     return false;
   };
 
-  // Don't render unsearchable mods as mod rows — they're shown as description text instead
-  if (props.isSearchable === false) {
-    return null;
-  }
-
   return (
     <div
       class="mod-row"
       classList={{
         'mod-row--disabled': !props.enabled,
+        'mod-row--unsearchable': props.isSearchable === false,
         'mod-row--clickable': props.showTierHighlight,
         [getTierClass(tier())]: props.showTierHighlight,
       }}
       onClick={handleClick}
-      title={props.showTierHighlight ? "Click to cycle highlight tier" : undefined}
+      title={props.isSearchable === false
+        ? "Not searchable - mod not in trade API database"
+        : (props.showTierHighlight ? "Click to cycle highlight tier" : undefined)}
     >
       {/* Left section: badges (vertically centered) */}
       <div class="mod-row__badges">

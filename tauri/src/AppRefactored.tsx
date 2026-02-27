@@ -979,11 +979,14 @@ function AppRefactored() {
       setModSearchability([]);
     }
 
-    // Compute fixed-value flags for unique items (mods with values but no tier range)
+    // Compute fixed-value flags for unique items (mods with values but no tier range,
+    // OR text-only unscalable mods which are inherently fixed)
     let fixedFlags: boolean[] = [];
     if (item && item.flag.unique && item.all_mods.length > 0) {
-      fixedFlags = item.all_mods.map((mod, i) => {
-        if (searchability[i] === false) return false;
+      fixedFlags = item.all_mods.map((mod) => {
+        // Text-only unscalable mods are effectively fixed
+        // (e.g., "Shocks you cause are reflected back to you — Unscalable Value")
+        if (mod.is_unscalable && mod.values.length === 0) return true;
         if (mod.values.length === 0) return false;
         if (mod.tier_min === null && mod.tier_max === null) return true;
         if (mod.tier_min !== null && mod.tier_max !== null && mod.tier_min === mod.tier_max) return true;

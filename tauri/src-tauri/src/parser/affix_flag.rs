@@ -22,6 +22,8 @@ pub struct AffixFlag {
     pub rune: bool,
     /// Desecrated mod - "(desecrated)" marker (PoE2)
     pub desecrated: bool,
+    /// Mutated mod - "(mutated)" marker (Foulborn items)
+    pub mutated: bool,
     /// The parsed mod text with markers removed
     pub parsed_data: String,
 }
@@ -77,6 +79,11 @@ impl AffixFlag {
         if line.contains("(desecrated)") {
             flag.desecrated = true;
             parsed = parsed.replace("(desecrated)", "").trim().to_string();
+        }
+
+        if line.contains("(mutated)") {
+            flag.mutated = true;
+            parsed = parsed.replace("(mutated)", "").trim().to_string();
         }
 
         flag.parsed_data = parsed;
@@ -143,6 +150,13 @@ mod tests {
         let flag = AffixFlag::parse("+1 to Level of Socketed Gems (implicit)");
         assert!(flag.implicit);
         assert_eq!(flag.parsed_data, "+1 to Level of Socketed Gems");
+    }
+
+    #[test]
+    fn test_mutated_mod() {
+        let flag = AffixFlag::parse("40% of Lightning Damage Converted to Chaos Damage (mutated)");
+        assert!(flag.mutated);
+        assert_eq!(flag.parsed_data, "40% of Lightning Damage Converted to Chaos Damage");
     }
 
     #[test]
