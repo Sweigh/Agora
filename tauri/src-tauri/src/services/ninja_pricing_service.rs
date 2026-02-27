@@ -191,26 +191,6 @@ struct NinjaExchangeItem {
 }
 
 // ============================================================================
-// poe.ninja currencyoverview response types (for numeric ID mapping)
-// Only the currencyDetails array is needed — maps tradeId → numeric id
-// ============================================================================
-
-#[derive(Debug, Deserialize)]
-struct NinjaCurrencyOverviewResponse {
-    #[serde(rename = "currencyDetails", default)]
-    currency_details: Vec<NinjaCurrencyDetail>,
-}
-
-#[derive(Debug, Deserialize)]
-struct NinjaCurrencyDetail {
-    id: i32,
-    #[allow(dead_code)]
-    name: String,
-    #[serde(rename = "tradeId", default)]
-    trade_id: Option<String>,
-}
-
-// ============================================================================
 // poe.ninja PoE2 API response types (undocumented)
 // ============================================================================
 
@@ -395,46 +375,6 @@ pub async fn get_market_ratio(item_name: &str, league: &str, is_poe2: bool) -> O
     snapshot.items.iter()
         .find(|i| i.name.eq_ignore_ascii_case(item_name) || i.id.eq_ignore_ascii_case(item_name))
         .map(|i| i.chaos_value)
-}
-
-// ============================================================================
-// poe.ninja numeric ID mapping (for history endpoint)
-// Fetches currencyoverview to get currencyDetails[].id keyed by tradeId
-// ============================================================================
-
-/// Fetch the tradeId → (numericId, apiType) mapping from poe.ninja's currencyoverview endpoint.
-/// Covers Currency and Fragment types. Returns empty map on error (best-effort).
-async fn fetch_ninja_id_map(league: &str) -> std::collections::HashMap<String, (i32, String)> {
-    let mut map = std::collections::HashMap::new();
-
-    for api_type in &["Currency", "Fragment"] {
-        let url = format!(
-            "https://poe.ninja/api/data/currencyoverview?league={}&type={}",
-            urlencoding::encode(league),
-            api_type
-        );
-
-        match PRICING_CLIENT.get(&url).send().await {
-            Ok(resp) if resp.status().is_success() => {
-                match resp.json::<NinjaCurrencyOverviewResponse>().await {
-                    Ok(data) => {
-                        for detail in &data.currency_details {
-                            if let Some(ref trade_id) = detail.trade_id {
-                                map.entry(trade_id.clone()).or_insert((detail.id, api_type.to_string()));
-                            }
-                        }
-                        println!("[NinjaPricing] ID map {}: {} entries", api_type, data.currency_details.len());
-                    }
-                    Err(e) => eprintln!("[NinjaPricing] ID map {} parse error: {}", api_type, e),
-                }
-            }
-            Ok(resp) => eprintln!("[NinjaPricing] ID map {} HTTP {}", api_type, resp.status()),
-            Err(e) => eprintln!("[NinjaPricing] ID map {} request error: {}", api_type, e),
-        }
-    }
-
-    println!("[NinjaPricing] Total ID map entries: {}", map.len());
-    map
 }
 
 // ============================================================================
@@ -937,7 +877,7 @@ pub async fn fetch_currency_history(
 async fn fetch_poe2_scout_category(league: &str, api_name: &str, display_name: &str) -> Result<Vec<PricingItem>, String> {
     let mut all_items = Vec::new();
     let mut page = 1;
-    let mut total_pages = 1;
+    let mut total_pages;
 
     loop {
         let url = format!(

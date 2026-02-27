@@ -523,7 +523,7 @@ export function SettingsPanel(props: Props) {
                                   ${!hotkey.enabled ? 'opacity-50' : ''}`}
                           value={isCapturing() ? 'Press key...' : formatHotkey(hotkey.modifier, hotkey.keycode)}
                           onFocus={() => setCapturingHotkey(hotkey.fonction)}
-                          onBlur={(e) => {
+                          onBlur={(_e) => {
                             // Delay clearing so keydown can process first
                             // (ESC triggers blur before keydown finishes in some browsers)
                             setTimeout(() => {

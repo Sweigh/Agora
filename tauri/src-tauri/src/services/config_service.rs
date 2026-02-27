@@ -487,19 +487,6 @@ pub fn get_hotkey(fonction: &str) -> Option<HotkeyConfig> {
 // Opacity Configuration Functions
 // ============================================
 
-/// Get the current opacity setting (0-100) - LEGACY, returns background_opacity
-pub fn get_opacity() -> f64 {
-    get_config().background_opacity
-}
-
-/// Set the opacity (0-100) - LEGACY, sets background_opacity
-/// Clamps to valid range (10-100) to ensure window remains visible
-pub fn set_opacity(opacity: f64) -> Result<(), String> {
-    let mut config = get_config();
-    config.background_opacity = opacity.clamp(10.0, 100.0);
-    save_config(&config)
-}
-
 /// Get the background opacity setting (0-100)
 pub fn get_background_opacity() -> f64 {
     let config = get_config();

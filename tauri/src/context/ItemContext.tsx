@@ -93,7 +93,7 @@ export function ItemProvider(props: { children: JSX.Element }) {
 
     if (allEnabled) {
       // Disable all
-      setEnabledMods(new Set());
+      setEnabledMods(new Set<number>());
     } else {
       // Enable all
       const allSet = new Set<number>();
@@ -270,7 +270,7 @@ export function ItemProvider(props: { children: JSX.Element }) {
       }
       setEnabledMods(allEnabled);
     } else {
-      setEnabledMods(new Set());
+      setEnabledMods(new Set<number>());
     }
 
     setModAdjustments(new Map());

@@ -107,7 +107,7 @@ export function ModRow(props: ModRowProps) {
       <Show when={props.mod.tier_label}>
         <span
           class={`tier-label-badge tier-label-badge--${props.mod.mod_kind}`}
-          title={!props.descriptiveAffixLabels ? (DESCRIPTIVE_NAMES[props.mod.mod_kind] || props.mod.tier_label) : undefined}
+          title={!props.descriptiveAffixLabels ? (DESCRIPTIVE_NAMES[props.mod.mod_kind] || props.mod.tier_label) ?? undefined : undefined}
         >
           {props.descriptiveAffixLabels
             ? (DESCRIPTIVE_NAMES[props.mod.mod_kind] || props.mod.tier_label)
@@ -167,7 +167,7 @@ export function ModRow(props: ModRowProps) {
           type="checkbox"
           checked={props.enabled}
           onChange={props.onToggle}
-          disabled={props.isSearchable === false}
+          disabled={props.isSearchable !== undefined && !props.isSearchable}
         />
         <span class="toggle-slider"></span>
       </label>

@@ -6,7 +6,7 @@
 import { Show, For } from "solid-js";
 import type { ItemData, ModHighlightTierType, ItemModifier } from "../../types";
 import { ModHighlightTier } from "../../types";
-import { TierBadge, getModTypeBadge } from "../mods";
+import { TierBadge } from "../mods";
 
 interface ModsViewProps {
   item: ItemData | null;
@@ -149,8 +149,6 @@ interface ModsViewRowProps {
 }
 
 function ModsViewRow(props: ModsViewRowProps) {
-  const badge = () => getModTypeBadge(props.mod, props.descriptiveAffixLabels);
-
   return (
     <div
       class={`mod-row mod-row--clickable ${getTierClass(props.tier)}`}

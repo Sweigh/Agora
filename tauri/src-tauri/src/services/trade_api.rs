@@ -1436,41 +1436,6 @@ fn match_mod_to_filter(
     })
 }
 
-/// Build a regex pattern from a filter entry text
-/// Filter entries use # as placeholder for numbers (e.g., "+# to maximum Life")
-/// This builds a regex that will match actual mod text with numbers
-fn build_filter_regex(filter_text: &str) -> String {
-    // Escape special regex chars first
-    let escaped = regex::escape(filter_text);
-    // Replace escaped \# with number pattern that matches actual values
-    let pattern = escaped.replace("\\#", r"[+-]?\d+(?:\.\d+)?");
-    // Case-insensitive matching
-    format!("(?i)^{}$", pattern)
-}
-
-/// Normalize mod text by replacing numbers with #
-/// First strips inline tier ranges like "10(9-10)" → "10"
-fn normalize_mod_text(text: &str) -> String {
-    // Step 1: Strip inline tier ranges "10(9-10)" → "10"
-    let stripped = TIER_RANGE_PATTERN.replace_all(text, "$1");
-    // Step 2: Strip single-value tiers "10(10)" → "10"
-    let stripped = TIER_SINGLE_PATTERN.replace_all(&stripped, "$1");
-    // Step 3: Replace all numbers with #
-    DECIMAL_PATTERN.replace_all(&stripped, "#").to_string()
-}
-
-/// Build regex pattern from normalized text
-/// Ports ModFilter.GetInputRegex logic
-/// Uses case-insensitive matching like C# (RegexOptions.IgnoreCase)
-fn build_match_regex(normalized: &str) -> String {
-    // Escape special regex chars
-    let escaped = regex::escape(normalized);
-    // Replace escaped # with number pattern
-    let pattern = escaped.replace("\\#", r"[+-]?\d+(?:\.\d+)?");
-    // Add (?i) for case-insensitive matching (like C# RegexOptions.IgnoreCase)
-    format!("(?i)^{}$", pattern)
-}
-
 /// Get the filter label for an affix type
 fn get_affix_label(affix_type: &str) -> &'static str {
     match affix_type.to_lowercase().as_str() {

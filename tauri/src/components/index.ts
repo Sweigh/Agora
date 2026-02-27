@@ -14,7 +14,6 @@ export { ModList, ModRow, TierBadge, PseudoModList, getModTypeBadge } from './mo
 
 // Results components
 export { TradeResults, TradeResultRow, ItemPopup } from './results';
-export type { PopupPosition } from './results';
 
 // View components
 export { TradeView, ModsView, CurrencyView, HistoryView } from './views';

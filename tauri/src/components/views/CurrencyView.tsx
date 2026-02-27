@@ -939,9 +939,11 @@ export function CurrencyView(props: CurrencyViewProps) {
     const points = getMergedChartData();
     if (points.length < 2) return null;
 
-    // Points are sorted ascending by time
-    const oldest = points[0].value;
-    const newest = points[points.length - 1].value;
+    // Sort ascending by time to get correct oldest → newest ordering
+    // (poe.ninja data may arrive in reverse chronological order)
+    const sorted = [...points].sort((a, b) => a.time - b.time);
+    const oldest = sorted[0].value;
+    const newest = sorted[sorted.length - 1].value;
     if (oldest === 0) return null;
     return ((newest - oldest) / oldest) * 100;
   };

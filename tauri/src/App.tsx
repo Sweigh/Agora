@@ -195,15 +195,6 @@ const ModHighlightTier = {
 } as const;
 type ModHighlightTierType = typeof ModHighlightTier[keyof typeof ModHighlightTier];
 
-// Hotkey configuration (matches Rust HotkeyConfig)
-interface HotkeyConfig {
-  enabled: boolean;
-  modifier: number;
-  keycode: number;
-  fonction: string;
-  value?: string;
-}
-
 // Search toggles - which parameters to include in trade search
 // (Category, Base Type, Rarity)
 interface SearchToggles {
@@ -214,13 +205,6 @@ interface SearchToggles {
 
 // App view type
 type AppView = 'item' | 'settings';
-
-// Tiered mod config from Rust
-interface TieredModConfig {
-  id: string;
-  text: string;
-  tier: ModHighlightTierType;
-}
 
 // Startup notification payload from Rust
 interface StartupNotificationPayload {
@@ -437,7 +421,7 @@ function App() {
           }
           setEnabledMods(allEnabled);
         } else {
-          setEnabledMods(new Set());
+          setEnabledMods(new Set<number>());
         }
         // Reset mod adjustments for new item
         setModAdjustments(new Map());
@@ -783,16 +767,6 @@ function App() {
     }
   };
 
-  // Update a stat filter's max value
-  const updateStatMax = (field: StatFilterField, value: string) => {
-    const numValue = value === '' ? null : parseFloat(value);
-    if (numValue === null || !isNaN(numValue)) {
-      setStatFilters(prev => ({
-        ...prev,
-        [field]: { ...prev[field], max: numValue },
-      }));
-    }
-  };
 
   // Handle scroll wheel on stat filter input - increment/decrement value
   const handleStatWheel = (

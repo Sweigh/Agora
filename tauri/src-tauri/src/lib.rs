@@ -17,7 +17,9 @@ mod services;
 
 use overlay::MouseTracker;
 use parser::ItemData;
-use services::{detect_games, send_ctrl_alt_c, send_alt_release, send_key_release, send_chat_command, wait_for_modifiers_released, filter_service, trade_api, league_service, config_service, game_data_service, base_service, rate_limit_service, currency_service, ninja_pricing_service, price_history_service};
+use services::game_detection::detect_games;
+use services::input_service::{send_ctrl_alt_c, send_alt_release, send_key_release, send_chat_command, wait_for_modifiers_released};
+use services::{filter_service, trade_api, league_service, config_service, game_data_service, base_service, rate_limit_service, currency_service, ninja_pricing_service, price_history_service};
 
 /// Wrapper for GlobalHotKeyManager that implements Sync
 /// SAFETY: The GlobalHotKeyManager is only accessed from the main thread during setup
@@ -71,10 +73,9 @@ struct AppState {
 mod win32 {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+        GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos,
         GWL_EXSTYLE, WS_EX_TRANSPARENT, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
         HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-        SW_SHOWNOACTIVATE,
     };
 
     /// Enable click-through mode (WS_EX_TRANSPARENT)
@@ -111,26 +112,6 @@ mod win32 {
                 HWND_TOPMOST,
                 0, 0, 0, 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-            ).map_err(|e| e.to_string())?;
-        }
-        Ok(())
-    }
-
-    /// Show window without activating it (guaranteed no focus steal)
-    /// Uses ShowWindow with SW_SHOWNOACTIVATE which is specifically designed
-    /// to display a window without activating it - prevents PoE tooltip from getting stuck
-    pub fn show_window_no_activate(hwnd: isize) -> Result<(), String> {
-        unsafe {
-            let handle = HWND(hwnd as *mut core::ffi::c_void);
-            // SW_SHOWNOACTIVATE: Displays the window in its current size and position
-            // without activating it (i.e., without giving it focus)
-            let _ = ShowWindow(handle, SW_SHOWNOACTIVATE);
-            // Also ensure the window is topmost without activating
-            SetWindowPos(
-                handle,
-                HWND_TOPMOST,
-                0, 0, 0, 0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
             ).map_err(|e| e.to_string())?;
         }
         Ok(())

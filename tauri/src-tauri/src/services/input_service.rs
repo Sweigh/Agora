@@ -17,19 +17,6 @@ const VK_MENU: u16 = 0x12; // ALT key
 #[cfg(windows)]
 const VK_C: u16 = 0x43;
 
-/// Send CTRL+C keystroke to copy item to clipboard
-/// This is the basic copy command - sends all keys in a single batch
-#[cfg(windows)]
-pub fn send_ctrl_c() {
-    let inputs = [
-        create_key_input(VK_CONTROL, false),  // CTRL down
-        create_key_input(VK_C, false),        // C down
-        create_key_input(VK_C, true),         // C up
-        create_key_input(VK_CONTROL, true),   // CTRL up
-    ];
-    send_inputs(&inputs);
-}
-
 /// Send CTRL+ALT+C keystroke for advanced item copy
 /// This copies extended item details in PoE.
 ///
@@ -121,34 +108,6 @@ pub fn wait_for_modifiers_released(_timeout_ms: u64) -> bool {
     true // Always return true on non-Windows
 }
 
-/// Wait for a specific key to be released
-/// This prevents keyup events from passing through to the game after hotkey callback returns
-///
-/// The RegisterHotKey() API (used by global-hotkey crate) only suppresses KEY DOWN events.
-/// KEY UP events still propagate to the active window. By waiting for the key to be released
-/// within our callback, we ensure the keyup is processed while we still "own" the hotkey context.
-///
-/// vk: Virtual key code to wait for (e.g., 0x44 for 'D')
-/// timeout_ms: Maximum time to wait for key release (typically 500ms is enough)
-#[cfg(windows)]
-pub fn wait_for_key_released(vk: u16, timeout_ms: u64) -> bool {
-    let start = std::time::Instant::now();
-    while start.elapsed().as_millis() < timeout_ms as u128 {
-        let key_pressed = unsafe { GetAsyncKeyState(vk as i32) } < 0;
-        if !key_pressed {
-            return true; // Key released
-        }
-        std::thread::sleep(std::time::Duration::from_millis(1)); // Short poll interval for responsiveness
-    }
-    false // Timed out
-}
-
-/// Non-Windows stub for wait_for_key_released
-#[cfg(not(windows))]
-pub fn wait_for_key_released(_vk: u16, _timeout_ms: u64) -> bool {
-    true // Always return true on non-Windows
-}
-
 #[cfg(windows)]
 fn create_key_input(vk: u16, key_up: bool) -> INPUT {
     let flags = if key_up {
@@ -235,11 +194,6 @@ pub fn send_chat_command() {
 }
 
 // Non-Windows stubs
-#[cfg(not(windows))]
-pub fn send_ctrl_c() {
-    // No-op on non-Windows platforms
-}
-
 #[cfg(not(windows))]
 pub fn send_ctrl_alt_c() {
     // No-op on non-Windows platforms

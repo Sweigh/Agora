@@ -58,8 +58,7 @@ import { ToastContainer, showToast } from "./components/Toast";
 
 function AppRefactored() {
   // Window state
-  const [isClickThrough, setIsClickThrough] = createSignal(true);
-  const [status, setStatus] = createSignal("Click-through: ON");
+  const [_isClickThrough, setIsClickThrough] = createSignal(true);
 
   // View navigation
   const [currentView, setCurrentView] = createSignal<ViewType>('trade');
@@ -300,9 +299,6 @@ function AppRefactored() {
 
   // Item popup state - hover timeout for mouse leave delay
   let hoverHideTimeout: ReturnType<typeof setTimeout> | null = null;
-  // Track last hover item and position for pinning
-  let lastHoverItem: TradeResultItem | null = null;
-  let lastHoverPosition: { x: number; y: number } = { x: 0, y: 0 };
   // Track pinned window labels - when a window is pinned, we need a new one for future hovers
   let pinnedWindowLabels: Set<string> = new Set();
   let hoverWindowCounter = 0;
@@ -577,12 +573,10 @@ function AppRefactored() {
       // Get initial click-through state
       const state = await invoke<boolean>("get_click_through_state");
       setIsClickThrough(state);
-      setStatus(state ? "Click-through: ON" : "Click-through: OFF");
 
       // Setup event listeners
       unlistenClickThrough = await listen<boolean>("click-through-changed", (event) => {
         setIsClickThrough(event.payload);
-        setStatus(event.payload ? "Click-through: ON" : "Click-through: OFF");
       });
 
       unlistenItemCopied = await listen<ItemCopiedPayload>("item-copied", async (event) => {
@@ -796,7 +790,7 @@ function AppRefactored() {
 
   // Handle item copied event
   const handleItemCopied = async (payload: ItemCopiedPayload) => {
-    const { clipboard_text, game_version, hotkey, item } = payload;
+    const { clipboard_text: _clipboard_text, game_version, hotkey, item } = payload;
     const isPoe2 = game_version === 1;
     const isMapCheckMode = hotkey === "ctrl+x" || hotkey === "mapcheck";
 
@@ -855,7 +849,7 @@ function AppRefactored() {
       }
       setEnabledMods(allEnabled);
     } else {
-      setEnabledMods(new Set());
+      setEnabledMods(new Set<number>());
     }
 
     // Reset adjustments and results
@@ -906,12 +900,12 @@ function AppRefactored() {
         }
         setFracturedAsExplicit(fracturedIndices);
       } else {
-        setFracturedAsExplicit(new Set());
+        setFracturedAsExplicit(new Set<number>());
       }
     } catch (e) {
       console.error('Failed to load search defaults:', e);
-      setSearchToggles({ include_category: true, include_base_type: true, include_rarity: true });
-      setFracturedAsExplicit(new Set());
+      setSearchToggles({ include_category: true, include_base_type: true, include_rarity: true, include_synthesised: false });
+      setFracturedAsExplicit(new Set<number>());
     }
 
     // Load mod tiers for waystones/maps
@@ -991,7 +985,7 @@ function AppRefactored() {
 
     const allEnabled = enabledMods().size === item.all_mods.length;
     if (allEnabled) {
-      setEnabledMods(new Set());
+      setEnabledMods(new Set<number>());
     } else {
       const all = new Set<number>();
       for (let i = 0; i < item.all_mods.length; i++) {
@@ -1349,10 +1343,6 @@ function AppRefactored() {
     // Convert to physical pixels for Tauri
     const x = Math.round(logicalX * scale);
     const y = Math.round(logicalY * scale);
-
-    // Save for pinning later
-    lastHoverItem = result;
-    lastHoverPosition = { x, y };
 
     // If current hover window is pinned, we need to create a new one
     // Otherwise, reuse the existing hover-popup window
