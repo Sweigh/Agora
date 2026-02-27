@@ -150,8 +150,14 @@ function AppRefactored() {
     if (item.magic_monsters) filters.magic_monsters.min = item.magic_monsters;
     if (item.rare_monsters) filters.rare_monsters.min = item.rare_monsters;
     if (item.item_rarity_bonus) filters.item_rarity_bonus.min = item.item_rarity_bonus;
-    if (item.socket_count) filters.sockets.min = item.socket_count;
-    if (item.largest_link) filters.links.min = item.largest_link;
+    if (item.socket_count) {
+      filters.sockets.min = item.socket_count;
+      if (item.socket_count >= 5) filters.sockets.enabled = true;
+    }
+    if (item.largest_link) {
+      filters.links.min = item.largest_link;
+      if (item.largest_link >= 5) filters.links.enabled = true;
+    }
     // Physical DPS needs calculation from physical_damage
     if (item.physical_damage && item.attack_speed) {
       const avgPhys = (item.physical_damage[0] + item.physical_damage[1]) / 2;
@@ -1040,6 +1046,7 @@ function AppRefactored() {
         if (item.flag.scourged) toggles.scourged = "true";
         if (item.flag.searing_exarch) toggles.searing = "true";
         if (item.flag.eater_of_worlds) toggles.tangled = "true";
+        if (!item.flag.identified) toggles.identified = "false";
       }
 
       setSearchToggles(toggles);
@@ -1505,6 +1512,7 @@ function AppRefactored() {
     if (view === 'settings') {
       setShowSettings(true);
     } else {
+      setMapCheckMode(false);
       setCurrentView(view);
     }
   };

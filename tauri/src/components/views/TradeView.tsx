@@ -100,13 +100,15 @@ function StatFilterChip(chipProps: {
   filterMin: number | null;
   onToggle: () => void;
   onValueChange: (value: string) => void;
+  step?: number;
 }) {
+  const increment = () => chipProps.step ?? 1;
   const handleWheel = (e: WheelEvent) => {
     if (!chipProps.enabled) return;
     e.preventDefault();
     const current = chipProps.filterMin ?? chipProps.value ?? 0;
-    const delta = e.deltaY < 0 ? 1 : -1;
-    const newVal = Math.min(9999, Math.max(0, Number(current) + delta));
+    const delta = e.deltaY < 0 ? increment() : -increment();
+    const newVal = Math.min(9999, Math.max(0, Math.round((Number(current) + delta) * 100) / 100));
     chipProps.onValueChange(String(newVal));
   };
 
@@ -120,6 +122,7 @@ function StatFilterChip(chipProps: {
       <span class="search-toggle__label">{chipProps.label}</span>
       <input
         type="number"
+        step={increment()}
         class="search-toggle__stat-input"
         value={chipProps.filterMin ?? ''}
         placeholder={String(chipProps.value ?? '')}
@@ -184,6 +187,7 @@ export function TradeView(props: TradeViewProps) {
   const shouldShowPseudoMods = () => {
     return hasPseudoStats() &&
            props.item &&
+           props.item.flag.identified &&
            !props.item.flag.unique &&
            !props.item.flag.jewel &&
            !props.item.flag.waystones &&
@@ -466,6 +470,7 @@ export function TradeView(props: TradeViewProps) {
                     filterMin={props.statFilters.crit_chance.min}
                     onToggle={() => props.onToggleStatFilter('crit_chance')}
                     onValueChange={(v) => props.onUpdateStatMin('crit_chance', v)}
+                    step={0.01}
                   />
                 </Show>
 
@@ -477,6 +482,7 @@ export function TradeView(props: TradeViewProps) {
                     filterMin={props.statFilters.attack_speed.min}
                     onToggle={() => props.onToggleStatFilter('attack_speed')}
                     onValueChange={(v) => props.onUpdateStatMin('attack_speed', v)}
+                    step={0.01}
                   />
                 </Show>
 

@@ -28,12 +28,15 @@ export function ItemStats(props: ItemStatsProps) {
   };
 
   // Handle scroll wheel for adjusting values
-  const handleStatWheel = (e: WheelEvent, field: keyof StatFilters, baseValue: number | null) => {
+  const handleStatWheel = (e: WheelEvent, field: keyof StatFilters, baseValue: number | null, step?: number) => {
     if (!props.statFilters?.[field]?.enabled) return;
     e.preventDefault();
-    const delta = e.deltaY < 0 ? 1 : -1;
+    const increment = step ?? 1;
+    const delta = e.deltaY < 0 ? increment : -increment;
     const current = props.statFilters[field].min ?? baseValue ?? 0;
-    props.onUpdateStatMin?.(field, String(Number(current) + delta));
+    // Round to avoid floating point drift
+    const newValue = Math.round((Number(current) + delta) * 100) / 100;
+    props.onUpdateStatMin?.(field, String(newValue));
   };
 
   // Interactive stat row component
@@ -43,6 +46,7 @@ export function ItemStats(props: ItemStatsProps) {
     field: keyof StatFilters;
     suffix?: string;
     valueClass?: string;
+    step?: number;
   }) => {
     const filter = () => props.statFilters?.[rowProps.field];
     const isEnabled = () => filter()?.enabled ?? false;
@@ -58,11 +62,12 @@ export function ItemStats(props: ItemStatsProps) {
           <Show when={props.statFilters}>
             <input
               type="number"
+              step={rowProps.step ?? 1}
               class="item-stats__input"
               placeholder={String(rowProps.value ?? '')}
               value={filter()?.min ?? ''}
               onInput={(e) => props.onUpdateStatMin?.(rowProps.field, e.currentTarget.value)}
-              onWheel={(e) => handleStatWheel(e, rowProps.field, typeof rowProps.value === 'number' ? rowProps.value : null)}
+              onWheel={(e) => handleStatWheel(e, rowProps.field, typeof rowProps.value === 'number' ? rowProps.value : null, rowProps.step)}
               disabled={!isEnabled()}
             />
             <label class="toggle-switch toggle-switch--small">
@@ -162,11 +167,11 @@ export function ItemStats(props: ItemStatsProps) {
       </Show>
 
       <Show when={item().crit_chance}>
-        <StatRow label="Critical Strike Chance" value={item().crit_chance} field="crit_chance" suffix="%" />
+        <StatRow label="Critical Strike Chance" value={item().crit_chance} field="crit_chance" suffix="%" step={0.01} />
       </Show>
 
       <Show when={item().attack_speed}>
-        <StatRow label="Attacks per Second" value={item().attack_speed} field="attack_speed" />
+        <StatRow label="Attacks per Second" value={item().attack_speed} field="attack_speed" step={0.01} />
       </Show>
 
       <Show when={item().reload_time}>

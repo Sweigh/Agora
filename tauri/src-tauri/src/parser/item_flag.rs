@@ -84,7 +84,7 @@ impl ItemFlag {
     /// Parse flags from clipboard text sections
     pub fn parse(clipboard_text: &str, is_poe2: bool) -> Self {
         let mut flag = ItemFlag::default();
-        let text = clipboard_text.to_lowercase();
+        let text = clipboard_text.to_lowercase().replace("\r\n", "\n");
 
         // Parse header section for class and rarity
         if let Some(header) = clipboard_text.split("--------").next() {

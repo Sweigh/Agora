@@ -22,8 +22,8 @@ impl PseudoStats {
     /// Calculate pseudo-stats from item modifiers
     /// Returns None for unique items and jewels (they have fixed mods, no point searching by pseudo)
     pub fn calculate(flag: &ItemFlag, modifiers: &[ItemModifier]) -> Option<Self> {
-        // Skip for unique items and jewels
-        if flag.unique || flag.jewel {
+        // Skip for unique items, jewels, and unidentified items
+        if flag.unique || flag.jewel || !flag.identified {
             return None;
         }
 

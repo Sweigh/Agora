@@ -578,6 +578,9 @@ fn is_property_line(line: &str) -> bool {
         "str:",
         "dex:",
         "int:",
+        "strength:",
+        "dexterity:",
+        "intelligence:",
         // Item info
         "sockets:",
         "item level:",
