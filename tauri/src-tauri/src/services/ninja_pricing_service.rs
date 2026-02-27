@@ -133,13 +133,15 @@ fn load_snapshot_from_disk(league: &str, is_poe2: bool) -> Option<PricingSnapsho
 }
 
 // ============================================================================
-// Category mappings (from C# NinjaPricingService)
+// API type query sets
+// These define which types to query from each API. Categories shown in the UI
+// are built dynamically from whichever types actually return data.
 // ============================================================================
 
-/// PoE1 categories for poe.ninja Exchange API
-/// All types use the same unified endpoint and response format.
-const POE1_CATEGORIES: &[(&str, &str)] = &[
-    // (api_name, display_name)
+/// PoE1 types to query from poe.ninja Exchange API.
+/// Types that return empty data (e.g., deprecated mechanics) are automatically skipped.
+const POE1_EXCHANGE_TYPES: &[(&str, &str)] = &[
+    // (api_type_name, display_name_hint)
     ("Currency", "Currency"),
     ("Fragment", "Fragments"),
     ("Oil", "Oils"),
@@ -156,8 +158,8 @@ const POE1_CATEGORIES: &[(&str, &str)] = &[
     ("AllflameEmber", "Allflame Embers"),
 ];
 
-/// PoE2 categories for Poe2Scout fallback
-const POE2_SCOUT_CATEGORIES: &[(&str, &str)] = &[
+/// PoE2 types to query from Poe2Scout fallback API.
+const POE2_SCOUT_TYPES: &[(&str, &str)] = &[
     ("Currency", "Currency"),
     ("Fragments", "Fragments"),
     ("Runes", "Runes"),
@@ -170,6 +172,10 @@ const POE2_SCOUT_CATEGORIES: &[(&str, &str)] = &[
     ("Delirium", "Delirium"),
     ("UncutGems", "Uncut Gems"),
 ];
+
+/// Hardcoded scouting report icon (same as C# Strings.Cdn.ScoutingReport).
+/// All scouting reports share this generic icon since Currency.json has no individual images.
+const SCOUTING_REPORT_ICON: &str = "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvU2NvdXRpbmdSZXBvcnQiLCJ3IjoxLCJoIjoxLCJzY2FsZSI6MX1d/584635f3c8/ScoutingReport.png";
 
 // ============================================================================
 // poe.ninja Exchange API response types (PoE1)
@@ -440,13 +446,11 @@ pub async fn get_market_ratio(item_name: &str, league: &str, is_poe2: bool) -> O
 
 async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Result<PricingSnapshot, String> {
     let mut all_items: Vec<PricingItem> = Vec::new();
-    let mut categories: Vec<String> = vec!["All".to_string()];
+    let mut populated_categories: Vec<String> = Vec::new();
     let mut divine_rate: Option<f64> = None;
     let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
 
-    for &(api_name, display_name) in POE1_CATEGORIES {
-        categories.push(display_name.to_string());
-
+    for &(api_name, display_name) in POE1_EXCHANGE_TYPES {
         if let Some(p) = progress {
             p(&format!("Fetching {} prices...", display_name));
         }
@@ -454,6 +458,9 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
         match fetch_poe1_exchange_category(league, api_name, display_name).await {
             Ok((items, divine_chaos)) => {
                 println!("[NinjaPricing] PoE1 {}: {} items", api_name, items.len());
+                if !items.is_empty() {
+                    populated_categories.push(display_name.to_string());
+                }
                 if let Some(rate) = divine_chaos {
                     divine_rate = Some(rate);
                 }
@@ -465,6 +472,26 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
         // Small delay between categories to respect rate limits (~12 req / 5 min)
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
+
+    // Supplementary: Scouting Reports from CurrencyOverview API
+    // The Exchange API has no ScoutingReport type, but CurrencyOverview does
+    if let Some(p) = progress {
+        p("Fetching Scouting Report prices...");
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    match fetch_poe1_scouting_reports(league).await {
+        Ok(items) if !items.is_empty() => {
+            println!("[NinjaPricing] PoE1 Scouting Reports: {} items", items.len());
+            populated_categories.push("Scouting Reports".to_string());
+            all_items.extend(items);
+        }
+        Ok(_) => println!("[NinjaPricing] PoE1 Scouting Reports: 0 items"),
+        Err(e) => eprintln!("[NinjaPricing] PoE1 Scouting Reports failed: {}", e),
+    }
+
+    // Build categories: "All" + only categories that returned items
+    let mut categories: Vec<String> = vec!["All".to_string()];
+    categories.extend(populated_categories);
 
     // Divine rate for high_tier_value calculation
     // Use the API-provided rate from core.rates["divine"], falling back to the Divine Orb item's chaos value
@@ -602,6 +629,102 @@ async fn fetch_poe1_exchange_category(
 }
 
 // ============================================================================
+// poe.ninja CurrencyOverview API (legacy/data API)
+// Used as supplementary source for items not in the Exchange API (e.g., Scouting Reports)
+// ============================================================================
+
+#[derive(Debug, Deserialize)]
+struct NinjaCurrencyOverviewResponse {
+    #[serde(default)]
+    lines: Vec<NinjaCurrencyOverviewLine>,
+    #[serde(rename = "currencyDetails", default)]
+    currency_details: Vec<NinjaCurrencyDetail>,
+}
+
+#[derive(Debug, Deserialize)]
+struct NinjaCurrencyOverviewLine {
+    #[serde(rename = "currencyTypeName", default)]
+    currency_type_name: String,
+    #[serde(rename = "chaosEquivalent", default)]
+    chaos_equivalent: f64,
+    #[serde(rename = "detailsId", default)]
+    details_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct NinjaCurrencyDetail {
+    name: String,
+    #[serde(default)]
+    icon: Option<String>,
+    #[serde(rename = "tradeId", default)]
+    #[allow(dead_code)]
+    trade_id: Option<String>,
+}
+
+/// Fetch Scouting Reports from poe.ninja's CurrencyOverview API.
+/// The Exchange API has no ScoutingReport type, but CurrencyOverview includes them
+/// under type=Currency alongside all other currency items.
+async fn fetch_poe1_scouting_reports(league: &str) -> Result<Vec<PricingItem>, String> {
+    let url = format!(
+        "https://poe.ninja/api/data/currencyoverview?league={}&type=Currency",
+        urlencoding::encode(league)
+    );
+
+    let resp = PRICING_CLIENT.get(&url).send().await
+        .map_err(|e| format!("HTTP error: {}", e))?;
+
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    let data: NinjaCurrencyOverviewResponse = resp.json().await
+        .map_err(|e| format!("JSON parse error: {}", e))?;
+
+    // Build icon lookup from currencyDetails
+    let mut icon_lookup: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+    for detail in &data.currency_details {
+        if let Some(ref icon) = detail.icon {
+            icon_lookup.insert(&detail.name, icon.as_str());
+        }
+    }
+
+    // Filter to only Scouting Report items
+    let items: Vec<PricingItem> = data.lines.iter()
+        .filter(|line| line.currency_type_name.contains("Scouting Report"))
+        .filter(|line| line.chaos_equivalent > 0.0)
+        .map(|line| {
+            // Icon: CurrencyOverview detail > currency_service > hardcoded fallback
+            let icon = icon_lookup.get(line.currency_type_name.as_str())
+                .map(|img| {
+                    if img.starts_with("http") { img.to_string() }
+                    else { format!("https://web.poecdn.com{}", img) }
+                })
+                .or_else(|| currency_service::get_icon_url(&line.currency_type_name, false))
+                .unwrap_or_else(|| SCOUTING_REPORT_ICON.to_string());
+
+            PricingItem {
+                id: line.details_id.clone().unwrap_or_else(||
+                    line.currency_type_name.to_lowercase().replace(' ', "-")),
+                name: line.currency_type_name.clone(),
+                icon: Some(icon),
+                category: "Scouting Reports".to_string(),
+                chaos_value: line.chaos_equivalent,
+                high_tier_value: 0.0, // calculated later in fetch_poe1_pricing
+                change_7d: None,      // CurrencyOverview doesn't have sparklines
+                ninja_api_type: Some("Currency".to_string()),
+                details_id: line.details_id.clone(),
+                volume: None,
+                max_volume_currency: None,
+                max_volume_rate: None,
+                sparkline_data: None,
+            }
+        })
+        .collect();
+
+    Ok(items)
+}
+
+// ============================================================================
 // PoE2 — poe.ninja undocumented API (primary) + Poe2Scout (fallback)
 // ============================================================================
 
@@ -646,6 +769,12 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
         item_map.insert(item.id.as_str(), item);
     }
 
+    // Build category lookup from CurrencyTwo.json to assign proper categories
+    let currency_entries = currency_service::get_all_currency_entries(true);
+    let category_lookup: std::collections::HashMap<String, String> = currency_entries.iter()
+        .map(|e| (e.text.to_lowercase(), e.category.clone()))
+        .collect();
+
     let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
     let mut items: Vec<PricingItem> = Vec::new();
 
@@ -654,6 +783,11 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
         let name = info.map(|i| i.name.clone()).unwrap_or_else(|| line.id.clone());
         let icon = info.and_then(|i| i.icon.clone())
             .or_else(|| currency_service::get_icon_url(&name, true));
+
+        // Look up the item's actual category from CurrencyTwo.json
+        let category = category_lookup.get(&name.to_lowercase())
+            .cloned()
+            .unwrap_or_else(|| "Currency".to_string());
 
         // primaryValue: chaos value if >= 1, otherwise items-per-chaos
         let chaos_value = if line.primary_value >= 1.0 {
@@ -669,7 +803,7 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
                 id: info.and_then(|i| i.trade_id.clone()).unwrap_or_else(|| line.id.clone()),
                 name,
                 icon,
-                category: "Currency".to_string(),
+                category,
                 chaos_value,
                 high_tier_value: 0.0, // calculated below
                 change_7d: None, // PoE2 poe.ninja doesn't provide sparklines
@@ -717,8 +851,16 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
     // Sort by chaos value descending
     items.sort_by(|a, b| b.chaos_value.partial_cmp(&a.chaos_value).unwrap_or(std::cmp::Ordering::Equal));
 
+    // Build categories dynamically from items that have data
+    let mut seen = std::collections::HashSet::new();
+    let mut populated_categories: Vec<String> = Vec::new();
+    for item in &items {
+        if seen.insert(item.category.clone()) {
+            populated_categories.push(item.category.clone());
+        }
+    }
     let categories: Vec<String> = std::iter::once("All".to_string())
-        .chain(POE2_SCOUT_CATEGORIES.iter().map(|(_, display)| display.to_string()))
+        .chain(populated_categories)
         .collect();
 
     Ok(PricingSnapshot {
@@ -735,19 +877,22 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
 
 async fn fetch_poe2_scout(league: &str) -> Result<PricingSnapshot, String> {
     let mut all_items: Vec<PricingItem> = Vec::new();
-    let mut categories: Vec<String> = vec!["All".to_string()];
+    let mut populated_categories: Vec<String> = Vec::new();
     let mut seen_names = std::collections::HashSet::new();
     let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
 
-    for &(api_name, display_name) in POE2_SCOUT_CATEGORIES {
-        categories.push(display_name.to_string());
-
+    for &(api_name, display_name) in POE2_SCOUT_TYPES {
         match fetch_poe2_scout_category(league, api_name, display_name).await {
             Ok(items) => {
+                let mut added_any = false;
                 for item in items {
                     if seen_names.insert(item.name.clone()) {
                         all_items.push(item);
+                        added_any = true;
                     }
+                }
+                if added_any {
+                    populated_categories.push(display_name.to_string());
                 }
             }
             Err(e) => {
@@ -792,6 +937,10 @@ async fn fetch_poe2_scout(league: &str) -> Result<PricingSnapshot, String> {
 
     // Sort by chaos value descending
     all_items.sort_by(|a, b| b.chaos_value.partial_cmp(&a.chaos_value).unwrap_or(std::cmp::Ordering::Equal));
+
+    // Build categories: "All" + only categories that returned items
+    let mut categories: Vec<String> = vec!["All".to_string()];
+    categories.extend(populated_categories);
 
     if all_items.is_empty() {
         return Ok(PricingSnapshot {

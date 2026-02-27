@@ -283,6 +283,31 @@ pub async fn refresh_currency_data(is_poe2: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Get the category for a currency item by its display name
+/// e.g., "Chaos Orb" → Some("Currency"), "Rune of Rebirth" → Some("Runes")
+#[allow(dead_code)]
+pub fn get_category(item_name: &str, is_poe2: bool) -> Option<String> {
+    let cache = if is_poe2 { &CURRENCY_DATA_POE2 } else { &CURRENCY_DATA_POE1 };
+    let guard = cache.read().ok()?;
+    let entries = guard.as_ref()?;
+
+    // Try matching by display name first (case-insensitive)
+    for entry in entries {
+        if entry.text.eq_ignore_ascii_case(item_name) {
+            return Some(entry.category.clone());
+        }
+    }
+
+    // Try matching by trade tag
+    for entry in entries {
+        if entry.id.eq_ignore_ascii_case(item_name) {
+            return Some(entry.category.clone());
+        }
+    }
+
+    None
+}
+
 /// Get the display name for a trade tag
 /// e.g., "chaos" → Some("Chaos Orb")
 #[allow(dead_code)]
