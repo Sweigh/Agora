@@ -49,7 +49,22 @@ export interface ItemFlag {
   identified: boolean;
   corrupted: boolean;
   mirrored: boolean;
+  unmodifiable: boolean;
+  split: boolean;
   synthesised: boolean;
+  // Misc trade filter flags
+  foulborn: boolean;
+  foreseeing: boolean;
+  fractured: boolean;
+  veiled: boolean;
+  crafted_mod: boolean;
+  foil_variant: boolean;
+  transfigured: boolean;
+  crucible: boolean;
+  scourged: boolean;
+  vaal_gem: boolean;
+  alternate_art: boolean;
+  // Equipment/item type flags
   weapon: boolean;
   armour: boolean;
   accessory: boolean;
@@ -59,6 +74,8 @@ export interface ItemFlag {
   waystones: boolean;
   shaper: boolean;
   elder: boolean;
+  searing_exarch: boolean;
+  eater_of_worlds: boolean;
   item_class: string;
 }
 
@@ -108,6 +125,12 @@ export interface ItemData {
   item_rarity_bonus: number | null;
   waystone_drop_chance: number | null;
   required_level: number | null;
+  // Misc properties
+  talisman_tier: number | null;
+  gem_experience: number | null;
+  scourge_tier: number | null;
+  memory_strands: number | null;
+  stored_experience: number | null;
   sockets: string | null;
   implicits: ItemModifier[];
   explicits: ItemModifier[];

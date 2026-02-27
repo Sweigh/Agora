@@ -159,20 +159,58 @@ function AppRefactored() {
   // Stat filter state signal
   const [statFilters, setStatFilters] = createSignal<StatFilters>(createDefaultStatFilters());
 
-  // Search toggles - which parameters to include in trade search (Category, Base Type, Rarity)
+  // Search toggles - which parameters to include in trade search
+  // Boolean toggles for category/base/rarity; tri-state strings ("any"|"true"|"false") for misc filters
   interface SearchToggles {
     include_category: boolean;
     include_base_type: boolean;
     include_rarity: boolean;
-    include_synthesised: boolean;
+    // Tri-state misc filters: "any" = don't send, "true" = yes, "false" = no
+    corrupted: string;
+    mirrored: string;
+    identified: string;
+    synthesised: string;
+    fractured: string;
+    split: string;
+    crafted: string;
+    veiled: string;
+    foulborn: string;
+    foreseeing: string;
+    foil: string;
+    alternate_art: string;
+    transfigured: string;
+    vaal_gem: string;
+    crucible: string;
+    searing: string;
+    tangled: string;
+    scourged: string;
   }
 
-  const [searchToggles, setSearchToggles] = createSignal<SearchToggles>({
+  const defaultTriStateToggles: SearchToggles = {
     include_category: true,
     include_base_type: true,
     include_rarity: true,
-    include_synthesised: false,
-  });
+    corrupted: "any",
+    mirrored: "any",
+    identified: "any",
+    synthesised: "any",
+    fractured: "any",
+    split: "any",
+    crafted: "any",
+    veiled: "any",
+    foulborn: "any",
+    foreseeing: "any",
+    foil: "any",
+    alternate_art: "any",
+    transfigured: "any",
+    vaal_gem: "any",
+    crucible: "any",
+    searing: "any",
+    tangled: "any",
+    scourged: "any",
+  };
+
+  const [searchToggles, setSearchToggles] = createSignal<SearchToggles>({ ...defaultTriStateToggles });
 
   // League state
   const [leagues, setLeagues] = createSignal<LeagueResult[]>([]);
@@ -974,10 +1012,33 @@ function AppRefactored() {
       setStatFilters(createDefaultStatFilters());
     }
 
-    // Reset search toggles to defaults when new item is loaded
+    // Reset search toggles to defaults, then auto-set detected item properties to "true"
     try {
       const defaults = await invoke<SearchToggles & { search_fractured_as_fractured?: boolean }>("get_search_defaults");
-      setSearchToggles(defaults);
+      const toggles = { ...defaultTriStateToggles, ...defaults };
+
+      // Auto-set detected item properties to "true" (user can cycle to "any" or "false")
+      if (item) {
+        if (item.flag.corrupted) toggles.corrupted = "true";
+        if (item.flag.mirrored) toggles.mirrored = "true";
+        if (item.flag.synthesised) toggles.synthesised = "true";
+        if (item.flag.fractured) toggles.fractured = "true";
+        if (item.flag.split) toggles.split = "true";
+        if (item.flag.crafted_mod) toggles.crafted = "true";
+        if (item.flag.veiled) toggles.veiled = "true";
+        if (item.flag.foulborn) toggles.foulborn = "true";
+        if (item.flag.foreseeing) toggles.foreseeing = "true";
+        if (item.flag.foil_variant) toggles.foil = "true";
+        if (item.flag.alternate_art) toggles.alternate_art = "true";
+        if (item.flag.transfigured) toggles.transfigured = "true";
+        if (item.flag.vaal_gem) toggles.vaal_gem = "true";
+        if (item.flag.crucible) toggles.crucible = "true";
+        if (item.flag.scourged) toggles.scourged = "true";
+        if (item.flag.searing_exarch) toggles.searing = "true";
+        if (item.flag.eater_of_worlds) toggles.tangled = "true";
+      }
+
+      setSearchToggles(toggles);
 
       // Initialize fractured override based on search defaults
       if (item && defaults.search_fractured_as_fractured === false) {
@@ -994,7 +1055,7 @@ function AppRefactored() {
       }
     } catch (e) {
       console.error('Failed to load search defaults:', e);
-      setSearchToggles({ include_category: true, include_base_type: true, include_rarity: true, include_synthesised: false });
+      setSearchToggles({ ...defaultTriStateToggles });
       setFracturedAsExplicit(new Set<number>());
     }
 
@@ -1225,9 +1286,18 @@ function AppRefactored() {
     }
   };
 
-  // Search toggle actions
-  const toggleSearchOption = (field: keyof SearchToggles) => {
-    setSearchToggles(prev => ({ ...prev, [field]: !prev[field] }));
+  // Search toggle actions - boolean toggle for category/base/rarity
+  const toggleSearchOption = (field: 'include_category' | 'include_base_type' | 'include_rarity') => {
+    setSearchToggles(prev => ({ ...prev, [field]: !prev[field] as boolean }));
+  };
+
+  // Tri-state cycle for misc filters: "any" → "true" → "false" → "any"
+  const cycleFilterState = (field: string) => {
+    setSearchToggles(prev => {
+      const current = (prev as unknown as Record<string, string>)[field] ?? "any";
+      const next = current === "any" ? "true" : current === "true" ? "false" : "any";
+      return { ...prev, [field]: next };
+    });
   };
 
   // Search trade (without opening browser)
@@ -1633,6 +1703,7 @@ function AppRefactored() {
                   onUpdateStatMax={updateStatMax}
                   searchToggles={searchToggles()}
                   onToggleSearchOption={toggleSearchOption}
+                  onCycleFilterState={cycleFilterState}
                   hasSearched={hasSearched()}
                   loadedCount={loadedCount()}
                   searchInfo={searchInfo()}

@@ -1363,6 +1363,44 @@ input:checked + .toggle-slider::before {
   font-size: var(--font-size-xs);
 }
 
+/* Tri-state toggle chips (Any/Yes/No) */
+.search-toggle--tristate {
+  user-select: none;
+}
+
+.search-toggle--tristate .search-toggle__value {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  min-width: 20px;
+  text-align: center;
+}
+
+/* Any = dimmed/neutral (filter not sent to API) */
+.search-toggle--tristate-any {
+  opacity: 0.45;
+}
+.search-toggle--tristate-any .search-toggle__value {
+  color: rgba(136, 136, 136, var(--opacity-text));
+}
+
+/* Yes = active/included (green tint) */
+.search-toggle--tristate-yes {
+  border-color: rgba(80, 200, 80, 0.4);
+}
+.search-toggle--tristate-yes .search-toggle__value {
+  color: rgba(80, 200, 80, var(--opacity-text));
+}
+
+/* No = excluded (red tint) */
+.search-toggle--tristate-no {
+  border-color: rgba(200, 80, 80, 0.4);
+}
+.search-toggle--tristate-no .search-toggle__value {
+  color: rgba(200, 80, 80, var(--opacity-text));
+}
+
 /* =========================================
    RATE LIMIT INDICATOR
    ========================================= */

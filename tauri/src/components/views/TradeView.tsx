@@ -51,9 +51,32 @@ interface TradeViewProps {
   onToggleStatFilter: (field: keyof StatFilters) => void;
   onUpdateStatMin: (field: keyof StatFilters, value: string) => void;
   onUpdateStatMax: (field: keyof StatFilters, value: string) => void;
-  // Search toggles (Category, Base Type, Rarity, Synthesised)
-  searchToggles: { include_category: boolean; include_base_type: boolean; include_rarity: boolean; include_synthesised: boolean };
-  onToggleSearchOption: (field: 'include_category' | 'include_base_type' | 'include_rarity' | 'include_synthesised') => void;
+  // Search toggles (Category, Base Type, Rarity + tri-state misc filters)
+  searchToggles: {
+    include_category: boolean;
+    include_base_type: boolean;
+    include_rarity: boolean;
+    corrupted: string;
+    mirrored: string;
+    identified: string;
+    synthesised: string;
+    fractured: string;
+    split: string;
+    crafted: string;
+    veiled: string;
+    foulborn: string;
+    foreseeing: string;
+    foil: string;
+    alternate_art: string;
+    transfigured: string;
+    vaal_gem: string;
+    crucible: string;
+    searing: string;
+    tangled: string;
+    scourged: string;
+  };
+  onToggleSearchOption: (field: 'include_category' | 'include_base_type' | 'include_rarity') => void;
+  onCycleFilterState: (field: string) => void;
   // Pagination props (for results tab)
   hasSearched: boolean;
   loadedCount: number;
@@ -110,6 +133,39 @@ function StatFilterChip(chipProps: {
       <Show when={chipProps.suffix}>
         <span class="search-toggle__suffix">{chipProps.suffix}</span>
       </Show>
+    </label>
+  );
+}
+
+/** Tri-state filter chip: cycles Any → Yes → No → Any on click */
+function TriStateChip(chipProps: {
+  label: string;
+  state: string;  // "any" | "true" | "false"
+  onCycle: () => void;
+}) {
+  const displayValue = () => {
+    switch (chipProps.state) {
+      case "true": return "Yes";
+      case "false": return "No";
+      default: return "Any";
+    }
+  };
+
+  const stateClass = () => {
+    switch (chipProps.state) {
+      case "true": return "search-toggle--tristate-yes";
+      case "false": return "search-toggle--tristate-no";
+      default: return "search-toggle--tristate-any";
+    }
+  };
+
+  return (
+    <label
+      class={`search-toggle search-toggle--tristate ${stateClass()}`}
+      onClick={(e) => { e.preventDefault(); chipProps.onCycle(); }}
+    >
+      <span class="search-toggle__label">{chipProps.label}</span>
+      <span class="search-toggle__value">{displayValue()}</span>
     </label>
   );
 }
@@ -251,16 +307,66 @@ export function TradeView(props: TradeViewProps) {
                   </label>
                 </Show>
 
-                {/* Synthesised chip */}
-                <Show when={item().flag.synthesised}>
-                  <label class="search-toggle">
-                    <input
-                      type="checkbox"
-                      checked={props.searchToggles.include_synthesised}
-                      onChange={() => props.onToggleSearchOption('include_synthesised')}
-                    />
-                    <span class="search-toggle__label">Synthesised</span>
-                  </label>
+                {/* Tri-state misc filter chips */}
+                {/* Corrupted: always visible for equipment/gems */}
+                <Show when={item().flag.weapon || item().flag.armour || item().flag.accessory || item().flag.jewel || item().flag.flask || item().flag.gem}>
+                  <TriStateChip label="Corrupted" state={props.searchToggles.corrupted} onCycle={() => props.onCycleFilterState('corrupted')} />
+                </Show>
+                {/* Mirrored: only when detected */}
+                <Show when={item().flag.mirrored}>
+                  <TriStateChip label="Mirrored" state={props.searchToggles.mirrored} onCycle={() => props.onCycleFilterState('mirrored')} />
+                </Show>
+                {/* Identified: only when item is unidentified (the notable state) */}
+                <Show when={!item().flag.identified}>
+                  <TriStateChip label="Identified" state={props.searchToggles.identified} onCycle={() => props.onCycleFilterState('identified')} />
+                </Show>
+
+                {/* Detected-only filters (PoE1 only unless noted) */}
+                <Show when={item().flag.synthesised && !item().is_poe2}>
+                  <TriStateChip label="Synthesised" state={props.searchToggles.synthesised} onCycle={() => props.onCycleFilterState('synthesised')} />
+                </Show>
+                <Show when={item().flag.fractured && !item().is_poe2}>
+                  <TriStateChip label="Fractured" state={props.searchToggles.fractured} onCycle={() => props.onCycleFilterState('fractured')} />
+                </Show>
+                <Show when={item().flag.split && !item().is_poe2}>
+                  <TriStateChip label="Split" state={props.searchToggles.split} onCycle={() => props.onCycleFilterState('split')} />
+                </Show>
+                <Show when={item().flag.crafted_mod && !item().is_poe2}>
+                  <TriStateChip label="Crafted" state={props.searchToggles.crafted} onCycle={() => props.onCycleFilterState('crafted')} />
+                </Show>
+                <Show when={item().flag.veiled && !item().is_poe2}>
+                  <TriStateChip label="Veiled" state={props.searchToggles.veiled} onCycle={() => props.onCycleFilterState('veiled')} />
+                </Show>
+                <Show when={!item().is_poe2 && item().flag.unique}>
+                  <TriStateChip label="Foulborn" state={props.searchToggles.foulborn} onCycle={() => props.onCycleFilterState('foulborn')} />
+                </Show>
+                <Show when={item().flag.foreseeing && !item().is_poe2}>
+                  <TriStateChip label="Foreseeing" state={props.searchToggles.foreseeing} onCycle={() => props.onCycleFilterState('foreseeing')} />
+                </Show>
+                <Show when={item().flag.foil_variant && !item().is_poe2}>
+                  <TriStateChip label="Foil" state={props.searchToggles.foil} onCycle={() => props.onCycleFilterState('foil')} />
+                </Show>
+                <Show when={item().flag.transfigured && !item().is_poe2 && item().flag.gem}>
+                  <TriStateChip label="Transfigured" state={props.searchToggles.transfigured} onCycle={() => props.onCycleFilterState('transfigured')} />
+                </Show>
+                <Show when={item().flag.vaal_gem && !item().is_poe2 && item().flag.gem}>
+                  <TriStateChip label="Vaal Gem" state={props.searchToggles.vaal_gem} onCycle={() => props.onCycleFilterState('vaal_gem')} />
+                </Show>
+                <Show when={item().flag.crucible && !item().is_poe2}>
+                  <TriStateChip label="Crucible" state={props.searchToggles.crucible} onCycle={() => props.onCycleFilterState('crucible')} />
+                </Show>
+                <Show when={item().flag.searing_exarch && !item().is_poe2}>
+                  <TriStateChip label="Searing Exarch" state={props.searchToggles.searing} onCycle={() => props.onCycleFilterState('searing')} />
+                </Show>
+                <Show when={item().flag.eater_of_worlds && !item().is_poe2}>
+                  <TriStateChip label="Eater of Worlds" state={props.searchToggles.tangled} onCycle={() => props.onCycleFilterState('tangled')} />
+                </Show>
+                <Show when={item().flag.scourged && !item().is_poe2}>
+                  <TriStateChip label="Scourged" state={props.searchToggles.scourged} onCycle={() => props.onCycleFilterState('scourged')} />
+                </Show>
+                {/* Alternate Art - both PoE1 and PoE2 */}
+                <Show when={item().flag.alternate_art}>
+                  <TriStateChip label="Alternate Art" state={props.searchToggles.alternate_art} onCycle={() => props.onCycleFilterState('alternate_art')} />
                 </Show>
 
                 {/* Stat filter chips */}

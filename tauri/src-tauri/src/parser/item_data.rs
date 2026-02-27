@@ -277,6 +277,21 @@ pub struct ItemData {
     /// Stack size (for currency/cards)
     pub stack_size: Option<String>,
 
+    /// Talisman tier (PoE1)
+    pub talisman_tier: Option<u32>,
+
+    /// Gem experience percentage (PoE1)
+    pub gem_experience: Option<f64>,
+
+    /// Scourge tier (PoE1)
+    pub scourge_tier: Option<u32>,
+
+    /// Memory strands / memory level (PoE1)
+    pub memory_strands: Option<u32>,
+
+    /// Stored experience / facetor lens (PoE1)
+    pub stored_experience: Option<u64>,
+
     /// Sockets (e.g., "R-G-B")
     pub sockets: Option<String>,
 
@@ -345,6 +360,11 @@ impl Default for ItemData {
             required_level: None,
             gem_level: None,
             stack_size: None,
+            talisman_tier: None,
+            gem_experience: None,
+            scourge_tier: None,
+            memory_strands: None,
+            stored_experience: None,
             sockets: None,
             implicits: Vec::new(),
             explicits: Vec::new(),
@@ -427,6 +447,20 @@ impl ItemData {
 
         // Calculate pseudo-stats from all mods
         item.pseudo_stats = PseudoStats::calculate(&item.flag, &item.all_mods);
+
+        // Set post-parse flags that depend on parsed mods
+        item.flag.crafted_mod = item.all_mods.iter().any(|m| m.affix_flag.crafted);
+        if item.flag.gem {
+            item.flag.vaal_gem = item.name.starts_with("Vaal ") || item.type_line.starts_with("Vaal ");
+        }
+
+        // Strip "Foulborn " prefix from item name for trade API (C# JsonData.cs:602-606)
+        // The trade API expects the base unique name, not the Foulborn variant name
+        if item.flag.foulborn {
+            if let Some(stripped) = item.name.strip_prefix("Foulborn ") {
+                item.name = stripped.to_string();
+            }
+        }
 
         item
     }
@@ -585,6 +619,14 @@ impl ItemData {
 
         if section_lower.contains("requirements:") {
             self.parse_requirements(section);
+        }
+
+        // Misc property parsing (PoE1 specific)
+        if section_lower.contains("talisman tier:") {
+            self.parse_talisman_tier(section);
+        }
+        if section_lower.contains("scourge tier:") {
+            self.parse_scourge_tier(section);
         }
 
         // Parse mod lines - but skip flavor text sections entirely
@@ -787,6 +829,30 @@ impl ItemData {
                 if let Some(caps) = PROP_VALUE_REGEX.captures(line) {
                     if let Some(val) = caps.get(1) {
                         self.area_level = val.as_str().trim_end_matches('%').parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_talisman_tier(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Talisman Tier:") {
+                if let Some(caps) = PROP_VALUE_REGEX.captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.talisman_tier = val.as_str().parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_scourge_tier(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Scourge Tier:") {
+                if let Some(caps) = PROP_VALUE_REGEX.captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.scourge_tier = val.as_str().parse().ok();
                     }
                 }
             }

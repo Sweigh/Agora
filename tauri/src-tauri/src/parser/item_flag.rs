@@ -23,6 +23,19 @@ pub struct ItemFlag {
     pub split: bool,
     pub synthesised: bool,
 
+    // Misc trade filter flags
+    pub foulborn: bool,          // Foulborn prefix (PoE1 unique items)
+    pub foreseeing: bool,        // Foreseeing status
+    pub fractured: bool,         // Item-level fractured (distinct from per-mod affix_flag.fractured)
+    pub veiled: bool,            // Has veiled mods
+    pub crafted_mod: bool,       // Has any crafted modifier (set post-parse in item_data.rs)
+    pub foil_variant: bool,      // Foil unique variant
+    pub transfigured: bool,      // Transfigured gem
+    pub crucible: bool,          // Crucible passive tree
+    pub scourged: bool,          // Scourge-modified item
+    pub vaal_gem: bool,          // Vaal gem (set post-parse in item_data.rs)
+    pub alternate_art: bool,     // Alternate art variant
+
     // Equipment category flags
     pub weapon: bool,
     pub armour: bool,
@@ -88,6 +101,18 @@ impl ItemFlag {
         flag.unmodifiable = text.contains("unmodifiable");
         flag.split = text.contains("\nsplit\n") || text.ends_with("\nsplit");
         flag.synthesised = text.contains("synthesised");
+
+        // Additional misc trade filter flags
+        flag.foulborn = text.contains("foulborn");  // Appears in item name prefix, not on own line
+        flag.foreseeing = text.contains("\nforeseeing\n") || text.ends_with("\nforeseeing");
+        flag.fractured = text.contains("\nfractured\n") || text.ends_with("\nfractured");
+        flag.veiled = text.contains("\nveiled "); // "Veiled Prefix" or "Veiled Suffix"
+        flag.foil_variant = text.contains("\nfoil unique");
+        flag.transfigured = text.contains("\ntransfigured\n") || text.ends_with("\ntransfigured");
+        flag.crucible = text.contains("\ncrucible\n") || text.ends_with("\ncrucible");
+        flag.scourged = text.contains("\nscourged\n") || text.ends_with("\nscourged");
+        flag.alternate_art = text.contains("\nfoil unique"); // Same detection as foil_variant per C#
+        // Note: vaal_gem and crafted_mod are set post-parse in item_data.rs
 
         // Equipment category detection
         flag.detect_equipment_category(&text, is_poe2);
@@ -388,5 +413,123 @@ Shaper Item"#;
         let flag = ItemFlag::parse(clipboard, false);
         assert!(flag.shaper);
         assert!(flag.has_influence());
+    }
+
+    #[test]
+    fn test_foulborn_item() {
+        let clipboard = r#"Item Class: Rings
+Rarity: Unique
+Foulborn Berek's Respite
+Two-Stone Ring
+--------
++16% to Fire and Lightning Resistances (implicit)
+--------
+Adds 25 to 43 Fire Damage to Spells and Attacks
+--------
+Corrupted"#;
+        let flag = ItemFlag::parse(clipboard, false);
+        assert!(flag.foulborn);
+        assert!(flag.unique);
+        assert!(flag.corrupted);
+    }
+
+    #[test]
+    fn test_fractured_item() {
+        let clipboard = r#"Item Class: Body Armours
+Rarity: Rare
+Doom Wrap
+Astral Plate
+--------
++80 to maximum Life (fractured)
+--------
+Fractured"#;
+        let flag = ItemFlag::parse(clipboard, false);
+        assert!(flag.fractured);
+        assert!(flag.rare);
+    }
+
+    #[test]
+    fn test_foil_variant() {
+        let clipboard = r#"Item Class: Belts
+Rarity: Unique
+Headhunter
+Leather Belt
+--------
++40 to maximum Life
+--------
+Foil Unique"#;
+        let flag = ItemFlag::parse(clipboard, false);
+        assert!(flag.foil_variant);
+        assert!(flag.alternate_art);
+    }
+
+    #[test]
+    fn test_scourged_item() {
+        let clipboard = r#"Item Class: Body Armours
+Rarity: Rare
+Doom Wrap
+Astral Plate
+--------
++80 to maximum Life
+--------
+Scourged"#;
+        let flag = ItemFlag::parse(clipboard, false);
+        assert!(flag.scourged);
+    }
+
+    #[test]
+    fn test_veiled_item() {
+        let clipboard = r#"Item Class: Body Armours
+Rarity: Rare
+Doom Wrap
+Astral Plate
+--------
+Veiled Prefix
+--------
++80 to maximum Life"#;
+        let flag = ItemFlag::parse(clipboard, false);
+        assert!(flag.veiled);
+    }
+
+    #[test]
+    fn test_crucible_item() {
+        let clipboard = r#"Item Class: One Hand Swords
+Rarity: Rare
+Doom Edge
+Jewelled Foil
+--------
++40 to maximum Life
+--------
+Crucible"#;
+        let flag = ItemFlag::parse(clipboard, false);
+        assert!(flag.crucible);
+    }
+
+    #[test]
+    fn test_foreseeing_item() {
+        let clipboard = r#"Item Class: Body Armours
+Rarity: Rare
+Doom Wrap
+Astral Plate
+--------
++80 to maximum Life
+--------
+Foreseeing"#;
+        let flag = ItemFlag::parse(clipboard, false);
+        assert!(flag.foreseeing);
+    }
+
+    #[test]
+    fn test_transfigured_gem() {
+        let clipboard = r#"Item Class: Gems
+Rarity: Gem
+Spark of Nova
+--------
+Level: 20
+--------
+Transfigured"#;
+        let flag = ItemFlag::parse(clipboard, false);
+        assert!(flag.transfigured);
+        assert!(flag.gem);
     }
 }

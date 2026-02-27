@@ -415,6 +415,7 @@ pub struct MiscFilterGroup {
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct MiscFilterOptions {
+    // MinMax filters
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ilvl: Option<MinMax>,       // PoE1: ilvl is in misc_filters
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -424,9 +425,59 @@ pub struct MiscFilterOptions {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub area_level: Option<MinMax>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub gem_experience: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub talisman_tier: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scourge_tier: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_level: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stored_experience: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stack_size: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gem_sockets: Option<MinMax>,         // PoE2
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sanctum_gold: Option<MinMax>,        // PoE2
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unidentified_tier: Option<MinMax>,   // PoE2
+
+    // Boolean/tri-state filters (OptionTxt with "true" or "false")
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub corrupted: Option<OptionTxt>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub synthesised_item: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mirrored: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub split: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fractured_item: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identified: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub crafted: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub veiled: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub foreseeing: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub foulborn_item: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub foil: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alternate_art: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transfigured: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gem_soulcore: Option<OptionTxt>,     // "Vaal Gem"
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub crucible_item: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub searing_item: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tangled_item: Option<OptionTxt>,
 }
 
 /// Simple option text wrapper
@@ -788,8 +839,13 @@ pub struct ItemStatFilter {
     pub max: Option<f64>,
 }
 
-/// Toggle settings for search parameters (category, base type, rarity)
-/// These control which item identification filters are included in the search
+fn default_any() -> String {
+    "any".to_string()
+}
+
+/// Toggle settings for search parameters
+/// Binary toggles control category/base type/rarity inclusion.
+/// Tri-state filters use "any" / "true" / "false" for misc trade filters.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchToggles {
     /// Include item category filter in search (e.g., "Rings", "Body Armours")
@@ -798,9 +854,66 @@ pub struct SearchToggles {
     pub include_base_type: bool,
     /// Include rarity filter in search (e.g., "Rare", "Magic")
     pub include_rarity: bool,
-    /// Include synthesised_item filter in search (only for synthesised items)
-    #[serde(default)]
-    pub include_synthesised: bool,
+
+    // Tri-state misc filters: "any" = don't send, "true" = send true, "false" = send false
+    /// Corrupted filter
+    #[serde(default = "default_any")]
+    pub corrupted: String,
+    /// Mirrored filter
+    #[serde(default = "default_any")]
+    pub mirrored: String,
+    /// Identified filter
+    #[serde(default = "default_any")]
+    pub identified: String,
+    /// Synthesised item filter
+    #[serde(default = "default_any")]
+    pub synthesised: String,
+    /// Fractured item filter (PoE1)
+    #[serde(default = "default_any")]
+    pub fractured: String,
+    /// Split item filter (PoE1)
+    #[serde(default = "default_any")]
+    pub split: String,
+    /// Crafted mod filter (PoE1)
+    #[serde(default = "default_any")]
+    pub crafted: String,
+    /// Veiled mod filter (PoE1)
+    #[serde(default = "default_any")]
+    pub veiled: String,
+    /// Foulborn item filter (PoE1 unique items)
+    #[serde(default = "default_any")]
+    pub foulborn: String,
+    /// Foreseeing filter (PoE1)
+    #[serde(default = "default_any")]
+    pub foreseeing: String,
+    /// Foil variant filter (PoE1)
+    #[serde(default = "default_any")]
+    pub foil: String,
+    /// Alternate art filter
+    #[serde(default = "default_any")]
+    pub alternate_art: String,
+    /// Transfigured gem filter (PoE1)
+    #[serde(default = "default_any")]
+    pub transfigured: String,
+    /// Vaal gem filter (PoE1)
+    #[serde(default = "default_any")]
+    pub vaal_gem: String,
+    /// Crucible item filter (PoE1)
+    #[serde(default = "default_any")]
+    pub crucible: String,
+    /// Searing Exarch influence filter (PoE1)
+    #[serde(default = "default_any")]
+    pub searing: String,
+    /// Eater of Worlds influence filter (PoE1)
+    #[serde(default = "default_any")]
+    pub tangled: String,
+    /// Scourged item filter (PoE1)
+    #[serde(default = "default_any")]
+    pub scourged: String,
+
+    // Backward compat: old boolean field, ignored if new tri-state field is set
+    #[serde(default, skip_serializing)]
+    pub include_synthesised: Option<bool>,
 }
 
 impl Default for SearchToggles {
@@ -809,7 +922,25 @@ impl Default for SearchToggles {
             include_category: true,
             include_base_type: true,
             include_rarity: true,
-            include_synthesised: false,
+            corrupted: "any".to_string(),
+            mirrored: "any".to_string(),
+            identified: "any".to_string(),
+            synthesised: "any".to_string(),
+            fractured: "any".to_string(),
+            split: "any".to_string(),
+            crafted: "any".to_string(),
+            veiled: "any".to_string(),
+            foulborn: "any".to_string(),
+            foreseeing: "any".to_string(),
+            foil: "any".to_string(),
+            alternate_art: "any".to_string(),
+            transfigured: "any".to_string(),
+            vaal_gem: "any".to_string(),
+            crucible: "any".to_string(),
+            searing: "any".to_string(),
+            tangled: "any".to_string(),
+            scourged: "any".to_string(),
+            include_synthesised: None,
         }
     }
 }
@@ -1157,10 +1288,23 @@ pub fn build_trade_request(
         }
     }
 
-    // Misc filters - area_level + PoE1 ilvl/quality
+    // Misc filters - area_level + PoE1 ilvl/quality + tri-state filters
     {
         let mut misc_opts = MiscFilterOptions::default();
         let mut has_misc_filter = false;
+
+        // Helper: apply tri-state filter value ("any" = skip, "true"/"false" = set)
+        fn apply_tristate(
+            target: &mut Option<OptionTxt>,
+            value: &str,
+            has_filter: &mut bool,
+        ) {
+            match value {
+                "true" => { *target = Some(OptionTxt::new("true")); *has_filter = true; }
+                "false" => { *target = Some(OptionTxt::new("false")); *has_filter = true; }
+                _ => {} // "any" = don't send
+            }
+        }
 
         // PoE1: ilvl and quality go in misc_filters (set earlier in the function)
         if misc_ilvl.is_some() {
@@ -1184,10 +1328,58 @@ pub fn build_trade_request(
             }
         }
 
-        // Synthesised filter - only when toggle is enabled and item is synthesised
-        if toggles.include_synthesised && item.flag.synthesised {
-            misc_opts.synthesised_item = Some(OptionTxt::new("true"));
-            has_misc_filter = true;
+        // Tri-state misc filters (both PoE1 and PoE2)
+        apply_tristate(&mut misc_opts.corrupted, &toggles.corrupted, &mut has_misc_filter);
+        apply_tristate(&mut misc_opts.mirrored, &toggles.mirrored, &mut has_misc_filter);
+        apply_tristate(&mut misc_opts.identified, &toggles.identified, &mut has_misc_filter);
+        apply_tristate(&mut misc_opts.alternate_art, &toggles.alternate_art, &mut has_misc_filter);
+
+        // Synthesised: use new tri-state field, fall back to old boolean for backward compat
+        let synth_value = if toggles.synthesised != "any" {
+            toggles.synthesised.as_str()
+        } else if toggles.include_synthesised == Some(true) && item.flag.synthesised {
+            "true"
+        } else {
+            "any"
+        };
+        apply_tristate(&mut misc_opts.synthesised_item, synth_value, &mut has_misc_filter);
+
+        // PoE1-only tri-state filters
+        if !item.is_poe2 {
+            apply_tristate(&mut misc_opts.fractured_item, &toggles.fractured, &mut has_misc_filter);
+            apply_tristate(&mut misc_opts.split, &toggles.split, &mut has_misc_filter);
+            apply_tristate(&mut misc_opts.crafted, &toggles.crafted, &mut has_misc_filter);
+            apply_tristate(&mut misc_opts.veiled, &toggles.veiled, &mut has_misc_filter);
+            apply_tristate(&mut misc_opts.foulborn_item, &toggles.foulborn, &mut has_misc_filter);
+            apply_tristate(&mut misc_opts.foreseeing, &toggles.foreseeing, &mut has_misc_filter);
+            apply_tristate(&mut misc_opts.foil, &toggles.foil, &mut has_misc_filter);
+            apply_tristate(&mut misc_opts.transfigured, &toggles.transfigured, &mut has_misc_filter);
+            apply_tristate(&mut misc_opts.gem_soulcore, &toggles.vaal_gem, &mut has_misc_filter);
+            apply_tristate(&mut misc_opts.crucible_item, &toggles.crucible, &mut has_misc_filter);
+            apply_tristate(&mut misc_opts.searing_item, &toggles.searing, &mut has_misc_filter);
+            apply_tristate(&mut misc_opts.tangled_item, &toggles.tangled, &mut has_misc_filter);
+
+            // Scourge tier (MinMax, PoE1 only)
+            if item.flag.scourged {
+                if let Some(tier) = item.scourge_tier {
+                    misc_opts.scourge_tier = Some(MinMax {
+                        min: Some(tier as f64),
+                        max: None,
+                        option: None,
+                    });
+                    has_misc_filter = true;
+                }
+            }
+
+            // Talisman tier (MinMax, PoE1 only)
+            if let Some(tier) = item.talisman_tier {
+                misc_opts.talisman_tier = Some(MinMax {
+                    min: Some(tier as f64),
+                    max: None,
+                    option: None,
+                });
+                has_misc_filter = true;
+            }
         }
 
         if has_misc_filter {
