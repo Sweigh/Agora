@@ -1043,7 +1043,7 @@ export function CurrencyView(props: CurrencyViewProps) {
       {/* Section A: Currency Detail Panel */}
       <Show when={props.highlightedCurrency && (selectedPricing() || props.currencyItem)}>
         <div class="currency-view__detail-panel">
-          {/* Header: icon + name + pricing values */}
+          {/* Row 1: icon + name + pricing values */}
           <div class="currency-view__detail-header">
             <Show when={selectedPricing()?.icon}>
               <img src={selectedPricing()!.icon!} alt="" class="currency-view__detail-icon" />
@@ -1061,6 +1061,19 @@ export function CurrencyView(props: CurrencyViewProps) {
                   {formatValue(selectedPricing()!.high_tier_value)}
                   <span class="currency-view__detail-value-label"> {props.highTierName.split(' ')[0]}</span>
                 </span>
+              </div>
+            </Show>
+          </div>
+
+          {/* Row 2: vol/via (left) + flip estimate (right) */}
+          <Show when={selectedPricing()?.volume != null || (() => {
+            const p = selectedPricing();
+            if (!p) return false;
+            const s = signalMap().get(p.name);
+            return s && s.strength !== 'none';
+          })()}>
+            <div class="currency-view__detail-subheader">
+              <div class="currency-view__detail-meta">
                 <Show when={selectedPricing()?.volume != null}>
                   <span class="currency-view__detail-volume"
                     title="Chaos-equivalent trade volume from poe.ninja">
@@ -1077,8 +1090,42 @@ export function CurrencyView(props: CurrencyViewProps) {
                   </span>
                 </Show>
               </div>
-            </Show>
-          </div>
+              <Show when={(() => {
+                const p = selectedPricing();
+                if (!p) return false;
+                const s = signalMap().get(p.name);
+                return s && s.strength !== 'none' ? { pricing: p, signal: s } : false;
+              })()}>
+                {(data) => {
+                  const { pricing, signal } = data();
+                  const currentPrice = pricing.chaos_value;
+                  const medianPrice = signal.medianPrice;
+                  const profitPerUnit = Math.abs(medianPrice - currentPrice);
+                  const isBuy = signal.direction === 'buy';
+                  return (
+                    <div class="currency-view__flip-estimate">
+                      <span class="currency-view__flip-label">Flip:</span>
+                      <span class="currency-view__flip-detail">
+                        {isBuy ? 'Buy' : 'Sell'} @ {formatValue(currentPrice)}c
+                        {' '}&rarr;{' '}
+                        {isBuy ? 'Sell' : 'Buy'} @ {formatValue(medianPrice)}c
+                      </span>
+                      <span
+                        class="currency-view__flip-profit"
+                        classList={{
+                          'currency-view__signal--buy': isBuy,
+                          'currency-view__signal--sell': !isBuy,
+                        }}
+                      >
+                        {isBuy ? '+' : '+'}{formatValue(profitPerUnit)}c/unit
+                        {signal.volumeConfidence === 'low' ? ' (low vol)' : ''}
+                      </span>
+                    </div>
+                  );
+                }}
+              </Show>
+            </div>
+          </Show>
 
           {/* Description lines (only from CTRL+D lookups) */}
           <Show when={props.currencyItem && props.currencyItem.type_line === props.highlightedCurrency &&
@@ -1190,41 +1237,6 @@ export function CurrencyView(props: CurrencyViewProps) {
             </div>
           </Show>
 
-          {/* Flip Profit Estimator */}
-          <Show when={(() => {
-            const p = selectedPricing();
-            if (!p) return false;
-            const s = signalMap().get(p.name);
-            return s && s.strength !== 'none' ? { pricing: p, signal: s } : false;
-          })()}>
-            {(data) => {
-              const { pricing, signal } = data();
-              const currentPrice = pricing.chaos_value;
-              const medianPrice = signal.medianPrice;
-              const profitPerUnit = Math.abs(medianPrice - currentPrice);
-              const isBuy = signal.direction === 'buy';
-              return (
-                <div class="currency-view__flip-estimate">
-                  <span class="currency-view__flip-label">Flip estimate</span>
-                  <span class="currency-view__flip-detail">
-                    {isBuy ? 'Buy' : 'Sell'} @ {formatValue(currentPrice)}c
-                    {' '}&rarr;{' '}
-                    {isBuy ? 'Sell' : 'Buy'} @ {formatValue(medianPrice)}c
-                  </span>
-                  <span
-                    class="currency-view__flip-profit"
-                    classList={{
-                      'currency-view__signal--buy': isBuy,
-                      'currency-view__signal--sell': !isBuy,
-                    }}
-                  >
-                    {isBuy ? '+' : '+'}{formatValue(profitPerUnit)}c/unit
-                    {signal.volumeConfidence === 'low' ? ' (low vol)' : ''}
-                  </span>
-                </div>
-              );
-            }}
-          </Show>
         </div>
       </Show>
 

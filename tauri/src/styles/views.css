@@ -427,16 +427,28 @@
   color: var(--color-text-muted);
 }
 
+.currency-view__detail-subheader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  margin-bottom: var(--spacing-xs);
+}
+
+.currency-view__detail-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
 .currency-view__detail-volume {
   font-size: var(--font-size-xs);
   color: var(--color-text-muted);
-  margin-left: var(--spacing-xs);
 }
 
 .currency-view__detail-traded-via {
   font-size: var(--font-size-xs);
   color: var(--color-text-muted);
-  margin-left: var(--spacing-xs);
   font-style: italic;
 }
 
@@ -768,12 +780,9 @@
 .currency-view__flip-estimate {
   display: flex;
   align-items: center;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-xs) var(--spacing-sm);
-  margin-top: var(--spacing-xs);
-  background: rgba(255, 255, 255, 0.02);
-  border-radius: var(--radius-sm);
+  gap: var(--spacing-xs);
   font-size: var(--font-size-xs);
+  flex-shrink: 0;
 }
 
 .currency-view__flip-label {
