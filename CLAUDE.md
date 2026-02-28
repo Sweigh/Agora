@@ -601,6 +601,33 @@ if item.flag.magic && !item.flag.map && !item.flag.waystones && item.flag.identi
 
 ---
 
+### Implicit Mods Searched as Explicit (Fixed)
+
+**Issue:** When an item has an implicit mod (e.g., `+22% Chance to Block Attack Damage while wielding a Staff (implicit)`), the filters tab correctly labels it as "Implicit", but the trade API search uses the wrong stat ID (`explicit.stat_1778298516` instead of `implicit.stat_1001829678`), showing "unavailable stat" and returning 0 results.
+
+**Root Cause:** The filter database has implicit versions of mods with extra qualifier text that the clipboard doesn't include:
+- Clipboard (after `(implicit)` removal): `+22% Chance to Block Attack Damage while wielding a Staff`
+- Filter DB implicit entry: `+#% Chance to Block Attack Damage while wielding a Staff (Staves)` → `implicit.stat_1001829678`
+- Filter DB explicit entry: `+#% Chance to Block Attack Damage while wielding a Staff` → `explicit.stat_1778298516`
+
+The HashMap lookup only found the explicit entry (matching text) because the implicit entry had the extra `(Staves)` suffix. These are **different stat IDs** — the stat numbers differ between implicit and explicit versions.
+
+The filter service already handled one such qualifier — `(Local)` — with a specific `strip_suffix` check. But `(Staves)`, `(Shields)`, `(Legacy)`, and other qualifiers were not handled.
+
+**Fix Applied:**
+Generalized the qualifier stripping in `filter_service.rs` `cache_filter_data()` to handle ALL trailing parenthetical qualifiers containing only letters/spaces. Uses regex `\s+\([a-zA-Z][a-zA-Z ]*\)\s*$` to catch qualifiers like `(Staves)`, `(Shields)`, `(Legacy)`, `(Charm)`, `(Jewel)`, etc. while safely excluding parameter-containing qualifiers like `(#)`, `(Tier 14+)`.
+
+Entries with qualifiers are now indexed under BOTH the full key and the stripped key, so the category preference logic finds the correct implicit entry.
+
+**Key File:** `src-tauri/src/services/filter_service.rs` — `TRAILING_QUALIFIER` regex and its use in `cache_filter_data()`
+
+**Prevention:**
+- Filter DB entries may have trailing qualifiers (e.g., `(Staves)`, `(Local)`) that don't appear in clipboard text
+- Different categories can have completely different stat IDs for the same mod text — do NOT assume prefix-swapping works
+- Always index filter entries under both full text and qualifier-stripped text for reliable matching
+
+---
+
 ## Development Commands
 
 ```bash

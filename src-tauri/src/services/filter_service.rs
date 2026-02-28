@@ -3,10 +3,18 @@
 // Supports both PoE1 (Filters.json) and PoE2 (FiltersTwo.json)
 
 use once_cell::sync::Lazy;
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::RwLock;
+
+/// Matches trailing parenthetical qualifiers containing only letters and spaces.
+/// e.g., " (Staves)", " (Local)", " (Shields)", " (Legacy)", " (Charm)", " (Jewel)"
+/// Does NOT match qualifiers with #, digits, or special chars: " (#)", " (Tier 14+)"
+static TRAILING_QUALIFIER: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"\s+\([a-zA-Z][a-zA-Z ]*\)\s*$").unwrap()
+});
 
 /// Filter database - contains all mod filter entries organized by category
 /// Structure matches the PoE Trade API /api/trade/data/stats and /api/trade2/data/stats response
@@ -206,12 +214,14 @@ fn cache_filter_data(data: FilterData, is_poe2: bool) -> Result<(), String> {
                 .or_insert_with(Vec::new)
                 .push(lookup_entry.clone());
 
-            // For entries with " (Local)" suffix, also add a key WITHOUT the suffix.
-            // PoE clipboard text never includes "(Local)" but some filter entries
-            // (especially in PoE1's Filters.json) only exist with this suffix.
-            // e.g., "#% increased Armour and Energy Shield (Local)" needs to match
-            //        "98% increased Armour and Energy Shield" from clipboard
-            if let Some(stripped) = key.strip_suffix(" (local)") {
+            // For entries with trailing parenthetical qualifiers like "(Local)",
+            // "(Staves)", "(Shields)", "(Legacy)", etc., also add a key WITHOUT
+            // the qualifier. PoE clipboard text never includes these qualifiers,
+            // but the filter DB uses them to disambiguate variants of the same stat.
+            // e.g., "+#% Chance to Block Attack Damage while wielding a Staff (Staves)"
+            //   also indexes as "+#% chance to block attack damage while wielding a staff"
+            let stripped = TRAILING_QUALIFIER.replace(&key, "");
+            if stripped != key {
                 lookup
                     .entry(stripped.to_string())
                     .or_insert_with(Vec::new)
