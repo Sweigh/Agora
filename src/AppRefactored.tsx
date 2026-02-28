@@ -664,11 +664,12 @@ function AppRefactored() {
   // Track the URL that the webview has already navigated to (avoid redundant reloads)
   let webviewNavigatedUrl: string | null = null;
 
-  // React to tab changes: show/hide the native webview
+  // React to tab/view changes: show/hide the native webview
   createEffect(() => {
+    const view = currentView();
     const tab = activeTradeTab();
     const url = tradeUrl();
-    if (tab === 'browser' && url) {
+    if (view === 'trade' && tab === 'browser' && url) {
       if (url !== webviewNavigatedUrl) {
         // New URL — navigate the webview
         showTradeWebview(url);

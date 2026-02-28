@@ -22,7 +22,9 @@ const formatTimestamp = (raw: string | null | undefined): string | null => {
   try {
     const d = new Date(raw.replace(' ', 'T'));
     if (isNaN(d.getTime())) return null;
-    return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+    const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+    const tz = d.toLocaleTimeString([], { timeZoneName: 'short' }).split(' ').pop() ?? '';
+    return `as of ${time} ${tz}`;
   } catch {
     return null;
   }
@@ -34,14 +36,11 @@ export function WindowChrome(props: WindowChromeProps) {
       <div class="window-chrome__left">
         <RateLimitIndicator />
         <Show when={props.exchangeRate}>
-          <span
-            class="window-chrome__exchange-rate"
-            data-tooltip={(() => {
-              const time = formatTimestamp(props.exchangeRateTimestamp);
-              return time ? `${props.exchangeRate}\nLast updated: ${time}` : props.exchangeRate;
-            })()}
-          >
+          <span class="window-chrome__exchange-rate">
             {props.exchangeRate}
+            <Show when={formatTimestamp(props.exchangeRateTimestamp)}>
+              {(ts) => <span class="window-chrome__exchange-rate-timestamp">{ts()}</span>}
+            </Show>
           </span>
         </Show>
       </div>
