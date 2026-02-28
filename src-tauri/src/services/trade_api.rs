@@ -754,6 +754,7 @@ pub struct ModMatchResult {
     pub max: Option<f64>,
     pub is_fetched: bool,
     pub original_text: String,
+    pub antonym_swapped: bool, // true if match required increased↔reduced swap
 }
 
 impl ModMatchResult {
@@ -765,6 +766,7 @@ impl ModMatchResult {
             max: None,
             is_fetched: false,
             original_text: text.to_string(),
+            antonym_swapped: false,
         }
     }
 }
@@ -1691,6 +1693,7 @@ fn match_mod_to_filter(
     );
 
     // Try antonym swap if primary lookup fails (increased ↔ reduced, more ↔ less)
+    let mut antonym_swapped = false;
     if candidates.is_empty() {
         if let Some(swapped) = swap_mod_antonyms(&lookup_key) {
             log_to_file(&format!("         Trying antonym swap: '{}'", swapped));
@@ -1698,6 +1701,9 @@ fn match_mod_to_filter(
                 &swapped,
                 item.is_poe2,
             );
+            if !candidates.is_empty() {
+                antonym_swapped = true;
+            }
         }
     }
 
@@ -1749,6 +1755,17 @@ fn match_mod_to_filter(
     let (min, max) = extract_min_max(mod_text, &entry.text);
     log_to_file(&format!("         Extracted values: min={:?}, max={:?}", min, max));
 
+    // When an antonym swap occurred (e.g., "increased" matched as "reduced"),
+    // negate values so the trade API interprets them correctly.
+    // E.g., "100% increased X" matched via "reduced X" → send -100 (meaning -100% reduced = 100% increased)
+    let (min, max) = if antonym_swapped {
+        log_to_file(&format!("         Negating values due to antonym swap: min={:?} -> {:?}, max={:?} -> {:?}",
+            min, min.map(|v| -v), max, max.map(|v| -v)));
+        (min.map(|v| -v), max.map(|v| -v))
+    } else {
+        (min, max)
+    };
+
     Some(ModMatchResult {
         id: final_id,
         affix_type: entry.entry_type.clone(),
@@ -1756,6 +1773,7 @@ fn match_mod_to_filter(
         max,
         is_fetched: true,
         original_text: mod_text.to_string(),
+        antonym_swapped,
     })
 }
 
