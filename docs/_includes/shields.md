@@ -1,3 +1,0 @@
-[![Release](https://img.shields.io/github/release/maxensas/Agora.svg)](https://github.com/maxensas/Agora/releases/) 
-[![Open Source? GPLv3](https://badgen.net/badge/Open%20Source%20%3F/GPLv3/green?icon=github)](https://github.com/maxensas/Agora/tree/master/src) [![Discord](https://img.shields.io/static/v1?label=Join&message=Discord&color=7289da&logo=discord)](https://discord.gg/AXP5VntYgA) 
-[![Github all releases](https://img.shields.io/github/downloads/maxensas/Agora/total.svg)](https://GitHub.com/maxensas/Agora/releases/) [![Github latest release](https://img.shields.io/github/downloads/maxensas/Agora/latest/total.svg)](https://GitHub.com/maxensas/Agora/releases/)
