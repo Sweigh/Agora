@@ -700,6 +700,16 @@ interface CurrencyViewProps {
 
   isPoe2: boolean;
   league: string;
+
+  // Exchange actions
+  onExchangeSearch?: () => void;
+  onExchangeBrowser?: () => void;
+  isSearching?: boolean;
+  isRateLimited?: boolean;
+  isRateWaiting?: boolean;
+  rateLimitCountdown?: number;
+  rateWaitCountdown?: number;
+  searchError?: string | null;
 }
 
 type SortColumn = 'name' | 'chaos' | 'highTier' | 'volume' | 'volumeUnit' | 'change24h' | 'change' | 'signal';
@@ -1088,6 +1098,37 @@ export function CurrencyView(props: CurrencyViewProps) {
 
   return (
     <div class="currency-view">
+      {/* Exchange Actions Bar (shown when currency item is loaded) */}
+      <Show when={props.onExchangeSearch && props.currencyItem}>
+        <div class="trade-tabs">
+          <Show when={props.searchError}>
+            <span class="trade-tabs__error" title={props.searchError!}>!</span>
+          </Show>
+          <div class="trade-tabs__actions trade-tabs__actions--start">
+            <button
+              class="trade-tabs__search-btn"
+              onClick={props.onExchangeSearch}
+              disabled={props.isSearching || props.isRateLimited || props.isRateWaiting}
+            >
+              {props.isRateLimited
+                ? `Blocked (${props.rateLimitCountdown}s)`
+                : props.isRateWaiting
+                  ? `Wait (${props.rateWaitCountdown}s)`
+                  : props.isSearching
+                    ? 'Searching...'
+                    : 'Exchange'}
+            </button>
+            <button
+              class="trade-tabs__browser-btn"
+              onClick={props.onExchangeBrowser}
+              disabled={props.isSearching || props.isRateLimited || props.isRateWaiting}
+            >
+              {props.isRateWaiting ? `Wait (${props.rateWaitCountdown}s)` : 'Browser'}
+            </button>
+          </div>
+        </div>
+      </Show>
+
       {/* Section A: Currency Detail Panel */}
       <Show when={props.highlightedCurrency && (selectedPricing() || props.currencyItem)}>
         <div class="currency-view__detail-panel">

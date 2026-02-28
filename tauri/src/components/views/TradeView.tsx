@@ -90,6 +90,14 @@ interface TradeViewProps {
   onInfoMouseLeave?: (result: TradeResultItem, event: MouseEvent) => void;
   onInfoClick?: (result: TradeResultItem, event: MouseEvent) => void;
   descriptiveAffixLabels?: boolean;
+
+  // Search actions (buttons in tab bar)
+  onSearch?: () => void;
+  onOpenBrowser?: () => void;
+  isRateLimited?: boolean;
+  isRateWaiting?: boolean;
+  rateLimitCountdown?: number;
+  rateWaitCountdown?: number;
 }
 
 /** Inline stat filter chip with editable number value */
@@ -256,6 +264,35 @@ export function TradeView(props: TradeViewProps) {
                   <span class="trade-tabs__badge">{props.totalResults}</span>
                 </Show>
               </button>
+
+              {/* Search Actions */}
+              <Show when={props.onSearch}>
+                <div class="trade-tabs__actions">
+                  <Show when={props.searchError}>
+                    <span class="trade-tabs__error" title={props.searchError!}>!</span>
+                  </Show>
+                  <button
+                    class="trade-tabs__search-btn"
+                    onClick={props.onSearch}
+                    disabled={props.isSearching || props.isRateLimited || props.isRateWaiting}
+                  >
+                    {props.isRateLimited
+                      ? `Blocked (${props.rateLimitCountdown}s)`
+                      : props.isRateWaiting
+                        ? `Wait (${props.rateWaitCountdown}s)`
+                        : props.isSearching
+                          ? 'Searching...'
+                          : 'Search'}
+                  </button>
+                  <button
+                    class="trade-tabs__browser-btn"
+                    onClick={props.onOpenBrowser}
+                    disabled={props.isSearching || props.isRateLimited || props.isRateWaiting}
+                  >
+                    {props.isRateWaiting ? `Wait (${props.rateWaitCountdown}s)` : 'Browser'}
+                  </button>
+                </div>
+              </Show>
             </div>
 
             {/* Filters Tab Content - always rendered, hidden via CSS for scroll preservation */}

@@ -1754,6 +1754,12 @@ function AppRefactored() {
                   onInfoMouseLeave={handleInfoMouseLeave}
                   onInfoClick={handleInfoClick}
                   descriptiveAffixLabels={descriptiveAffixLabels()}
+                  onSearch={parsedItem() && !mapCheckMode() ? handleSearch : undefined}
+                  onOpenBrowser={parsedItem() && !mapCheckMode() ? handleOpenBrowser : undefined}
+                  isRateLimited={isRateLimited()}
+                  isRateWaiting={isRateWaiting()}
+                  rateLimitCountdown={rateLimitCountdown()}
+                  rateWaitCountdown={rateWaitCountdown()}
                 />
               </Show>
 
@@ -1802,6 +1808,14 @@ function AppRefactored() {
                   onToggleFavorite={toggleCurrencyFavorite}
                   isPoe2={currentGameIsPoe2()}
                   league={selectedLeague()}
+                  onExchangeSearch={parsedItem() && !mapCheckMode() ? handleExchangeSearch : undefined}
+                  onExchangeBrowser={parsedItem() && !mapCheckMode() ? handleExchangeBrowser : undefined}
+                  isSearching={isSearching()}
+                  isRateLimited={isRateLimited()}
+                  isRateWaiting={isRateWaiting()}
+                  rateLimitCountdown={rateLimitCountdown()}
+                  rateWaitCountdown={rateWaitCountdown()}
+                  searchError={searchError()}
                 />
               </Show>
 
@@ -1810,72 +1824,6 @@ function AppRefactored() {
                 <HistoryView />
               </Show>
             </div>
-
-            {/* Static Footer - always visible on trade view when item is loaded */}
-            <Show when={currentView() === 'trade' && !mapCheckMode() && parsedItem()}>
-              <div class="trade-footer">
-                <Show when={searchError()}>
-                  <div class="trade-footer__error">
-                    {searchError()}
-                  </div>
-                </Show>
-                <div class="trade-footer__controls">
-                  <button
-                    class="trade-footer__search-btn"
-                    onClick={handleSearch}
-                    disabled={isSearching() || isRateLimited() || isRateWaiting()}
-                  >
-                    {isRateLimited()
-                      ? `Blocked (${rateLimitCountdown()}s)`
-                      : isRateWaiting()
-                        ? `Waiting (${rateWaitCountdown()}s)`
-                        : isSearching()
-                          ? 'Searching...'
-                          : 'Search'}
-                  </button>
-                  <button
-                    class="trade-footer__browser-btn"
-                    onClick={handleOpenBrowser}
-                    disabled={isSearching() || isRateLimited() || isRateWaiting()}
-                  >
-                    {isRateWaiting() ? `Waiting (${rateWaitCountdown()}s)` : 'Browser'}
-                  </button>
-                </div>
-              </div>
-            </Show>
-
-            {/* Exchange Footer - visible on currency view for exchange searches */}
-            <Show when={currentView() === 'currency' && !mapCheckMode() && parsedItem()}>
-              <div class="trade-footer">
-                <Show when={searchError()}>
-                  <div class="trade-footer__error">
-                    {searchError()}
-                  </div>
-                </Show>
-                <div class="trade-footer__controls">
-                  <button
-                    class="trade-footer__search-btn"
-                    onClick={handleExchangeSearch}
-                    disabled={isSearching() || isRateLimited() || isRateWaiting()}
-                  >
-                    {isRateLimited()
-                      ? `Blocked (${rateLimitCountdown()}s)`
-                      : isRateWaiting()
-                        ? `Waiting (${rateWaitCountdown()}s)`
-                        : isSearching()
-                          ? 'Searching...'
-                          : 'Exchange'}
-                  </button>
-                  <button
-                    class="trade-footer__browser-btn"
-                    onClick={handleExchangeBrowser}
-                    disabled={isSearching() || isRateLimited() || isRateWaiting()}
-                  >
-                    {isRateWaiting() ? `Waiting (${rateWaitCountdown()}s)` : 'Browser'}
-                  </button>
-                </div>
-              </div>
-            </Show>
           </div>
         </div>
       </Show>
