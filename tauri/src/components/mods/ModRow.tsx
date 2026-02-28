@@ -149,6 +149,7 @@ export function ModRow(props: ModRowProps) {
         'mod-row--disabled': !props.enabled,
         'mod-row--unsearchable': props.isSearchable === false,
         'mod-row--mutated': props.mod.affix_flag.mutated,
+        'mod-row--veiled': props.mod.affix_flag.veiled,
         'mod-row--clickable': props.showTierHighlight,
         [getTierClass(tier())]: props.showTierHighlight,
       }}

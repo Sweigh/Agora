@@ -24,6 +24,8 @@ pub struct AffixFlag {
     pub desecrated: bool,
     /// Mutated mod - "(mutated)" marker (Foulborn items)
     pub mutated: bool,
+    /// Veiled mod - "Veiled Prefix" / "Veiled Suffix" (PoE1)
+    pub veiled: bool,
     /// The parsed mod text with markers removed
     pub parsed_data: String,
 }
@@ -86,6 +88,12 @@ impl AffixFlag {
             parsed = parsed.replace("(mutated)", "").trim().to_string();
         }
 
+        // Veiled mods don't use parenthesized markers — detect by text
+        let line_lower = line.to_lowercase();
+        if line_lower == "veiled prefix" || line_lower == "veiled suffix" {
+            flag.veiled = true;
+        }
+
         flag.parsed_data = parsed;
         flag
     }
@@ -100,6 +108,7 @@ impl AffixFlag {
             && !self.augmented
             && !self.rune
             && !self.desecrated
+            && !self.veiled
     }
 
     /// Get the mod type as a string for display
@@ -120,6 +129,8 @@ impl AffixFlag {
             "Rune"
         } else if self.desecrated {
             "Desecrated"
+        } else if self.veiled {
+            "Veiled"
         } else {
             "Explicit"
         }

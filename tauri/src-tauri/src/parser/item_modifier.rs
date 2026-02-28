@@ -530,7 +530,6 @@ fn is_property_line(line: &str) -> bool {
     }
     // Special status checks
     if line_lower.contains("foulborn") ||
-       line_lower.starts_with("veiled") ||
        line_lower.starts_with("foil unique") {
         return true;
     }
@@ -839,7 +838,8 @@ mod tests {
         assert!(is_property_line("Foulborn Item"));
 
         // StartsWith checks
-        assert!(is_property_line("Veiled Prefix"));
+        assert!(!is_property_line("Veiled Prefix")); // Veiled lines are now parsed as mods
+        assert!(!is_property_line("Veiled Suffix")); // Veiled lines are now parsed as mods
         assert!(is_property_line("Foil Unique"));
     }
 

@@ -237,6 +237,12 @@ input:checked + .toggle-slider::before {
   border: 1px solid rgba(217, 70, 239, 0.4);
 }
 
+.tier-badge--veiled {
+  background: rgba(124, 181, 212, 0.15);
+  color: #7cb5d4;
+  border: 1px solid rgba(124, 181, 212, 0.4);
+}
+
 .tier-badge--scourge {
   background: var(--poe-tier-scourge-bg);
   color: var(--poe-tier-scourge);
@@ -394,6 +400,12 @@ input:checked + .toggle-slider::before {
 .mod-row--mutated .mod-row__text,
 .mod-row--disabled.mod-row--mutated .mod-row__text {
   color: var(--poe-foulborn);
+}
+
+.mod-row--veiled .mod-row__text,
+.mod-row--disabled.mod-row--veiled .mod-row__text {
+  color: #7cb5d4;
+  font-style: italic;
 }
 
 /* Fixed-value badge (shown inline on mods with no tier range) */

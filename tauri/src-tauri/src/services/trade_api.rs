@@ -1514,6 +1514,24 @@ fn build_stat_filters(
             }
         }
 
+        // Special handling for veiled mods (PoE1 only)
+        // "Veiled Prefix" → veiled.mod_65000, "Veiled Suffix" → veiled.mod_63099
+        // These don't match the normal text lookup pipeline.
+        if item_mod.affix_flag.veiled && !item.is_poe2 {
+            let veiled_id = if item_mod.parsed_text.to_lowercase().contains("prefix") {
+                "veiled.mod_65000"
+            } else {
+                "veiled.mod_63099"
+            };
+            log_to_file(&format!("[Mod {}] VEILED: '{}' -> id='{}'", i, item_mod.parsed_text, veiled_id));
+            filters.push(StatFilter {
+                id: veiled_id.to_string(),
+                value: Some(MinMax { min: None, max: None, option: None }),
+                disabled: None,
+            });
+            continue;
+        }
+
         // Special handling for PoE1 map influence implicit mods.
         // The filter DB uses "#" as a text wildcard (entity name), not a number placeholder,
         // so the normal normalize→lookup pipeline can't match these.
@@ -1754,6 +1772,7 @@ fn get_affix_label(affix_type: &str) -> &'static str {
         "rune" => "Rune",
         "desecrated" => "Desecrated",
         "scourge" => "Scourge",
+        "veiled" => "Veiled",
         _ => "",
     }
 }
@@ -2433,6 +2452,11 @@ pub async fn fetch_trade_results(
 /// true = mod found in filter DB (searchable), false = not found (will be skipped in search).
 pub fn check_mod_searchability(item: &ItemData) -> Vec<bool> {
     item.all_mods.iter().map(|item_mod| {
+        // Veiled mods are always searchable in PoE1 (hardcoded filter IDs)
+        if item_mod.affix_flag.veiled && !item.is_poe2 {
+            return true;
+        }
+
         // PoE1 map influence implicits are searchable via map_shaper/map_elder boolean filters
         // (the filter DB uses "Area is influenced by #" with wildcard, which doesn't match the
         // specific entity name like "The Elder" via normal text lookup)

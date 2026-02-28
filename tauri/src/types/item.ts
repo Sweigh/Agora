@@ -14,6 +14,7 @@ export interface AffixFlag {
   rune: boolean;
   desecrated: boolean;
   mutated: boolean;
+  veiled: boolean;
   parsed_data: string;
 }
 

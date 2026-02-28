@@ -26,6 +26,7 @@ export function getModTypeBadge(mod: ItemModifier, descriptive?: boolean): { tex
     if (mod.affix_flag.rune) return { text: 'Rune', class: 'tier-badge--rune' };
     if (mod.affix_flag.desecrated) return { text: 'Desecrated', class: 'tier-badge--desecrated' };
     if (mod.affix_flag.mutated) return { text: 'Foulborn', class: 'tier-badge--mutated' };
+    if (mod.affix_flag.veiled) return { text: 'Veiled', class: 'tier-badge--veiled' };
     return { text: 'Explicit', class: 'tier-badge--explicit' };
   }
   if (mod.affix_flag.implicit) return { text: 'Imp', class: 'tier-badge--implicit', tooltip: 'Implicit' };
@@ -37,6 +38,7 @@ export function getModTypeBadge(mod: ItemModifier, descriptive?: boolean): { tex
   if (mod.affix_flag.rune) return { text: 'Rune', class: 'tier-badge--rune', tooltip: 'Rune' };
   if (mod.affix_flag.desecrated) return { text: 'Desec', class: 'tier-badge--desecrated', tooltip: 'Desecrated' };
   if (mod.affix_flag.mutated) return { text: 'Foul', class: 'tier-badge--mutated', tooltip: 'Foulborn' };
+  if (mod.affix_flag.veiled) return { text: 'Veil', class: 'tier-badge--veiled', tooltip: 'Veiled' };
   return { text: 'Exp', class: 'tier-badge--explicit', tooltip: 'Explicit' };
 }
 
