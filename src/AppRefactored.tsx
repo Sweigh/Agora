@@ -690,7 +690,7 @@ function AppRefactored() {
     if (tab === activeTradeTab()) {
       // Re-click on active tab → refresh
       if (tab === 'results' && canSearch) handleSearch();
-      else if (tab === 'browser' && canSearch) handleOpenBrowser();
+      else if (tab === 'browser' && tradeUrl()) showTradeWebview(tradeUrl()!);
       return;
     }
 
