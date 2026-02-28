@@ -387,7 +387,6 @@ function AppRefactored() {
   let unlistenSignalSummary: UnlistenFn | null = null;
   let unlistenPurchaseResult: UnlistenFn | null = null;
   let unlistenTradeAuthStatus: UnlistenFn | null = null;
-  let unlistenTradeDiag: UnlistenFn | null = null;
   let blurTimeout: ReturnType<typeof setTimeout> | null = null;
   let savePositionTimeout: ReturnType<typeof setTimeout> | null = null;
   let saveSizeTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -794,25 +793,6 @@ function AppRefactored() {
     }
   };
 
-  // Diagnostic: inspect trade site DOM structure (temporary - for selector discovery)
-  const handleDiagnostics = async () => {
-    const info = searchInfo();
-    if (!info?.tradeUrl) {
-      console.warn("[TRADE-DIAG] No trade URL available. Search for an item first.");
-      return;
-    }
-    console.log("[TRADE-DIAG] Starting DOM diagnostics for:", info.tradeUrl);
-    try {
-      await invoke("diagnose_trade_dom", { tradeUrl: info.tradeUrl });
-      console.log("[TRADE-DIAG] Diagnostic JS injected. Results will appear as [TRADE-DIAG] log entries...");
-    } catch (e) {
-      console.error("[TRADE-DIAG] Failed:", e);
-    }
-  };
-
-  // Expose to dev console for manual triggering
-  (window as any).__diagnoseTradeDom = handleDiagnostics;
-
   // Handle tab change — cache results, only refresh on re-click of active tab
   const handleTradeTabChange = (tab: TradeTab) => {
     const canSearch = parsedItem() && !mapCheckMode() && !isSearching() && !isRateLimited() && !isRateWaiting();
@@ -984,11 +964,6 @@ function AppRefactored() {
         setIsTradeAuthed(status === "TRUE");
       });
 
-      // Listen for trade DOM diagnostic events (temporary - for selector discovery)
-      unlistenTradeDiag = await listen<string>("trade-diag", (event) => {
-        console.log("[TRADE-DIAG]", event.payload);
-      });
-
       // Listen for pricing loading status updates from backend
       unlistenPricingStatus = await listen<string>("pricing-loading-status", (event) => {
         setPricingLoadingStatus(event.payload);
@@ -1153,7 +1128,6 @@ function AppRefactored() {
     unlistenRateLimit?.();
     unlistenPurchaseResult?.();
     unlistenTradeAuthStatus?.();
-    unlistenTradeDiag?.();
     unlistenPricingUpdate?.();
     unlistenPricingStatus?.();
     unlistenSignalSummary?.();
@@ -2022,7 +1996,6 @@ function AppRefactored() {
                   onPurchaseClick={handlePurchaseClick}
                   purchaseStates={purchaseStates()}
                   isTradeAuthed={isTradeAuthed()}
-                  onDiagnose={handleDiagnostics}
                 />
               </Show>
 

@@ -23,8 +23,6 @@ interface TradeResultsProps {
   purchaseStates?: Map<string, 'idle' | 'loading' | 'success' | 'error'>;
   /** Whether the user is authenticated on the PoE trade site */
   isTradeAuthed?: boolean | null;
-  /** Temporary: trigger DOM diagnostics on the trade webview */
-  onDiagnose?: () => void;
 }
 
 export function TradeResults(props: TradeResultsProps) {
@@ -34,15 +32,6 @@ export function TradeResults(props: TradeResultsProps) {
         <span class="trade-results__title">Results</span>
         <Show when={props.totalCount > 0}>
           <span class="trade-results__count">{props.totalCount} total</span>
-        </Show>
-        <Show when={props.onDiagnose}>
-          <button
-            class="trade-result-row__purchase-btn"
-            style="margin-left: auto; font-size: 9px; padding: 1px 6px;"
-            onClick={() => props.onDiagnose!()}
-          >
-            Diag DOM
-          </button>
         </Show>
       </div>
 
