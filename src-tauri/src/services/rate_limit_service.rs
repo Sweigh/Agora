@@ -159,47 +159,28 @@ impl SlidingWindow {
         self.requests.len() as u32
     }
 
-    /// Get usage as a percentage (0-100)
+    /// Get usage as a percentage (0-100).
+    /// Uses local count (including synthetic entries from update_from_api) which
+    /// decays naturally, rather than the frozen API snapshot.
     fn get_usage_percentage(&mut self) -> f64 {
         self.clean_old_requests();
-
-        // Prefer API-reported values if recent (within current window)
-        if let (Some(usage), Some(max), Some(at)) =
-            (self.api_reported_usage, self.api_reported_max, self.api_reported_at)
-        {
-            let age_ms = (Utc::now() - at).num_milliseconds().max(0) as u64;
-            if max > 0 && age_ms <= self.window_size_ms {
-                return (usage as f64 / max as f64) * 100.0;
-            }
-        }
-
-        // Fall back to local tracking
         if self.max_requests == 0 {
             return 0.0;
         }
         (self.requests.len() as f64 / self.max_requests as f64) * 100.0
     }
 
-    /// Get the effective usage count: the higher of local tracking vs API-reported.
-    /// This ensures we respect the API's view of our usage (e.g., if other sessions
-    /// are sharing the same quota).
-    /// API-reported values are only trusted within the current window period;
-    /// after that they're stale (the requests they counted have aged out).
+    /// Get the effective usage count based on local tracking (including synthetic entries).
+    ///
+    /// `update_from_api()` adds synthetic entries to the local VecDeque to match
+    /// the API-reported usage, so local count already reflects the API's view.
+    /// Those synthetics then decay naturally via `clean_old_requests()`.
+    /// We intentionally do NOT use the frozen `api_reported_usage` snapshot here,
+    /// because it never decreases and would prevent the natural decay that makes
+    /// the countdown timer work correctly.
     fn get_effective_usage_count(&mut self) -> u32 {
         self.clean_old_requests();
-        let local = self.requests.len() as u32;
-        let api = match (self.api_reported_usage, self.api_reported_at) {
-            (Some(usage), Some(at)) => {
-                let age_ms = (Utc::now() - at).num_milliseconds().max(0) as u64;
-                if age_ms <= self.window_size_ms {
-                    usage
-                } else {
-                    0 // Stale — window has rolled over since this was reported
-                }
-            }
-            _ => 0,
-        };
-        local.max(api)
+        self.requests.len() as u32
     }
 
     /// Get milliseconds until the oldest request in the window expires.
