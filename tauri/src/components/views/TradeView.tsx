@@ -550,6 +550,68 @@ export function TradeView(props: TradeViewProps) {
                   />
                 </Show>
 
+                {/* Map/Waystone stat filters */}
+                <Show when={(item().flag.waystones || item().flag.map) && item().monster_pack_size !== null}>
+                  <StatFilterChip
+                    label="Pack"
+                    value={item().monster_pack_size}
+                    enabled={props.statFilters.monster_pack_size.enabled}
+                    filterMin={props.statFilters.monster_pack_size.min}
+                    onToggle={() => props.onToggleStatFilter('monster_pack_size')}
+                    onValueChange={(v) => props.onUpdateStatMin('monster_pack_size', v)}
+                  />
+                </Show>
+                <Show when={(item().flag.waystones || item().flag.map) && item().item_rarity_bonus !== null}>
+                  <StatFilterChip
+                    label="IIR"
+                    value={item().item_rarity_bonus}
+                    enabled={props.statFilters.item_rarity_bonus.enabled}
+                    filterMin={props.statFilters.item_rarity_bonus.min}
+                    onToggle={() => props.onToggleStatFilter('item_rarity_bonus')}
+                    onValueChange={(v) => props.onUpdateStatMin('item_rarity_bonus', v)}
+                  />
+                </Show>
+                <Show when={(item().flag.waystones || item().flag.map) && item().item_quantity_bonus !== null}>
+                  <StatFilterChip
+                    label="IIQ"
+                    value={item().item_quantity_bonus}
+                    enabled={props.statFilters.item_quantity_bonus.enabled}
+                    filterMin={props.statFilters.item_quantity_bonus.min}
+                    onToggle={() => props.onToggleStatFilter('item_quantity_bonus')}
+                    onValueChange={(v) => props.onUpdateStatMin('item_quantity_bonus', v)}
+                  />
+                </Show>
+                <Show when={item().flag.waystones && item().waystone_drop_chance !== null}>
+                  <StatFilterChip
+                    label="Drop"
+                    value={item().waystone_drop_chance}
+                    enabled={props.statFilters.waystone_drop_chance.enabled}
+                    filterMin={props.statFilters.waystone_drop_chance.min}
+                    onToggle={() => props.onToggleStatFilter('waystone_drop_chance')}
+                    onValueChange={(v) => props.onUpdateStatMin('waystone_drop_chance', v)}
+                  />
+                </Show>
+                <Show when={item().flag.waystones && item().magic_monsters !== null}>
+                  <StatFilterChip
+                    label="Magic"
+                    value={item().magic_monsters}
+                    enabled={props.statFilters.magic_monsters.enabled}
+                    filterMin={props.statFilters.magic_monsters.min}
+                    onToggle={() => props.onToggleStatFilter('magic_monsters')}
+                    onValueChange={(v) => props.onUpdateStatMin('magic_monsters', v)}
+                  />
+                </Show>
+                <Show when={item().flag.waystones && item().rare_monsters !== null}>
+                  <StatFilterChip
+                    label="Rare"
+                    value={item().rare_monsters}
+                    enabled={props.statFilters.rare_monsters.enabled}
+                    filterMin={props.statFilters.rare_monsters.min}
+                    onToggle={() => props.onToggleStatFilter('rare_monsters')}
+                    onValueChange={(v) => props.onUpdateStatMin('rare_monsters', v)}
+                  />
+                </Show>
+
                 {/* Socket/Link filters (PoE1 only) */}
                 <Show when={item().socket_count && !item().is_poe2}>
                   <StatFilterChip

@@ -129,6 +129,7 @@ function AppRefactored() {
     magic_monsters: createDefaultStatFilter(),
     rare_monsters: createDefaultStatFilter(),
     item_rarity_bonus: createDefaultStatFilter(),
+    item_quantity_bonus: createDefaultStatFilter(),
     sockets: createDefaultStatFilter(),
     links: createDefaultStatFilter(),
     gem_level: createDefaultStatFilter(),
@@ -146,13 +147,17 @@ function AppRefactored() {
     if (item.block) filters.block.min = item.block;
     if (item.crit_chance) filters.crit_chance.min = item.crit_chance;
     if (item.attack_speed) filters.attack_speed.min = item.attack_speed;
-    if (item.map_tier) filters.map_tier.min = item.map_tier;
+    if (item.map_tier) {
+      filters.map_tier.min = item.map_tier;
+      if (item.flag.map || item.flag.waystones) filters.map_tier.enabled = true;
+    }
     if (item.area_level) filters.area_level.min = item.area_level;
     if (item.waystone_drop_chance) filters.waystone_drop_chance.min = item.waystone_drop_chance;
     if (item.monster_pack_size) filters.monster_pack_size.min = item.monster_pack_size;
     if (item.magic_monsters) filters.magic_monsters.min = item.magic_monsters;
     if (item.rare_monsters) filters.rare_monsters.min = item.rare_monsters;
     if (item.item_rarity_bonus) filters.item_rarity_bonus.min = item.item_rarity_bonus;
+    if (item.item_quantity_bonus) filters.item_quantity_bonus.min = item.item_quantity_bonus;
     if (item.socket_count) {
       filters.sockets.min = item.socket_count;
       if (item.socket_count >= 5) filters.sockets.enabled = true;

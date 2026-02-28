@@ -126,6 +126,7 @@ export interface ItemData {
   magic_monsters: number | null;
   rare_monsters: number | null;
   item_rarity_bonus: number | null;
+  item_quantity_bonus: number | null;
   waystone_drop_chance: number | null;
   required_level: number | null;
   gem_level: number | null;

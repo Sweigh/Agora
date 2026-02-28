@@ -378,6 +378,8 @@ pub struct MapFilterOptions {
     pub map_magic_monsters: Option<MinMax>,  // Magic Monsters
     #[serde(skip_serializing_if = "Option::is_none")]
     pub map_rare_monsters: Option<MinMax>,   // Rare Monsters
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub map_iiq: Option<MinMax>,             // Item Quantity (PoE1 maps)
 }
 
 /// Misc filters
@@ -946,6 +948,7 @@ pub struct ItemStatFilters {
     pub magic_monsters: ItemStatFilter,        // → map_magic_monsters
     pub rare_monsters: ItemStatFilter,         // → map_rare_monsters
     pub item_rarity_bonus: ItemStatFilter,     // → map_iir
+    pub item_quantity_bonus: ItemStatFilter,    // → map_iiq (PoE1 maps)
     // socket_filters (PoE1)
     pub sockets: ItemStatFilter,
     pub links: ItemStatFilter,
@@ -1202,8 +1205,8 @@ pub fn build_trade_request(
             has_map_filter = true;
         }
 
-        // Waystone stats (only for waystones)
-        if item.flag.waystones {
+        // Waystone/Map stats (for both PoE2 waystones and PoE1 maps)
+        if item.flag.waystones || item.flag.map {
             // Pack Size → map_packsize
             if sf.monster_pack_size.enabled {
                 let min_val = sf.monster_pack_size.min.or(item.monster_pack_size.map(|v| v as f64));
@@ -1226,7 +1229,18 @@ pub fn build_trade_request(
                 has_map_filter = true;
             }
 
-            // Drop Chance → map_bonus
+            // Item Quantity → map_iiq (PoE1 maps)
+            if sf.item_quantity_bonus.enabled {
+                let min_val = sf.item_quantity_bonus.min.or(item.item_quantity_bonus.map(|v| v as f64));
+                map_opts.map_iiq = Some(MinMax {
+                    min: min_val,
+                    max: sf.item_quantity_bonus.max,
+                    option: None,
+                });
+                has_map_filter = true;
+            }
+
+            // Drop Chance → map_bonus (PoE2 waystones only)
             if sf.waystone_drop_chance.enabled {
                 let min_val = sf.waystone_drop_chance.min.or(item.waystone_drop_chance.map(|v| v as f64));
                 map_opts.map_bonus = Some(MinMax {
@@ -1258,6 +1272,7 @@ pub fn build_trade_request(
                 });
                 has_map_filter = true;
             }
+
         }
 
         if has_map_filter {
@@ -1418,6 +1433,52 @@ pub fn build_trade_request(
     request
 }
 
+/// Build a stat filter for PoE1 map influence implicit mods.
+/// These use option-based filters where "#" represents an entity name, not a number.
+/// The normal normalize→lookup pipeline can't match these because it only replaces
+/// digit sequences with "#", but influence mods have text wildcards (entity names).
+/// Returns None if the mod is not an influence mod.
+fn build_influence_stat_filter(parsed_text: &str, is_poe2: bool) -> Option<StatFilter> {
+    let text_lower = parsed_text.to_lowercase();
+
+    // Try each influence pattern
+    let (pattern_key, entity) = if let Some(entity) = text_lower.strip_prefix("area is influenced by ") {
+        ("area is influenced by #", entity.trim())
+    } else if let Some(entity) = text_lower.strip_prefix("map is occupied by ") {
+        ("map is occupied by #", entity.trim())
+    } else if let Some(rest) = text_lower.strip_prefix("map contains ") {
+        // "map contains al-hezmin's citadel" → entity = "al-hezmin"
+        if let Some(name) = rest.strip_suffix("'s citadel") {
+            ("map contains #'s citadel", name.trim())
+        } else {
+            return None;
+        }
+    } else {
+        return None;
+    };
+
+    // Look up the pattern in the filter DB (key is the pattern with # wildcard)
+    let candidates = crate::services::filter_service::lookup_by_normalized_text(pattern_key, is_poe2);
+    let entry = candidates.iter().find(|c| c.category_label.eq_ignore_ascii_case("Implicit"))?;
+
+    // Find the option ID that matches the entity name
+    let option = entry.entry.option.as_ref()?;
+    let opt = option.options.iter().find(|o| o.text.to_lowercase() == entity)?;
+
+    log_to_file(&format!("         INFLUENCE MATCH: id='{}', option={} ('{}')",
+        entry.entry.id, opt.id, opt.text));
+
+    Some(StatFilter {
+        id: entry.entry.id.clone(),
+        value: Some(MinMax {
+            min: None,
+            max: None,
+            option: Some(opt.id.to_string()),
+        }),
+        disabled: None,
+    })
+}
+
 /// Build stat filters from item mods
 /// Matches mods against filter database and extracts min/max values
 /// enabled_mod_indices: Optional list of mod indices to include (None = all mods)
@@ -1450,6 +1511,16 @@ fn build_stat_filters(
             if !indices.contains(&i) {
                 log_to_file(&format!("[Mod {}] SKIPPED (disabled by user)", i));
                 continue;
+            }
+        }
+
+        // Special handling for PoE1 map influence implicit mods.
+        // The filter DB uses "#" as a text wildcard (entity name), not a number placeholder,
+        // so the normal normalize→lookup pipeline can't match these.
+        if item.flag.map && !item.is_poe2 && item_mod.affix_flag.implicit {
+            if let Some(influence_filter) = build_influence_stat_filter(&item_mod.parsed_text, item.is_poe2) {
+                filters.push(influence_filter);
+                continue; // Skip normal filter matching
             }
         }
 
@@ -2362,6 +2433,16 @@ pub async fn fetch_trade_results(
 /// true = mod found in filter DB (searchable), false = not found (will be skipped in search).
 pub fn check_mod_searchability(item: &ItemData) -> Vec<bool> {
     item.all_mods.iter().map(|item_mod| {
+        // PoE1 map influence implicits are searchable via map_shaper/map_elder boolean filters
+        // (the filter DB uses "Area is influenced by #" with wildcard, which doesn't match the
+        // specific entity name like "The Elder" via normal text lookup)
+        if item.flag.map && !item.is_poe2 && item_mod.affix_flag.implicit {
+            let text_lower = item_mod.raw_text.to_lowercase();
+            if text_lower.contains("area is influenced by") || text_lower.contains("map is occupied by") || text_lower.contains("map contains") {
+                return true;
+            }
+        }
+
         let lookup_key = normalize_mod_to_lookup_key(&item_mod.parsed_text);
         let candidates = crate::services::filter_service::lookup_by_normalized_text(
             &lookup_key,

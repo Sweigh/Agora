@@ -324,6 +324,9 @@ pub struct ItemData {
     /// Item rarity bonus (%) - C# General137_ItemRarity
     pub item_rarity_bonus: Option<i32>,
 
+    /// Item quantity bonus (%) - PoE1 maps only
+    pub item_quantity_bonus: Option<i32>,
+
     /// Waystone drop chance bonus (%) - C# General162_WaystoneDropChance
     pub waystone_drop_chance: Option<i32>,
 
@@ -421,6 +424,7 @@ impl Default for ItemData {
             magic_monsters: None,
             rare_monsters: None,
             item_rarity_bonus: None,
+            item_quantity_bonus: None,
             waystone_drop_chance: None,
             required_level: None,
             gem_level: None,
@@ -499,6 +503,26 @@ impl ItemData {
 
         // Categorize mods by type
         item.categorize_mods();
+
+        // Filter redundant mods for PoE1 maps
+        // Augmented property mods (IIQ, IIR, Pack Size) are already parsed as properties
+        // Monster Level is a property line, not a searchable mod
+        if item.flag.map && !item.is_poe2 {
+            item.all_mods.retain(|m| {
+                let text_lower = m.raw_text.to_lowercase();
+                // Remove augmented property mods (already captured as stat properties)
+                if m.affix_flag.augmented { return false; }
+                // Remove "Monster Level:" (property, not a searchable mod)
+                if text_lower.starts_with("monster level:") { return false; }
+                true
+            });
+
+            // Strip tier data — PoE1 map mods always report (Tier: 1) which is meaningless
+            for modifier in &mut item.all_mods {
+                modifier.tier = None;
+                modifier.tier_label = None;
+            }
+        }
 
         // For unique items, mark unmarked mods as Unique (not Explicit).
         // Unique item mods without markers (implicit, crafted, etc.) are inherent
@@ -683,6 +707,9 @@ impl ItemData {
         }
         if section_lower.contains("item rarity:") {
             self.parse_item_rarity_bonus(section);
+        }
+        if section_lower.contains("item quantity:") {
+            self.parse_item_quantity_bonus(section);
         }
         if section_lower.contains("waystone drop chance:") {
             self.parse_waystone_drop_chance(section);
@@ -1033,6 +1060,18 @@ impl ItemData {
                 if let Some(caps) = Regex::new(r"([+-]?\d+)%").unwrap().captures(line) {
                     if let Some(val) = caps.get(1) {
                         self.item_rarity_bonus = val.as_str().parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_item_quantity_bonus(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Item Quantity:") {
+                if let Some(caps) = Regex::new(r"([+-]?\d+)%").unwrap().captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.item_quantity_bonus = val.as_str().parse().ok();
                     }
                 }
             }

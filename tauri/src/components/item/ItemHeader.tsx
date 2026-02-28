@@ -43,12 +43,13 @@ export function ItemHeader(props: ItemHeaderProps) {
     const i = item();
     return i.reload_time !== null ||
            i.granted_skill !== null ||
-           (i.flag.waystones && (
+           ((i.flag.waystones || i.flag.map) && (
              i.waystone_drop_chance !== null ||
              i.monster_pack_size !== null ||
              i.magic_monsters !== null ||
              i.rare_monsters !== null ||
-             i.item_rarity_bonus !== null
+             i.item_rarity_bonus !== null ||
+             i.item_quantity_bonus !== null
            ));
   };
 
@@ -93,7 +94,7 @@ export function ItemHeader(props: ItemHeaderProps) {
                   Skill: {item().granted_skill}
                 </span>
               </Show>
-              <Show when={item().flag.waystones}>
+              <Show when={item().flag.waystones || item().flag.map}>
                 <Show when={item().waystone_drop_chance !== null}>
                   <span class={`item-header__info-chip ${getValueClass(item().waystone_drop_chance)}`}>
                     Drop: {formatValue(item().waystone_drop_chance, '+')}
@@ -119,6 +120,11 @@ export function ItemHeader(props: ItemHeaderProps) {
                     Rarity: {formatValue(item().item_rarity_bonus, '+')}
                   </span>
                 </Show>
+                <Show when={item().item_quantity_bonus !== null}>
+                  <span class={`item-header__info-chip ${getValueClass(item().item_quantity_bonus)}`}>
+                    Quant: {formatValue(item().item_quantity_bonus, '+')}
+                  </span>
+                </Show>
               </Show>
             </div>
           </Show>
@@ -136,8 +142,8 @@ export function ItemHeader(props: ItemHeaderProps) {
             </Show>
           </div>
 
-          {/* Waystone stats in compact form */}
-          <Show when={item().flag.waystones}>
+          {/* Waystone/Map stats in compact form */}
+          <Show when={item().flag.waystones || item().flag.map}>
             <div class="flex flex-wrap gap-3 text-xs">
               <Show when={item().waystone_drop_chance !== null}>
                 <span class={item().waystone_drop_chance! >= 0 ? 'text-green-400' : 'text-red-400'}>
@@ -162,6 +168,11 @@ export function ItemHeader(props: ItemHeaderProps) {
               <Show when={item().item_rarity_bonus !== null}>
                 <span class={item().item_rarity_bonus! >= 0 ? 'text-green-400' : 'text-red-400'}>
                   Rarity: {formatValue(item().item_rarity_bonus, '+')}
+                </span>
+              </Show>
+              <Show when={item().item_quantity_bonus !== null}>
+                <span class={item().item_quantity_bonus! >= 0 ? 'text-green-400' : 'text-red-400'}>
+                  Quant: {formatValue(item().item_quantity_bonus, '+')}
                 </span>
               </Show>
             </div>

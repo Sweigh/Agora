@@ -54,6 +54,7 @@ export interface StatFilters {
   magic_monsters: StatFilter;
   rare_monsters: StatFilter;
   item_rarity_bonus: StatFilter;
+  item_quantity_bonus: StatFilter;  // → map_iiq (PoE1 maps)
   // socket_filters (PoE1)
   sockets: StatFilter;
   links: StatFilter;

@@ -1468,6 +1468,7 @@
   gap: var(--spacing-sm);
   margin-top: var(--spacing-sm);
   font-size: var(--font-size-xs);
+  justify-content: center;
 }
 
 .item-header__info-chip {

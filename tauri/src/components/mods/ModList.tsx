@@ -30,8 +30,10 @@ interface ModGroup {
 }
 
 export function ModList(props: ModListProps) {
-  const enabledCount = () => props.enabledMods.size;
-  const totalCount = () => props.mods.length;
+  const enabledCount = () => groupedMods().filter(g =>
+    [g.primary, ...g.continuations].some(i => props.enabledMods.has(i))
+  ).length;
+  const totalCount = () => groupedMods().length;
   // "All enabled" considers only mods that can be bulk-enabled (not fixed-value, not unsearchable)
   const allEnabled = () => {
     let enableable = 0;

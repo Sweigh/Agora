@@ -68,6 +68,16 @@ function getTierNumberBadgeClass(tier: number | null | undefined): string {
   return '';
 }
 
+/** Check if a mod has a fixed value (no meaningful range to slide) */
+function isModFixedValue(mod: ItemModifier): boolean {
+  if (mod.mod_kind === 'searingexarch' || mod.mod_kind === 'eaterofworlds') return false;
+  if (mod.is_unscalable && mod.values.length === 0) return true;
+  if (mod.values.length === 0) return false;
+  if (mod.tier_min == null && mod.tier_max == null) return true;
+  if (mod.tier_min != null && mod.tier_max != null && mod.tier_min === mod.tier_max) return true;
+  return false;
+}
+
 /** Renders a single stat line: text + slider (or tier range when disabled) */
 function StatLine(props: {
   mod: ItemModifier;
@@ -76,12 +86,14 @@ function StatLine(props: {
   condensed?: boolean;
   onAdjustmentChange: (field: 'min' | 'max', value: string) => void;
 }) {
+  const hasRange = () => !isModFixedValue(props.mod);
+
   return (
     <div class="mod-row__stat-line">
       <span class="mod-row__text">
         {props.mod.parsed_text || props.mod.raw_text}
       </span>
-      <Show when={props.enabled && props.mod.values.length > 0}>
+      <Show when={props.enabled && props.mod.values.length > 0 && hasRange()}>
         <ModSlider
           currentValue={props.adjustment?.min ?? props.mod.values[0] ?? 0}
           originalValue={props.mod.values[0] ?? 0}
@@ -128,18 +140,7 @@ export function ModRow(props: ModRowProps) {
     }
   };
 
-  // Compute fixed-value status locally from mod data (avoids SolidJS reactive timing issues)
-  const isFixedValue = () => {
-    const mod = props.mod;
-    // Searing/Eater implicits vary by tier (Lesser/Greater/Grand/Exceptional) - never fixed
-    if (mod.mod_kind === 'searingexarch' || mod.mod_kind === 'eaterofworlds') return false;
-    // Text-only unscalable mods are effectively fixed (e.g., "Shocks you cause are reflected back to you")
-    if (mod.is_unscalable && mod.values.length === 0) return true;
-    if (mod.values.length === 0) return false;
-    if (mod.tier_min == null && mod.tier_max == null) return true;
-    if (mod.tier_min != null && mod.tier_max != null && mod.tier_min === mod.tier_max) return true;
-    return false;
-  };
+  const isFixedValue = () => isModFixedValue(props.mod);
 
   return (
     <div
@@ -247,7 +248,7 @@ export function ModRow(props: ModRowProps) {
           type="checkbox"
           checked={props.enabled}
           onChange={props.onToggle}
-          disabled={(props.isSearchable !== undefined && !props.isSearchable) || isFixedValue()}
+          disabled={props.isSearchable !== undefined && !props.isSearchable}
         />
         <span class="toggle-slider"></span>
       </label>
