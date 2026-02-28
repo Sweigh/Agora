@@ -17,6 +17,12 @@ interface TradeResultsProps {
   onInfoMouseLeave?: (result: TradeResultItem, event: MouseEvent) => void;
   /** Called when info button is clicked (pin the popup) */
   onInfoClick?: (result: TradeResultItem, event: MouseEvent) => void;
+  /** Called when purchase button is clicked */
+  onPurchaseClick?: (result: TradeResultItem) => void;
+  /** Per-listing purchase state */
+  purchaseStates?: Map<string, 'idle' | 'loading' | 'success' | 'error'>;
+  /** Whether the user is authenticated on the PoE trade site */
+  isTradeAuthed?: boolean | null;
 }
 
 export function TradeResults(props: TradeResultsProps) {
@@ -54,6 +60,9 @@ export function TradeResults(props: TradeResultsProps) {
                 onInfoMouseEnter={props.onInfoMouseEnter}
                 onInfoMouseLeave={props.onInfoMouseLeave}
                 onInfoClick={props.onInfoClick}
+                onPurchaseClick={props.onPurchaseClick}
+                purchaseState={props.purchaseStates?.get(result.id) ?? 'idle'}
+                isTradeAuthed={props.isTradeAuthed}
               />
             )}
           </For>

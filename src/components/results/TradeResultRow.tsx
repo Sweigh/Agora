@@ -1,6 +1,7 @@
 /**
  * TradeResultRow - Single trade result item with price display
  * Supports hover-to-show and click-to-pin for item popup
+ * Includes auth-aware "Purchase Now" button for direct hideout travel
  */
 
 import { Show } from "solid-js";
@@ -14,6 +15,12 @@ interface TradeResultRowProps {
   onInfoMouseLeave?: (result: TradeResultItem, event: MouseEvent) => void;
   /** Called when info button is clicked (pin the popup) */
   onInfoClick?: (result: TradeResultItem, event: MouseEvent) => void;
+  /** Called when purchase button is clicked */
+  onPurchaseClick?: (result: TradeResultItem) => void;
+  /** Per-listing purchase state */
+  purchaseState?: 'idle' | 'loading' | 'success' | 'error';
+  /** Whether the user is authenticated on the PoE trade site (null = checking) */
+  isTradeAuthed?: boolean | null;
 }
 
 /** Format price for display */
@@ -50,8 +57,24 @@ function getFrameTypeClass(frameType: number): string {
   }
 }
 
+/** Get purchase button label text based on auth + purchase state */
+function getPurchaseLabel(isAuthed: boolean | null | undefined, purchaseState: string | undefined): string {
+  const state = purchaseState ?? 'idle';
+
+  if (state === 'loading') return 'Navigating to H/O...';
+  if (state === 'success') return 'Success!';
+  if (state === 'error') return 'Failed - Retry';
+
+  // Idle state: depends on auth
+  if (isAuthed === null) return 'Checking...';
+  if (isAuthed === false) return 'Login to Purchase';
+  return 'Purchase Now';
+}
+
 export function TradeResultRow(props: TradeResultRowProps) {
   const displayName = () => props.result.name || props.result.type_line;
+
+  const purchaseLabel = () => getPurchaseLabel(props.isTradeAuthed, props.purchaseState);
 
   return (
     <div class="trade-result-row">
@@ -85,6 +108,28 @@ export function TradeResultRow(props: TradeResultRowProps) {
           title="Hover for details, click to pin"
         >
           i
+        </button>
+      </Show>
+
+      <Show when={props.onPurchaseClick}>
+        <button
+          class="trade-result-row__purchase-btn"
+          classList={{
+            'trade-result-row__purchase-btn--loading': props.purchaseState === 'loading',
+            'trade-result-row__purchase-btn--success': props.purchaseState === 'success',
+            'trade-result-row__purchase-btn--error': props.purchaseState === 'error',
+            'trade-result-row__purchase-btn--login': props.isTradeAuthed === false && props.purchaseState !== 'loading',
+            'trade-result-row__purchase-btn--checking': props.isTradeAuthed === null && props.purchaseState !== 'loading',
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (props.purchaseState !== 'loading' && props.isTradeAuthed !== null) {
+              props.onPurchaseClick!(props.result);
+            }
+          }}
+          disabled={props.purchaseState === 'loading' || props.isTradeAuthed === null}
+        >
+          {purchaseLabel()}
         </button>
       </Show>
     </div>

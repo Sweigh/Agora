@@ -99,6 +99,11 @@ interface TradeViewProps {
   isRateWaiting?: boolean;
   rateLimitCountdown?: number;
   rateWaitCountdown?: number;
+
+  // Purchase / auth props
+  onPurchaseClick?: (result: TradeResultItem) => void;
+  purchaseStates?: Map<string, 'idle' | 'loading' | 'success' | 'error'>;
+  isTradeAuthed?: boolean | null;
 }
 
 /** Inline stat filter chip with editable number value */
@@ -715,6 +720,9 @@ export function TradeView(props: TradeViewProps) {
                   onInfoMouseEnter={props.onInfoMouseEnter}
                   onInfoMouseLeave={props.onInfoMouseLeave}
                   onInfoClick={props.onInfoClick}
+                  onPurchaseClick={props.onPurchaseClick}
+                  purchaseStates={props.purchaseStates}
+                  isTradeAuthed={props.isTradeAuthed}
                 />
               </Show>
 

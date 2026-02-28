@@ -262,6 +262,12 @@ function AppRefactored() {
   const [isRateWaiting, setIsRateWaiting] = createSignal(false);
   const [rateWaitCountdown, setRateWaitCountdown] = createSignal(0);
 
+  // Purchase / auth state
+  const [purchaseStates, setPurchaseStates] = createSignal<Map<string, 'idle' | 'loading' | 'success' | 'error'>>(new Map());
+  const [isTradeAuthed, setIsTradeAuthed] = createSignal<boolean | null>(null);
+  let currentPurchaseId: string | null = null;
+  let purchaseTimeout: ReturnType<typeof setTimeout> | null = null;
+
   // Currency state
   const [currencyItem, setCurrencyItem] = createSignal<ItemData | null>(null);
   const [isPricingLoading, setIsPricingLoading] = createSignal(false);
@@ -378,6 +384,8 @@ function AppRefactored() {
   let unlistenPricingUpdate: UnlistenFn | null = null;
   let unlistenPricingStatus: UnlistenFn | null = null;
   let unlistenSignalSummary: UnlistenFn | null = null;
+  let unlistenPurchaseResult: UnlistenFn | null = null;
+  let unlistenTradeAuthStatus: UnlistenFn | null = null;
   let blurTimeout: ReturnType<typeof setTimeout> | null = null;
   let savePositionTimeout: ReturnType<typeof setTimeout> | null = null;
   let saveSizeTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -683,6 +691,105 @@ function AppRefactored() {
     }
   });
 
+  // Purchase: handle result event from injected JS
+  const handlePurchaseResult = (status: string) => {
+    if (!currentPurchaseId) return;
+    const id = currentPurchaseId;
+    currentPurchaseId = null;
+    if (purchaseTimeout) { clearTimeout(purchaseTimeout); purchaseTimeout = null; }
+
+    const state: 'success' | 'error' = status === "SUCCESS" ? 'success' : 'error';
+    setPurchaseStates(prev => {
+      const next = new Map(prev);
+      next.set(id, state);
+      return next;
+    });
+
+    // Auto-reset to idle after delay
+    setTimeout(() => {
+      setPurchaseStates(prev => {
+        const next = new Map(prev);
+        next.set(id, 'idle');
+        return next;
+      });
+    }, state === 'success' ? 3000 : 5000);
+  };
+
+  // Purchase: initiate purchase for a listing
+  const handlePurchaseClick = async (result: TradeResultItem) => {
+    // If not authenticated, trigger login flow
+    if (isTradeAuthed() === false) {
+      handleTradeLogin();
+      return;
+    }
+
+    const info = searchInfo();
+    if (!info?.tradeUrl) return;
+
+    currentPurchaseId = result.id;
+    setPurchaseStates(prev => {
+      const next = new Map(prev);
+      next.set(result.id, 'loading');
+      return next;
+    });
+
+    try {
+      await invoke("initiate_purchase", {
+        tradeUrl: info.tradeUrl,
+        listingId: result.id,
+        isPoe2: parsedItem()?.is_poe2 ?? true,
+      });
+
+      // Fallback timeout: if no purchase-result event received in 15s, mark as error
+      purchaseTimeout = setTimeout(() => {
+        if (currentPurchaseId === result.id) {
+          handlePurchaseResult("TIMEOUT");
+        }
+      }, 15000);
+    } catch (e) {
+      console.error("Purchase initiation failed:", e);
+      currentPurchaseId = null;
+      setPurchaseStates(prev => {
+        const next = new Map(prev);
+        next.set(result.id, 'error');
+        return next;
+      });
+      setTimeout(() => {
+        setPurchaseStates(prev => {
+          const next = new Map(prev);
+          next.set(result.id, 'idle');
+          return next;
+        });
+      }, 5000);
+    }
+  };
+
+  // Purchase: navigate to trade site login page
+  const handleTradeLogin = async () => {
+    try {
+      const isPoe2 = parsedItem()?.is_poe2 ?? true;
+      await invoke("navigate_trade_login", { isPoe2 });
+      // Switch to the Trade Site tab to show the login page
+      setActiveTradeTab('browser');
+    } catch (e) {
+      console.error("Failed to navigate to trade login:", e);
+    }
+  };
+
+  // Purchase: trigger auth check (called after first successful search)
+  const triggerAuthCheck = async () => {
+    const info = searchInfo();
+    if (!info?.tradeUrl) return;
+    try {
+      await invoke("check_trade_auth", {
+        tradeUrl: info.tradeUrl,
+        isPoe2: parsedItem()?.is_poe2 ?? true,
+      });
+    } catch (e) {
+      console.error("Auth check failed:", e);
+    }
+  };
+
   // Handle tab change — cache results, only refresh on re-click of active tab
   const handleTradeTabChange = (tab: TradeTab) => {
     const canSearch = parsedItem() && !mapCheckMode() && !isSearching() && !isRateLimited() && !isRateWaiting();
@@ -838,6 +945,17 @@ function AppRefactored() {
         setRateLimitCountdown(Math.ceil(event.payload.blocked_until_secs));
         setIsRateWaiting(event.payload.is_waiting);
         setRateWaitCountdown(Math.ceil(event.payload.wait_secs));
+      });
+
+      // Listen for purchase result events from trade webview JS injection
+      unlistenPurchaseResult = await listen<string>("purchase-result", (event) => {
+        handlePurchaseResult(event.payload);
+      });
+
+      // Listen for trade auth status events from trade webview JS injection
+      unlistenTradeAuthStatus = await listen<string>("trade-auth-status", (event) => {
+        const status = event.payload;
+        setIsTradeAuthed(status === "TRUE");
       });
 
       // Listen for pricing loading status updates from backend
@@ -1002,10 +1120,13 @@ function AppRefactored() {
     unlistenBlur?.();
     unlistenFocus?.();
     unlistenRateLimit?.();
+    unlistenPurchaseResult?.();
+    unlistenTradeAuthStatus?.();
     unlistenPricingUpdate?.();
     unlistenPricingStatus?.();
     unlistenSignalSummary?.();
     if (blurTimeout) clearTimeout(blurTimeout);
+    if (purchaseTimeout) clearTimeout(purchaseTimeout);
     if (savePositionTimeout) clearTimeout(savePositionTimeout);
     if (saveSizeTimeout) clearTimeout(saveSizeTimeout);
   });
@@ -1498,6 +1619,9 @@ function AppRefactored() {
       // Auto-switch to results tab after successful search
       setActiveTradeTab('results');
 
+      // Trigger auth check in background (for Purchase Now button)
+      triggerAuthCheck();
+
     } catch (e) {
       console.error("Trade search failed:", e);
       setSearchError(String(e));
@@ -1849,6 +1973,9 @@ function AppRefactored() {
                   isRateWaiting={isRateWaiting()}
                   rateLimitCountdown={rateLimitCountdown()}
                   rateWaitCountdown={rateWaitCountdown()}
+                  onPurchaseClick={handlePurchaseClick}
+                  purchaseStates={purchaseStates()}
+                  isTradeAuthed={isTradeAuthed()}
                 />
               </Show>
 

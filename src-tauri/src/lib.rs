@@ -655,6 +655,49 @@ async fn open_url(url: String) -> Result<(), String> {
     open::that(&url).map_err(|e| format!("Failed to open URL: {}", e))
 }
 
+/// Internal helper: Ensure the trade-browser webview exists.
+/// Creates it with event handlers if it doesn't exist yet.
+/// Returns Ok(true) if a new webview was created, Ok(false) if it already existed.
+fn ensure_trade_webview(
+    app: &tauri::AppHandle,
+    initial_url: tauri::Url,
+    position: tauri::LogicalPosition<f64>,
+    size: tauri::LogicalSize<f64>,
+) -> Result<bool, String> {
+    if app.get_webview("trade-browser").is_some() {
+        return Ok(false);
+    }
+
+    let window = app.get_window("main")
+        .ok_or("Main window not found")?;
+
+    let app_handle_title = app.clone();
+    let app_handle_load = app.clone();
+
+    let webview = tauri::webview::WebviewBuilder::new(
+        "trade-browser",
+        tauri::WebviewUrl::External(initial_url),
+    )
+    .on_document_title_changed(move |_webview, title| {
+        // Detect AGORA_ prefixed title changes for purchase/auth feedback
+        if let Some(status) = title.strip_prefix("AGORA_PURCHASE_") {
+            let _ = app_handle_title.emit("purchase-result", status.to_string());
+        } else if let Some(status) = title.strip_prefix("AGORA_AUTH_") {
+            let _ = app_handle_title.emit("trade-auth-status", status.to_string());
+        }
+    })
+    .on_page_load(move |_webview, payload| {
+        if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+            let _ = app_handle_load.emit("trade-page-loaded", payload.url().to_string());
+        }
+    });
+
+    window.add_child(webview, position, size)
+        .map_err(|e| format!("Failed to create trade webview: {}", e))?;
+
+    Ok(true)
+}
+
 /// Tauri command: Show trade website in a child webview embedded in the main window.
 /// Creates the webview if it doesn't exist, or navigates + repositions if it does.
 /// Position/size are logical pixels from the frontend's tab content bounding rect.
@@ -674,23 +717,17 @@ async fn show_trade_webview(
     // Record this as a phantom request — the browser will hit the PoE API
     services::rate_limit_service::record_phantom_request().await;
 
-    // Check if the child webview already exists
-    if let Some(existing) = app.get_webview("trade-browser") {
-        existing.navigate(url).map_err(|e| format!("Failed to navigate: {}", e))?;
-        existing.set_position(position).map_err(|e| format!("Failed to set position: {}", e))?;
-        existing.set_size(size).map_err(|e| format!("Failed to set size: {}", e))?;
-        return Ok(());
+    // Try to create the webview (returns false if it already exists)
+    let created = ensure_trade_webview(&app, url.clone(), position, size)?;
+
+    if !created {
+        // Webview already exists — navigate and reposition
+        if let Some(existing) = app.get_webview("trade-browser") {
+            existing.navigate(url).map_err(|e| format!("Failed to navigate: {}", e))?;
+            existing.set_position(position).map_err(|e| format!("Failed to set position: {}", e))?;
+            existing.set_size(size).map_err(|e| format!("Failed to set size: {}", e))?;
+        }
     }
-
-    // Get the main window to add the child webview to
-    let window = app.get_window("main")
-        .ok_or("Main window not found")?;
-
-    // Create and attach child webview to the main window
-    let webview = tauri::webview::WebviewBuilder::new("trade-browser", tauri::WebviewUrl::External(url));
-
-    window.add_child(webview, position, size)
-        .map_err(|e| format!("Failed to create trade webview: {}", e))?;
 
     Ok(())
 }
@@ -721,6 +758,247 @@ async fn resize_trade_webview(
         webview.set_size(tauri::LogicalSize::new(width, height))
             .map_err(|e| format!("Failed to set size: {}", e))?;
     }
+    Ok(())
+}
+
+/// Build JavaScript for checking authentication on the PoE trade site.
+/// Inspects the DOM for login indicators and reports via document.title change.
+fn build_auth_check_js(_is_poe2: bool) -> String {
+    r#"
+    (function() {
+        var origTitle = document.title;
+        var attempts = 0;
+        var maxAttempts = 10;
+
+        function checkAuth() {
+            attempts++;
+
+            // If we're on a login page, not authenticated
+            if (window.location.pathname.includes('/login')) {
+                document.title = 'AGORA_AUTH_FALSE';
+                setTimeout(function() { document.title = origTitle; }, 150);
+                return;
+            }
+
+            // Look for common authentication indicators on the PoE trade site
+            // Logged in: user account link/menu is present
+            var accountLink = document.querySelector('a[href*="/my-account"], .loggedIn, .profile, [class*="account"], .user-tag');
+            if (accountLink) {
+                document.title = 'AGORA_AUTH_TRUE';
+                setTimeout(function() { document.title = origTitle; }, 150);
+                return;
+            }
+
+            // Not logged in: login button/link is present
+            var loginLink = document.querySelector('a[href*="/login"], .login-btn, [class*="login"]');
+            if (loginLink) {
+                document.title = 'AGORA_AUTH_FALSE';
+                setTimeout(function() { document.title = origTitle; }, 150);
+                return;
+            }
+
+            // Page may still be loading, retry
+            if (attempts < maxAttempts) {
+                setTimeout(checkAuth, 500);
+            } else {
+                // Default to false if we can't determine
+                document.title = 'AGORA_AUTH_FALSE';
+                setTimeout(function() { document.title = origTitle; }, 150);
+            }
+        }
+
+        checkAuth();
+    })();
+    "#.to_string()
+}
+
+/// Build JavaScript for finding a listing and clicking "Travel to Hideout" on the PoE trade site.
+/// Uses a polling strategy to wait for the DOM to be ready.
+fn build_purchase_js(listing_id: &str, _is_poe2: bool) -> String {
+    format!(r#"
+    (function() {{
+        var origTitle = document.title;
+        var LISTING_ID = '{}';
+        var MAX_ATTEMPTS = 20;
+        var POLL_INTERVAL = 500;
+        var attempts = 0;
+
+        function findAndClick() {{
+            attempts++;
+
+            // Strategy 1: Find by data-id attribute
+            var row = document.querySelector('[data-id="' + LISTING_ID + '"]');
+
+            // Strategy 2: Scan result rows for the listing ID
+            if (!row) {{
+                var allRows = document.querySelectorAll('.row, [class*="result"], [class*="listing"]');
+                for (var i = 0; i < allRows.length; i++) {{
+                    if (allRows[i].getAttribute('data-id') === LISTING_ID ||
+                        allRows[i].id === LISTING_ID ||
+                        (allRows[i].innerHTML && allRows[i].innerHTML.indexOf(LISTING_ID) !== -1)) {{
+                        row = allRows[i];
+                        break;
+                    }}
+                }}
+            }}
+
+            if (row) {{
+                // Look for the "Travel to Hideout" or "Direct Whisper" button
+                var btn = row.querySelector(
+                    'button[class*="travel"], button[class*="hideout"], ' +
+                    'a[class*="travel"], a[class*="hideout"], ' +
+                    'button[class*="direct"], button[class*="whisper"], ' +
+                    '[data-tooltip*="Travel"], [title*="Travel"], ' +
+                    '[data-tooltip*="Hideout"], [title*="Hideout"]'
+                );
+
+                // Fallback: try all buttons and look for text content
+                if (!btn) {{
+                    var buttons = row.querySelectorAll('button, a.btn');
+                    for (var j = 0; j < buttons.length; j++) {{
+                        var text = buttons[j].textContent || buttons[j].innerText || '';
+                        if (text.toLowerCase().indexOf('travel') !== -1 ||
+                            text.toLowerCase().indexOf('hideout') !== -1 ||
+                            text.toLowerCase().indexOf('whisper') !== -1) {{
+                            btn = buttons[j];
+                            break;
+                        }}
+                    }}
+                }}
+
+                if (btn) {{
+                    btn.click();
+                    document.title = 'AGORA_PURCHASE_SUCCESS';
+                    setTimeout(function() {{ document.title = origTitle; }}, 150);
+                    return;
+                }} else {{
+                    // Found the row but not the button
+                    if (attempts >= MAX_ATTEMPTS) {{
+                        document.title = 'AGORA_PURCHASE_ERROR:Button not found in listing row';
+                        setTimeout(function() {{ document.title = origTitle; }}, 150);
+                        return;
+                    }}
+                }}
+            }}
+
+            if (attempts >= MAX_ATTEMPTS) {{
+                document.title = 'AGORA_PURCHASE_ERROR:Listing not found on page';
+                setTimeout(function() {{ document.title = origTitle; }}, 150);
+                return;
+            }}
+
+            setTimeout(findAndClick, POLL_INTERVAL);
+        }}
+
+        findAndClick();
+    }})();
+    "#, listing_id)
+}
+
+/// Tauri command: Check if the user is authenticated on the PoE trade site.
+/// Creates the trade webview hidden if it doesn't exist, navigates to the trade URL,
+/// and injects JavaScript to check for login indicators.
+/// Result is emitted via the 'trade-auth-status' event (TRUE or FALSE).
+#[tauri::command]
+async fn check_trade_auth(
+    app: tauri::AppHandle,
+    trade_url: String,
+    is_poe2: bool,
+) -> Result<(), String> {
+    let url: tauri::Url = trade_url.parse().map_err(|e| format!("Invalid URL: {}", e))?;
+    let offscreen_pos = tauri::LogicalPosition::new(-10000.0, -10000.0);
+    let offscreen_size = tauri::LogicalSize::new(800.0, 600.0);
+
+    // Ensure webview exists (create hidden if needed)
+    let created = ensure_trade_webview(&app, url.clone(), offscreen_pos, offscreen_size)?;
+
+    if !created {
+        // Webview exists — navigate to the trade URL
+        if let Some(webview) = app.get_webview("trade-browser") {
+            webview.navigate(url).map_err(|e| format!("Failed to navigate: {}", e))?;
+        }
+    }
+
+    // Wait for page to load before injecting auth check JS
+    let app_clone = app.clone();
+    let is_poe2_clone = is_poe2;
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(tokio::time::Duration::from_millis(3000)).await;
+        if let Some(webview) = app_clone.get_webview("trade-browser") {
+            let js = build_auth_check_js(is_poe2_clone);
+            let _ = webview.eval(&js);
+        }
+    });
+
+    Ok(())
+}
+
+/// Tauri command: Navigate the trade webview to the PoE login page.
+/// The frontend should switch to the Trade Site tab to show the login page.
+#[tauri::command]
+async fn navigate_trade_login(
+    app: tauri::AppHandle,
+    is_poe2: bool,
+) -> Result<(), String> {
+    let login_url = if is_poe2 {
+        "https://www.pathofexile.com/trade2"
+    } else {
+        "https://www.pathofexile.com/trade"
+    };
+    let url: tauri::Url = login_url.parse().map_err(|e| format!("Invalid URL: {}", e))?;
+    let offscreen_pos = tauri::LogicalPosition::new(-10000.0, -10000.0);
+    let offscreen_size = tauri::LogicalSize::new(800.0, 600.0);
+
+    // Ensure webview exists
+    let created = ensure_trade_webview(&app, url.clone(), offscreen_pos, offscreen_size)?;
+
+    if !created {
+        // Navigate existing webview to login page
+        if let Some(webview) = app.get_webview("trade-browser") {
+            webview.navigate(url).map_err(|e| format!("Failed to navigate: {}", e))?;
+        }
+    }
+
+    Ok(())
+}
+
+/// Tauri command: Initiate a purchase by navigating to the trade URL and clicking
+/// the "Travel to Hideout" button for a specific listing.
+/// Result is emitted via the 'purchase-result' event (SUCCESS, ERROR:reason, or TIMEOUT).
+#[tauri::command]
+async fn initiate_purchase(
+    app: tauri::AppHandle,
+    trade_url: String,
+    listing_id: String,
+    is_poe2: bool,
+) -> Result<(), String> {
+    let url: tauri::Url = trade_url.parse().map_err(|e| format!("Invalid URL: {}", e))?;
+    let offscreen_pos = tauri::LogicalPosition::new(-10000.0, -10000.0);
+    let offscreen_size = tauri::LogicalSize::new(800.0, 600.0);
+
+    // Ensure webview exists (create hidden if needed)
+    let created = ensure_trade_webview(&app, url.clone(), offscreen_pos, offscreen_size)?;
+
+    if !created {
+        // Navigate existing webview to the trade URL
+        if let Some(webview) = app.get_webview("trade-browser") {
+            webview.navigate(url).map_err(|e| format!("Failed to navigate: {}", e))?;
+            // Keep it hidden off-screen
+            webview.set_position(offscreen_pos)
+                .map_err(|e| format!("Failed to position: {}", e))?;
+        }
+    }
+
+    // Wait for SPA to render results, then inject purchase JS
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(tokio::time::Duration::from_millis(3000)).await;
+        if let Some(webview) = app_clone.get_webview("trade-browser") {
+            let js = build_purchase_js(&listing_id, is_poe2);
+            let _ = webview.eval(&js);
+        }
+    });
+
     Ok(())
 }
 
@@ -2206,6 +2484,9 @@ pub fn run() {
             show_trade_webview,
             hide_trade_webview,
             resize_trade_webview,
+            check_trade_auth,
+            navigate_trade_login,
+            initiate_purchase,
             get_rate_limit_status,
             get_leagues,
             get_selected_league,
