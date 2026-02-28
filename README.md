@@ -18,16 +18,13 @@ Built with **Rust** + **Tauri v2** + **SolidJS** + **TypeScript**.
 
 ### Building
 ```bash
-cd tauri
 npm install
 npm run tauri build
 ```
 
-See [tauri/README.md](tauri/README.md) for more details.
-
 | Project | License |
 |---------|---------|
-| [Tauri App](https://github.com/maxensas/Agora/tree/master/tauri) | [GPLv3](https://github.com/maxensas/Agora/blob/master/licenses/LICENSE_Agora) |
+| [Tauri App](https://github.com/maxensas/Agora) | [GPLv3](https://github.com/maxensas/Agora/blob/master/licenses/LICENSE_Agora) |
 | [Library](https://github.com/maxensas/Agora/tree/master/tools/Agora.Library) | [LGPLv3](https://github.com/maxensas/Agora/blob/master/licenses/LICENSE_AgoraLibrary) |
 | [Json generator](https://github.com/maxensas/Agora/tree/master/tools/Agora.Json) | [MIT](https://github.com/maxensas/Agora/blob/master/licenses/LICENSE_AgoraJson) |
 

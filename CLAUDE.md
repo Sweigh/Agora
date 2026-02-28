@@ -8,13 +8,28 @@
 
 ```
 Agora/
-├── tauri/              # Main application (Rust + SolidJS)
-├── tools/              # Agora.Json data generation tool (C#)
-│   ├── Agora.Json/     # Game data JSON generator (AOT compiled)
-│   ├── Agora.Library/  # Shared library used by Agora.Json
-│   └── Agora.sln       # Solution file for tools only
-├── reference/          # PoE API reference documentation
-└── licenses/           # License files
+├── package.json              # Node.js dependencies & scripts
+├── tsconfig.json             # TypeScript config
+├── vite.config.ts            # Vite bundler config
+├── tailwind.config.js        # Tailwind CSS config
+├── postcss.config.js         # PostCSS config
+├── index.html                # Vite entry point
+├── src/                      # Frontend (SolidJS + TypeScript)
+│   ├── index.tsx             # Entry point → AppRefactored
+│   ├── AppRefactored.tsx     # Main component
+│   ├── components/           # UI components
+│   └── styles/               # CSS modules
+├── src-tauri/                # Backend (Rust + Tauri v2)
+│   ├── Cargo.toml
+│   ├── tauri.conf.json
+│   └── src/                  # Rust source
+├── public/                   # Static assets
+├── tools/                    # C# data generation tool
+│   ├── Agora.Json/           # Game data JSON generator (AOT compiled)
+│   ├── Agora.Library/        # Shared library used by Agora.Json
+│   └── Agora.sln             # Solution file for tools only
+├── reference/                # PoE API reference documentation
+└── licenses/                 # License files
 ```
 
 ## Remaining Features (TODO)
@@ -24,13 +39,13 @@ Agora/
 
 ## Agora.Json Data Generation Tool
 
-The Tauri app bundles a pre-compiled `Agora.Json.exe` in `tauri/src-tauri/resources/tools/` for generating game data files (Mods, Bases, Words, etc.) from PoE's `.datc64` game files.
+The Tauri app bundles a pre-compiled `Agora.Json.exe` in `src-tauri/resources/tools/` for generating game data files (Mods, Bases, Words, etc.) from PoE's `.datc64` game files.
 
 **Source code:** `tools/Agora.Json/` (depends on `tools/Agora.Library/`)
 
 **Build:** `cd tools && dotnet publish Agora.Json/Agora.Json.csproj -c Release -r win-x64`
 
-**When to rebuild:** If the game data format changes or new data fields are needed. Copy the published output to `tauri/src-tauri/resources/tools/`.
+**When to rebuild:** If the game data format changes or new data fields are needed. Copy the published output to `src-tauri/resources/tools/`.
 
 ---
 
@@ -57,16 +72,13 @@ All user-specific and downloaded data is stored in AppData:
 
 # Tauri Version (Rust + SolidJS)
 
-## Location
-All Tauri code is in the `tauri/` directory.
-
 ## Architecture
 
-- **Frontend:** SolidJS + TypeScript + TailwindCSS (`tauri/src/`)
-- **Backend:** Rust + Tauri v2 (`tauri/src-tauri/`)
-- **Build:** `cd tauri && npm run tauri build` → `tauri/src-tauri/target/release/agoratauri.exe`
+- **Frontend:** SolidJS + TypeScript + TailwindCSS (`src/`)
+- **Backend:** Rust + Tauri v2 (`src-tauri/`)
+- **Build:** `npm run tauri build` → `src-tauri/target/release/agoratauri.exe`
 
-## Tauri v2 Styling Guidelines
+## Styling Guidelines
 
 **All visual styling must use CSS/HTML** - not Win32 API or other native APIs.
 
@@ -98,12 +110,12 @@ When reducing text opacity against a dark background, text appears **darker** (b
 **Key Styling Files (Tauri/SolidJS):**
 | File | Purpose |
 |------|---------|
-| `tauri/src/styles/variables.css` | CSS custom properties (--color-*, --opacity-*, --spacing-*) |
-| `tauri/src/styles/base.css` | Body styling, typography helpers, rarity colors |
-| `tauri/src/styles/components.css` | Component-specific styles |
-| `tauri/src/styles/settings.css` | Settings panel styles |
-| `tauri/src/styles/views.css` | View layouts and containers |
-| `tauri/src/AppRefactored.tsx` | Main app - imports all CSS from `./styles/` |
+| `src/styles/variables.css` | CSS custom properties (--color-*, --opacity-*, --spacing-*) |
+| `src/styles/base.css` | Body styling, typography helpers, rarity colors |
+| `src/styles/components.css` | Component-specific styles |
+| `src/styles/settings.css` | Settings panel styles |
+| `src/styles/views.css` | View layouts and containers |
+| `src/AppRefactored.tsx` | Main app - imports all CSS from `./styles/` |
 
 **Important:** The main app component is `AppRefactored.tsx` (NOT `App.tsx`). It imports all CSS from `./styles/` directory.
 
@@ -120,15 +132,15 @@ When reducing text opacity against a dark background, text appears **darker** (b
 ## Key Files
 
 ### Frontend
-- `tauri/src/AppRefactored.tsx` - Main UI component, handles item display, mod toggles, trade search
+- `src/AppRefactored.tsx` - Main UI component, handles item display, mod toggles, trade search
 
 ### Backend (Rust)
-- `tauri/src-tauri/src/lib.rs` - Tauri commands, hotkey setup, window management
-- `tauri/src-tauri/src/parser/` - Item parsing (ItemData, ItemModifier, AffixFlag)
-- `tauri/src-tauri/src/services/trade_api.rs` - Trade API request building and mod matching
-- `tauri/src-tauri/src/services/filter_service.rs` - Filter database loading from FiltersTwo.json
-- `tauri/src-tauri/src/services/league_service.rs` - League data loading from LeaguesTwo.json
-- `tauri/src-tauri/src/services/config_service.rs` - Config persistence (AgoraTauri.json)
+- `src-tauri/src/lib.rs` - Tauri commands, hotkey setup, window management
+- `src-tauri/src/parser/` - Item parsing (ItemData, ItemModifier, AffixFlag)
+- `src-tauri/src/services/trade_api.rs` - Trade API request building and mod matching
+- `src-tauri/src/services/filter_service.rs` - Filter database loading from FiltersTwo.json
+- `src-tauri/src/services/league_service.rs` - League data loading from LeaguesTwo.json
+- `src-tauri/src/services/config_service.rs` - Config persistence (AgoraTauri.json)
 
 ## Data Files
 
@@ -139,7 +151,7 @@ When reducing text opacity against a dark background, text appears **darker** (b
 
 ---
 
-## Tauri Features
+## Features
 
 ### League Selection (Implemented)
 
@@ -153,8 +165,8 @@ When reducing text opacity against a dark background, text appears **darker** (b
 - Automatically switches league list when game version changes (PoE1 <-> PoE2)
 
 **Backend Services:**
-- `tauri/src-tauri/src/services/league_service.rs` - League data loading from JSON
-- `tauri/src-tauri/src/services/config_service.rs` - Config persistence to `AgoraTauri.json`
+- `src-tauri/src/services/league_service.rs` - League data loading from JSON
+- `src-tauri/src/services/config_service.rs` - Config persistence to `AgoraTauri.json`
 
 **Tauri Commands:**
 - `get_leagues(is_poe2: bool)` - Get available leagues for a game version
@@ -215,11 +227,11 @@ When reducing text opacity against a dark background, text appears **darker** (b
 - Pattern: `tauri::async_runtime::spawn(async move { sleep(10ms); register(); })`
 
 **Key Files:**
-- `tauri/src/components/SettingsPanel.tsx` - Settings UI component
-- `tauri/src/AppRefactored.tsx` - View navigation (item <-> settings)
-- `tauri/src-tauri/src/lib.rs` - Hotkey commands and registration
-- `tauri/src-tauri/src/services/config_service.rs` - HotkeyConfig persistence
-- `tauri/src/styles/settings.css` - Settings panel styling
+- `src/components/SettingsPanel.tsx` - Settings UI component
+- `src/AppRefactored.tsx` - View navigation (item <-> settings)
+- `src-tauri/src/lib.rs` - Hotkey commands and registration
+- `src-tauri/src/services/config_service.rs` - HotkeyConfig persistence
+- `src/styles/settings.css` - Settings panel styling
 
 ### Window Position Memory (Implemented)
 
@@ -263,9 +275,9 @@ if let (Some(x), Some(y)) = (saved_x, saved_y) {
 **Important:** Use `PhysicalPosition` for both save and restore. Using `LogicalPosition` causes position drift on high-DPI displays because `outer_position()` returns physical pixels.
 
 **Key Files:**
-- `tauri/src-tauri/src/services/config_service.rs` - `window_x`, `window_y` fields and getters/setters
-- `tauri/src-tauri/src/lib.rs` - Position restoration in setup, Tauri commands
-- `tauri/src/AppRefactored.tsx` - Move event listener with debounce
+- `src-tauri/src/services/config_service.rs` - `window_x`, `window_y` fields and getters/setters
+- `src-tauri/src/lib.rs` - Position restoration in setup, Tauri commands
+- `src/AppRefactored.tsx` - Move event listener with debounce
 
 ### Pseudo-Mod Calculation (Implemented)
 
@@ -318,10 +330,10 @@ impl PseudoStats {
 - Filter IDs: `pseudo.pseudo_total_life`, `pseudo.pseudo_total_resistance`, `pseudo.pseudo_total_energy_shield`
 
 **Key Files:**
-- `tauri/src-tauri/src/parser/pseudo_stats.rs` - Calculation logic
-- `tauri/src-tauri/src/parser/item_data.rs` - `pseudo_stats` field on ItemData
-- `tauri/src-tauri/src/services/trade_api.rs` - `PseudoModFilters` and filter building
-- `tauri/src/AppRefactored.tsx` - Pseudo-mods UI section
+- `src-tauri/src/parser/pseudo_stats.rs` - Calculation logic
+- `src-tauri/src/parser/item_data.rs` - `pseudo_stats` field on ItemData
+- `src-tauri/src/services/trade_api.rs` - `PseudoModFilters` and filter building
+- `src/AppRefactored.tsx` - Pseudo-mods UI section
 
 ### Transparent Splash Screen (Implemented)
 
@@ -369,9 +381,9 @@ html, body {
 - Formula: `window_size > logo_size + (glow_radius * 2) + buffer`
 
 **Key Files:**
-- `tauri/src-tauri/tauri.conf.json` - Splash window configuration
-- `tauri/public/splashscreen.html` - Splash screen HTML/CSS/JS
-- `tauri/src-tauri/src/lib.rs` - `emit_splash_status()` and `close_splash_with_fade()`
+- `src-tauri/tauri.conf.json` - Splash window configuration
+- `public/splashscreen.html` - Splash screen HTML/CSS/JS
+- `src-tauri/src/lib.rs` - `emit_splash_status()` and `close_splash_with_fade()`
 
 **Common Pitfalls:**
 1. Missing `shadow: false` -> rectangular shadow reveals window bounds
@@ -381,13 +393,13 @@ html, body {
 
 ---
 
-## Tauri Fixed Issues
+## Fixed Issues
 
 ### Dark Text on Dark Background in Settings (Fixed)
 
 **Issue:** Text in the settings panel (and other UI elements) appeared black on dark background, making it unreadable.
 
-**Root Cause:** In `tauri/src/styles/base.css`, the body color was set using invalid CSS:
+**Root Cause:** In `src/styles/base.css`, the body color was set using invalid CSS:
 ```css
 /* BROKEN - rgba() cannot accept hex color variables */
 color: rgba(var(--color-text-primary), var(--opacity-text));
@@ -395,7 +407,7 @@ color: rgba(var(--color-text-primary), var(--opacity-text));
 Since `--color-text-primary` is `#e0e0e0` (a hex string), not RGB values, the `rgba()` function fails silently. The browser ignores the invalid rule and falls back to the default text color: **black**.
 
 **Fix Applied:**
-Changed `tauri/src/styles/base.css` line 64 to use the variable directly:
+Changed `src/styles/base.css` line 64 to use the variable directly:
 ```css
 /* FIXED - use variable directly without rgba() wrapper */
 color: var(--color-text-primary);
@@ -404,14 +416,14 @@ color: var(--color-text-primary);
 **Key Styling Files (Tauri/SolidJS version):**
 | File | Purpose |
 |------|---------|
-| `tauri/src/styles/variables.css` | CSS custom properties (colors, spacing, fonts) |
-| `tauri/src/styles/base.css` | Reset, typography, body styling |
-| `tauri/src/styles/settings.css` | Settings panel specific styles |
-| `tauri/src/styles/components.css` | Reusable component styles |
-| `tauri/src/styles/views.css` | View-specific styles |
-| `tauri/src/styles/layout.css` | Layout containers |
-| `tauri/src/styles/index.css` | Main entry point (imports all above) |
-| `tauri/tailwind.config.js` | Tailwind color definitions (`text-poe-text`, etc.) |
+| `src/styles/variables.css` | CSS custom properties (colors, spacing, fonts) |
+| `src/styles/base.css` | Reset, typography, body styling |
+| `src/styles/settings.css` | Settings panel specific styles |
+| `src/styles/components.css` | Reusable component styles |
+| `src/styles/views.css` | View-specific styles |
+| `src/styles/layout.css` | Layout containers |
+| `src/styles/index.css` | Main entry point (imports all above) |
+| `tailwind.config.js` | Tailwind color definitions (`text-poe-text`, etc.) |
 
 **IMPORTANT:** `AppRefactored.tsx` imports from `./styles/` directory. Changes to `App.css` do NOT affect the running app!
 
@@ -438,9 +450,9 @@ color: var(--color-text-primary);
 3. Only `WM_HOTKEY` messages are sent to the registering application
 
 **Key Files Changed:**
-- `tauri/src-tauri/Cargo.toml` - Removed `tauri-plugin-global-shortcut`, added `global-hotkey = "0.6"`
-- `tauri/src-tauri/capabilities/default.json` - Removed `global-shortcut:default` permission
-- `tauri/src-tauri/src/lib.rs` - Complete hotkey management refactoring:
+- `src-tauri/Cargo.toml` - Removed `tauri-plugin-global-shortcut`, added `global-hotkey = "0.6"`
+- `src-tauri/capabilities/default.json` - Removed `global-shortcut:default` permission
+- `src-tauri/src/lib.rs` - Complete hotkey management refactoring:
   - Created `HotKeyManagerWrapper` to safely store `GlobalHotKeyManager` in static
   - Stored manager in `HOTKEY_MANAGER` static with `OnceCell`
   - Stored registered hotkeys in `REGISTERED_HOTKEYS` static map
@@ -490,7 +502,7 @@ GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
 ```
 
 **Key File:**
-- `tauri/src-tauri/src/lib.rs` - Added `HotKeyState` import and state check in event handler
+- `src-tauri/src/lib.rs` - Added `HotKeyState` import and state check in event handler
 
 **Prevention:**
 - When using `global-hotkey` crate, ALWAYS check `event.state == HotKeyState::Pressed` in the event handler
@@ -526,7 +538,7 @@ static REDUCED_TO_INCREASED: &[(&str, &str)] = &[
 3. Add tuple to appropriate static array in `trade_api.rs`
 4. Rebuild with `npm run tauri build`
 
-**Key File:** `tauri/src-tauri/src/services/trade_api.rs`
+**Key File:** `src-tauri/src/services/trade_api.rs`
 
 ### League Dropdown Only Shows One Option (Fixed)
 
@@ -541,8 +553,8 @@ static REDUCED_TO_INCREASED: &[(&str, &str)] = &[
 2. Changed CSS to `overflow: visible` on `html, body, #root` and `.app-container`
 
 **Key Files:**
-- `tauri/src-tauri/src/services/league_service.rs` - BOM stripping
-- `tauri/src/styles/base.css` - overflow: visible
+- `src-tauri/src/services/league_service.rs` - BOM stripping
+- `src/styles/base.css` - overflow: visible
 
 ---
 
@@ -577,10 +589,10 @@ if item.flag.magic && !item.flag.map && !item.flag.waystones && item.flag.identi
 ```
 
 **Key Files:**
-- `tauri/src-tauri/src/services/base_service.rs` - Base type data loading and extraction
-- `tauri/src-tauri/src/services/mod.rs` - Added `base_service` module
-- `tauri/src-tauri/src/parser/item_data.rs` - Added base type extraction for magic items
-- `tauri/src-tauri/src/lib.rs` - Loads base data on startup
+- `src-tauri/src/services/base_service.rs` - Base type data loading and extraction
+- `src-tauri/src/services/mod.rs` - Added `base_service` module
+- `src-tauri/src/parser/item_data.rs` - Added base type extraction for magic items
+- `src-tauri/src/lib.rs` - Loads base data on startup
 
 **Prevention:**
 - Magic item names include prefixes and suffixes that must be stripped before sending to trade API
@@ -589,12 +601,9 @@ if item.flag.magic && !item.flag.map && !item.flag.waystones && item.flag.identi
 
 ---
 
-## Tauri Development Commands
+## Development Commands
 
 ```bash
-# Navigate to tauri directory first
-cd tauri
-
 # Development mode (hot reload)
 npm run tauri dev
 
@@ -608,7 +617,7 @@ cargo check --manifest-path src-tauri/Cargo.toml
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-## Tauri Debugging
+## Debugging
 
 **API Log:** Check `%APPDATA%\Agora\api_trade_log.txt` for:
 - Mod parsing details
