@@ -1576,10 +1576,11 @@ input:checked + .toggle-slider::before {
   align-items: center;
   gap: 6px;
   padding: 0 4px;
+  cursor: default;
 }
 
 .rate-limit-indicator__prefix {
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 600;
   font-family: var(--font-mono);
   color: var(--color-text-muted);
@@ -1595,16 +1596,16 @@ input:checked + .toggle-slider::before {
 }
 
 .rate-limit-indicator__track {
-  width: 28px;
-  height: 6px;
+  width: 40px;
+  height: 8px;
   background: rgba(60, 60, 60, 0.8);
-  border-radius: 3px;
+  border-radius: 4px;
   overflow: hidden;
 }
 
 .rate-limit-indicator__fill {
   height: 100%;
-  border-radius: 3px;
+  border-radius: 4px;
   transition: width 0.3s ease, background 0.3s ease;
   min-width: 0;
 }
@@ -1612,8 +1613,8 @@ input:checked + .toggle-slider::before {
 .rate-limit-indicator__blocked {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 1px 6px;
+  gap: 5px;
+  padding: 2px 8px;
   background: rgba(239, 68, 68, 0.2);
   border: 1px solid rgba(239, 68, 68, 0.4);
   border-radius: var(--radius-sm);
@@ -1622,13 +1623,13 @@ input:checked + .toggle-slider::before {
 }
 
 .rate-limit-indicator__blocked-icon {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--color-error);
 }
 
 .rate-limit-indicator__blocked-label {
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 600;
   font-family: var(--font-mono);
   color: var(--color-error);
@@ -1636,8 +1637,8 @@ input:checked + .toggle-slider::before {
 }
 
 .rate-limit-indicator__countdown {
-  font-size: 9px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 700;
   font-family: var(--font-mono);
   color: var(--color-error);
 }
@@ -1645,8 +1646,8 @@ input:checked + .toggle-slider::before {
 .rate-limit-indicator__waiting {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 1px 6px;
+  gap: 5px;
+  padding: 2px 8px;
   background: rgba(160, 160, 48, 0.2);
   border: 1px solid rgba(160, 160, 48, 0.4);
   border-radius: var(--radius-sm);
@@ -1655,7 +1656,7 @@ input:checked + .toggle-slider::before {
 }
 
 .rate-limit-indicator__waiting-label {
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 600;
   font-family: var(--font-mono);
   color: var(--poe-tier-warning, #a0a030);
@@ -1669,5 +1670,45 @@ input:checked + .toggle-slider::before {
 @keyframes rate-limit-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.6; }
+}
+
+/* CSS tooltip - replaces native title to prevent flashing during countdown updates */
+.rate-limit-indicator [data-tooltip] {
+  position: relative;
+}
+
+.rate-limit-indicator [data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 300;
+  background: rgba(18, 18, 20, 0.95);
+  color: var(--color-text-primary);
+  border: 1px solid rgba(80, 80, 80, 0.6);
+  border-radius: var(--radius-md);
+  padding: 6px 10px;
+  font-size: var(--font-size-xs);
+  font-family: var(--font-family);
+  font-weight: 400;
+  line-height: 1.4;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: pre-line;
+  min-width: 140px;
+  max-width: 260px;
+  width: max-content;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  -webkit-app-region: no-drag;
+  transition: opacity 0.15s ease, visibility 0.15s ease;
+}
+
+.rate-limit-indicator [data-tooltip]:hover::after {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0.4s;
 }
 

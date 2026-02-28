@@ -78,7 +78,7 @@ export function RateLimitIndicator() {
                 <span class="rate-limit-indicator__prefix">API</span>
                 <div
                   class="rate-limit-indicator__bar"
-                  title={buildBarTooltip(s().requests_used, s().requests_max, s().usage_percent, s().usage_level)}
+                  data-tooltip={buildBarTooltip(s().requests_used, s().requests_max, s().usage_percent, s().usage_level)}
                 >
                   <div class="rate-limit-indicator__track">
                     <div
@@ -95,7 +95,7 @@ export function RateLimitIndicator() {
               {/* Waiting state - rate limiter is holding a request */}
               <div
                 class="rate-limit-indicator__waiting"
-                title={`Rate limiter holding request - waiting ${Math.ceil(s().wait_secs)}s to avoid penalty`}
+                data-tooltip={`Rate limiter holding request - waiting ${Math.ceil(s().wait_secs)}s to avoid penalty`}
               >
                 <span class="rate-limit-indicator__waiting-label">API</span>
                 <span class="rate-limit-indicator__countdown">
@@ -107,7 +107,7 @@ export function RateLimitIndicator() {
             {/* Emergency stop - blocked badge with countdown */}
             <div
               class="rate-limit-indicator__blocked"
-              title={`API rate limit exceeded - all requests blocked for ${Math.ceil(s().blocked_until_secs)}s\nSearches and result fetches will resume automatically.`}
+              data-tooltip={`API rate limit exceeded - all requests blocked for ${Math.ceil(s().blocked_until_secs)}s\nSearches and result fetches will resume automatically.`}
             >
               <span class="rate-limit-indicator__blocked-icon">!</span>
               <span class="rate-limit-indicator__blocked-label">API</span>
