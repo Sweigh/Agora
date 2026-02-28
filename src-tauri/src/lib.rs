@@ -655,6 +655,72 @@ async fn open_url(url: String) -> Result<(), String> {
     open::that(&url).map_err(|e| format!("Failed to open URL: {}", e))
 }
 
+/// Tauri command: Show trade website in a child webview embedded in the main window.
+/// Creates the webview if it doesn't exist, or navigates + repositions if it does.
+/// Position/size are logical pixels from the frontend's tab content bounding rect.
+#[tauri::command]
+async fn show_trade_webview(
+    app: tauri::AppHandle,
+    trade_url: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    let url: tauri::Url = trade_url.parse().map_err(|e| format!("Invalid URL: {}", e))?;
+    let position = tauri::LogicalPosition::new(x, y);
+    let size = tauri::LogicalSize::new(width, height);
+
+    // Check if the child webview already exists
+    if let Some(existing) = app.get_webview("trade-browser") {
+        existing.navigate(url).map_err(|e| format!("Failed to navigate: {}", e))?;
+        existing.set_position(position).map_err(|e| format!("Failed to set position: {}", e))?;
+        existing.set_size(size).map_err(|e| format!("Failed to set size: {}", e))?;
+        return Ok(());
+    }
+
+    // Get the main window to add the child webview to
+    let window = app.get_window("main")
+        .ok_or("Main window not found")?;
+
+    // Create and attach child webview to the main window
+    let webview = tauri::webview::WebviewBuilder::new("trade-browser", tauri::WebviewUrl::External(url));
+
+    window.add_child(webview, position, size)
+        .map_err(|e| format!("Failed to create trade webview: {}", e))?;
+
+    Ok(())
+}
+
+/// Tauri command: Hide the trade webview by moving it off-screen.
+/// Preserves login session and page state.
+#[tauri::command]
+async fn hide_trade_webview(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(webview) = app.get_webview("trade-browser") {
+        webview.set_position(tauri::LogicalPosition::new(-10000.0, -10000.0))
+            .map_err(|e| format!("Failed to hide webview: {}", e))?;
+    }
+    Ok(())
+}
+
+/// Tauri command: Resize/reposition the trade webview (e.g., on window resize).
+#[tauri::command]
+async fn resize_trade_webview(
+    app: tauri::AppHandle,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    if let Some(webview) = app.get_webview("trade-browser") {
+        webview.set_position(tauri::LogicalPosition::new(x, y))
+            .map_err(|e| format!("Failed to set position: {}", e))?;
+        webview.set_size(tauri::LogicalSize::new(width, height))
+            .map_err(|e| format!("Failed to set size: {}", e))?;
+    }
+    Ok(())
+}
+
 /// Tauri command: Get current rate limit status
 #[tauri::command]
 async fn get_rate_limit_status() -> rate_limit_service::RateLimitStatus {
@@ -2134,6 +2200,9 @@ pub fn run() {
             fetch_results,
             check_mod_searchability,
             open_url,
+            show_trade_webview,
+            hide_trade_webview,
+            resize_trade_webview,
             get_rate_limit_status,
             get_leagues,
             get_selected_league,

@@ -176,8 +176,8 @@ export function AppProvider(props: { children: JSX.Element }) {
         setTradeResults(results);
       }
 
-      // Open URL in browser
-      await invoke("open_url", { url: searchResult.trade_url });
+      // Open trade URL in embedded browser
+      await invoke("open_trade_browser", { tradeUrl: searchResult.trade_url });
 
     } catch (e) {
       console.error("Trade search failed:", e);

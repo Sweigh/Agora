@@ -121,6 +121,8 @@ struct SlidingWindow {
     api_reported_usage: Option<u32>,
     /// Max hits reported by API headers (if available)
     api_reported_max: Option<u32>,
+    /// When api_reported_usage was last set (for staleness detection)
+    api_reported_at: Option<DateTime<Utc>>,
 }
 
 impl SlidingWindow {
@@ -132,6 +134,7 @@ impl SlidingWindow {
             last_request_time: None,
             api_reported_usage: None,
             api_reported_max: None,
+            api_reported_at: None,
         }
     }
 
@@ -160,9 +163,12 @@ impl SlidingWindow {
     fn get_usage_percentage(&mut self) -> f64 {
         self.clean_old_requests();
 
-        // Prefer API-reported values if available
-        if let (Some(usage), Some(max)) = (self.api_reported_usage, self.api_reported_max) {
-            if max > 0 {
+        // Prefer API-reported values if recent (within current window)
+        if let (Some(usage), Some(max), Some(at)) =
+            (self.api_reported_usage, self.api_reported_max, self.api_reported_at)
+        {
+            let age_ms = (Utc::now() - at).num_milliseconds().max(0) as u64;
+            if max > 0 && age_ms <= self.window_size_ms {
                 return (usage as f64 / max as f64) * 100.0;
             }
         }
@@ -177,10 +183,22 @@ impl SlidingWindow {
     /// Get the effective usage count: the higher of local tracking vs API-reported.
     /// This ensures we respect the API's view of our usage (e.g., if other sessions
     /// are sharing the same quota).
+    /// API-reported values are only trusted within the current window period;
+    /// after that they're stale (the requests they counted have aged out).
     fn get_effective_usage_count(&mut self) -> u32 {
         self.clean_old_requests();
         let local = self.requests.len() as u32;
-        let api = self.api_reported_usage.unwrap_or(0);
+        let api = match (self.api_reported_usage, self.api_reported_at) {
+            (Some(usage), Some(at)) => {
+                let age_ms = (Utc::now() - at).num_milliseconds().max(0) as u64;
+                if age_ms <= self.window_size_ms {
+                    usage
+                } else {
+                    0 // Stale — window has rolled over since this was reported
+                }
+            }
+            _ => 0,
+        };
         local.max(api)
     }
 
@@ -195,6 +213,48 @@ impl SlidingWindow {
             }
         }
         0
+    }
+
+    /// Calculate how long until enough requests expire to bring usage below 95% of max.
+    ///
+    /// Unlike `get_time_until_window_reset_ms()` which only waits for the oldest single
+    /// request to expire, this finds the Nth oldest request that needs to expire to bring
+    /// us below the threshold — giving one continuous countdown instead of multiple short ones.
+    ///
+    /// Falls back to `get_time_until_window_reset_ms()` if API-reported usage exceeds
+    /// local tracking (we don't have timestamps for requests we didn't make).
+    fn get_time_until_below_threshold_ms(&self, effective_count: u32) -> u64 {
+        let threshold = ((self.max_requests as f64) * 0.95).floor() as u32;
+
+        let need_to_expire = if effective_count > threshold {
+            (effective_count - threshold) as usize
+        } else {
+            return 0;
+        };
+
+        let local_count = self.requests.len();
+
+        if need_to_expire > local_count {
+            // API reports more usage than we have locally tracked timestamps for.
+            // Fall back to waiting for the oldest known request to expire.
+            return self.get_time_until_window_reset_ms();
+        }
+
+        // Sort timestamps oldest-first. Necessary because synthetic entries from
+        // update_from_api() may not be in chronological order within the VecDeque.
+        let mut sorted: Vec<DateTime<Utc>> = self.requests.iter().copied().collect();
+        sorted.sort();
+
+        // The request at index [need_to_expire - 1] is the last one that must expire.
+        let target = sorted[need_to_expire - 1];
+        let expiry = target + chrono::Duration::milliseconds(self.window_size_ms as i64);
+        let now = Utc::now();
+
+        if expiry > now {
+            (expiry - now).num_milliseconds().max(0) as u64 + 100 // +100ms safety buffer
+        } else {
+            0
+        }
     }
 
     /// Calculate how long to wait before the next request can be sent.
@@ -224,11 +284,10 @@ impl SlidingWindow {
 
         let usage_pct = (effective_count as f64 / max as f64) * 100.0;
 
-        // CRITICAL: At >=95% usage, force-wait until the window resets.
-        // This is the key prevention mechanism — matches C# SAFETY_THRESHOLD behavior.
-        // Without this, requests slip through and trigger 429 errors.
+        // CRITICAL: At >=95% usage, force-wait until enough requests expire to drop below threshold.
+        // Calculates the full wait time so the UI shows one continuous countdown.
         if usage_pct >= 95.0 || effective_count >= max {
-            let reset_wait = self.get_time_until_window_reset_ms();
+            let reset_wait = self.get_time_until_below_threshold_ms(effective_count);
             wait_ms = wait_ms.max(reset_wait);
         }
         // Progressive delay at 80-94% usage (0-200ms)
@@ -246,6 +305,7 @@ impl SlidingWindow {
     fn update_from_api(&mut self, max_hits: u32, window_seconds: u32, current_usage: u32) {
         self.api_reported_usage = Some(current_usage);
         self.api_reported_max = Some(max_hits);
+        self.api_reported_at = Some(Utc::now());
 
         // Apply adaptive limits (use 95% of API limit as safety margin)
         let safe_max = ((max_hits as f64) * 0.95).floor() as u32;
@@ -451,7 +511,10 @@ pub async fn acquire_slot(endpoint: EndpointType) -> Result<(), String> {
 
     // Wait loop: keep waiting until we have a safe slot.
     // Re-checks after each wait because the window state may have changed.
-    // Max 5 iterations to prevent infinite loop (need more iterations for longer windows like 12s).
+    // Max 5 iterations to prevent infinite loop.
+    // IMPORTANT: is_waiting stays true for the entire loop to avoid UI flicker
+    // between iterations (which would show "Trade Site" briefly before restarting countdown).
+    let mut ever_waited = false;
     for attempt in 0..5u32 {
         let wait_ms = {
             let mut rl = limiter.lock().await;
@@ -467,19 +530,19 @@ pub async fn acquire_slot(endpoint: EndpointType) -> Result<(), String> {
                 attempt + 1
             );
 
-            // Mark as waiting and emit initial status
+            // Mark as waiting and emit status (stays true across all iterations)
             {
                 let mut rl = limiter.lock().await;
                 rl.is_waiting = true;
                 rl.wait_secs = wait_secs_total;
                 rl.emit_status();
             }
+            ever_waited = true;
 
             // For long waits (>1s), emit countdown updates every second
             if wait_ms > 1000 {
                 let countdown_limiter = limiter.clone();
-                let total_wait = wait_ms;
-                let mut remaining_ms = total_wait;
+                let mut remaining_ms = wait_ms;
 
                 while remaining_ms > 1000 {
                     tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
@@ -497,17 +560,18 @@ pub async fn acquire_slot(endpoint: EndpointType) -> Result<(), String> {
             } else {
                 tokio::time::sleep(tokio::time::Duration::from_millis(wait_ms)).await;
             }
-
-            // Clear waiting state
-            {
-                let mut rl = limiter.lock().await;
-                rl.is_waiting = false;
-                rl.wait_secs = 0.0;
-                rl.emit_status();
-            }
+            // DON'T clear is_waiting here — next iteration may also need a wait
         } else {
             break; // No wait needed, safe to proceed
         }
+    }
+
+    // Clear waiting state after all waits are done
+    if ever_waited {
+        let mut rl = limiter.lock().await;
+        rl.is_waiting = false;
+        rl.wait_secs = 0.0;
+        rl.emit_status();
     }
 
     // Record the request in ALL windows and emit status

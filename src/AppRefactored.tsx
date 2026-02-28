@@ -64,8 +64,10 @@ function AppRefactored() {
   // View navigation
   const [currentView, setCurrentView] = createSignal<ViewType>('trade');
   const [showSettings, setShowSettings] = createSignal(false);
-  type TradeTab = 'filters' | 'results';
+  type TradeTab = 'filters' | 'results' | 'browser';
   const [activeTradeTab, setActiveTradeTab] = createSignal<TradeTab>('filters');
+  const [tradeUrl, setTradeUrl] = createSignal<string | null>(null);
+  let browserContainerEl: HTMLDivElement | undefined;
 
   // Theme state
   const [currentTheme, setCurrentTheme] = createSignal<ThemeId>('agora-dark');
@@ -540,7 +542,8 @@ function AppRefactored() {
       });
 
       setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: searchResult.trade_url });
-      await invoke("open_url", { url: searchResult.trade_url });
+      setTradeUrl(searchResult.trade_url);
+      setActiveTradeTab('browser');
     } catch (e) {
       console.error("Trade search for browser failed:", e);
       setSearchError(String(e));
@@ -613,7 +616,9 @@ function AppRefactored() {
       });
 
       setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: searchResult.trade_url });
-      await invoke("open_url", { url: searchResult.trade_url });
+      setTradeUrl(searchResult.trade_url);
+      setCurrentView('trade');
+      setActiveTradeTab('browser');
     } catch (e) {
       console.error("Exchange browser search failed:", e);
       setSearchError(String(e));
@@ -626,6 +631,81 @@ function AppRefactored() {
   const applyOpacityCSS = (backgroundOpacity: number, textOpacity: number) => {
     document.documentElement.style.setProperty('--opacity-background', String(backgroundOpacity / 100));
     document.documentElement.style.setProperty('--opacity-text', String(textOpacity / 100));
+  };
+
+  // --- Trade browser webview management ---
+  const showTradeWebview = async (url: string) => {
+    if (!browserContainerEl) return;
+    const rect = browserContainerEl.getBoundingClientRect();
+    await invoke("show_trade_webview", {
+      tradeUrl: url,
+      x: rect.left,
+      y: rect.top,
+      width: rect.width,
+      height: rect.height,
+    });
+  };
+
+  const hideTradeWebview = async () => {
+    await invoke("hide_trade_webview");
+  };
+
+  const resizeTradeWebview = async () => {
+    if (!browserContainerEl || activeTradeTab() !== 'browser') return;
+    const rect = browserContainerEl.getBoundingClientRect();
+    await invoke("resize_trade_webview", {
+      x: rect.left,
+      y: rect.top,
+      width: rect.width,
+      height: rect.height,
+    });
+  };
+
+  // Track the URL that the webview has already navigated to (avoid redundant reloads)
+  let webviewNavigatedUrl: string | null = null;
+
+  // React to tab changes: show/hide the native webview
+  createEffect(() => {
+    const tab = activeTradeTab();
+    const url = tradeUrl();
+    if (tab === 'browser' && url) {
+      if (url !== webviewNavigatedUrl) {
+        // New URL — navigate the webview
+        showTradeWebview(url);
+        webviewNavigatedUrl = url;
+      } else {
+        // Same URL — just reposition (move back on-screen) without reloading
+        resizeTradeWebview();
+      }
+    } else {
+      hideTradeWebview();
+    }
+  });
+
+  // Handle tab change — cache results, only refresh on re-click of active tab
+  const handleTradeTabChange = (tab: TradeTab) => {
+    const canSearch = parsedItem() && !mapCheckMode() && !isSearching() && !isRateLimited() && !isRateWaiting();
+
+    if (tab === activeTradeTab()) {
+      // Re-click on active tab → refresh
+      if (tab === 'results' && canSearch) handleSearch();
+      else if (tab === 'browser' && canSearch) handleOpenBrowser();
+      return;
+    }
+
+    // Switching to a different tab
+    if (tab === 'results' && canSearch && !hasSearched()) {
+      // No results loaded yet → search (switch tab immediately so spinner shows)
+      setActiveTradeTab(tab);
+      handleSearch();
+    } else if (tab === 'browser' && canSearch && !tradeUrl()) {
+      // No browser URL yet → search for URL (switch tab immediately so spinner shows)
+      setActiveTradeTab(tab);
+      handleOpenBrowser();
+    } else {
+      // Data already exists (or can't search) → just switch tab
+      setActiveTradeTab(tab);
+    }
   };
 
   // Initialize
@@ -735,6 +815,8 @@ function AppRefactored() {
           } catch (e) {
             console.error('Failed to save window size:', e);
           }
+          // Reposition the trade webview if the browser tab is active
+          resizeTradeWebview();
         }, 500);
       });
 
@@ -966,6 +1048,7 @@ function AppRefactored() {
       loadAreaMods();
     }
     setActiveTradeTab('filters');
+    setTradeUrl(null);
 
     // Check which mods are searchable in the trade API filter database
     let searchability: boolean[] = [];
@@ -1722,7 +1805,7 @@ function AppRefactored() {
                 <TradeView
                   item={parsedItem()}
                   activeTab={activeTradeTab()}
-                  onTabChange={setActiveTradeTab}
+                  onTabChange={handleTradeTabChange}
                   enabledMods={enabledMods()}
                   modAdjustments={modAdjustments()}
                   modTiers={modTiers()}
@@ -1759,8 +1842,7 @@ function AppRefactored() {
                   onInfoMouseLeave={handleInfoMouseLeave}
                   onInfoClick={handleInfoClick}
                   descriptiveAffixLabels={descriptiveAffixLabels()}
-                  onSearch={parsedItem() && !mapCheckMode() ? handleSearch : undefined}
-                  onOpenBrowser={parsedItem() && !mapCheckMode() ? handleOpenBrowser : undefined}
+                  browserContainerRef={(el: HTMLDivElement) => { browserContainerEl = el; }}
                   isRateLimited={isRateLimited()}
                   isRateWaiting={isRateWaiting()}
                   rateLimitCountdown={rateLimitCountdown()}

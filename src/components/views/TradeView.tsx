@@ -10,7 +10,7 @@ import { ItemHeader } from "../item";
 import { ModList, PseudoModList } from "../mods";
 import { TradeResults } from "../results";
 
-type TradeTab = 'filters' | 'results';
+type TradeTab = 'filters' | 'results' | 'browser';
 
 interface TradeViewProps {
   // Item data
@@ -91,9 +91,10 @@ interface TradeViewProps {
   onInfoClick?: (result: TradeResultItem, event: MouseEvent) => void;
   descriptiveAffixLabels?: boolean;
 
-  // Search actions (buttons in tab bar)
-  onSearch?: () => void;
-  onOpenBrowser?: () => void;
+  // Browser tab
+  browserContainerRef?: (el: HTMLDivElement) => void;
+
+  // Rate limit state (shown in tab text)
   isRateLimited?: boolean;
   isRateWaiting?: boolean;
   rateLimitCountdown?: number;
@@ -256,43 +257,61 @@ export function TradeView(props: TradeViewProps) {
               </button>
               <button
                 class="trade-tabs__tab"
-                classList={{ 'trade-tabs__tab--active': props.activeTab === 'results' }}
+                classList={{
+                  'trade-tabs__tab--active': props.activeTab === 'results',
+                  'trade-tabs__tab--disabled': props.isSearching || props.isRateLimited || props.isRateWaiting,
+                }}
                 onClick={() => props.onTabChange('results')}
+                disabled={props.isSearching || props.isRateLimited || props.isRateWaiting}
+                title={props.activeTab === 'results' && !props.isSearching ? 'Click to refresh' : undefined}
               >
-                Results
-                <Show when={props.totalResults > 0}>
+                {props.isRateLimited && props.activeTab === 'results'
+                  ? `Blocked (${props.rateLimitCountdown}s)`
+                  : props.isRateWaiting && props.activeTab === 'results'
+                    ? `Wait (${props.rateWaitCountdown}s)`
+                    : props.isSearching && props.activeTab === 'results'
+                      ? 'Searching...'
+                      : 'Results'}
+                <Show when={props.totalResults > 0 && !props.isSearching}>
                   <span class="trade-tabs__badge">{props.totalResults}</span>
                 </Show>
+                <Show when={props.searchError && props.activeTab === 'results'}>
+                  <span class="trade-tabs__error" title={props.searchError!}>!</span>
+                </Show>
+                <Show when={props.activeTab === 'results' && props.isSearching}>
+                  <span class="trade-tabs__spinner" />
+                </Show>
+                <Show when={props.activeTab === 'results' && !props.isSearching && !props.isRateLimited && !props.isRateWaiting}>
+                  <span class="trade-tabs__refresh-icon">&#x21bb;</span>
+                </Show>
               </button>
-
-              {/* Search Actions */}
-              <Show when={props.onSearch}>
-                <div class="trade-tabs__actions">
-                  <Show when={props.searchError}>
-                    <span class="trade-tabs__error" title={props.searchError!}>!</span>
-                  </Show>
-                  <button
-                    class="trade-tabs__search-btn"
-                    onClick={props.onSearch}
-                    disabled={props.isSearching || props.isRateLimited || props.isRateWaiting}
-                  >
-                    {props.isRateLimited
-                      ? `Blocked (${props.rateLimitCountdown}s)`
-                      : props.isRateWaiting
-                        ? `Wait (${props.rateWaitCountdown}s)`
-                        : props.isSearching
-                          ? 'Searching...'
-                          : 'Search'}
-                  </button>
-                  <button
-                    class="trade-tabs__browser-btn"
-                    onClick={props.onOpenBrowser}
-                    disabled={props.isSearching || props.isRateLimited || props.isRateWaiting}
-                  >
-                    {props.isRateWaiting ? `Wait (${props.rateWaitCountdown}s)` : 'Browser'}
-                  </button>
-                </div>
-              </Show>
+              <button
+                class="trade-tabs__tab"
+                classList={{
+                  'trade-tabs__tab--active': props.activeTab === 'browser',
+                  'trade-tabs__tab--disabled': props.isSearching || props.isRateLimited || props.isRateWaiting,
+                }}
+                onClick={() => props.onTabChange('browser')}
+                disabled={props.isSearching || props.isRateLimited || props.isRateWaiting}
+                title={props.activeTab === 'browser' && !props.isSearching ? 'Click to refresh' : undefined}
+              >
+                {props.isRateLimited && props.activeTab === 'browser'
+                  ? `Blocked (${props.rateLimitCountdown}s)`
+                  : props.isRateWaiting && props.activeTab === 'browser'
+                    ? `Wait (${props.rateWaitCountdown}s)`
+                    : props.isSearching && props.activeTab === 'browser'
+                      ? 'Searching...'
+                      : 'Trade Site'}
+                <Show when={props.searchError && props.activeTab === 'browser'}>
+                  <span class="trade-tabs__error" title={props.searchError!}>!</span>
+                </Show>
+                <Show when={props.activeTab === 'browser' && props.isSearching}>
+                  <span class="trade-tabs__spinner" />
+                </Show>
+                <Show when={props.activeTab === 'browser' && !props.isSearching && !props.isRateLimited && !props.isRateWaiting}>
+                  <span class="trade-tabs__refresh-icon">&#x21bb;</span>
+                </Show>
+              </button>
             </div>
 
             {/* Filters Tab Content - always rendered, hidden via CSS for scroll preservation */}
@@ -716,6 +735,17 @@ export function TradeView(props: TradeViewProps) {
                   {props.isLoadingMore ? 'Loading...' : `Load More (${props.loadedCount}/${Math.min(props.searchInfo?.total ?? 0, props.allResultIds.length)})`}
                 </button>
               </Show>
+            </div>
+
+            {/* Browser Tab Content - placeholder div that the native webview overlays */}
+            <div
+              class="trade-tab-content trade-tab-content--browser"
+              classList={{ 'trade-tab-content--hidden': props.activeTab !== 'browser' }}
+              ref={props.browserContainerRef}
+            >
+              <div class="trade-results__empty">
+                Loading trade site...
+              </div>
             </div>
           </>
         )}

@@ -98,14 +98,29 @@
   opacity: 0;
 }
 
+/* --- Inactive tab — warm gold tint --- */
+.trade-tabs__tab:not(.trade-tabs__tab--active) {
+  color: #e8c478;
+  border-color: rgba(175, 96, 37, 0.45);
+  text-shadow: 0 0 6px rgba(240, 198, 116, 0.25);
+  background: rgba(175, 96, 37, 0.08);
+}
+
+.trade-tabs__tab:not(.trade-tabs__tab--active)::after {
+  background: linear-gradient(to top, rgba(175, 96, 37, 0.12) 0%, transparent 60%);
+  opacity: 1;
+}
+
 /* --- Inactive tab hover --- */
 .trade-tabs__tab:hover:not(.trade-tabs__tab--active) {
-  color: var(--color-text-secondary);
-  border-color: var(--color-border-light);
+  color: var(--color-accent-bright);
+  border-color: rgba(175, 96, 37, 0.6);
+  text-shadow: 0 0 8px rgba(240, 198, 116, 0.4);
+  background: rgba(175, 96, 37, 0.12);
 }
 
 .trade-tabs__tab:hover:not(.trade-tabs__tab--active)::after {
-  background: linear-gradient(to top, rgba(255, 255, 255, 0.06) 0%, transparent 60%);
+  background: linear-gradient(to top, rgba(175, 96, 37, 0.2) 0%, transparent 60%);
   opacity: 1;
 }
 
@@ -123,17 +138,18 @@
   animation: tab-shimmer 0.6s ease-out forwards;
 }
 
-/* --- Active tab --- */
+/* --- Active tab — vibrant gold with full glow --- */
 .trade-tabs__tab--active {
-  color: var(--color-accent-bright);
-  border-color: rgba(175, 96, 37, 0.35);
-  text-shadow: 0 0 8px rgba(175, 96, 37, 0.4);
+  color: #ffe8a0;
+  border-color: rgba(240, 198, 116, 0.7);
+  text-shadow: 0 0 12px rgba(255, 220, 120, 0.6), 0 0 24px rgba(175, 96, 37, 0.35);
+  background: rgba(175, 96, 37, 0.14);
   animation: tab-glow-pulse 2.5s ease-in-out infinite;
 }
 
 /* Bottom-up gold glow */
 .trade-tabs__tab--active::after {
-  background: linear-gradient(to top, rgba(175, 96, 37, 0.35) 0%, rgba(175, 96, 37, 0.08) 50%, transparent 100%);
+  background: linear-gradient(to top, rgba(240, 180, 60, 0.3) 0%, rgba(175, 96, 37, 0.1) 60%, transparent 100%);
   opacity: 1;
 }
 
@@ -155,61 +171,39 @@
   background: rgba(240, 198, 116, 0.2);
 }
 
-/* --- Tab Bar Action Buttons --- */
-.trade-tabs__actions {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-  margin-left: auto;
-  flex-shrink: 0;
+/* Refresh icon on active tab (click-to-refresh hint) */
+.trade-tabs__refresh-icon {
+  font-size: 12px;
+  opacity: 0.4;
+  margin-left: 2px;
+  position: relative;
+  z-index: 1;
+  transition: opacity var(--transition-normal);
 }
 
-/* When used without tabs (e.g., CurrencyView), don't push right */
-.trade-tabs__actions--start {
-  margin-left: 0;
+.trade-tabs__tab:hover .trade-tabs__refresh-icon {
+  opacity: 0.9;
 }
 
-.trade-tabs__search-btn {
-  padding: 5px var(--spacing-md);
-  background: var(--color-accent);
-  color: white;
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  border-radius: var(--radius-md);
-  border: none;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: var(--transition-fast);
+/* Loading spinner on active tab (replaces refresh icon during search) */
+.trade-tabs__spinner {
+  width: 12px;
+  height: 12px;
+  margin-left: 2px;
+  position: relative;
+  z-index: 1;
+  border: 1.5px solid rgba(240, 198, 116, 0.25);
+  border-top-color: #ffe8a0;
+  border-radius: 50%;
+  animation: tab-spinner 0.7s linear infinite;
 }
 
-.trade-tabs__search-btn:hover:not(:disabled) {
-  background: #c46a2a;
+@keyframes tab-spinner {
+  to { transform: rotate(360deg); }
 }
 
-.trade-tabs__search-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.trade-tabs__browser-btn {
-  padding: 5px var(--spacing-sm);
-  background: var(--color-bg-tertiary);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: var(--transition-fast);
-}
-
-.trade-tabs__browser-btn:hover:not(:disabled) {
-  background: var(--color-bg-hover);
-  color: var(--color-text-primary);
-}
-
-.trade-tabs__browser-btn:disabled {
+/* Disabled tab state (searching, rate-limited) */
+.trade-tabs__tab--disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -238,7 +232,13 @@
   display: none;
 }
 
-/* (Footer removed — Search/Browser buttons now live in the tab bar row) */
+/* Browser tab fills remaining space so the native webview has a measurable container */
+.trade-tab-content--browser {
+  flex: 1;
+  min-height: 200px;
+}
+
+/* (Search/Browser buttons removed — Results and Trade Site tabs trigger searches directly) */
 
 .trade-view__load-more-btn {
   width: 100%;
