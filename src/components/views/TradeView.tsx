@@ -104,6 +104,9 @@ interface TradeViewProps {
   onPurchaseClick?: (result: TradeResultItem) => void;
   purchaseStates?: Map<string, 'idle' | 'loading' | 'success' | 'error'>;
   isTradeAuthed?: boolean | null;
+
+  // Temporary: DOM diagnostics
+  onDiagnose?: () => void;
 }
 
 /** Inline stat filter chip with editable number value */
@@ -723,6 +726,7 @@ export function TradeView(props: TradeViewProps) {
                   onPurchaseClick={props.onPurchaseClick}
                   purchaseStates={props.purchaseStates}
                   isTradeAuthed={props.isTradeAuthed}
+                  onDiagnose={props.onDiagnose}
                 />
               </Show>
 

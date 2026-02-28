@@ -684,6 +684,8 @@ fn ensure_trade_webview(
             let _ = app_handle_title.emit("purchase-result", status.to_string());
         } else if let Some(status) = title.strip_prefix("AGORA_AUTH_") {
             let _ = app_handle_title.emit("trade-auth-status", status.to_string());
+        } else if let Some(diag) = title.strip_prefix("AGORA_DIAG_") {
+            let _ = app_handle_title.emit("trade-diag", diag.to_string());
         }
     })
     .on_page_load(move |_webview, payload| {
@@ -808,6 +810,141 @@ fn build_auth_check_js(_is_poe2: bool) -> String {
         }
 
         checkAuth();
+    })();
+    "#.to_string()
+}
+
+/// Build diagnostic JavaScript that inspects the PoE trade site DOM and reports structure
+/// back via sequential document.title changes with AGORA_DIAG_ prefix.
+fn build_diagnostic_js() -> String {
+    r#"
+    (function() {
+        var origTitle = document.title;
+        var chunks = [];
+
+        function sendChunks(idx) {
+            if (idx >= chunks.length) {
+                document.title = 'AGORA_DIAG_DONE';
+                setTimeout(function() { document.title = origTitle; }, 200);
+                return;
+            }
+            document.title = 'AGORA_DIAG_' + idx + ':' + chunks[idx];
+            setTimeout(function() { sendChunks(idx + 1); }, 250);
+        }
+
+        function describeEl(el) {
+            var info = el.tagName;
+            if (el.id) info += '#' + el.id;
+            if (el.className && typeof el.className === 'string') info += '.' + el.className.trim().split(/\s+/).join('.');
+            var attrs = [];
+            for (var i = 0; i < el.attributes.length; i++) {
+                var a = el.attributes[i];
+                if (a.name.startsWith('data-') || a.name === 'title' || a.name === 'href' || a.name === 'role') {
+                    attrs.push(a.name + '=' + a.value.substring(0, 80));
+                }
+            }
+            if (attrs.length) info += ' [' + attrs.join(', ') + ']';
+            var txt = (el.textContent || '').trim().substring(0, 60);
+            if (txt) info += ' "' + txt.replace(/\n/g, ' ') + '"';
+            return info;
+        }
+
+        // 1. Page info
+        chunks.push('PAGE|url=' + window.location.href + '|title=' + document.title);
+
+        // 2. Auth indicators
+        var authInfo = 'AUTH|';
+        var selectors = [
+            'a[href*="/my-account"]', '.loggedIn', '[class*="account"]', '.user-tag',
+            'a[href*="/login"]', '.login-btn', '[class*="login"]',
+            '.profile', 'a[href*="/logout"]', '[class*="user"]', '[class*="avatar"]',
+            'a[href*="/register"]', '.header a', 'nav a'
+        ];
+        for (var s = 0; s < selectors.length; s++) {
+            try {
+                var found = document.querySelectorAll(selectors[s]);
+                if (found.length > 0) {
+                    authInfo += selectors[s] + '(' + found.length + '):';
+                    for (var f = 0; f < Math.min(found.length, 2); f++) {
+                        authInfo += describeEl(found[f]) + '; ';
+                    }
+                    authInfo += '| ';
+                }
+            } catch(e) {}
+        }
+        chunks.push(authInfo);
+
+        // 3. Result rows - try multiple strategies to find them
+        var rowStrategies = [
+            { name: '[data-id]', sel: '[data-id]' },
+            { name: '.row', sel: '.row' },
+            { name: '[class*=result]', sel: '[class*="result"]' },
+            { name: '[class*=listing]', sel: '[class*="listing"]' },
+            { name: '[class*=search-result]', sel: '[class*="search-result"]' },
+            { name: '[class*=trade]', sel: '[class*="trade"]' },
+            { name: '.resultset', sel: '.resultset' },
+            { name: 'table tr', sel: 'table tr' }
+        ];
+
+        for (var r = 0; r < rowStrategies.length; r++) {
+            try {
+                var rows = document.querySelectorAll(rowStrategies[r].sel);
+                if (rows.length > 0) {
+                    var rowInfo = 'ROWS|strategy=' + rowStrategies[r].name + '|count=' + rows.length + '|';
+                    for (var ri = 0; ri < Math.min(rows.length, 3); ri++) {
+                        var row = rows[ri];
+                        rowInfo += 'ROW' + ri + ':' + describeEl(row);
+
+                        // List data attributes specifically
+                        var dataAttrs = [];
+                        for (var da = 0; da < row.attributes.length; da++) {
+                            if (row.attributes[da].name.startsWith('data-')) {
+                                dataAttrs.push(row.attributes[da].name + '=' + row.attributes[da].value);
+                            }
+                        }
+                        if (dataAttrs.length) rowInfo += ' DATA{' + dataAttrs.join(',') + '}';
+                        rowInfo += '| ';
+                    }
+                    chunks.push(rowInfo);
+                }
+            } catch(e) {}
+        }
+
+        // 4. Buttons within first few result containers
+        var containers = document.querySelectorAll('[data-id]');
+        if (containers.length === 0) containers = document.querySelectorAll('[class*="result"]');
+        if (containers.length === 0) containers = document.querySelectorAll('.row');
+
+        for (var ci = 0; ci < Math.min(containers.length, 2); ci++) {
+            var c = containers[ci];
+            var btns = c.querySelectorAll('button, a.btn, a[class*="btn"], [role="button"]');
+            var btnInfo = 'BTNS|container=' + describeEl(c) + '|count=' + btns.length + '|';
+            for (var bi = 0; bi < btns.length; bi++) {
+                btnInfo += 'BTN' + bi + ':' + describeEl(btns[bi]) + '| ';
+            }
+            chunks.push(btnInfo);
+
+            // Also check for links that might be the "travel" action
+            var links = c.querySelectorAll('a');
+            var linkInfo = 'LINKS|container=' + ci + '|count=' + links.length + '|';
+            for (var li = 0; li < Math.min(links.length, 5); li++) {
+                linkInfo += 'LINK' + li + ':' + describeEl(links[li]) + '| ';
+            }
+            chunks.push(linkInfo);
+        }
+
+        // 5. Overall page structure (top-level containers)
+        var body = document.body;
+        if (body) {
+            var topInfo = 'STRUCTURE|';
+            var topChildren = body.children;
+            for (var tc = 0; tc < Math.min(topChildren.length, 10); tc++) {
+                topInfo += describeEl(topChildren[tc]) + '| ';
+            }
+            chunks.push(topInfo);
+        }
+
+        sendChunks(0);
     })();
     "#.to_string()
 }
@@ -995,6 +1132,41 @@ async fn initiate_purchase(
         tokio::time::sleep(tokio::time::Duration::from_millis(3000)).await;
         if let Some(webview) = app_clone.get_webview("trade-browser") {
             let js = build_purchase_js(&listing_id, is_poe2);
+            let _ = webview.eval(&js);
+        }
+    });
+
+    Ok(())
+}
+
+/// Tauri command: Diagnose the PoE trade site DOM structure.
+/// Injects diagnostic JavaScript that reports page structure, result row selectors,
+/// button selectors, and auth indicators via sequential 'trade-diag' events.
+#[tauri::command]
+async fn diagnose_trade_dom(
+    app: tauri::AppHandle,
+    trade_url: String,
+) -> Result<(), String> {
+    let url: tauri::Url = trade_url.parse().map_err(|e| format!("Invalid URL: {}", e))?;
+    let offscreen_pos = tauri::LogicalPosition::new(-10000.0, -10000.0);
+    let offscreen_size = tauri::LogicalSize::new(800.0, 600.0);
+
+    // Ensure webview exists (create hidden if needed)
+    let created = ensure_trade_webview(&app, url.clone(), offscreen_pos, offscreen_size)?;
+
+    if !created {
+        // Webview exists — navigate to the trade URL
+        if let Some(webview) = app.get_webview("trade-browser") {
+            webview.navigate(url).map_err(|e| format!("Failed to navigate: {}", e))?;
+        }
+    }
+
+    // Wait longer for SPA to fully render results, then inject diagnostic JS
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(tokio::time::Duration::from_millis(4000)).await;
+        if let Some(webview) = app_clone.get_webview("trade-browser") {
+            let js = build_diagnostic_js();
             let _ = webview.eval(&js);
         }
     });
@@ -2487,6 +2659,7 @@ pub fn run() {
             check_trade_auth,
             navigate_trade_login,
             initiate_purchase,
+            diagnose_trade_dom,
             get_rate_limit_status,
             get_leagues,
             get_selected_league,

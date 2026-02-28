@@ -253,6 +253,7 @@ function AppRefactored() {
   const [allResultIds, setAllResultIds] = createSignal<string[]>([]);
   const [loadedCount, setLoadedCount] = createSignal(0);
   const [hasSearched, setHasSearched] = createSignal(false);
+  const [filtersChanged, setFiltersChanged] = createSignal(false);
   const [isLoadingMore, setIsLoadingMore] = createSignal(false);
   const [searchInfo, setSearchInfo] = createSignal<{ queryId: string; total: number; tradeUrl: string } | null>(null);
 
@@ -386,6 +387,7 @@ function AppRefactored() {
   let unlistenSignalSummary: UnlistenFn | null = null;
   let unlistenPurchaseResult: UnlistenFn | null = null;
   let unlistenTradeAuthStatus: UnlistenFn | null = null;
+  let unlistenTradeDiag: UnlistenFn | null = null;
   let blurTimeout: ReturnType<typeof setTimeout> | null = null;
   let savePositionTimeout: ReturnType<typeof setTimeout> | null = null;
   let saveSizeTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -551,6 +553,7 @@ function AppRefactored() {
 
       setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: searchResult.trade_url });
       setTradeUrl(searchResult.trade_url);
+      setFiltersChanged(false);
       setActiveTradeTab('browser');
     } catch (e) {
       console.error("Trade search for browser failed:", e);
@@ -584,6 +587,7 @@ function AppRefactored() {
       setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: searchResult.trade_url });
       setAllResultIds(searchResult.result_ids);
       setHasSearched(true);
+      setFiltersChanged(false);
 
       // Fetch first batch of results (10 items)
       if (searchResult.result_ids.length > 0) {
@@ -790,6 +794,25 @@ function AppRefactored() {
     }
   };
 
+  // Diagnostic: inspect trade site DOM structure (temporary - for selector discovery)
+  const handleDiagnostics = async () => {
+    const info = searchInfo();
+    if (!info?.tradeUrl) {
+      console.warn("[TRADE-DIAG] No trade URL available. Search for an item first.");
+      return;
+    }
+    console.log("[TRADE-DIAG] Starting DOM diagnostics for:", info.tradeUrl);
+    try {
+      await invoke("diagnose_trade_dom", { tradeUrl: info.tradeUrl });
+      console.log("[TRADE-DIAG] Diagnostic JS injected. Results will appear as [TRADE-DIAG] log entries...");
+    } catch (e) {
+      console.error("[TRADE-DIAG] Failed:", e);
+    }
+  };
+
+  // Expose to dev console for manual triggering
+  (window as any).__diagnoseTradeDom = handleDiagnostics;
+
   // Handle tab change — cache results, only refresh on re-click of active tab
   const handleTradeTabChange = (tab: TradeTab) => {
     const canSearch = parsedItem() && !mapCheckMode() && !isSearching() && !isRateLimited() && !isRateWaiting();
@@ -797,21 +820,24 @@ function AppRefactored() {
     if (tab === activeTradeTab()) {
       // Re-click on active tab → refresh
       if (tab === 'results' && canSearch) handleSearch();
-      else if (tab === 'browser' && tradeUrl()) showTradeWebview(tradeUrl()!);
+      else if (tab === 'browser') {
+        if (canSearch && filtersChanged()) handleOpenBrowser();
+        else if (tradeUrl()) showTradeWebview(tradeUrl()!);
+      }
       return;
     }
 
     // Switching to a different tab
-    if (tab === 'results' && canSearch && !hasSearched()) {
-      // No results loaded yet → search (switch tab immediately so spinner shows)
+    if (tab === 'results' && canSearch && (!hasSearched() || filtersChanged())) {
+      // No results yet or filters changed since last search → search
       setActiveTradeTab(tab);
       handleSearch();
-    } else if (tab === 'browser' && canSearch && !tradeUrl()) {
-      // No browser URL yet → search for URL (switch tab immediately so spinner shows)
+    } else if (tab === 'browser' && canSearch && (!tradeUrl() || filtersChanged())) {
+      // No browser URL yet or filters changed since last search → search for URL
       setActiveTradeTab(tab);
       handleOpenBrowser();
     } else {
-      // Data already exists (or can't search) → just switch tab
+      // Data already exists and filters unchanged (or can't search) → just switch tab
       setActiveTradeTab(tab);
     }
   };
@@ -956,6 +982,11 @@ function AppRefactored() {
       unlistenTradeAuthStatus = await listen<string>("trade-auth-status", (event) => {
         const status = event.payload;
         setIsTradeAuthed(status === "TRUE");
+      });
+
+      // Listen for trade DOM diagnostic events (temporary - for selector discovery)
+      unlistenTradeDiag = await listen<string>("trade-diag", (event) => {
+        console.log("[TRADE-DIAG]", event.payload);
       });
 
       // Listen for pricing loading status updates from backend
@@ -1122,6 +1153,7 @@ function AppRefactored() {
     unlistenRateLimit?.();
     unlistenPurchaseResult?.();
     unlistenTradeAuthStatus?.();
+    unlistenTradeDiag?.();
     unlistenPricingUpdate?.();
     unlistenPricingStatus?.();
     unlistenSignalSummary?.();
@@ -1226,6 +1258,7 @@ function AppRefactored() {
     setAllResultIds([]);
     setLoadedCount(0);
     setHasSearched(false);
+    setFiltersChanged(false);
     setSearchInfo(null);
 
     // Initialize pseudo filters
@@ -1356,6 +1389,7 @@ function AppRefactored() {
       }
       return newSet;
     });
+    setFiltersChanged(true);
   };
 
   // Mod actions
@@ -1369,6 +1403,7 @@ function AppRefactored() {
       }
       return newSet;
     });
+    setFiltersChanged(true);
   };
 
   const toggleAllMods = () => {
@@ -1392,6 +1427,7 @@ function AppRefactored() {
     } else {
       setEnabledMods(new Set(enableableIndices));
     }
+    setFiltersChanged(true);
   };
 
   const updateModAdjustment = (index: number, field: 'min' | 'max', value: string) => {
@@ -1404,6 +1440,7 @@ function AppRefactored() {
       }
       return newMap;
     });
+    setFiltersChanged(true);
   };
 
   const cycleTier = async (index: number) => {
@@ -1484,6 +1521,7 @@ function AppRefactored() {
       ...prev,
       [`${field}_enabled`]: !prev[`${field}_enabled` as keyof PseudoModFilters],
     }));
+    setFiltersChanged(true);
   };
 
   const updatePseudoMin = (field: PseudoField, value: string) => {
@@ -1493,6 +1531,7 @@ function AppRefactored() {
         ...prev,
         [`${field}_min`]: numValue,
       }));
+      setFiltersChanged(true);
     }
   };
 
@@ -1503,6 +1542,7 @@ function AppRefactored() {
         ...prev,
         [`${field}_max`]: numValue,
       }));
+      setFiltersChanged(true);
     }
   };
 
@@ -1512,6 +1552,7 @@ function AppRefactored() {
       ...prev,
       [field]: { ...prev[field], enabled: !prev[field].enabled },
     }));
+    setFiltersChanged(true);
   };
 
   const updateStatMin = (field: keyof StatFilters, value: string) => {
@@ -1521,6 +1562,7 @@ function AppRefactored() {
         ...prev,
         [field]: { ...prev[field], min: numValue },
       }));
+      setFiltersChanged(true);
     }
   };
 
@@ -1531,12 +1573,14 @@ function AppRefactored() {
         ...prev,
         [field]: { ...prev[field], max: numValue },
       }));
+      setFiltersChanged(true);
     }
   };
 
   // Search toggle actions - boolean toggle for category/base/rarity
   const toggleSearchOption = (field: 'include_category' | 'include_base_type' | 'include_rarity') => {
     setSearchToggles(prev => ({ ...prev, [field]: !prev[field] as boolean }));
+    setFiltersChanged(true);
   };
 
   // Tri-state cycle for misc filters: "any" → "true" → "false" → "any"
@@ -1546,6 +1590,7 @@ function AppRefactored() {
       const next = current === "any" ? "true" : current === "true" ? "false" : "any";
       return { ...prev, [field]: next };
     });
+    setFiltersChanged(true);
   };
 
   // Search trade (without opening browser)
@@ -1602,6 +1647,7 @@ function AppRefactored() {
       setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: searchResult.trade_url });
       setAllResultIds(searchResult.result_ids);
       setHasSearched(true);
+      setFiltersChanged(false);
 
       // Fetch first batch of results (10 items)
       if (searchResult.result_ids.length > 0) {
@@ -1976,6 +2022,7 @@ function AppRefactored() {
                   onPurchaseClick={handlePurchaseClick}
                   purchaseStates={purchaseStates()}
                   isTradeAuthed={isTradeAuthed()}
+                  onDiagnose={handleDiagnostics}
                 />
               </Show>
 
