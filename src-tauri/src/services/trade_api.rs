@@ -149,7 +149,7 @@ pub struct StatusOption {
 impl Default for StatusOption {
     fn default() -> Self {
         Self {
-            option: "online".to_string(),
+            option: "securable".to_string(),
         }
     }
 }
@@ -983,11 +983,9 @@ pub fn build_trade_request(
         sort: TradeSort::ascending(),
     };
 
-    // PoE1: "available" = both buyout + person trades (most results)
-    // PoE2: "online" = online players (standard default)
-    // Note: "online" in PoE1 means "In-Person only" which returns almost no results
+    // "securable" = Instant Buyout only (excludes in-person trades)
     request.query.status = StatusOption {
-        option: if item.is_poe2 { "online" } else { "available" }.to_string(),
+        option: "securable".to_string(),
     };
 
     // Get toggle settings (default to all enabled if not provided)
