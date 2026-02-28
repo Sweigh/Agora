@@ -192,7 +192,8 @@ export function TradeView(props: TradeViewProps) {
            !props.item.flag.unique &&
            !props.item.flag.jewel &&
            !props.item.flag.waystones &&
-           !props.item.flag.map;
+           !props.item.flag.map &&
+           !props.item.flag.gem;
   };
 
   /** Collect description lines: unsearchable mod texts + item description/flavor text */
@@ -291,7 +292,7 @@ export function TradeView(props: TradeViewProps) {
                 </Show>
 
                 {/* Rarity chip */}
-                <Show when={!item().flag.unique && item().rarity !== 'Unique'}>
+                <Show when={!item().flag.unique && item().rarity !== 'Unique' && !item().flag.gem}>
                   <label class="search-toggle">
                     <input
                       type="checkbox"
@@ -339,7 +340,8 @@ export function TradeView(props: TradeViewProps) {
                 <Show when={item().flag.foil_variant && !item().is_poe2}>
                   <TriStateChip label="Foil" state={props.searchToggles.foil} onCycle={() => props.onCycleFilterState('foil')} />
                 </Show>
-                <Show when={item().flag.transfigured && !item().is_poe2 && item().flag.gem}>
+                {/* Transfigured toggle hidden for gems - gem name already identifies it as transfigured */}
+                <Show when={item().flag.transfigured && !item().is_poe2 && !item().flag.gem}>
                   <TriStateChip label="Transfigured" state={props.searchToggles.transfigured} onCycle={() => props.onCycleFilterState('transfigured')} />
                 </Show>
                 <Show when={item().flag.vaal_gem && !item().is_poe2 && item().flag.gem}>
@@ -363,7 +365,7 @@ export function TradeView(props: TradeViewProps) {
                 </Show>
 
                 {/* Stat filter chips */}
-                <Show when={item().item_level}>
+                <Show when={item().item_level && !item().flag.gem}>
                   <StatFilterChip
                     label="iLvl"
                     value={item().item_level}
@@ -374,10 +376,21 @@ export function TradeView(props: TradeViewProps) {
                   />
                 </Show>
 
-                <Show when={item().quality}>
+                <Show when={item().gem_level}>
+                  <StatFilterChip
+                    label="Level"
+                    value={item().gem_level}
+                    enabled={props.statFilters.gem_level.enabled}
+                    filterMin={props.statFilters.gem_level.min}
+                    onToggle={() => props.onToggleStatFilter('gem_level')}
+                    onValueChange={(v) => props.onUpdateStatMin('gem_level', v)}
+                  />
+                </Show>
+
+                <Show when={item().quality || item().flag.gem}>
                   <StatFilterChip
                     label="Quality"
-                    value={item().quality}
+                    value={item().quality ?? 0}
                     suffix="%"
                     enabled={props.statFilters.quality.enabled}
                     filterMin={props.statFilters.quality.min}
@@ -453,7 +466,7 @@ export function TradeView(props: TradeViewProps) {
                   />
                 </Show>
 
-                <Show when={item().crit_chance}>
+                <Show when={item().crit_chance && !item().flag.gem}>
                   <StatFilterChip
                     label="Crit"
                     value={item().crit_chance}
@@ -548,9 +561,13 @@ export function TradeView(props: TradeViewProps) {
                 <div class="item-description">
                   <For each={descriptionLines()}>
                     {(line) => (
-                      <p class={`item-description__line item-description__line--${line.category}`}>
-                        {line.text}
-                      </p>
+                      <Show when={line.category === 'gem-separator'} fallback={
+                        <p class={`item-description__line item-description__line--${line.category}`}>
+                          {line.text}
+                        </p>
+                      }>
+                        <hr class="item-description__separator" />
+                      </Show>
                     )}
                   </For>
                 </div>

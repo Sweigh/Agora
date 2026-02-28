@@ -172,6 +172,65 @@ fn classify_description_line(line: &str, section: &str) -> &'static str {
     "detail"
 }
 
+/// Classify a gem description line into a gem-specific category for styling.
+/// Used instead of classify_description_line() for gem sections.
+fn classify_gem_line(line: &str) -> &'static str {
+    let lower = line.to_lowercase();
+
+    // Usage instructions (reuse same detection as classify_description_line)
+    if lower.starts_with("right click to")
+        || lower.starts_with("place into")
+        || lower.starts_with("this is a support gem")
+        || lower.starts_with("combine this with")
+        || lower.starts_with("can be used with")
+    {
+        return "usage";
+    }
+
+    // Quality header
+    if lower.starts_with("additional effects") {
+        return "gem-quality-header";
+    }
+
+    // Experience line
+    if lower.starts_with("experience:") {
+        return "gem-experience";
+    }
+
+    // Next level info
+    if lower.starts_with("next-level") || lower.starts_with("next level") {
+        return "gem-next-level";
+    }
+
+    // Status labels
+    if lower == "transfigured" || lower == "corrupted" || lower == "vaal" {
+        return "gem-label";
+    }
+
+    // Tag line: comma-separated keywords, no colon (e.g., "Spell, AoE, Physical, Arcane, Duration")
+    if !line.contains(':') && line.contains(", ") && line.split(", ").count() >= 2 {
+        return "gem-tag";
+    }
+
+    // Parenthetical notes
+    if line.starts_with('(') {
+        return "gem-stat";
+    }
+
+    // Property lines: contain ":" and are relatively short
+    if line.contains(':') && line.len() < 80 {
+        return "gem-property";
+    }
+
+    // Long text = skill description paragraph
+    if line.len() > 80 {
+        return "gem-description";
+    }
+
+    // Default: stat/effect lines
+    "gem-stat"
+}
+
 /// A categorized line of item description text
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DescriptionLine {
@@ -533,7 +592,7 @@ impl ItemData {
             // Flask header section (first after header): parse properties but skip mods.
             // This section contains "Lasts X Seconds", "Consumes X Charges", etc.
             // Matches C# flaskHeaderMods pattern: item.Flag.Flask && i == 1
-            let skip_mods = self.flag.flask && i == 0;
+            let skip_mods = (self.flag.flask && i == 0) || self.flag.gem;
             self.parse_section_content(section, skip_mods);
         }
     }
@@ -546,6 +605,13 @@ impl ItemData {
         // Check for property sections
         if section_lower.contains("item level:") {
             self.parse_item_level(section);
+        }
+
+        // Gem level: "Level: 20" or "Level: 20 (Max)" in properties section (not requirements)
+        if self.flag.gem && section_lower.contains("level:")
+            && !section_lower.contains("requirements:")
+            && !section_lower.contains("item level:") {
+            self.parse_gem_level(section);
         }
 
         if section_lower.contains("quality:") ||
@@ -663,6 +729,39 @@ impl ItemData {
         if !skip_mods && !is_flavor_section(section) {
             let mods = parse_mod_section(section);
             self.all_mods.extend(mods);
+        } else if skip_mods && self.flag.gem {
+            // Gem sections: capture effect/property lines as description text
+            // Gem mods are not independently searchable via the trade API
+            let mut section_has_lines = false;
+            for line in section.lines() {
+                let trimmed = line.trim();
+                if !trimmed.is_empty() {
+                    // Skip lines already parsed as properties
+                    let line_lower = trimmed.to_lowercase();
+                    if line_lower.starts_with("quality")
+                        || line_lower.starts_with("level:")
+                        || line_lower.starts_with("requirements:")
+                        || line_lower.starts_with("str:")
+                        || line_lower.starts_with("dex:")
+                        || line_lower.starts_with("int:")
+                    {
+                        continue;
+                    }
+                    let category = classify_gem_line(trimmed);
+                    // Insert separator before this section (if we already have prior lines)
+                    if !section_has_lines && !self.description.is_empty() {
+                        self.description.push(DescriptionLine {
+                            text: String::new(),
+                            category: "gem-separator".to_string(),
+                        });
+                    }
+                    section_has_lines = true;
+                    self.description.push(DescriptionLine {
+                        text: trimmed.to_string(),
+                        category: category.to_string(),
+                    });
+                }
+            }
         } else if !skip_mods && is_flavor_section(section) {
             // Capture flavor/description text for display, categorized by type
             for line in section.lines() {
@@ -968,6 +1067,20 @@ impl ItemData {
             if let Some(caps) = LEVEL_REQ_REGEX.captures(line) {
                 if let Some(val) = caps.get(1) {
                     self.required_level = val.as_str().parse().ok();
+                }
+            }
+        }
+    }
+
+    fn parse_gem_level(&mut self, section: &str) {
+        for line in section.lines() {
+            let trimmed = line.trim();
+            // Match "Level: 20" or "Level: 20 (Max)" but not "Item Level:"
+            if trimmed.starts_with("Level:") {
+                if let Some(caps) = LEVEL_REQ_REGEX.captures(trimmed) {
+                    if let Some(val) = caps.get(1) {
+                        self.gem_level = val.as_str().parse().ok();
+                    }
                 }
             }
         }

@@ -57,6 +57,8 @@ export interface StatFilters {
   // socket_filters (PoE1)
   sockets: StatFilter;
   links: StatFilter;
+  // gem filters
+  gem_level: StatFilter;
 }
 
 /** Search result from trade API (includes query info for fetching) */

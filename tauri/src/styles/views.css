@@ -1343,6 +1343,61 @@
   font-family: var(--font-family-poe);
 }
 
+/* ---- Gem-specific description styles ---- */
+
+/* Gem tag line — muted, small (e.g., "Spell, AoE, Physical, Arcane, Duration") */
+.item-description__line--gem-tag {
+  color: rgba(127, 127, 127, var(--opacity-text));
+  font-size: var(--font-size-sm);
+}
+
+/* Gem property lines — light gray (e.g., "Cost: 5% Mana per second") */
+.item-description__line--gem-property {
+  color: rgba(176, 176, 176, var(--opacity-text));
+}
+
+/* Gem skill description paragraph — gem teal */
+.item-description__line--gem-description {
+  color: rgba(27, 162, 155, var(--opacity-text));
+}
+
+/* Gem stat/effect lines — gem teal */
+.item-description__line--gem-stat {
+  color: rgba(27, 162, 155, var(--opacity-text));
+}
+
+/* Quality section header — white, bold */
+.item-description__line--gem-quality-header {
+  color: rgba(200, 200, 200, var(--opacity-text));
+  font-weight: 600;
+  margin-top: 4px;
+}
+
+/* Experience line — muted, small */
+.item-description__line--gem-experience {
+  color: rgba(127, 127, 127, var(--opacity-text));
+  font-size: var(--font-size-xs);
+}
+
+/* Next level requirements — muted, small */
+.item-description__line--gem-next-level {
+  color: rgba(127, 127, 127, var(--opacity-text));
+  font-size: var(--font-size-xs);
+}
+
+/* Gem status labels (Transfigured, Corrupted) — gem teal, medium weight */
+.item-description__line--gem-label {
+  color: rgba(27, 162, 155, var(--opacity-text));
+  font-weight: 500;
+}
+
+/* Separator between gem description sections */
+.item-description__separator {
+  border: none;
+  border-top: 1px solid rgba(80, 80, 80, 0.5);
+  margin: 6px 0;
+}
+
 /* =========================================
    ITEM HEADER (Within Views)
    ========================================= */

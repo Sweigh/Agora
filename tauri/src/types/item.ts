@@ -128,6 +128,7 @@ export interface ItemData {
   item_rarity_bonus: number | null;
   waystone_drop_chance: number | null;
   required_level: number | null;
+  gem_level: number | null;
   // Misc properties
   talisman_tier: number | null;
   gem_experience: number | null;

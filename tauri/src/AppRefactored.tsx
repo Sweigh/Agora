@@ -131,6 +131,7 @@ function AppRefactored() {
     item_rarity_bonus: createDefaultStatFilter(),
     sockets: createDefaultStatFilter(),
     links: createDefaultStatFilter(),
+    gem_level: createDefaultStatFilter(),
   });
 
   const initStatFiltersFromItem = (item: ItemData): StatFilters => {
@@ -164,6 +165,13 @@ function AppRefactored() {
     if (item.physical_damage && item.attack_speed) {
       const avgPhys = (item.physical_damage[0] + item.physical_damage[1]) / 2;
       filters.physical_dps.min = Math.round(avgPhys * item.attack_speed);
+    }
+    // Gem level
+    if (item.gem_level) filters.gem_level.min = item.gem_level;
+    // Auto-enable gem-specific defaults
+    if (item.flag.gem) {
+      if (item.quality) filters.quality.enabled = true;
+      if (item.gem_level) filters.gem_level.enabled = true;
     }
     return filters;
   };
@@ -1057,6 +1065,8 @@ function AppRefactored() {
         if (item.flag.searing_exarch) toggles.searing = "true";
         if (item.flag.eater_of_worlds) toggles.tangled = "true";
         if (!item.flag.identified) toggles.identified = "false";
+        // Gems: always search by base type (gem name is the type)
+        if (item.flag.gem) toggles.include_base_type = true;
       }
 
       setSearchToggles(toggles);

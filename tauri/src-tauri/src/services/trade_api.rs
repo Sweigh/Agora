@@ -949,6 +949,8 @@ pub struct ItemStatFilters {
     // socket_filters (PoE1)
     pub sockets: ItemStatFilter,
     pub links: ItemStatFilter,
+    // gem filters
+    pub gem_level: ItemStatFilter,
 }
 
 // ============================================================================
@@ -1300,6 +1302,16 @@ pub fn build_trade_request(
                 misc_opts.area_level = Some(MinMax {
                     min: min_val,
                     max: sf.area_level.max,
+                    option: None,
+                });
+                has_misc_filter = true;
+            }
+            // Gem level filter
+            if sf.gem_level.enabled && item.gem_level.is_some() {
+                let min_val = sf.gem_level.min.or(item.gem_level.map(|v| v as f64));
+                misc_opts.gem_level = Some(MinMax {
+                    min: min_val,
+                    max: sf.gem_level.max,
                     option: None,
                 });
                 has_misc_filter = true;
