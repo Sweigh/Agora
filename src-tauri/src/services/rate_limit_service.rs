@@ -121,8 +121,6 @@ struct SlidingWindow {
     api_reported_usage: Option<u32>,
     /// Max hits reported by API headers (if available)
     api_reported_max: Option<u32>,
-    /// When api_reported_usage was last set (for staleness detection)
-    api_reported_at: Option<DateTime<Utc>>,
 }
 
 impl SlidingWindow {
@@ -134,7 +132,6 @@ impl SlidingWindow {
             last_request_time: None,
             api_reported_usage: None,
             api_reported_max: None,
-            api_reported_at: None,
         }
     }
 
@@ -286,7 +283,6 @@ impl SlidingWindow {
     fn update_from_api(&mut self, max_hits: u32, window_seconds: u32, current_usage: u32) {
         self.api_reported_usage = Some(current_usage);
         self.api_reported_max = Some(max_hits);
-        self.api_reported_at = Some(Utc::now());
 
         // Apply adaptive limits (use 95% of API limit as safety margin)
         let safe_max = ((max_hits as f64) * 0.95).floor() as u32;
