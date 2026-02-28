@@ -51,6 +51,12 @@ static CURRENCY_DATA_POE1: Lazy<RwLock<Option<Vec<CurrencyEntry>>>> = Lazy::new(
 /// Cached currency data for PoE2
 static CURRENCY_DATA_POE2: Lazy<RwLock<Option<Vec<CurrencyEntry>>>> = Lazy::new(|| RwLock::new(None));
 
+/// Cached category IDs from the PoE Trade API static data (ordered, unique)
+/// These are the raw category "id" fields (e.g., "Currency", "Fragments", "Runegrafts"),
+/// distinct from the display labels stored on CurrencyEntry.category.
+static CATEGORY_IDS_POE1: Lazy<RwLock<Vec<String>>> = Lazy::new(|| RwLock::new(Vec::new()));
+static CATEGORY_IDS_POE2: Lazy<RwLock<Vec<String>>> = Lazy::new(|| RwLock::new(Vec::new()));
+
 /// Get the AppData path for Agora data files
 fn get_appdata_path() -> Option<PathBuf> {
     dirs::config_dir().map(|p| p.join("Agora").join("Data"))
@@ -59,6 +65,20 @@ fn get_appdata_path() -> Option<PathBuf> {
 /// Get the currency file name for a game version
 fn get_currency_filename(is_poe2: bool) -> &'static str {
     if is_poe2 { "CurrencyTwo.json" } else { "Currency.json" }
+}
+
+/// Extract and cache unique category IDs from parsed currency file data
+fn store_category_ids(file_data: &CurrencyFileData, is_poe2: bool) {
+    let ids: Vec<String> = file_data.result.iter()
+        .map(|cat| cat.id.clone())
+        .collect();
+
+    let cache = if is_poe2 { &CATEGORY_IDS_POE2 } else { &CATEGORY_IDS_POE1 };
+    if let Ok(mut guard) = cache.write() {
+        let game_label = if is_poe2 { "PoE2" } else { "PoE1" };
+        println!("[CurrencyService] Cached {} category IDs for {}: {:?}", ids.len(), game_label, ids);
+        *guard = ids;
+    }
 }
 
 /// Load currency data from disk and flatten into a Vec<CurrencyEntry>
@@ -90,6 +110,9 @@ fn load_currency_data_from_disk(is_poe2: bool) -> Option<Vec<CurrencyEntry>> {
             return None;
         }
     };
+
+    // Cache category IDs for dynamic type discovery
+    store_category_ids(&file_data, is_poe2);
 
     // Flatten all categories into a single list, skipping separator entries
     let mut entries = Vec::new();
@@ -218,6 +241,9 @@ fn parse_and_cache_currency_data(json: &str, is_poe2: bool) -> Result<(), String
     let file_data: CurrencyFileData = serde_json::from_str(clean)
         .map_err(|e| format!("Failed to parse currency JSON: {}", e))?;
 
+    // Cache category IDs for dynamic type discovery
+    store_category_ids(&file_data, is_poe2);
+
     let mut entries = Vec::new();
     for category in &file_data.result {
         for raw_entry in &category.entries {
@@ -323,4 +349,16 @@ pub fn get_display_name(trade_tag: &str, is_poe2: bool) -> Option<String> {
     }
 
     None
+}
+
+/// Get the unique category IDs from the PoE Trade API static data.
+/// These are the raw "id" fields from each category (e.g., "Currency", "Fragments", "Runegrafts"),
+/// in the order they appear in the API response.
+/// Used by ninja_pricing_service to dynamically discover which types to query from poe.ninja.
+pub fn get_category_ids(is_poe2: bool) -> Vec<String> {
+    let cache = if is_poe2 { &CATEGORY_IDS_POE2 } else { &CATEGORY_IDS_POE1 };
+    match cache.read() {
+        Ok(guard) => guard.clone(),
+        Err(_) => Vec::new(),
+    }
 }

@@ -134,14 +134,13 @@ fn load_snapshot_from_disk(league: &str, is_poe2: bool) -> Option<PricingSnapsho
 
 // ============================================================================
 // API type query sets
-// These define which types to query from each API. Categories shown in the UI
-// are built dynamically from whichever types actually return data.
+// PoE1 types are derived dynamically from the PoE Trade API static data
+// categories (Currency.json), mapped to poe.ninja Exchange API type names.
+// POE1_EXCHANGE_TYPES_FALLBACK is used only if Currency.json hasn't loaded.
 // ============================================================================
 
-/// PoE1 types to query from poe.ninja Exchange API.
-/// Types that return empty data (e.g., deprecated mechanics) are automatically skipped.
-const POE1_EXCHANGE_TYPES: &[(&str, &str)] = &[
-    // (api_type_name, display_name_hint)
+/// Fallback PoE1 types to query if currency data hasn't been loaded yet.
+const POE1_EXCHANGE_TYPES_FALLBACK: &[(&str, &str)] = &[
     ("Currency", "Currency"),
     ("Fragment", "Fragments"),
     ("Oil", "Oils"),
@@ -156,7 +155,89 @@ const POE1_EXCHANGE_TYPES: &[(&str, &str)] = &[
     ("DeliriumOrb", "Delirium Orbs"),
     ("Tattoo", "Tattoos"),
     ("AllflameEmber", "Allflame Embers"),
+    ("Runegraft", "Runegrafts"),
 ];
+
+/// Known mapping from PoE Trade API category IDs to poe.ninja Exchange API type(s).
+/// Some PoE API categories map to multiple ninja types because poe.ninja splits them
+/// (e.g., "Delve" contains both Fossils and Resonators on the PoE API, but poe.ninja
+/// has separate "Fossil" and "Resonator" types).
+const KNOWN_POE_API_TO_NINJA: &[(&str, &[(&str, &str)])] = &[
+    // (poe_api_category_id, &[(ninja_type, display_name)])
+    ("Currency",       &[("Currency", "Currency")]),
+    ("Fragments",      &[("Fragment", "Fragments"), ("Scarab", "Scarabs")]),
+    ("Delve",          &[("Fossil", "Fossils"), ("Resonator", "Resonators")]),
+    ("Oils",           &[("Oil", "Oils")]),
+    ("Incubators",     &[("Incubator", "Incubators")]),
+    ("Essences",       &[("Essence", "Essences")]),
+    ("Cards",          &[("DivinationCard", "Divination Cards")]),
+    ("Ancestor",       &[("Tattoo", "Tattoos"), ("Omen", "Omens")]),
+    ("DeliriumOrbs",   &[("DeliriumOrb", "Delirium Orbs")]),
+    ("AllflameEmbers", &[("AllflameEmber", "Allflame Embers")]),
+    ("Expedition",     &[("Artifact", "Artifacts")]),
+    ("Runegrafts",     &[("Runegraft", "Runegrafts")]),
+];
+
+/// Derive a poe.ninja Exchange API type name from a PoE API category ID.
+/// Heuristic: remove trailing 's' (singular form). poe.ninja consistently uses
+/// singular CamelCase for type names (e.g., "Fragments" → "Fragment").
+fn singularize_to_ninja_type(category_id: &str) -> String {
+    if category_id.ends_with('s') && !category_id.ends_with("ss") {
+        category_id[..category_id.len() - 1].to_string()
+    } else {
+        category_id.to_string()
+    }
+}
+
+/// Build the list of poe.ninja Exchange API types to query for PoE1.
+/// Uses category IDs from the PoE Trade API static data (Currency.json) and maps
+/// them to poe.ninja type names. Falls back to the hardcoded list if currency data
+/// hasn't been loaded yet.
+fn build_poe1_exchange_types() -> Vec<(String, String)> {
+    let api_category_ids = currency_service::get_category_ids(false);
+
+    if api_category_ids.is_empty() {
+        println!("[NinjaPricing] Currency data not loaded, using fallback type list");
+        return POE1_EXCHANGE_TYPES_FALLBACK
+            .iter()
+            .map(|&(ninja_type, display)| (ninja_type.to_string(), display.to_string()))
+            .collect();
+    }
+
+    let mut result: Vec<(String, String)> = Vec::new();
+    let mut seen_ninja_types = std::collections::HashSet::new();
+
+    for cat_id in &api_category_ids {
+        // Look up in known mappings
+        if let Some(&(_, ninja_types)) = KNOWN_POE_API_TO_NINJA
+            .iter()
+            .find(|&&(id, _)| id == cat_id.as_str())
+        {
+            for &(ninja_type, display_name) in ninja_types {
+                if seen_ninja_types.insert(ninja_type.to_string()) {
+                    result.push((ninja_type.to_string(), display_name.to_string()));
+                }
+            }
+        } else {
+            // Unknown category: apply singularization heuristic
+            let ninja_type = singularize_to_ninja_type(cat_id);
+            if seen_ninja_types.insert(ninja_type.clone()) {
+                println!(
+                    "[NinjaPricing] New PoE API category '{}' - trying poe.ninja type '{}'",
+                    cat_id, ninja_type
+                );
+                result.push((ninja_type, cat_id.clone()));
+            }
+        }
+    }
+
+    println!(
+        "[NinjaPricing] Built {} exchange types from {} API categories",
+        result.len(),
+        api_category_ids.len()
+    );
+    result
+}
 
 /// PoE2 types to query from Poe2Scout fallback API.
 const POE2_SCOUT_TYPES: &[(&str, &str)] = &[
@@ -450,7 +531,8 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
     let mut divine_rate: Option<f64> = None;
     let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
 
-    for &(api_name, display_name) in POE1_EXCHANGE_TYPES {
+    let exchange_types = build_poe1_exchange_types();
+    for (api_name, display_name) in &exchange_types {
         if let Some(p) = progress {
             p(&format!("Fetching {} prices...", display_name));
         }

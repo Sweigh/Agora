@@ -1771,6 +1771,7 @@ function AppRefactored() {
       <WindowChrome
         title="Agora"
         exchangeRate={exchangeRateText()}
+        exchangeRateTimestamp={pricingStore.fetchTime}
         leagues={leagues()}
         selectedLeague={selectedLeague()}
         onLeagueChange={handleLeagueChange}

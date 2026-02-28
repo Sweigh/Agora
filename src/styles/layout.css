@@ -165,10 +165,43 @@
 }
 
 .window-chrome__exchange-rate {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
-  margin-left: var(--spacing-sm);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  margin-left: auto;
+  margin-right: auto;
   white-space: nowrap;
+  cursor: help;
+  position: relative;
+  -webkit-app-region: no-drag;
+}
+
+/* Tooltip for exchange rate (matches rate-limit-indicator tooltip pattern) */
+.window-chrome__exchange-rate[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 300;
+  background: rgba(18, 18, 20, 0.95);
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(80, 80, 80, 0.4);
+  white-space: pre-line;
+  max-width: 260px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.15s ease, visibility 0.15s ease;
+}
+
+.window-chrome__exchange-rate[data-tooltip]:hover::after {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0.4s;
 }
 
 /* Compact league dropdown in header */

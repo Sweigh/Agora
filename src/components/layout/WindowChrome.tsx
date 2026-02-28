@@ -10,11 +10,23 @@ import { RateLimitIndicator } from "./RateLimitIndicator";
 interface WindowChromeProps {
   title: string;
   exchangeRate?: string | null;
+  exchangeRateTimestamp?: string | null;
   leagues?: LeagueResult[];
   selectedLeague?: string;
   onLeagueChange?: (league: string) => void;
   onCloseClick: () => void;
 }
+
+const formatTimestamp = (raw: string | null | undefined): string | null => {
+  if (!raw) return null;
+  try {
+    const d = new Date(raw.replace(' ', 'T'));
+    if (isNaN(d.getTime())) return null;
+    return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  } catch {
+    return null;
+  }
+};
 
 export function WindowChrome(props: WindowChromeProps) {
   return (
@@ -22,7 +34,15 @@ export function WindowChrome(props: WindowChromeProps) {
       <div class="window-chrome__left">
         <RateLimitIndicator />
         <Show when={props.exchangeRate}>
-          <span class="window-chrome__exchange-rate">{props.exchangeRate}</span>
+          <span
+            class="window-chrome__exchange-rate"
+            data-tooltip={(() => {
+              const time = formatTimestamp(props.exchangeRateTimestamp);
+              return time ? `${props.exchangeRate}\nLast updated: ${time}` : props.exchangeRate;
+            })()}
+          >
+            {props.exchangeRate}
+          </span>
         </Show>
       </div>
       <div class="window-chrome__center">
