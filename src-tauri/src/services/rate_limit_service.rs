@@ -561,6 +561,16 @@ pub async fn acquire_slot(endpoint: EndpointType) -> Result<(), String> {
     Ok(())
 }
 
+/// Record a phantom request — one made outside our HTTP client (e.g., webview page load)
+/// that still counts against the PoE API rate limit bucket.
+/// Unlike acquire_slot(), this does NOT wait/block — just records and updates the UI.
+pub async fn record_phantom_request() {
+    let limiter = RATE_LIMITER.clone();
+    let mut rl = limiter.lock().await;
+    rl.record_request_all();
+    rl.emit_status();
+}
+
 /// Record a completed response and update adaptive limits from API headers.
 /// Call this after receiving a response (before consuming the body).
 /// Parses ALL comma-separated rules and updates each corresponding window.

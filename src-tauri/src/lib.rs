@@ -671,6 +671,9 @@ async fn show_trade_webview(
     let position = tauri::LogicalPosition::new(x, y);
     let size = tauri::LogicalSize::new(width, height);
 
+    // Record this as a phantom request — the browser will hit the PoE API
+    services::rate_limit_service::record_phantom_request().await;
+
     // Check if the child webview already exists
     if let Some(existing) = app.get_webview("trade-browser") {
         existing.navigate(url).map_err(|e| format!("Failed to navigate: {}", e))?;
