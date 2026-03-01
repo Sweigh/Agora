@@ -440,6 +440,17 @@ export function TradeView(props: TradeViewProps) {
                   />
                 </Show>
 
+                <Show when={item().memory_strands}>
+                  <StatFilterChip
+                    label="Strands"
+                    value={item().memory_strands}
+                    enabled={props.statFilters.memory_strands.enabled}
+                    filterMin={props.statFilters.memory_strands.min}
+                    onToggle={() => props.onToggleStatFilter('memory_strands')}
+                    onValueChange={(v) => props.onUpdateStatMin('memory_strands', v)}
+                  />
+                </Show>
+
                 <Show when={item().gem_level}>
                   <StatFilterChip
                     label="Level"

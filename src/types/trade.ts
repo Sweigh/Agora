@@ -60,6 +60,8 @@ export interface StatFilters {
   links: StatFilter;
   // gem filters
   gem_level: StatFilter;
+  // memory filters (PoE1)
+  memory_strands: StatFilter;
 }
 
 /** Search result from trade API (includes query info for fetching) */

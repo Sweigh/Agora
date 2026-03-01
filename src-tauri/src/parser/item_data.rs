@@ -748,6 +748,9 @@ impl ItemData {
         if section_lower.contains("scourge tier:") {
             self.parse_scourge_tier(section);
         }
+        if section_lower.contains("memory strands:") {
+            self.parse_memory_strands(section);
+        }
 
         // Parse mod lines - but skip flavor text sections entirely
         // This catches unquoted flavor text like "Kulemak sat triumphant, raising the crown."
@@ -1009,6 +1012,18 @@ impl ItemData {
                 if let Some(caps) = PROP_VALUE_REGEX.captures(line) {
                     if let Some(val) = caps.get(1) {
                         self.scourge_tier = val.as_str().parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_memory_strands(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Memory Strands:") {
+                if let Some(caps) = PROP_VALUE_REGEX.captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.memory_strands = val.as_str().parse().ok();
                     }
                 }
             }

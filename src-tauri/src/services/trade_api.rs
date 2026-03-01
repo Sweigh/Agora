@@ -969,6 +969,8 @@ pub struct ItemStatFilters {
     pub links: ItemStatFilter,
     // gem filters
     pub gem_level: ItemStatFilter,
+    // memory filters (PoE1)
+    pub memory_strands: ItemStatFilter,
 }
 
 // ============================================================================
@@ -1340,6 +1342,16 @@ pub fn build_trade_request(
                 misc_opts.gem_level = Some(MinMax {
                     min: min_val,
                     max: sf.gem_level.max,
+                    option: None,
+                });
+                has_misc_filter = true;
+            }
+            // Memory strands filter (PoE1)
+            if sf.memory_strands.enabled && item.memory_strands.is_some() {
+                let min_val = sf.memory_strands.min.or(item.memory_strands.map(|v| v as f64));
+                misc_opts.memory_level = Some(MinMax {
+                    min: min_val,
+                    max: sf.memory_strands.max,
                     option: None,
                 });
                 has_misc_filter = true;

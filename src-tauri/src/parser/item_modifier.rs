@@ -620,6 +620,7 @@ fn is_property_line(line: &str) -> bool {
         "stack size:",
         "radius:",
         "talisman tier:",
+        "memory strands:",
         // Waystone/Map properties (PoE2)
         "revives available:",
         "monster pack size:",

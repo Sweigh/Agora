@@ -135,6 +135,7 @@ function AppRefactored() {
     sockets: createDefaultStatFilter(),
     links: createDefaultStatFilter(),
     gem_level: createDefaultStatFilter(),
+    memory_strands: createDefaultStatFilter(),
   });
 
   const initStatFiltersFromItem = (item: ItemData): StatFilters => {
@@ -175,6 +176,11 @@ function AppRefactored() {
     }
     // Gem level
     if (item.gem_level) filters.gem_level.min = item.gem_level;
+    // Memory strands (PoE1)
+    if (item.memory_strands) {
+      filters.memory_strands.min = item.memory_strands;
+      filters.memory_strands.enabled = true;
+    }
     // Auto-enable gem-specific defaults
     if (item.flag.gem) {
       if (item.quality) filters.quality.enabled = true;
