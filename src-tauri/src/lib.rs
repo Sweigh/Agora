@@ -815,6 +815,83 @@ fn build_auth_check_js(_is_poe2: bool) -> String {
     "#.to_string()
 }
 
+/// Build JavaScript for diagnosing the trade webview DOM state.
+/// Reports: current URL, page readiness, listing row count, first 5 listing IDs,
+/// and whether key containers (div.results, div.resultset) exist.
+/// Results are sent via sequential document.title changes with AGORA_DIAG_ prefix.
+fn build_diagnostic_js() -> String {
+    r#"
+    (function() {
+        var origTitle = document.title;
+        var msgs = [];
+
+        // 1. Current URL
+        msgs.push('URL:' + window.location.href);
+
+        // 2. Page state
+        msgs.push('READY:' + document.readyState);
+
+        // 3. Key containers
+        var hasResults = !!document.querySelector('div.results');
+        var hasResultset = !!document.querySelector('div.resultset');
+        msgs.push('CONTAINERS:results=' + hasResults + ',resultset=' + hasResultset);
+
+        // 4. Listing rows
+        var rows = document.querySelectorAll('div.row[data-id]');
+        msgs.push('ROWS:' + rows.length);
+
+        // 5. First 10 listing IDs
+        var ids = [];
+        for (var i = 0; i < Math.min(rows.length, 10); i++) {
+            ids.push(rows[i].getAttribute('data-id'));
+        }
+        if (ids.length > 0) {
+            msgs.push('IDS:' + ids.join(','));
+        }
+
+        // 6. Check for buttons in first row
+        if (rows.length > 0) {
+            var firstRow = rows[0];
+            var btns = firstRow.querySelectorAll('button');
+            var btnInfo = [];
+            for (var j = 0; j < btns.length; j++) {
+                var cls = btns[j].className || 'no-class';
+                var txt = (btns[j].textContent || '').trim().substring(0, 30);
+                btnInfo.push(cls + '|' + txt);
+            }
+            msgs.push('BTNS:' + btnInfo.join(';'));
+        }
+
+        msgs.push('DONE');
+
+        // Send messages sequentially via title changes
+        var idx = 0;
+        function sendNext() {
+            if (idx < msgs.length) {
+                document.title = 'AGORA_DIAG_' + msgs[idx];
+                idx++;
+                setTimeout(sendNext, 100);
+            } else {
+                document.title = origTitle;
+            }
+        }
+        sendNext();
+    })();
+    "#.to_string()
+}
+
+/// Tauri command: Run DOM diagnostics on the trade webview without navigating.
+/// Injects diagnostic JS into the current state of the webview.
+/// Results emitted via 'trade-diag' events.
+#[tauri::command]
+async fn diagnose_trade_dom(app: tauri::AppHandle) -> Result<(), String> {
+    let webview = app.get_webview("trade-browser")
+        .ok_or("Trade webview not found. Run a search first.")?;
+    let js = build_diagnostic_js();
+    webview.eval(&js).map_err(|e| format!("Failed to inject diagnostic JS: {}", e))?;
+    Ok(())
+}
+
 /// Build JavaScript for finding a listing and clicking "Travel to Hideout" on the PoE trade site.
 /// Uses verified DOM selectors from diagnostic inspection:
 ///   - Listing row: div.row[data-id="LISTING_ID"]
@@ -865,7 +942,17 @@ fn build_purchase_js(listing_id: &str, _is_poe2: bool) -> String {
             }}
 
             if (attempts >= MAX_ATTEMPTS) {{
-                document.title = 'AGORA_PURCHASE_ERROR:Listing not found on page';
+                // Gather diagnostic info for the error
+                var rows = document.querySelectorAll('div.row[data-id]');
+                var ids = [];
+                for (var k = 0; k < Math.min(rows.length, 5); k++) {{
+                    ids.push(rows[k].getAttribute('data-id').substring(0, 12));
+                }}
+                var diag = 'Listing not found. URL=' + window.location.href
+                    + ' rows=' + rows.length
+                    + ' sample_ids=' + ids.join(';')
+                    + ' wanted=' + LISTING_ID.substring(0, 12);
+                document.title = 'AGORA_PURCHASE_ERROR:' + diag;
                 setTimeout(function() {{ document.title = origTitle; }}, 150);
                 return;
             }}
@@ -947,6 +1034,7 @@ async fn navigate_trade_login(
 
 /// Tauri command: Initiate a purchase by navigating to the trade URL and clicking
 /// the "Travel to Hideout" button for a specific listing.
+/// Makes a targeted search filtered by seller account to ensure the listing is on the page.
 /// Result is emitted via the 'purchase-result' event (SUCCESS, ERROR:reason, or TIMEOUT).
 #[tauri::command]
 async fn initiate_purchase(
@@ -954,8 +1042,30 @@ async fn initiate_purchase(
     trade_url: String,
     listing_id: String,
     is_poe2: bool,
+    seller_account: String,
+    league: String,
 ) -> Result<(), String> {
-    let url: tauri::Url = trade_url.parse().map_err(|e| format!("Invalid URL: {}", e))?;
+    // Make a targeted search reusing the last search's filters + seller account
+    let _ = app.emit("trade-diag", format!("PURCHASE_PARAMS:seller={},league={},poe2={}", seller_account, league, is_poe2));
+
+    let purchase_url = match services::trade_api::search_for_purchase(
+        &seller_account,
+        &league,
+        is_poe2,
+    ).await {
+        Ok(result) => {
+            println!("[Purchase] Using targeted search URL: {}", result.trade_url);
+            let _ = app.emit("trade-diag", format!("PURCHASE_URL:{} ({}results)", result.trade_url, result.total));
+            result.trade_url
+        }
+        Err(e) => {
+            println!("[Purchase] Targeted search failed: {}, falling back to original URL", e);
+            let _ = app.emit("trade-diag", format!("PURCHASE_SEARCH_FAILED:{}", e));
+            trade_url
+        }
+    };
+
+    let url: tauri::Url = purchase_url.parse().map_err(|e| format!("Invalid URL: {}", e))?;
     let offscreen_pos = tauri::LogicalPosition::new(-10000.0, -10000.0);
     let offscreen_size = tauri::LogicalSize::new(800.0, 600.0);
 
@@ -963,7 +1073,7 @@ async fn initiate_purchase(
     let created = ensure_trade_webview(&app, url.clone(), offscreen_pos, offscreen_size)?;
 
     if !created {
-        // Navigate existing webview to the trade URL
+        // Navigate existing webview to the targeted trade URL
         if let Some(webview) = app.get_webview("trade-browser") {
             webview.navigate(url).map_err(|e| format!("Failed to navigate: {}", e))?;
             // Keep it hidden off-screen
@@ -2470,6 +2580,7 @@ pub fn run() {
             check_trade_auth,
             navigate_trade_login,
             initiate_purchase,
+            diagnose_trade_dom,
             get_rate_limit_status,
             get_leagues,
             get_selected_league,

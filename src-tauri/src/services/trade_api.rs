@@ -7,10 +7,15 @@ use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 use crate::parser::ItemData;
 use crate::services::filter_service::FilterData;
 use super::rate_limit_service;
+
+/// Cached copy of the last TradeRequest built by search_trade.
+/// Used by search_for_purchase to make a seller-specific search with the same filters.
+static LAST_TRADE_REQUEST: Lazy<Mutex<Option<(TradeRequest, bool)>>> = Lazy::new(|| Mutex::new(None));
 
 /// Get the log file path in AppData
 fn get_log_path() -> PathBuf {
@@ -264,6 +269,8 @@ pub struct TradeFilterOptions {
     pub sale_type: Option<OptionTxt>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub price: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<InputTxt>,
 }
 
 /// Type filters (rarity, category, ilvl, quality)
@@ -469,6 +476,12 @@ impl OptionTxt {
             option: s.to_string(),
         }
     }
+}
+
+/// Input text wrapper (used for account filter)
+#[derive(Debug, Clone, Serialize)]
+pub struct InputTxt {
+    pub input: String,
 }
 
 // ============================================================================
@@ -2029,6 +2042,11 @@ pub async fn search_trade(
     // Build the request
     let request = build_trade_request(item, league, enabled_mod_indices, mod_adjustments, pseudo_filters, stat_filters, search_toggles, fractured_as_explicit_indices);
 
+    // Cache for purchase flow reuse (includes all filters, item name/type, stats)
+    if let Ok(mut cache) = LAST_TRADE_REQUEST.lock() {
+        *cache = Some((request.clone(), item.is_poe2));
+    }
+
     // Serialize for debugging
     let json = serde_json::to_string_pretty(&request)
         .map_err(|e| format!("Failed to serialize request: {}", e))?;
@@ -2105,6 +2123,106 @@ pub async fn search_trade(
         log_to_file(&format!("First 5 IDs: {:?}", result.result.iter().take(5).collect::<Vec<_>>()));
     }
     log_to_file(&format!("--- End Trade API Response ---"));
+
+    Ok(SearchResult {
+        trade_url,
+        query_id: result.id,
+        result_ids: result.result,
+        total: result.total,
+    })
+}
+
+// ============================================================================
+// Purchase-specific search (targeted by seller account)
+// ============================================================================
+
+/// Make a targeted trade search reusing the last search's filters + seller account filter.
+/// Used exclusively by the purchase flow to ensure the listing appears on the trade site page.
+/// Clones the cached TradeRequest from the last search_trade call, adds the seller account
+/// filter, and changes status to "any". This includes all stat/mod/pseudo filters, item
+/// name/type, and toggles from the original search — guaranteeing very few results.
+pub async fn search_for_purchase(
+    seller_account: &str,
+    league: &str,
+    is_poe2: bool,
+) -> Result<SearchResult, String> {
+    // Clone the last trade request (includes all filters, item name/type, stats)
+    let mut request = LAST_TRADE_REQUEST.lock()
+        .map_err(|_| "Failed to access cached request".to_string())?
+        .as_ref()
+        .ok_or("No previous search to base purchase on")?
+        .0
+        .clone();
+
+    // Change status to "any" — seller might be offline but listing is still valid
+    request.query.status = StatusOption {
+        option: "any".to_string(),
+    };
+
+    // Add seller account filter (merge with existing trade_filters if any)
+    let account_filter = InputTxt { input: seller_account.to_string() };
+    match &mut request.query.filters.trade_filters {
+        Some(group) => {
+            group.disabled = Some(false);
+            group.filters.account = Some(account_filter);
+        }
+        None => {
+            request.query.filters.trade_filters = Some(TradeFilterGroup {
+                disabled: Some(false),
+                filters: TradeFilterOptions {
+                    account: Some(account_filter),
+                    ..Default::default()
+                },
+            });
+        }
+    }
+
+    // Serialize for debug logging
+    let json = serde_json::to_string_pretty(&request).unwrap_or_default();
+    println!("[Purchase] Targeted search for seller '{}': {}", seller_account, json);
+
+    // Make API call
+    let api_base = if is_poe2 { "trade2" } else { "trade" };
+    let url = format!("https://www.pathofexile.com/api/{}/search/{}", api_base, league);
+
+    rate_limit_service::acquire_slot(rate_limit_service::EndpointType::TradeSearch).await
+        .map_err(|e| format!("Rate limited: {}", e))?;
+
+    let client = rate_limit_service::get_http_client();
+    let response = client
+        .post(&url)
+        .header("Content-Type", "application/json")
+        .json(&request)
+        .send()
+        .await
+        .map_err(|e| format!("Purchase search failed: {}", e))?;
+
+    rate_limit_service::record_response(
+        rate_limit_service::EndpointType::TradeSearch,
+        &response,
+    ).await;
+
+    let status = response.status();
+    if status.as_u16() == 429 {
+        return Err("Rate limited during purchase search".to_string());
+    }
+    if !status.is_success() {
+        let body = response.text().await.unwrap_or_default();
+        return Err(format!("Purchase search returned {}: {}", status, body));
+    }
+
+    let result: TradeResponse = response
+        .json()
+        .await
+        .map_err(|e| format!("Failed to parse purchase search response: {}", e))?;
+
+    let trade_base = if is_poe2 { "trade2" } else { "trade" };
+    let trade_url = format!(
+        "https://www.pathofexile.com/{}/search/{}/{}",
+        trade_base, league, result.id
+    );
+
+    println!("[Purchase] Targeted search URL: {} ({} results)", trade_url, result.total);
 
     Ok(SearchResult {
         trade_url,

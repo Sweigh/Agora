@@ -932,6 +932,22 @@ input:checked + .toggle-slider::before {
   font-size: var(--font-size-xs);
 }
 
+.trade-results__diag-btn {
+  font-size: 9px;
+  padding: 1px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(180, 180, 180, 0.6);
+  cursor: pointer;
+  margin-left: auto;
+}
+
+.trade-results__diag-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(220, 220, 220, 0.8);
+}
+
 .trade-results__list {
   display: flex;
   flex-direction: column;

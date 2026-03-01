@@ -387,6 +387,7 @@ function AppRefactored() {
   let unlistenSignalSummary: UnlistenFn | null = null;
   let unlistenPurchaseResult: UnlistenFn | null = null;
   let unlistenTradeAuthStatus: UnlistenFn | null = null;
+  let unlistenTradeDiag: UnlistenFn | null = null;
   let blurTimeout: ReturnType<typeof setTimeout> | null = null;
   let savePositionTimeout: ReturnType<typeof setTimeout> | null = null;
   let saveSizeTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -696,6 +697,9 @@ function AppRefactored() {
 
   // Purchase: handle result event from injected JS
   const handlePurchaseResult = (status: string) => {
+    if (status !== "SUCCESS") {
+      console.warn("[Purchase]", status);
+    }
     if (!currentPurchaseId) return;
     const id = currentPurchaseId;
     currentPurchaseId = null;
@@ -741,14 +745,17 @@ function AppRefactored() {
         tradeUrl: info.tradeUrl,
         listingId: result.id,
         isPoe2: parsedItem()?.is_poe2 ?? true,
+        sellerAccount: result.seller,
+        league: selectedLeague(),
       });
 
-      // Fallback timeout: if no purchase-result event received in 15s, mark as error
+      // Fallback timeout: if no purchase-result event received in 20s, mark as error
+      // (includes ~1s for targeted search API call + 3s page load + 10s polling)
       purchaseTimeout = setTimeout(() => {
         if (currentPurchaseId === result.id) {
           handlePurchaseResult("TIMEOUT");
         }
-      }, 15000);
+      }, 20000);
     } catch (e) {
       console.error("Purchase initiation failed:", e);
       currentPurchaseId = null;
@@ -790,6 +797,16 @@ function AppRefactored() {
       });
     } catch (e) {
       console.error("Auth check failed:", e);
+    }
+  };
+
+  // Diagnostic: inject DOM inspection JS into the trade webview
+  const handleDiagnostics = async () => {
+    try {
+      await invoke("diagnose_trade_dom");
+      console.log("[TradeDiag] Diagnostic JS injected — check console for AGORA_DIAG_ events");
+    } catch (e) {
+      console.error("[TradeDiag] Failed:", e);
     }
   };
 
@@ -964,6 +981,11 @@ function AppRefactored() {
         setIsTradeAuthed(status === "TRUE");
       });
 
+      // Listen for trade DOM diagnostic events
+      unlistenTradeDiag = await listen<string>("trade-diag", (event) => {
+        console.log("[TradeDiag]", event.payload);
+      });
+
       // Listen for pricing loading status updates from backend
       unlistenPricingStatus = await listen<string>("pricing-loading-status", (event) => {
         setPricingLoadingStatus(event.payload);
@@ -1128,6 +1150,7 @@ function AppRefactored() {
     unlistenRateLimit?.();
     unlistenPurchaseResult?.();
     unlistenTradeAuthStatus?.();
+    unlistenTradeDiag?.();
     unlistenPricingUpdate?.();
     unlistenPricingStatus?.();
     unlistenSignalSummary?.();
@@ -1996,6 +2019,7 @@ function AppRefactored() {
                   onPurchaseClick={handlePurchaseClick}
                   purchaseStates={purchaseStates()}
                   isTradeAuthed={isTradeAuthed()}
+                  onDiagnose={handleDiagnostics}
                 />
               </Show>
 
