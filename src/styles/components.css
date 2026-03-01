@@ -420,6 +420,18 @@ input:checked + .toggle-slider::before {
   flex-shrink: 0;
 }
 
+/* Unique fixed-value badge (matches unique tier-label styling) */
+.mod-row__unique-fixed-hint {
+  font-size: var(--font-size-xs);
+  color: #e0a050;
+  background: rgba(175, 96, 37, 0.3);
+  border: 1px solid rgba(175, 96, 37, 0.5);
+  border-radius: var(--radius-sm);
+  padding: 2px 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .mod-row--negative {
   background: rgba(210, 0, 0, 0.1);
 }

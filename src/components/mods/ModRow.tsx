@@ -30,6 +30,7 @@ interface ModRowProps {
   isFracturedAsExplicit?: boolean;
   isSearchable?: boolean;
   isFixedValue?: boolean;
+  isUniqueFixedValue?: boolean;
   descriptiveAffixLabels?: boolean;
   continuationMods?: ContinuationMod[];
   onToggle: () => void;
@@ -146,8 +147,8 @@ export function ModRow(props: ModRowProps) {
     <div
       class="mod-row"
       classList={{
-        'mod-row--disabled': !props.enabled,
-        'mod-row--unsearchable': props.isSearchable === false,
+        'mod-row--disabled': !props.enabled && !props.isUniqueFixedValue,
+        'mod-row--unsearchable': props.isSearchable === false && !props.isUniqueFixedValue,
         'mod-row--mutated': props.mod.affix_flag.mutated,
         'mod-row--veiled': props.mod.affix_flag.veiled,
         'mod-row--clickable': props.showTierHighlight,
@@ -240,19 +241,23 @@ export function ModRow(props: ModRowProps) {
 
       {/* Fixed value indicator */}
       <Show when={isFixedValue()}>
-        <span class="mod-row__fixed-hint">fixed value</span>
+        <span class={props.isUniqueFixedValue ? "mod-row__unique-fixed-hint" : "mod-row__fixed-hint"}>
+          {props.isUniqueFixedValue ? "Unique Fixed" : "fixed value"}
+        </span>
       </Show>
 
-      {/* Right section: toggle (vertically centered) */}
-      <label class="toggle-switch" onClick={(e) => e.stopPropagation()}>
-        <input
-          type="checkbox"
-          checked={props.enabled}
-          onChange={props.onToggle}
-          disabled={props.isSearchable !== undefined && !props.isSearchable}
-        />
-        <span class="toggle-slider"></span>
-      </label>
+      {/* Right section: toggle (vertically centered) — hidden for unique fixed mods */}
+      <Show when={!props.isUniqueFixedValue}>
+        <label class="toggle-switch" onClick={(e) => e.stopPropagation()}>
+          <input
+            type="checkbox"
+            checked={props.enabled}
+            onChange={props.onToggle}
+            disabled={props.isSearchable !== undefined && !props.isSearchable}
+          />
+          <span class="toggle-slider"></span>
+        </label>
+      </Show>
     </div>
   );
 }

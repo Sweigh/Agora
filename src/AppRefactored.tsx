@@ -1245,11 +1245,11 @@ function AppRefactored() {
       setFixedValueMods([]);
     }
 
-    // Enable only searchable mods by default (exclude fixed-value unique mods)
+    // Enable all searchable mods by default (unique fixed mods are always included)
     if (item && item.all_mods.length > 0) {
       const allEnabled = new Set<number>();
       for (let i = 0; i < item.all_mods.length; i++) {
-        if (searchability[i] !== false && !fixedFlags[i]) {
+        if (searchability[i] !== false) {
           allEnabled.add(i);
         }
       }

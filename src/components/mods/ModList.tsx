@@ -136,6 +136,7 @@ export function ModList(props: ModListProps) {
                 isFracturedAsExplicit={props.fracturedAsExplicit?.has(group.primary)}
                 isSearchable={props.modSearchability?.[group.primary] ?? true}
                 isFixedValue={props.fixedValueMods?.[group.primary] ?? false}
+                isUniqueFixedValue={props.fixedValueMods?.[group.primary] ?? false}
                 descriptiveAffixLabels={props.descriptiveAffixLabels}
                 onToggle={() => allIndices().forEach(i => props.onToggleMod(i))}
                 onAdjustmentChange={(field, value) => props.onUpdateAdjustment(group.primary, field, value)}
