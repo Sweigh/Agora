@@ -259,6 +259,7 @@ function AppRefactored() {
   const [allResultIds, setAllResultIds] = createSignal<string[]>([]);
   const [loadedCount, setLoadedCount] = createSignal(0);
   const [hasSearched, setHasSearched] = createSignal(false);
+  const [hasSearchedResults, setHasSearchedResults] = createSignal(false);
   const [filtersChanged, setFiltersChanged] = createSignal(false);
   const [isLoadingMore, setIsLoadingMore] = createSignal(false);
   const [searchInfo, setSearchInfo] = createSignal<{ queryId: string; total: number; tradeUrl: string } | null>(null);
@@ -594,6 +595,7 @@ function AppRefactored() {
       setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: searchResult.trade_url });
       setAllResultIds(searchResult.result_ids);
       setHasSearched(true);
+      setHasSearchedResults(true);
       setFiltersChanged(false);
       setTradeUrl(searchResult.trade_url);
 
@@ -834,7 +836,7 @@ function AppRefactored() {
     }
 
     // Switching to a different tab
-    if (tab === 'results' && canSearch && (!hasSearched() || filtersChanged())) {
+    if (tab === 'results' && canSearch && (!hasSearchedResults() || filtersChanged())) {
       // No results yet or filters changed since last search → search
       setActiveTradeTab(tab);
       handleSearch();
@@ -1264,6 +1266,7 @@ function AppRefactored() {
     setAllResultIds([]);
     setLoadedCount(0);
     setHasSearched(false);
+    setHasSearchedResults(false);
     setFiltersChanged(false);
     setSearchInfo(null);
 
@@ -1653,6 +1656,7 @@ function AppRefactored() {
       setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: searchResult.trade_url });
       setAllResultIds(searchResult.result_ids);
       setHasSearched(true);
+      setHasSearchedResults(true);
       setFiltersChanged(false);
       setTradeUrl(searchResult.trade_url);
 
