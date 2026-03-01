@@ -1292,7 +1292,7 @@ function AppRefactored() {
         if (item.flag.synthesised) toggles.synthesised = "true";
         if (item.flag.fractured) toggles.fractured = "true";
         if (item.flag.split) toggles.split = "true";
-        if (item.flag.crafted_mod) toggles.crafted = "true";
+
         if (item.flag.veiled) toggles.veiled = "true";
         if (item.flag.foulborn) toggles.foulborn = "true";
         if (item.flag.foreseeing) toggles.foreseeing = "true";
