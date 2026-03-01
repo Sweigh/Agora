@@ -554,6 +554,7 @@ function AppRefactored() {
       setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: searchResult.trade_url });
       setTradeUrl(searchResult.trade_url);
       setFiltersChanged(false);
+      setHasSearched(true);
       setActiveTradeTab('browser');
     } catch (e) {
       console.error("Trade search for browser failed:", e);
@@ -588,6 +589,7 @@ function AppRefactored() {
       setAllResultIds(searchResult.result_ids);
       setHasSearched(true);
       setFiltersChanged(false);
+      setTradeUrl(searchResult.trade_url);
 
       // Fetch first batch of results (10 items)
       if (searchResult.result_ids.length > 0) {
@@ -629,6 +631,7 @@ function AppRefactored() {
 
       setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: searchResult.trade_url });
       setTradeUrl(searchResult.trade_url);
+      setHasSearched(true);
       setCurrentView('trade');
       setActiveTradeTab('browser');
     } catch (e) {
@@ -1645,6 +1648,7 @@ function AppRefactored() {
       setAllResultIds(searchResult.result_ids);
       setHasSearched(true);
       setFiltersChanged(false);
+      setTradeUrl(searchResult.trade_url);
 
       // Fetch first batch of results (10 items)
       if (searchResult.result_ids.length > 0) {
