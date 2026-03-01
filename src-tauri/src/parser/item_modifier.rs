@@ -652,7 +652,7 @@ fn is_property_line(line: &str) -> bool {
         "rune dagger", "fishing rod",
         // PoE2 weapon types
         "crossbow", "trap", "flail", "spear",
-        "quarterstaff",
+        "quarterstaff", "warstaff",
     ];
     if weapon_types.contains(&line_lower.as_str()) {
         return true;
