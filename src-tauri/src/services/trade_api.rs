@@ -131,6 +131,16 @@ pub struct TradeRequest {
     pub sort: TradeSort,
 }
 
+/// Type query - supports both simple string and discriminator object format.
+/// The trade API accepts either `"type": "Spark"` or `"type": {"discriminator": "alt_y", "option": "Spark"}`.
+/// The discriminator format is required for transfigured gems to identify the specific variant.
+#[derive(Debug, Clone, Serialize)]
+#[serde(untagged)]
+pub enum TypeQuery {
+    Simple(String),
+    WithDisc { discriminator: String, option: String },
+}
+
 /// Query section of trade request
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct TradeQuery {
@@ -139,7 +149,7 @@ pub struct TradeQuery {
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(rename = "type")]
-    pub item_type: Option<String>,
+    pub item_type: Option<TypeQuery>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub stats: Vec<StatGroup>,
     pub filters: TradeFilters,
@@ -1012,15 +1022,30 @@ pub fn build_trade_request(
     if item.flag.unique {
         // Unique items always search by name (toggles don't apply)
         request.query.name = Some(item.name.clone());
-        request.query.item_type = Some(item.type_line.clone());
+        request.query.item_type = Some(TypeQuery::Simple(item.type_line.clone()));
+    } else if item.flag.gem && item.flag.transfigured && !item.type_line.is_empty() {
+        // Transfigured gems: look up discriminator for exact variant matching
+        // The trade API requires the base gem name + discriminator to identify specific variants
+        if let Some(info) = crate::services::gem_data_service::get_gem_disc_info(&item.type_line, item.is_poe2) {
+            request.query.item_type = Some(TypeQuery::WithDisc {
+                discriminator: info.discriminator,
+                option: info.base_type,
+            });
+        } else {
+            // Fallback: strip "of <Variant>" suffix to get base gem name
+            let base_name = item.type_line.rfind(" of ")
+                .map(|pos| item.type_line[..pos].to_string())
+                .unwrap_or_else(|| item.type_line.clone());
+            request.query.item_type = Some(TypeQuery::Simple(base_name));
+        }
     } else if item.flag.currency && !item.type_line.is_empty() {
         // Currency items always search by type — category-only search is too broad
         // (without type, searching "currency" returns ALL currency items)
-        request.query.item_type = Some(item.type_line.clone());
+        request.query.item_type = Some(TypeQuery::Simple(item.type_line.clone()));
     } else if toggles.include_base_type && !item.type_line.is_empty() && !item.flag.waystones {
         // For waystones, don't set type - let map_tier filter handle it
         // Only set type if toggle is enabled
-        request.query.item_type = Some(item.type_line.clone());
+        request.query.item_type = Some(TypeQuery::Simple(item.type_line.clone()));
     }
 
     // Build stat filters from mods (only enabled mods)
@@ -1383,7 +1408,11 @@ pub fn build_trade_request(
             apply_tristate(&mut misc_opts.foulborn_item, &toggles.foulborn, &mut has_misc_filter);
             apply_tristate(&mut misc_opts.foreseeing, &toggles.foreseeing, &mut has_misc_filter);
             apply_tristate(&mut misc_opts.foil, &toggles.foil, &mut has_misc_filter);
-            apply_tristate(&mut misc_opts.transfigured, &toggles.transfigured, &mut has_misc_filter);
+            // Skip transfigured filter for gems — the type discriminator handles variant identification.
+            // The trade API does not support "transfigured" as a misc filter.
+            if !(item.flag.gem && item.flag.transfigured) {
+                apply_tristate(&mut misc_opts.transfigured, &toggles.transfigured, &mut has_misc_filter);
+            }
             apply_tristate(&mut misc_opts.gem_soulcore, &toggles.vaal_gem, &mut has_misc_filter);
             apply_tristate(&mut misc_opts.crucible_item, &toggles.crucible, &mut has_misc_filter);
             apply_tristate(&mut misc_opts.searing_item, &toggles.searing, &mut has_misc_filter);

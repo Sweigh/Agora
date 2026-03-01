@@ -19,7 +19,7 @@ use overlay::MouseTracker;
 use parser::ItemData;
 use services::game_detection::detect_games;
 use services::input_service::{send_ctrl_alt_c, send_alt_release, send_key_release, send_chat_command, wait_for_modifiers_released};
-use services::{filter_service, trade_api, league_service, config_service, game_data_service, base_service, rate_limit_service, currency_service, ninja_pricing_service, price_history_service, area_mod_service};
+use services::{filter_service, trade_api, league_service, config_service, game_data_service, base_service, rate_limit_service, currency_service, ninja_pricing_service, price_history_service, area_mod_service, gem_data_service};
 
 /// Wrapper for GlobalHotKeyManager that implements Sync
 /// SAFETY: The GlobalHotKeyManager is only accessed from the main thread during setup
@@ -2437,6 +2437,17 @@ pub fn run() {
                             println!("[Startup] PoE1 currency data load failed: {}", e2);
                         }
                     }
+                }
+
+                // Refresh gem discriminator data from API (for transfigured gem trade lookups)
+                emit_splash_status(&app_handle, "Loading gem data...");
+                match gem_data_service::refresh_gem_data(true).await {
+                    Ok(_) => println!("[Startup] PoE2 gem data refreshed from API"),
+                    Err(e) => println!("[Startup] PoE2 gem data refresh failed: {}", e),
+                }
+                match gem_data_service::refresh_gem_data(false).await {
+                    Ok(_) => println!("[Startup] PoE1 gem data refreshed from API"),
+                    Err(e) => println!("[Startup] PoE1 gem data refresh failed: {}", e),
                 }
 
                 // Load area mod identification data from RePoE

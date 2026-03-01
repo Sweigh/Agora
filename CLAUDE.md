@@ -646,6 +646,38 @@ Added `"staves"` to the `weapon_classes` array and `"focii"` to the `armour_clas
 
 ---
 
+### Transfigured Gems Return "Unknown item base type" (Fixed)
+
+**Issue:** Price-checking transfigured gems (e.g., "Summon Stone Golem of Safeguarding") returned `400 Bad Request: Unknown item base type` from the trade API.
+
+**Root Cause:** The parser stored the full transfigured gem name in `type_line` (e.g., "Summon Stone Golem of Safeguarding") and sent it directly as the `type` field in the trade request. The PoE trade API only recognizes base gem names as valid types. Transfigured variants share their base gem's type and are distinguished by a `disc` (discriminator) field:
+```json
+{"type": "Summon Stone Golem"}
+{"type": "Summon Stone Golem", "text": "Summon Stone Golem of Safeguarding", "disc": "alt_y"}
+```
+
+The correct query format for a specific transfigured variant is:
+```json
+{ "type": { "discriminator": "alt_y", "option": "Summon Stone Golem" } }
+```
+
+**Fix Applied:**
+1. **New service `gem_data_service.rs`**: Downloads items data from the PoE trade API (`/api/trade/data/items` for PoE1, `/api/trade2/data/items` for PoE2) on startup, extracts gem entries with `disc` fields, and caches them as `GemData.json`/`GemDataTwo.json` in AppData.
+2. **`TypeQuery` enum in `trade_api.rs`**: Supports both `Simple(String)` and `WithDisc { discriminator, option }` serialization for the `type` field, using `#[serde(untagged)]`.
+3. **Transfigured gem branch in `trade_api.rs`**: When `flag.gem && flag.transfigured`, looks up the discriminator via `gem_data_service::get_gem_disc_info()`. Falls back to stripping " of \<Variant\>" suffix via `rfind(" of ")` if disc data unavailable.
+
+**Key Files:**
+- `src-tauri/src/services/gem_data_service.rs` — Download, cache, and serve gem disc data
+- `src-tauri/src/services/trade_api.rs` — `TypeQuery` enum and transfigured gem query building
+- `src-tauri/src/lib.rs` — Gem data refresh on startup
+
+**Prevention:**
+- The PoE trade API's `type` field only accepts values from its items data endpoint — not the display names of variants
+- Transfigured gems (and potentially other variant items) require a `{ discriminator, option }` object in the `type` field
+- Always check the items data endpoint (`/api/trade/data/items`) to verify valid type values
+
+---
+
 ## Development Commands
 
 ```bash

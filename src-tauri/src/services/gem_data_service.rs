@@ -1,0 +1,208 @@
+// Gem data service - downloads and caches gem discriminator data for transfigured gem trade lookups
+// The PoE trade API items endpoint provides a "disc" field for transfigured gem variants.
+// Without this discriminator, the API rejects transfigured gem names as "Unknown item base type".
+
+use once_cell::sync::Lazy;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::RwLock;
+
+/// Info needed to build a trade API query for a transfigured gem
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GemDiscInfo {
+    pub base_type: String,     // e.g., "Summon Stone Golem"
+    pub discriminator: String, // e.g., "alt_y"
+}
+
+/// Raw entry from the items data API
+#[derive(Debug, Clone, Deserialize)]
+struct ItemEntry {
+    #[serde(rename = "type")]
+    item_type: String,
+    text: Option<String>,
+    disc: Option<String>,
+}
+
+/// Category from the items data API
+#[derive(Debug, Clone, Deserialize)]
+struct ItemCategory {
+    id: String,
+    #[allow(dead_code)]
+    label: Option<String>,
+    #[serde(default)]
+    entries: Vec<ItemEntry>,
+}
+
+/// Root JSON structure from items data API
+#[derive(Debug, Clone, Deserialize)]
+struct ItemsFileData {
+    result: Vec<ItemCategory>,
+}
+
+/// Serializable cache format for disk storage
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct GemDataCache {
+    entries: HashMap<String, GemDiscInfo>,
+}
+
+/// Cached gem disc data for PoE1
+static GEM_DATA_POE1: Lazy<RwLock<Option<HashMap<String, GemDiscInfo>>>> = Lazy::new(|| RwLock::new(None));
+
+/// Cached gem disc data for PoE2
+static GEM_DATA_POE2: Lazy<RwLock<Option<HashMap<String, GemDiscInfo>>>> = Lazy::new(|| RwLock::new(None));
+
+/// Get the AppData path for Agora data files
+fn get_appdata_path() -> Option<PathBuf> {
+    dirs::config_dir().map(|p| p.join("Agora").join("Data"))
+}
+
+/// Get the gem data file name for a game version
+fn get_gem_data_filename(is_poe2: bool) -> &'static str {
+    if is_poe2 { "GemDataTwo.json" } else { "GemData.json" }
+}
+
+/// Get the API URL for downloading items data
+fn get_items_api_url(is_poe2: bool) -> &'static str {
+    if is_poe2 {
+        "https://www.pathofexile.com/api/trade2/data/items"
+    } else {
+        "https://www.pathofexile.com/api/trade/data/items"
+    }
+}
+
+/// Extract gem disc entries from parsed items data
+fn extract_gem_disc_entries(file_data: &ItemsFileData) -> HashMap<String, GemDiscInfo> {
+    let mut entries = HashMap::new();
+
+    for category in &file_data.result {
+        if category.id != "gem" {
+            continue;
+        }
+
+        for entry in &category.entries {
+            // Only store entries with both text and disc (transfigured variants)
+            if let (Some(text), Some(disc)) = (&entry.text, &entry.disc) {
+                entries.insert(text.clone(), GemDiscInfo {
+                    base_type: entry.item_type.clone(),
+                    discriminator: disc.clone(),
+                });
+            }
+        }
+    }
+
+    entries
+}
+
+/// Load gem disc data from disk cache
+fn load_gem_data_from_disk(is_poe2: bool) -> Option<HashMap<String, GemDiscInfo>> {
+    let appdata = get_appdata_path()?;
+    let filename = get_gem_data_filename(is_poe2);
+    let path = appdata.join(filename);
+
+    if !path.exists() {
+        return None;
+    }
+
+    let contents = match std::fs::read_to_string(&path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("[GemDataService] Failed to read {:?}: {}", path, e);
+            return None;
+        }
+    };
+
+    let clean = contents.trim_start_matches('\u{feff}');
+
+    let cache_data: GemDataCache = match serde_json::from_str(clean) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("[GemDataService] JSON parse error for {:?}: {}", path, e);
+            return None;
+        }
+    };
+
+    println!("[GemDataService] Loaded {} gem disc entries from {:?}", cache_data.entries.len(), path);
+    Some(cache_data.entries)
+}
+
+/// Save gem disc data to disk cache
+fn save_gem_data_to_disk(entries: &HashMap<String, GemDiscInfo>, is_poe2: bool) {
+    if let Some(appdata_path) = get_appdata_path() {
+        let _ = std::fs::create_dir_all(&appdata_path);
+        let file_path = appdata_path.join(get_gem_data_filename(is_poe2));
+        let cache_data = GemDataCache { entries: entries.clone() };
+        match serde_json::to_string_pretty(&cache_data) {
+            Ok(json) => {
+                match std::fs::write(&file_path, &json) {
+                    Ok(_) => println!("[GemDataService] Saved gem disc data to {:?}", file_path),
+                    Err(e) => eprintln!("[GemDataService] Failed to save gem disc data: {}", e),
+                }
+            }
+            Err(e) => eprintln!("[GemDataService] Failed to serialize gem disc data: {}", e),
+        }
+    }
+}
+
+/// Download gem data from the PoE Trade API, save to disk, and cache in memory.
+/// Downloads the full items data but only extracts/stores gem disc entries.
+pub async fn refresh_gem_data(is_poe2: bool) -> Result<(), String> {
+    let url = get_items_api_url(is_poe2);
+    let game_label = if is_poe2 { "PoE2" } else { "PoE1" };
+
+    println!("[GemDataService] Downloading {} items data from {}", game_label, url);
+
+    let client = reqwest::Client::new();
+    let response = client
+        .get(url)
+        .header("User-Agent", "AgoraTauri/0.1")
+        .send()
+        .await
+        .map_err(|e| format!("Failed to fetch {} items data: {}", game_label, e))?;
+
+    if !response.status().is_success() {
+        // Try loading from disk cache as fallback
+        if let Some(entries) = load_gem_data_from_disk(is_poe2) {
+            let cache = if is_poe2 { &GEM_DATA_POE2 } else { &GEM_DATA_POE1 };
+            let mut guard = cache.write().map_err(|e| e.to_string())?;
+            *guard = Some(entries);
+            println!("[GemDataService] {} items API returned status {}, using disk cache", game_label, response.status());
+            return Ok(());
+        }
+        return Err(format!("{} items API returned status: {}", game_label, response.status()));
+    }
+
+    let json = response
+        .text()
+        .await
+        .map_err(|e| format!("Failed to read {} items response: {}", game_label, e))?;
+
+    // Parse the full items data
+    let clean = json.trim_start_matches('\u{feff}');
+    let file_data: ItemsFileData = serde_json::from_str(clean)
+        .map_err(|e| format!("Failed to parse {} items JSON: {}", game_label, e))?;
+
+    // Extract only gem disc entries
+    let entries = extract_gem_disc_entries(&file_data);
+    println!("[GemDataService] Extracted {} gem disc entries for {}", entries.len(), game_label);
+
+    // Save extracted data to disk (much smaller than full items data)
+    save_gem_data_to_disk(&entries, is_poe2);
+
+    // Cache in memory
+    let cache = if is_poe2 { &GEM_DATA_POE2 } else { &GEM_DATA_POE1 };
+    let mut guard = cache.write().map_err(|e| e.to_string())?;
+    *guard = Some(entries);
+
+    Ok(())
+}
+
+/// Look up gem discriminator info for a transfigured gem by its display name.
+/// Returns None for regular (non-transfigured) gems.
+pub fn get_gem_disc_info(gem_name: &str, is_poe2: bool) -> Option<GemDiscInfo> {
+    let cache = if is_poe2 { &GEM_DATA_POE2 } else { &GEM_DATA_POE1 };
+    let guard = cache.read().ok()?;
+    let entries = guard.as_ref()?;
+
+    entries.get(gem_name).cloned()
+}
