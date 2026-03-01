@@ -13,3 +13,4 @@ pub mod ninja_pricing_service;
 pub mod price_history_service;
 pub mod area_mod_service;
 pub mod mod_matching;
+pub mod stat_ids;

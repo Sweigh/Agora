@@ -1676,12 +1676,77 @@ fn build_pseudo_stat_filters(pseudo: &PseudoModFilters) -> Vec<StatFilter> {
     filters
 }
 
+/// Select the best matching filter candidate considering:
+/// 1. Affix category (Explicit, Implicit, etc.)
+/// 2. Item context (weapon/armour) for Local qualifier preference
+///
+/// When multiple candidates match the same normalized text (e.g., a "(Local)" variant
+/// and a global variant), uses the item's equipment flags to prefer the correct one.
+fn select_best_candidate<'a>(
+    candidates: &'a [crate::services::filter_service::FilterLookupEntry],
+    label: &str,
+    flag: &crate::parser::ItemFlag,
+) -> Option<&'a crate::services::filter_service::FilterLookupEntry> {
+    if candidates.is_empty() {
+        return None;
+    }
+
+    // First, filter to candidates in the correct affix category
+    let category_matches: Vec<&crate::services::filter_service::FilterLookupEntry> = if !label.is_empty() {
+        candidates.iter()
+            .filter(|c| c.category_label.eq_ignore_ascii_case(label))
+            .collect()
+    } else {
+        candidates.iter().collect()
+    };
+
+    let pool = if category_matches.is_empty() {
+        // Fall back to all candidates if no category match found
+        candidates.iter().collect::<Vec<_>>()
+    } else {
+        category_matches
+    };
+
+    if pool.len() <= 1 {
+        return pool.first().copied();
+    }
+
+    // Multiple candidates in the same category: use qualifier metadata to disambiguate
+    let wants_local = flag.weapon || flag.armour;
+
+    if wants_local {
+        // Prefer the (Local) variant for weapons and armour
+        // Note: qualifier is stored lowercase (from lowercased key), so compare case-insensitively
+        if let Some(local) = pool.iter().find(|c| {
+            c.original_qualifier.as_deref()
+                .map(|q| q.eq_ignore_ascii_case("local"))
+                .unwrap_or(false)
+        }) {
+            log_to_file("         Selected (Local) variant for weapon/armour item");
+            return Some(local);
+        }
+    } else {
+        // Prefer the non-Local variant (no qualifier or a different qualifier)
+        if let Some(non_local) = pool.iter().find(|c| {
+            c.original_qualifier.is_none()
+                || !c.original_qualifier.as_deref()
+                    .map(|q| q.eq_ignore_ascii_case("local"))
+                    .unwrap_or(false)
+        }) {
+            return Some(non_local);
+        }
+    }
+
+    // Default: first in pool
+    pool.first().copied()
+}
+
 /// Match a mod text against the filter database using O(1) HashMap lookup.
 ///
 /// Pipeline:
 /// 1. Normalize mod text → HashMap key (strip tiers, reduced→increased, numbers→#, lowercase)
 /// 2. Look up in pre-built HashMap (populated during filter cache)
-/// 3. Select best match by affix category preference
+/// 3. Select best match by affix category and qualifier preference
 /// 4. Apply context-dependent ID switching and extract min/max values
 fn match_mod_to_filter(
     mod_text: &str,
@@ -1727,15 +1792,8 @@ fn match_mod_to_filter(
 
     log_to_file(&format!("         Found {} candidate(s) in HashMap", candidates.len()));
 
-    // Select best match: prefer matching affix category, fall back to any
-    let matched = if !label.is_empty() {
-        candidates
-            .iter()
-            .find(|c| c.category_label.eq_ignore_ascii_case(label))
-            .or_else(|| candidates.first())
-    } else {
-        candidates.first()
-    };
+    // Select best match: prefer matching affix category, then use qualifier-aware selection
+    let matched = select_best_candidate(&candidates, label, &item.flag);
 
     let matched = match matched {
         Some(m) => m,
@@ -1746,18 +1804,18 @@ fn match_mod_to_filter(
     };
 
     let entry = &matched.entry;
-    log_to_file(&format!("         FOUND in '{}': id='{}', text='{}'",
-        matched.category_label, entry.id, entry.text));
+    log_to_file(&format!("         FOUND in '{}': id='{}', text='{}', qualifier={:?}",
+        matched.category_label, entry.id, entry.text, matched.original_qualifier));
 
     // Apply context-dependent ID switching
     let final_id = if item.is_poe2 {
-        let switched = switch_poe2_entry_id(&entry.id, &item.flag);
+        let switched = switch_poe2_entry_id(&entry.id, &item.flag, &item.name);
         if switched != entry.id {
             log_to_file(&format!("         ID switched: '{}' -> '{}'", entry.id, switched));
         }
         switched
     } else {
-        let switched = switch_poe1_entry_id(&entry.id, &item.flag);
+        let switched = switch_poe1_entry_id(&entry.id, &item.flag, &item.name);
         if switched != entry.id {
             log_to_file(&format!("         ID switched (PoE1): '{}' -> '{}'", entry.id, switched));
         }
@@ -1923,23 +1981,78 @@ fn extract_min_max(mod_text: &str, filter_text: &str) -> (Option<f64>, Option<f6
 }
 
 /// Context-dependent stat ID switching for PoE2
-/// Ports ModFilter.SwitchPoe2EntrieId logic
-fn switch_poe2_entry_id(id: &str, flag: &crate::parser::ItemFlag) -> String {
+/// Ports ModFilter.SwitchPoe2EntrieId logic from C#
+fn switch_poe2_entry_id(id: &str, flag: &crate::parser::ItemFlag, item_name: &str) -> String {
+    use crate::services::stat_ids::poe2::*;
+
     let mut result = id.to_string();
 
-    // Weapon-specific IDs
-    if flag.weapon {
+    // Waystones/Tablets use different IDs
+    if flag.waystones || flag.tablet {
         result = match id {
-            "explicit.stat_681332047" => "explicit.stat_210067635".to_string(), // IncAs2 -> IncAs1
-            "explicit.stat_803737631" => "explicit.stat_691932474".to_string(), // AccuracyRating2 -> AccuracyRating1
-            "explicit.stat_1509134228" => "explicit.stat_2154246560".to_string(), // ChancePoison2 -> ChancePoison1
+            INC_XP_GAIN1 => INC_XP_GAIN2.to_string(),
+            DELI_FOG1 => DELI_FOG2.to_string(),
             _ => result,
         };
     } else {
         result = match id {
-            "explicit.stat_210067635" => "explicit.stat_681332047".to_string(), // IncAs1 -> IncAs2
-            "explicit.stat_691932474" => "explicit.stat_803737631".to_string(), // AccuracyRating1 -> AccuracyRating2
-            "explicit.stat_2154246560" => "explicit.stat_1509134228".to_string(), // ChancePoison1 -> ChancePoison2
+            INC_XP_GAIN2 => INC_XP_GAIN1.to_string(),
+            DELI_FOG2 => DELI_FOG1.to_string(),
+            _ => result,
+        };
+    }
+
+    // Flask-specific duration
+    if flag.flask {
+        if result == INC_DURATION2 {
+            result = INC_DURATION1.to_string();
+        }
+    } else if result == INC_DURATION1 {
+        result = INC_DURATION2.to_string();
+    }
+
+    // Unique amulet - Lightning Bolt skill
+    let is_amulet = flag.item_class.to_lowercase().contains("amulet");
+    if flag.unique && is_amulet {
+        if result == SKILL_LIGHTNING_BOLT {
+            result = SKILL_LIGHTNING_BOLT_UNIQUE.to_string();
+        }
+    } else if result == SKILL_LIGHTNING_BOLT_UNIQUE {
+        result = SKILL_LIGHTNING_BOLT.to_string();
+    }
+
+    // Jewel-specific stats
+    if flag.jewel {
+        result = match result.as_str() {
+            RECOVER_MANA_KILL1 => RECOVER_MANA_KILL2.to_string(),
+            INC_BLOCK1 => INC_BLOCK2.to_string(),
+            _ => result,
+        };
+    } else {
+        result = match result.as_str() {
+            RECOVER_MANA_KILL2 => RECOVER_MANA_KILL1.to_string(),
+            INC_BLOCK2 => INC_BLOCK1.to_string(),
+            _ => result,
+        };
+    }
+
+    // Weapon-specific IDs
+    if flag.weapon {
+        result = match result.as_str() {
+            INC_AS2 => INC_AS1.to_string(),
+            ACCURACY_RATING2 => ACCURACY_RATING1.to_string(),
+            CHANCE_POISON2 => CHANCE_POISON1.to_string(),
+            // AS per Dex: both variant 1 and 3 map to variant 2 on weapons
+            AS_PER_DEX1 | AS_PER_DEX3 => AS_PER_DEX2.to_string(),
+            _ => result,
+        };
+    } else {
+        result = match result.as_str() {
+            INC_AS1 => INC_AS2.to_string(),
+            ACCURACY_RATING1 => ACCURACY_RATING2.to_string(),
+            CHANCE_POISON1 => CHANCE_POISON2.to_string(),
+            // AS per Dex: both variant 2 and 3 map to variant 1 on non-weapons
+            AS_PER_DEX2 | AS_PER_DEX3 => AS_PER_DEX1.to_string(),
             _ => result,
         };
     }
@@ -1947,21 +2060,74 @@ fn switch_poe2_entry_id(id: &str, flag: &crate::parser::ItemFlag) -> String {
     // Armour-specific IDs
     if flag.armour {
         result = match result.as_str() {
-            "explicit.stat_1062208444" => "explicit.stat_809229260".to_string(), // IncArmour2 -> IncArmour1
-            "explicit.stat_2106365538" => "explicit.stat_2144192055".to_string(), // IncEvasion2 -> IncEvasion1
-            "explicit.stat_53045048" => "explicit.stat_2451402625".to_string(), // EvasionRating1 -> EvasionRating2
-            "explicit.stat_3299347043" => "explicit.stat_809229260".to_string(), // Armour2 -> Armour1
-            "explicit.stat_4015621042" => "explicit.stat_3489782002".to_string(), // EnergyShield1 -> EnergyShield2
+            INC_ARMOUR2 => INC_ARMOUR1.to_string(),
+            INC_EVASION2 => INC_EVASION1.to_string(),
+            EVASION_RATING1 => EVASION_RATING2.to_string(),
+            ARMOUR2 => ARMOUR1.to_string(),
+            ENERGY_SHIELD1 => ENERGY_SHIELD2.to_string(),
+            INC_ARMOUR_ENCH2 => INC_ARMOUR_ENCH1.to_string(),
+            INC_EVASION_ENCH2 => INC_EVASION_ENCH1.to_string(),
+            CHARM_SLOT1 => CHARM_SLOT2.to_string(),
+            _ => result,
+        };
+    } else {
+        result = match result.as_str() {
+            INC_ARMOUR1 => INC_ARMOUR2.to_string(),
+            INC_EVASION1 => INC_EVASION2.to_string(),
+            EVASION_RATING2 => EVASION_RATING1.to_string(),
+            ARMOUR1 => ARMOUR2.to_string(),
+            ENERGY_SHIELD2 => ENERGY_SHIELD1.to_string(),
+            INC_EVASION_ENCH1 => INC_EVASION_ENCH2.to_string(),
+            CHARM_SLOT2 => CHARM_SLOT1.to_string(),
             _ => result,
         };
     }
 
-    // Waystones/Tablets use different IDs
-    if flag.waystones || flag.tablet {
-        result = match result.as_str() {
-            "explicit.stat_4291461939" => "explicit.stat_1434822733".to_string(), // IncXpGain1 -> IncXpGain2
-            "explicit.stat_2141756032" => "explicit.stat_2141756033".to_string(), // DeliFog1 -> DeliFog2 (example)
-            _ => result,
+    // Unique-specific stat ID variants (by item name)
+    let name_lower = item_name.to_lowercase();
+
+    // Spirit: The Unborn Lich uses Spirit1, others use Spirit2
+    if result == SPIRIT1 || result == SPIRIT2 {
+        result = if name_lower.contains("the unborn lich") {
+            SPIRIT1.to_string()
+        } else {
+            SPIRIT2.to_string()
+        };
+    }
+
+    // Increased Spirit: Grip of Kulemak uses IncSpirit1, others use IncSpirit2
+    if result == INC_SPIRIT1 || result == INC_SPIRIT2 {
+        result = if name_lower.contains("grip of kulemak") {
+            INC_SPIRIT1.to_string()
+        } else {
+            INC_SPIRIT2.to_string()
+        };
+    }
+
+    // Daze: Nazir's Judgement uses Daze1, others use Daze2
+    if result == DAZE1 || result == DAZE2 {
+        result = if name_lower.contains("nazir's judgement") {
+            DAZE1.to_string()
+        } else {
+            DAZE2.to_string()
+        };
+    }
+
+    // Aftershocks: Hrimnor's Hymn uses Aftershocks2, others use Aftershocks1
+    if result == AFTERSHOCKS1 || result == AFTERSHOCKS2 {
+        result = if name_lower.contains("hrimnor's hymn") {
+            AFTERSHOCKS2.to_string()
+        } else {
+            AFTERSHOCKS1.to_string()
+        };
+    }
+
+    // Random Shrine: The Hammer of Faith uses RandomShrine2, others use RandomShrine1
+    if result == RANDOM_SHRINE1 || result == RANDOM_SHRINE2 {
+        result = if name_lower.contains("the hammer of faith") {
+            RANDOM_SHRINE2.to_string()
+        } else {
+            RANDOM_SHRINE1.to_string()
         };
     }
 
@@ -1969,26 +2135,207 @@ fn switch_poe2_entry_id(id: &str, flag: &crate::parser::ItemFlag) -> String {
 }
 
 /// Context-dependent stat ID switching for PoE1
-/// Ports core local/global logic from ModFilter.SwitchPoe1EntrieId in C#
-/// The regex match always finds the global ID (because local entries have "(Local)" in text
-/// which doesn't match clipboard text). This function switches global → local when needed.
-fn switch_poe1_entry_id(id: &str, flag: &crate::parser::ItemFlag) -> String {
+/// Ports ModFilter.SwitchPoe1EntrieId logic from C#
+/// Handles local/global, tincture, charm, unique-specific, and historical ID replacements.
+fn switch_poe1_entry_id(id: &str, flag: &crate::parser::ItemFlag, item_name: &str) -> String {
+    use crate::services::stat_ids::poe1::*;
+
+    let class_lower = flag.item_class.to_lowercase();
+    let is_charm = class_lower.contains("charm");
+    let is_amulet = class_lower.contains("amulet");
+    let name_lower = item_name.to_lowercase();
+
+    // === Local vs Global Defense Stats ===
+
     // Accuracy: local on weapons, global elsewhere
-    if id == "explicit.stat_803737631" && flag.weapon {
-        return "explicit.stat_691932474".to_string(); // AccuracyLocal
+    if id == ACCURACY || id == ACCURACY_LOCAL {
+        // Special case: Replica Trypanon uses global accuracy even on weapon
+        if flag.weapon && !name_lower.contains("replica trypanon") {
+            return ACCURACY_LOCAL.to_string();
+        }
+        return ACCURACY.to_string();
     }
+
     // Armour: local on armour pieces, global elsewhere
-    if id == "explicit.stat_809229260" && flag.armour {
-        return "explicit.stat_3484657501".to_string(); // ArmorLocal
+    if id == ARMOR || id == ARMOR_LOCAL {
+        return if flag.armour { ARMOR_LOCAL } else { ARMOR }.to_string();
     }
+
     // Energy Shield: local on armour pieces, global elsewhere
-    if id == "explicit.stat_3489782002" && flag.armour {
-        return "explicit.stat_4052037485".to_string(); // EsLocal
+    if id == ES || id == ES_LOCAL {
+        return if flag.armour { ES_LOCAL } else { ES }.to_string();
     }
+
     // Evasion: local on armour pieces, global elsewhere
-    if id == "explicit.stat_2144192055" && flag.armour {
-        return "explicit.stat_53045048".to_string(); // EvaLocal
+    if id == EVA || id == EVA_LOCAL {
+        return if flag.armour { EVA_LOCAL } else { EVA }.to_string();
     }
+
+    // === Hit/Blind ===
+    if id == HIT_BLIND1 || id == HIT_BLIND2 {
+        return if flag.armour { HIT_BLIND2 } else { HIT_BLIND1 }.to_string();
+    }
+
+    // === Ignite Immunity ===
+    if id == IMMUNITY_IGNITE1 || id == IMMUNITY_IGNITE2 {
+        return if flag.unique { IMMUNITY_IGNITE2 } else { IMMUNITY_IGNITE1 }.to_string();
+    }
+
+    // === Historical ID Replacements (balance patches) ===
+    if id == TRIGGER_ASSASSIN_OLD { return TRIGGER_ASSASSIN_NEW.to_string(); }
+    if id == INC_MANA_RESERVE_EFF_OLD { return INC_MANA_RESERVE_EFF_NEW.to_string(); }
+    if id == SUPPRESS_OLD { return SUPPRESS_NEW.to_string(); }
+    if id == CRIT_FLASK_CHARGE_OLD { return CRIT_FLASK_CHARGE_NEW.to_string(); }
+    if id == PRECISION_EFFICIENCY_OLD { return PRECISION_EFFICIENCY_NEW.to_string(); }
+
+    // === Block Attack (Jewel variant) ===
+    if id == BLOCK_ATTACK1 || id == BLOCK_ATTACK2 {
+        return if flag.jewel && flag.unique { BLOCK_ATTACK2 } else { BLOCK_ATTACK1 }.to_string();
+    }
+
+    // === Block Spell (Jewel variant) ===
+    if id == BLOCK_SPELL1 || id == BLOCK_SPELL2 {
+        return if flag.jewel && flag.unique { BLOCK_SPELL2 } else { BLOCK_SPELL1 }.to_string();
+    }
+
+    // === Cooldown Recovery (Tincture) ===
+    if id == COOLDOWN_RECOVERY1 || id == COOLDOWN_RECOVERY2 {
+        return if flag.tincture { COOLDOWN_RECOVERY2 } else { COOLDOWN_RECOVERY1 }.to_string();
+    }
+
+    // === Critical Strike Against (Jewel + Unique) ===
+    if id == INC_CRIT_AGAINST1 && flag.jewel && flag.unique {
+        return INC_CRIT_AGAINST2.to_string();
+    }
+
+    // === Tincture-Specific Stat Pairs ===
+    // Fire Penetration
+    if id == PENE_FIRE || id == PENE_FIRE_TINCTURE {
+        return if flag.tincture { PENE_FIRE_TINCTURE } else { PENE_FIRE }.to_string();
+    }
+    // Cold Penetration
+    if id == PENE_COLD || id == PENE_COLD_TINCTURE {
+        return if flag.tincture { PENE_COLD_TINCTURE } else { PENE_COLD }.to_string();
+    }
+    // Lightning Penetration
+    if id == PENE_LIGHT || id == PENE_LIGHT_TINCTURE {
+        return if flag.tincture { PENE_LIGHT_TINCTURE } else { PENE_LIGHT }.to_string();
+    }
+    // Mana per Kill
+    if id == MANA_PER_KILL || id == MANA_PER_KILL_TINCTURE {
+        return if flag.tincture { MANA_PER_KILL_TINCTURE } else { MANA_PER_KILL }.to_string();
+    }
+    // AoE on Kill
+    if id == AOE_KILL || id == AOE_KILL_TINCTURE {
+        return if flag.tincture { AOE_KILL_TINCTURE } else { AOE_KILL }.to_string();
+    }
+    // Crit vs Full Life
+    if id == CRIT_FULL_LIFE || id == CRIT_FULL_LIFE_TINCTURE {
+        return if flag.tincture { CRIT_FULL_LIFE_TINCTURE } else { CRIT_FULL_LIFE }.to_string();
+    }
+    // Phasing on Kill
+    if id == PHASING_KILL || id == PHASING_KILL_TINCTURE {
+        return if flag.tincture { PHASING_KILL_TINCTURE } else { PHASING_KILL }.to_string();
+    }
+    // Consecrated Ground
+    if id == CONC_GROUND || id == CONC_GROUND_TINCTURE {
+        return if flag.tincture { CONC_GROUND_TINCTURE } else { CONC_GROUND }.to_string();
+    }
+    // Strike Range (tincture only, no reverse)
+    if id == STRIKE_RANGE && flag.tincture {
+        return STRIKE_RANGE_TINCTURE.to_string();
+    }
+
+    // === Charm-Specific ===
+    if id == STR_INT && is_charm {
+        return STR_INT_CHARM.to_string();
+    }
+
+    // === Block Damage (Jewel/Charm variant) ===
+    if id == BLOCK_DMG || id == BLOCK_DMG_JEW_CHARM {
+        return if is_charm || flag.jewel { BLOCK_DMG_JEW_CHARM } else { BLOCK_DMG }.to_string();
+    }
+
+    // === Onslaught (Multi-variant) ===
+    if id == ONSLAUGHT || id == ONSLAUGHT_WEAPON_CHARM || id == ONSLAUGHT_AMULET {
+        if is_charm || flag.weapon {
+            return ONSLAUGHT_WEAPON_CHARM.to_string();
+        }
+        if is_amulet && flag.unique {
+            return ONSLAUGHT_AMULET.to_string();
+        }
+        return ONSLAUGHT.to_string();
+    }
+
+    // === Unique-Specific Stat Variants ===
+
+    // Gorgon's Gaze
+    if id == REDUCE_ELE || id == REDUCE_ELE_GORGON {
+        return if name_lower.contains("gorgon's gaze") { REDUCE_ELE_GORGON } else { REDUCE_ELE }.to_string();
+    }
+
+    // Esh's Mirror
+    if id == SHOCK_SPREAD || id == SHOCK_SPREAD_ESH {
+        return if name_lower.contains("esh's mirror") { SHOCK_SPREAD_ESH } else { SHOCK_SPREAD }.to_string();
+    }
+
+    // Bones of Ullr - Zombie
+    if id == ZOMBIE || id == ZOMBIE_BONES {
+        return if name_lower.contains("bones of ullr") { ZOMBIE_BONES } else { ZOMBIE }.to_string();
+    }
+
+    // Bones of Ullr - Spectre
+    if id == SPECTRE || id == SPECTRE_BONES {
+        return if name_lower.contains("bones of ullr") { SPECTRE_BONES } else { SPECTRE }.to_string();
+    }
+
+    // Flask rarity (Unique flasks: Cinderswallow Urn, Divination Distillate)
+    if flag.flask && flag.unique {
+        if id == FLASK_INC_RARITY1 && name_lower.contains("cinderswallow urn") {
+            return FLASK_INC_RARITY2.to_string();
+        }
+        if id == FLASK_INC_RARITY2 && name_lower.contains("divination distillate") {
+            return FLASK_INC_RARITY1.to_string();
+        }
+    }
+
+    // Blue Dream jewel
+    if id == THE_BLUE_NIGHTMARE && flag.jewel && flag.unique && name_lower.contains("the blue dream") {
+        return THE_BLUE_DREAM.to_string();
+    }
+
+    // Armour piece uniques
+    if flag.armour && flag.unique {
+        // The Rat Cage - Fire Damage Taken
+        if id == FIRE_TAKEN_OLD {
+            return FIRE_TAKEN_NEW.to_string();
+        }
+        // Doryani's Delusion - Purity auras
+        if id == PURITY_ICE1 { return PURITY_ICE2.to_string(); }
+        if id == PURITY_FIRE1 { return PURITY_FIRE2.to_string(); }
+        if id == PURITY_LIGHTNING1 { return PURITY_LIGHTNING2.to_string(); }
+    }
+
+    // Weapon uniques
+    if flag.weapon && flag.unique {
+        // Darkscorn - Poison more damage
+        if id == POISON_MORE_DMG1 {
+            return POISON_MORE_DMG2.to_string();
+        }
+        // Uul-Netol's Kiss - Curse Vulnerability
+        if id == CURSE_VULNERABILITY && name_lower.contains("uul-netol's kiss") {
+            return CURSE_VULNERABILITY_CHANCE.to_string();
+        }
+    }
+
+    // Socketed support gems (Unique-specific)
+    if id == SOCKETED_PIERCE2 && name_lower.contains("lioneye's vision") {
+        return SOCKETED_PIERCE1.to_string();
+    }
+    if id == SOCKETED_INSPIRATION2 && name_lower.contains("bitterdream") {
+        return SOCKETED_INSPIRATION1.to_string();
+    }
+
     id.to_string()
 }
 

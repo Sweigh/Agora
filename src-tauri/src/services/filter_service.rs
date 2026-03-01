@@ -61,6 +61,9 @@ pub struct FilterOption {
 pub struct FilterLookupEntry {
     pub category_label: String,
     pub entry: FilterResultEntrie,
+    /// The trailing qualifier stripped from this entry's text (e.g., "Local", "Staves", "Global").
+    /// None if the entry was indexed under its exact text (no stripping occurred).
+    pub original_qualifier: Option<String>,
 }
 
 // Separate caches for PoE1 and PoE2 filter databases (different stat IDs)
@@ -206,6 +209,7 @@ fn cache_filter_data(data: FilterData, is_poe2: bool) -> Result<(), String> {
             let lookup_entry = FilterLookupEntry {
                 category_label: category.label.clone(),
                 entry: entry.clone(),
+                original_qualifier: None, // Exact key — no stripping occurred
             };
 
             // Add the entry under its exact (lowercased) text
@@ -222,12 +226,19 @@ fn cache_filter_data(data: FilterData, is_poe2: bool) -> Result<(), String> {
             //   also indexes as "+#% chance to block attack damage while wielding a staff"
             let stripped = TRAILING_QUALIFIER.replace(&key, "");
             if stripped != key {
+                // Extract the qualifier text (e.g., "Local", "Staves", "Global")
+                let qualifier = TRAILING_QUALIFIER.find(&key).map(|m| {
+                    let matched = m.as_str().trim();
+                    matched.trim_start_matches('(').trim_end_matches(')').to_string()
+                });
+
                 lookup
                     .entry(stripped.to_string())
                     .or_insert_with(Vec::new)
                     .push(FilterLookupEntry {
                         category_label: category.label.clone(),
                         entry: entry.clone(),
+                        original_qualifier: qualifier,
                     });
             }
         }
