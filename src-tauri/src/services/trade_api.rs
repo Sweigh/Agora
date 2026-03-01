@@ -108,7 +108,7 @@ fn swap_mod_antonyms(text: &str) -> Option<String> {
 ///
 /// Note: Antonym swapping (increased↔reduced, more↔less) is NOT done here.
 /// It's handled as a retry in lookup functions via swap_mod_antonyms().
-fn normalize_mod_to_lookup_key(mod_text: &str) -> String {
+pub(crate) fn normalize_mod_to_lookup_key(mod_text: &str) -> String {
     // Step 1: Strip inline tier ranges
     let stripped = TIER_RANGE_PATTERN.replace_all(mod_text, "$1");
     let stripped = TIER_SINGLE_PATTERN.replace_all(&stripped, "$1");

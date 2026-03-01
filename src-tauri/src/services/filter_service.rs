@@ -241,6 +241,18 @@ fn cache_filter_data(data: FilterData, is_poe2: bool) -> Result<(), String> {
                         original_qualifier: qualifier,
                     });
             }
+
+            // Also index by #-normalized form for entries that contain literal numbers.
+            // Some filter DB entries store literal values (e.g., "...for 60 seconds")
+            // instead of # placeholders. The lookup normalizes clipboard text to use #,
+            // so we need both forms indexed.
+            let normalized_key = crate::services::trade_api::normalize_mod_to_lookup_key(&entry.text);
+            if normalized_key != key {
+                lookup
+                    .entry(normalized_key)
+                    .or_insert_with(Vec::new)
+                    .push(lookup_entry.clone());
+            }
         }
     }
 
