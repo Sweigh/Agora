@@ -184,6 +184,7 @@ impl ItemFlag {
             "fishing rod", "warstaff",
             // PoE2 weapon types
             "crossbow", "flail", "spear", "quarterstaff", "trap",
+            "staves", // Irregular plural: staff→staves, warstaff→warstaves, quarterstaff→quarterstaves
         ];
         for w in &weapon_classes {
             if class_lower.contains(w) {
@@ -196,6 +197,7 @@ impl ItemFlag {
         let armour_classes = [
             "helmet", "body armour", "gloves", "boots", "shield",
             "buckler", "focus", // PoE2 offhands
+            "focii", // PoE2 irregular plural of focus
         ];
         for a in &armour_classes {
             if class_lower.contains(a) {

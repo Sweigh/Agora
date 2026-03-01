@@ -626,6 +626,24 @@ Entries with qualifiers are now indexed under BOTH the full key and the stripped
 - Different categories can have completely different stat IDs for the same mod text — do NOT assume prefix-swapping works
 - Always index filter entries under both full text and qualifier-stripped text for reliable matching
 
+### Local Mods Searched as Global on Staves/Warstaves (Fixed)
+
+**Issue:** Mods like "Adds # to # Physical Damage" on Staves, Warstaves, and Quarterstaves weapons were searched using the global stat ID instead of the local (weapon) stat ID. This caused incorrect or zero trade results because the trade API distinguishes between local weapon mods and global mods.
+
+**Root Cause:** The weapon detection in `item_flag.rs` uses substring matching against an array of weapon class names. The array used singular forms ("staff", "warstaff", "quarterstaff") but PoE item classes use irregular plurals ("Staves", "Warstaves", "Quarterstaves"). Since "staves" does NOT contain "staff" (different word forms), these classes were not detected as weapons. This caused `flag.weapon = false`, which made `select_best_candidate()` prefer the global mod variant instead of the `(Local)` variant.
+
+Similarly, "Focii" (PoE2 plural of Focus) was not detected as armour because "focii" does not contain "focus".
+
+**Fix Applied:**
+Added `"staves"` to the `weapon_classes` array and `"focii"` to the `armour_classes` array in `src-tauri/src/parser/item_flag.rs`. Since all three failing weapon classes contain "staves" as a substring, this single addition fixes Staves, Warstaves, and Quarterstaves detection.
+
+**Key File:** `src-tauri/src/parser/item_flag.rs` — `detect_equipment_category()`
+
+**Prevention:**
+- When adding weapon/armour class detection, always account for irregular plurals (e.g., staff→staves, not staffs)
+- The `weapon_classes` array uses substring matching via `.contains()`, so adding a common suffix like "staves" covers all variants
+- Test detection against actual PoE item class names (plural forms from the game clipboard)
+
 ---
 
 ## Development Commands
