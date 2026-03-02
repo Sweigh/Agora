@@ -94,6 +94,11 @@ static INLINE_PAREN_PATTERN: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"\s*\([^)]+\)").unwrap()
 });
 
+/// Regex to normalize option text for comparison: replaces digit sequences (with optional %) to "#"
+static OPTION_TEXT_DIGITS: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"\d+(\.\d+)?%?").unwrap()
+});
+
 // ============================================================================
 // MOD TEXT NORMALIZATION
 // ============================================================================
@@ -1835,6 +1840,45 @@ fn build_influence_stat_filter(parsed_text: &str, is_poe2: bool) -> Option<StatF
     })
 }
 
+/// Normalize option text for comparison: replace digit sequences (with optional %) to "#"
+fn normalize_option_text(text: &str) -> String {
+    OPTION_TEXT_DIGITS.replace_all(text, "#").to_string()
+}
+
+/// Build a stat filter for cluster jewel enchant mods that use option dropdowns.
+/// E.g., "Added Small Passive Skills grant: Minions deal 10% increased Damage"
+/// → filter id "enchant.stat_3948993189" with option=17
+fn build_cluster_enchant_stat_filter(parsed_text: &str, is_poe2: bool) -> Option<StatFilter> {
+    let text_lower = parsed_text.to_lowercase();
+
+    // Extract variant text after "added small passive skills grant: "
+    let variant = text_lower.strip_prefix("added small passive skills grant: ")?;
+    let variant = variant.trim();
+
+    // Look up the base pattern in the filter DB
+    let candidates = crate::services::filter_service::lookup_by_normalized_text(
+        "added small passive skills grant: #", is_poe2,
+    );
+    let entry = candidates.iter().find(|c| c.category_label.eq_ignore_ascii_case("Enchant"))?;
+
+    // Find the matching option — normalize numbers to # on both sides for robust comparison
+    let variant_normalized = normalize_option_text(variant);
+    let option = entry.entry.option.as_ref()?;
+    let opt = option.options.iter().find(|o| {
+        // Options can be multi-line (\n separated); match against any line
+        o.text.split('\n').any(|line| normalize_option_text(&line.to_lowercase()) == variant_normalized)
+    })?;
+
+    log_to_file(&format!("         CLUSTER ENCHANT MATCH: id='{}', option={} ('{}')",
+        entry.entry.id, opt.id, opt.text));
+
+    Some(StatFilter {
+        id: entry.entry.id.clone(),
+        value: Some(MinMax { min: None, max: None, option: Some(opt.id.to_string()) }),
+        disabled: None,
+    })
+}
+
 /// Build stat filters from item mods
 /// Matches mods against filter database and extracts min/max values
 /// enabled_mod_indices: Optional list of mod indices to include (None = all mods)
@@ -1981,6 +2025,15 @@ fn build_stat_filters(
             if let Some(influence_filter) = build_influence_stat_filter(&item_mod.parsed_text, item.is_poe2) {
                 filters.push(influence_filter);
                 continue; // Skip normal filter matching
+            }
+        }
+
+        // Special handling for cluster jewel enchant mods with option dropdowns.
+        // The filter DB uses "#" as a text wildcard (option text), not a number placeholder.
+        if item.flag.cluster_jewel && item_mod.affix_flag.enchant {
+            if let Some(enchant_filter) = build_cluster_enchant_stat_filter(&item_mod.parsed_text, item.is_poe2) {
+                filters.push(enchant_filter);
+                continue;
             }
         }
 
@@ -3734,6 +3787,16 @@ pub fn check_mod_searchability(item: &ItemData) -> Vec<bool> {
                 || text_lower.contains("map contains")
             {
                 log_to_file(&format!("  [Searchability] mod[{}] FOUND (map influence)", *primary_idx));
+                for &idx in &all_indices { result[idx] = true; }
+                continue;
+            }
+        }
+
+        // Cluster jewel enchant mods with option dropdowns are searchable
+        if item.flag.cluster_jewel && primary_mod.affix_flag.enchant {
+            let text_lower = primary_mod.parsed_text.to_lowercase();
+            if text_lower.starts_with("added small passive skills grant:") {
+                log_to_file(&format!("  [Searchability] mod[{}] FOUND (cluster enchant)", *primary_idx));
                 for &idx in &all_indices { result[idx] = true; }
                 continue;
             }
