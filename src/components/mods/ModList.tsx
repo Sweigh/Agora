@@ -16,6 +16,7 @@ interface ModListProps {
   modSearchability?: boolean[];
   uniqueKindMods?: boolean[];
   descriptiveAffixLabels?: boolean;
+  isJewel?: boolean;
   onToggleMod: (index: number) => void;
   onToggleAllMods: () => void;
   onUpdateAdjustment: (index: number, field: 'min' | 'max', value: string) => void;
@@ -99,7 +100,7 @@ export function ModList(props: ModListProps) {
           </button>
         </div>
         {/* Tier counts summary */}
-        <Show when={hasTierCounts()}>
+        <Show when={hasTierCounts() && !props.isJewel}>
           <div class="tier-counts">
             <Show when={tierBuckets().t1 > 0}>
               <span class="tier-count tier-count--t1">T1: {tierBuckets().t1}</span>
@@ -137,6 +138,7 @@ export function ModList(props: ModListProps) {
                 isSearchable={props.modSearchability?.[group.primary] ?? true}
                 isUniqueKind={props.uniqueKindMods?.[group.primary] ?? false}
                 descriptiveAffixLabels={props.descriptiveAffixLabels}
+                isJewel={props.isJewel}
                 onToggle={() => allIndices().forEach(i => props.onToggleMod(i))}
                 onAdjustmentChange={(field, value) => props.onUpdateAdjustment(group.primary, field, value)}
                 onTierCycle={() => props.onCycleTier(group.primary)}

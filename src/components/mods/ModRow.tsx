@@ -31,6 +31,7 @@ interface ModRowProps {
   isSearchable?: boolean;
   isUniqueKind?: boolean;
   descriptiveAffixLabels?: boolean;
+  isJewel?: boolean;
   continuationMods?: ContinuationMod[];
   onToggle: () => void;
   onAdjustmentChange: (field: 'min' | 'max', value: string) => void;
@@ -172,7 +173,7 @@ export function ModRow(props: ModRowProps) {
         </Show>
 
         {/* Tier number badge (T1, T2, etc.) */}
-        <Show when={props.mod.tier_label && props.mod.tier}>
+        <Show when={props.mod.tier_label && props.mod.tier && !props.isJewel}>
           <span class={`tier-number-badge ${getTierNumberBadgeClass(props.mod.tier)}`}>
             T{props.mod.tier}
           </span>

@@ -685,6 +685,7 @@ export function TradeView(props: TradeViewProps) {
                   modSearchability={props.modSearchability}
                   uniqueKindMods={props.uniqueKindMods}
                   descriptiveAffixLabels={props.descriptiveAffixLabels}
+                  isJewel={item().flag.jewel}
                   onToggleMod={props.onToggleMod}
                   onToggleAllMods={props.onToggleAllMods}
                   onUpdateAdjustment={props.onUpdateAdjustment}
