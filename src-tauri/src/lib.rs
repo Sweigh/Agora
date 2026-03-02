@@ -678,15 +678,6 @@ async fn search_trade(
     ).await
 }
 
-/// Tauri command: Search the exchange/bulk endpoint for fungible items (currency, div cards)
-#[tauri::command]
-async fn search_exchange(
-    item: ItemData,
-    league: String,
-) -> Result<trade_api::SearchResult, String> {
-    trade_api::search_exchange(&item, &league).await
-}
-
 /// Tauri command: Fetch item details for trade results
 #[tauri::command]
 async fn fetch_results(
@@ -2642,7 +2633,6 @@ pub fn run() {
             parse_item,
             load_filters,
             search_trade,
-            search_exchange,
             fetch_results,
             check_mod_searchability,
             open_url,

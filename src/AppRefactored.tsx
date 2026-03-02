@@ -571,85 +571,6 @@ function AppRefactored() {
     }
   };
 
-  // Exchange search for currency/div cards - uses exchange/bulk endpoint
-  const handleExchangeSearch = async () => {
-    const item = parsedItem();
-    if (!item) return;
-
-    setIsSearching(true);
-    setSearchError(null);
-    setTradeResults([]);
-    setTotalResults(0);
-    setAllResultIds([]);
-    setLoadedCount(0);
-    setSearchInfo(null);
-
-    try {
-      const league = formatLeagueForApi();
-      const searchResult = await invoke<SearchResult>("search_exchange", {
-        item: item,
-        league: league,
-      });
-
-      setTotalResults(searchResult.total);
-      setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: searchResult.trade_url });
-      setAllResultIds(searchResult.result_ids);
-      setHasSearched(true);
-      setHasSearchedResults(true);
-      setFiltersChanged(false);
-      setTradeUrl(searchResult.trade_url);
-
-      // Fetch first batch of results (10 items)
-      if (searchResult.result_ids.length > 0) {
-        const firstBatch = searchResult.result_ids.slice(0, 10);
-        const results = await invoke<TradeResultItem[]>("fetch_results", {
-          queryId: searchResult.query_id,
-          resultIds: firstBatch,
-          league: league,
-          isPoe2: item.is_poe2,
-        });
-        setTradeResults(results);
-        setLoadedCount(results.length);
-      }
-
-      // Switch to trade view to show results
-      setCurrentView('trade');
-      setActiveTradeTab('results');
-
-    } catch (e) {
-      console.error("Exchange search failed:", e);
-      setSearchError(String(e));
-    } finally {
-      setIsSearching(false);
-    }
-  };
-
-  // Open exchange URL in browser for currency/div cards
-  const handleExchangeBrowser = async () => {
-    const item = parsedItem();
-    if (!item) return;
-
-    setIsSearching(true);
-    try {
-      const league = formatLeagueForApi();
-      const searchResult = await invoke<SearchResult>("search_exchange", {
-        item: item,
-        league: league,
-      });
-
-      setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: searchResult.trade_url });
-      setTradeUrl(searchResult.trade_url);
-      setHasSearched(true);
-      setCurrentView('trade');
-      setActiveTradeTab('browser');
-    } catch (e) {
-      console.error("Exchange browser search failed:", e);
-      setSearchError(String(e));
-    } finally {
-      setIsSearching(false);
-    }
-  };
-
   // Apply opacity CSS
   const applyOpacityCSS = (backgroundOpacity: number, textOpacity: number) => {
     document.documentElement.style.setProperty('--opacity-background', String(backgroundOpacity / 100));
@@ -2077,14 +1998,6 @@ function AppRefactored() {
                   onToggleFavorite={toggleCurrencyFavorite}
                   isPoe2={currentGameIsPoe2()}
                   league={selectedLeague()}
-                  onExchangeSearch={parsedItem() && !mapCheckMode() ? handleExchangeSearch : undefined}
-                  onExchangeBrowser={parsedItem() && !mapCheckMode() ? handleExchangeBrowser : undefined}
-                  isSearching={isSearching()}
-                  isRateLimited={isRateLimited()}
-                  isRateWaiting={isRateWaiting()}
-                  rateLimitCountdown={rateLimitCountdown()}
-                  rateWaitCountdown={rateWaitCountdown()}
-                  searchError={searchError()}
                 />
               </Show>
 
