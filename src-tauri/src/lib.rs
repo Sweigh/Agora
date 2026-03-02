@@ -76,7 +76,10 @@ mod win32 {
         GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos,
         GWL_EXSTYLE, WS_EX_TRANSPARENT, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
         HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+        GetForegroundWindow, GetWindowThreadProcessId,
+        SetForegroundWindow, BringWindowToTop,
     };
+    use windows::Win32::System::Threading::{GetCurrentThreadId, AttachThreadInput};
 
     /// Enable click-through mode (WS_EX_TRANSPARENT)
     /// Mouse events pass through the window to whatever is below
@@ -113,6 +116,32 @@ mod win32 {
                 0, 0, 0, 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
             ).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// Force the window to the foreground, even when another app (e.g. PoE) has focus.
+    /// Uses the standard AttachThreadInput technique to bypass Windows foreground restrictions.
+    /// This is the same approach used by Discord, Steam, and other overlay applications.
+    pub fn force_foreground(hwnd: isize) -> Result<(), String> {
+        unsafe {
+            let handle = HWND(hwnd as *mut core::ffi::c_void);
+            let foreground = GetForegroundWindow();
+            let foreground_thread = GetWindowThreadProcessId(foreground, None);
+            let current_thread = GetCurrentThreadId();
+
+            let threads_differ = foreground_thread != current_thread && foreground_thread != 0;
+
+            if threads_differ {
+                let _ = AttachThreadInput(current_thread, foreground_thread, true);
+            }
+
+            let _ = SetForegroundWindow(handle);
+            let _ = BringWindowToTop(handle);
+
+            if threads_differ {
+                let _ = AttachThreadInput(current_thread, foreground_thread, false);
+            }
         }
         Ok(())
     }
@@ -165,21 +194,26 @@ fn show_without_focus(app: tauri::AppHandle, window: Window) -> Result<(), Strin
     // Show via Tauri to update internal window state (required for close hotkey to work)
     window.show().map_err(|e| e.to_string())?;
 
-    // Ensure window is topmost
+    // Ensure window is topmost and force foreground focus
     #[cfg(windows)]
     {
         let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
         win32::show_without_focus(hwnd)?;
+        // Force foreground focus so ESC (keydown handler) and global close hotkey work
+        if let Err(e) = win32::force_foreground(hwnd) {
+            eprintln!("Warning: Failed to force foreground: {}", e);
+        }
     }
 
-    // Activate window so it receives keyboard input immediately
-    // Safe to call here because clipboard was already read from the game
-    window.set_focus().map_err(|e| e.to_string())?;
+    // Fallback for non-Windows platforms
+    #[cfg(not(windows))]
+    {
+        let _ = window.set_focus();
+    }
 
-    // Defer close hotkey registration to avoid potential deadlock
+    // Register close hotkey on main thread (where GlobalHotKeyManager was created)
     let app_for_register = app.clone();
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(tokio::time::Duration::from_millis(10)).await;
+    let _ = app.run_on_main_thread(move || {
         register_close_hotkey_internal(&app_for_register);
     });
 
@@ -190,8 +224,11 @@ fn show_without_focus(app: tauri::AppHandle, window: Window) -> Result<(), Strin
 /// Also unregisters close hotkey so game receives it
 #[tauri::command]
 fn hide_window(app: tauri::AppHandle, window: Window) -> Result<(), String> {
-    // Unregister close hotkey before hiding so game can use it
-    unregister_close_hotkey_internal(&app);
+    // Unregister close hotkey on main thread (where GlobalHotKeyManager was created)
+    let app_for_unregister = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        unregister_close_hotkey_internal(&app_for_unregister);
+    });
 
     window.hide().map_err(|e| e.to_string())
 }
@@ -234,9 +271,13 @@ fn register_close_hotkey_internal(_app: &tauri::AppHandle) {
         }
 
         // Register the hotkey
-        if manager.register(hotkey).is_ok() {
-            guard.insert("close".to_string(), hotkey);
-            println!("Registered close hotkey: {:?}", hotkey);
+        match manager.register(hotkey) {
+            Ok(_) => {
+                guard.insert("close".to_string(), hotkey);
+            }
+            Err(e) => {
+                eprintln!("Failed to register close hotkey: {:?}", e);
+            }
         }
     }
 }
@@ -259,7 +300,6 @@ fn unregister_close_hotkey_internal(_app: &tauri::AppHandle) {
             if let Err(e) = manager.unregister(hotkey) {
                 eprintln!("Warning: Failed to unregister close hotkey: {:?}", e);
             }
-            println!("Unregistered close hotkey");
         }
     }
 }
@@ -1764,10 +1804,13 @@ fn apply_hotkeys_internal(app: &tauri::AppHandle) -> Result<(), String> {
     // Drop the lock before calling register_close_hotkey_internal
     drop(guard);
 
-    // Re-register close hotkey if window is visible
+    // Re-register close hotkey on main thread if window is visible
     if let Some(window) = app.get_webview_window("main") {
         if window.is_visible().unwrap_or(false) {
-            register_close_hotkey_internal(app);
+            let app_for_register = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                register_close_hotkey_internal(&app_for_register);
+            });
         }
     }
 
@@ -1968,10 +2011,9 @@ fn setup_hotkeys(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                     if let Some(window) = app_handle.get_webview_window("main") {
                         let _ = window.hide();
                     }
-                    // Defer unregistration to avoid issues
+                    // Unregister on main thread (where GlobalHotKeyManager was created)
                     let app_for_unregister = app_handle.clone();
-                    tauri::async_runtime::spawn(async move {
-                        tokio::time::sleep(tokio::time::Duration::from_millis(10)).await;
+                    let _ = app_handle.run_on_main_thread(move || {
                         unregister_close_hotkey_internal(&app_for_unregister);
                     });
                 }
@@ -2000,18 +2042,21 @@ fn handle_open_settings(app: tauri::AppHandle) {
         // Show via Tauri to update internal window state (required for close hotkey to work)
         let _ = window.show();
 
-        // On Windows, also use SetWindowPos to ensure no focus stealing
+        // On Windows, make topmost and force foreground focus
         #[cfg(windows)]
         {
             if let Ok(hwnd) = window.hwnd() {
-                let _ = win32::show_without_focus(hwnd.0 as isize);
+                let hwnd_value = hwnd.0 as isize;
+                let _ = win32::show_without_focus(hwnd_value);
+                if let Err(e) = win32::force_foreground(hwnd_value) {
+                    eprintln!("Warning: Failed to force foreground for settings: {}", e);
+                }
             }
         }
 
-        // Defer close hotkey registration to avoid deadlock (we're inside a hotkey callback)
+        // Register close hotkey on main thread (where GlobalHotKeyManager was created)
         let app_for_register = app.clone();
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(tokio::time::Duration::from_millis(10)).await;
+        let _ = app.run_on_main_thread(move || {
             register_close_hotkey_internal(&app_for_register);
         });
         // Emit event to frontend to open settings
