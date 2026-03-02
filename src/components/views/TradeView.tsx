@@ -26,7 +26,7 @@ interface TradeViewProps {
   modTiers: Map<number, ModHighlightTierType>;
   fracturedAsExplicit: Set<number>;
   modSearchability?: boolean[];
-  fixedValueMods?: boolean[];
+  uniqueKindMods?: boolean[];
 
   // Pseudo-mod state
   pseudoFilters: PseudoModFilters;
@@ -683,7 +683,7 @@ export function TradeView(props: TradeViewProps) {
                   showTierHighlight={showTierHighlight()}
                   fracturedAsExplicit={props.fracturedAsExplicit}
                   modSearchability={props.modSearchability}
-                  fixedValueMods={props.fixedValueMods}
+                  uniqueKindMods={props.uniqueKindMods}
                   descriptiveAffixLabels={props.descriptiveAffixLabels}
                   onToggleMod={props.onToggleMod}
                   onToggleAllMods={props.onToggleAllMods}

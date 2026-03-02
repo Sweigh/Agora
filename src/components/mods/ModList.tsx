@@ -14,7 +14,7 @@ interface ModListProps {
   showTierHighlight: boolean;
   fracturedAsExplicit?: Set<number>;
   modSearchability?: boolean[];
-  fixedValueMods?: boolean[];
+  uniqueKindMods?: boolean[];
   descriptiveAffixLabels?: boolean;
   onToggleMod: (index: number) => void;
   onToggleAllMods: () => void;
@@ -34,12 +34,12 @@ export function ModList(props: ModListProps) {
     [g.primary, ...g.continuations].some(i => props.enabledMods.has(i))
   ).length;
   const totalCount = () => groupedMods().length;
-  // "All enabled" considers only mods that can be bulk-enabled (not fixed-value, not unsearchable)
+  // "All enabled" considers only mods that can be bulk-enabled (not unsearchable)
   const allEnabled = () => {
     let enableable = 0;
     let enabled = 0;
     for (let i = 0; i < props.mods.length; i++) {
-      if ((props.modSearchability?.[i] ?? true) && !(props.fixedValueMods?.[i])) {
+      if (props.modSearchability?.[i] ?? true) {
         enableable++;
         if (props.enabledMods.has(i)) enabled++;
       }
@@ -135,8 +135,7 @@ export function ModList(props: ModListProps) {
                 showTierHighlight={props.showTierHighlight}
                 isFracturedAsExplicit={props.fracturedAsExplicit?.has(group.primary)}
                 isSearchable={props.modSearchability?.[group.primary] ?? true}
-                isFixedValue={props.fixedValueMods?.[group.primary] ?? false}
-                isUniqueFixedValue={props.fixedValueMods?.[group.primary] ?? false}
+                isUniqueKind={props.uniqueKindMods?.[group.primary] ?? false}
                 descriptiveAffixLabels={props.descriptiveAffixLabels}
                 onToggle={() => allIndices().forEach(i => props.onToggleMod(i))}
                 onAdjustmentChange={(field, value) => props.onUpdateAdjustment(group.primary, field, value)}

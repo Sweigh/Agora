@@ -88,8 +88,8 @@ function AppRefactored() {
   const [fracturedAsExplicit, setFracturedAsExplicit] = createSignal<Set<number>>(new Set());
   // Mod searchability: which mods exist in the trade API filter database
   const [modSearchability, setModSearchability] = createSignal<boolean[]>([]);
-  // Fixed-value mods: unique item mods with no tier range (value never varies)
-  const [fixedValueMods, setFixedValueMods] = createSignal<boolean[]>([]);
+  // Unique-kind mods: mods inherent to a unique item (always present on every copy)
+  const [uniqueKindMods, setUniqueKindMods] = createSignal<boolean[]>([]);
   // Area mod pool (all known map/waystone mods from RePoE)
   const [areaMods, setAreaMods] = createSignal<AreaModEntry[]>([]);
 
@@ -1227,22 +1227,18 @@ function AppRefactored() {
       setModSearchability([]);
     }
 
-    // Compute fixed-value flags for unique items (mods with values but no tier range,
-    // OR text-only unscalable mods which are inherently fixed)
-    let fixedFlags: boolean[] = [];
+    // Compute unique-kind flags: mods inherent to a unique item
+    // Includes: unique-kind mods (except foulborn/mutated)
+    // Also includes: implicits on non-corrupted, non-synthesised uniques (base implicit is always present)
+    let uniqueFlags: boolean[] = [];
     if (item && item.flag.unique && item.all_mods.length > 0) {
-      fixedFlags = item.all_mods.map((mod) => {
-        // Text-only unscalable mods are effectively fixed
-        // (e.g., "Shocks you cause are reflected back to you — Unscalable Value")
-        if (mod.is_unscalable && mod.values.length === 0) return true;
-        if (mod.values.length === 0) return false;
-        if (mod.tier_min === null && mod.tier_max === null) return true;
-        if (mod.tier_min !== null && mod.tier_max !== null && mod.tier_min === mod.tier_max) return true;
-        return false;
-      });
-      setFixedValueMods(fixedFlags);
+      uniqueFlags = item.all_mods.map(mod =>
+        (mod.mod_kind === 'unique' && !mod.affix_flag.mutated) ||
+        (mod.mod_kind === 'implicit' && !item.flag.corrupted && !item.flag.synthesised)
+      );
+      setUniqueKindMods(uniqueFlags);
     } else {
-      setFixedValueMods([]);
+      setUniqueKindMods([]);
     }
 
     // Enable all searchable mods by default (unique fixed mods are always included)
@@ -1419,13 +1415,12 @@ function AppRefactored() {
     const item = parsedItem();
     if (!item) return;
 
-    const fixedFlags = fixedValueMods();
     const searchable = modSearchability();
 
-    // Collect indices of mods that can be bulk-enabled (not fixed-value, not unsearchable)
+    // Collect indices of mods that can be bulk-enabled (not unsearchable)
     const enableableIndices: number[] = [];
     for (let i = 0; i < item.all_mods.length; i++) {
-      if (searchable[i] !== false && !fixedFlags[i]) {
+      if (searchable[i] !== false) {
         enableableIndices.push(i);
       }
     }
@@ -1994,7 +1989,7 @@ function AppRefactored() {
                   modTiers={modTiers()}
                   fracturedAsExplicit={fracturedAsExplicit()}
                   modSearchability={modSearchability()}
-                  fixedValueMods={fixedValueMods()}
+                  uniqueKindMods={uniqueKindMods()}
                   pseudoFilters={pseudoFilters()}
                   statFilters={statFilters()}
                   isSearching={isSearching()}

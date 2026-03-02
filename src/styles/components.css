@@ -408,30 +408,6 @@ input:checked + .toggle-slider::before {
   font-style: italic;
 }
 
-/* Fixed-value badge (shown inline on mods with no tier range) */
-.mod-row__fixed-hint {
-  font-size: var(--font-size-xs);
-  color: #ffffff;
-  background: #c0392b;
-  border: 1px solid #e74c3c;
-  border-radius: var(--radius-sm);
-  padding: 2px 8px;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-/* Unique fixed-value badge (matches unique tier-label styling) */
-.mod-row__unique-fixed-hint {
-  font-size: var(--font-size-xs);
-  color: #e0a050;
-  background: rgba(175, 96, 37, 0.3);
-  border: 1px solid rgba(175, 96, 37, 0.5);
-  border-radius: var(--radius-sm);
-  padding: 2px 8px;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
 .mod-row--negative {
   background: rgba(210, 0, 0, 0.1);
 }

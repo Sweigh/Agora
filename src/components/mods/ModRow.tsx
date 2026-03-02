@@ -29,8 +29,7 @@ interface ModRowProps {
   showTierHighlight: boolean;
   isFracturedAsExplicit?: boolean;
   isSearchable?: boolean;
-  isFixedValue?: boolean;
-  isUniqueFixedValue?: boolean;
+  isUniqueKind?: boolean;
   descriptiveAffixLabels?: boolean;
   continuationMods?: ContinuationMod[];
   onToggle: () => void;
@@ -135,20 +134,24 @@ export function ModRow(props: ModRowProps) {
     }
   };
 
+  // Override mod_kind for display: implicits treated as unique-kind show "UNIQUE" badge
+  const effectiveModKind = () =>
+    props.isUniqueKind && props.mod.mod_kind === 'implicit'
+      ? 'unique'
+      : props.mod.mod_kind;
+
   const handleClick = () => {
     if (props.showTierHighlight && props.onTierCycle) {
       props.onTierCycle();
     }
   };
 
-  const isFixedValue = () => isModFixedValue(props.mod);
-
   return (
     <div
       class="mod-row"
       classList={{
-        'mod-row--disabled': !props.enabled && !props.isUniqueFixedValue,
-        'mod-row--unsearchable': props.isSearchable === false && !props.isUniqueFixedValue,
+        'mod-row--disabled': !props.enabled,
+        'mod-row--unsearchable': props.isSearchable === false,
         'mod-row--mutated': props.mod.affix_flag.mutated,
         'mod-row--veiled': props.mod.affix_flag.veiled,
         'mod-row--clickable': props.showTierHighlight,
@@ -177,16 +180,17 @@ export function ModRow(props: ModRowProps) {
 
         {/* Mod-kind badge (Prefix, Suffix, Implicit, etc.) */}
         {/* Mutated (foulborn) mods override the badge to show "Foulborn" instead of "Unique" */}
+        {/* Implicits treated as unique-kind show "UNIQUE" badge instead of "IMPLICIT" */}
         <Show when={props.mod.tier_label}>
           <span
-            class={`tier-label-badge tier-label-badge--${props.mod.affix_flag.mutated ? 'mutated' : props.mod.mod_kind}`}
+            class={`tier-label-badge tier-label-badge--${props.mod.affix_flag.mutated ? 'mutated' : effectiveModKind()}`}
             title={!props.descriptiveAffixLabels
-              ? (props.mod.affix_flag.mutated ? 'Foulborn' : (DESCRIPTIVE_NAMES[props.mod.mod_kind] || props.mod.tier_label)) ?? undefined
+              ? (props.mod.affix_flag.mutated ? 'Foulborn' : (DESCRIPTIVE_NAMES[effectiveModKind()] || props.mod.tier_label)) ?? undefined
               : undefined}
           >
             {props.descriptiveAffixLabels
-              ? (props.mod.affix_flag.mutated ? 'Foulborn' : (DESCRIPTIVE_NAMES[props.mod.mod_kind] || props.mod.tier_label))
-              : (props.mod.affix_flag.mutated ? 'F' : props.mod.tier_label!.charAt(0))}
+              ? (props.mod.affix_flag.mutated ? 'Foulborn' : (DESCRIPTIVE_NAMES[effectiveModKind()] || props.mod.tier_label))
+              : (props.mod.affix_flag.mutated ? 'F' : (DESCRIPTIVE_NAMES[effectiveModKind()]?.charAt(0) ?? props.mod.tier_label!.charAt(0)))}
           </span>
         </Show>
 
@@ -222,6 +226,7 @@ export function ModRow(props: ModRowProps) {
           enabled={props.enabled}
           adjustment={props.adjustment}
           condensed={hasContinuations()}
+
           onAdjustmentChange={props.onAdjustmentChange}
         />
 
@@ -239,25 +244,16 @@ export function ModRow(props: ModRowProps) {
         </For>
       </div>
 
-      {/* Fixed value indicator */}
-      <Show when={isFixedValue()}>
-        <span class={props.isUniqueFixedValue ? "mod-row__unique-fixed-hint" : "mod-row__fixed-hint"}>
-          {props.isUniqueFixedValue ? "Unique Fixed" : "fixed value"}
-        </span>
-      </Show>
-
-      {/* Right section: toggle (vertically centered) — hidden for unique fixed mods */}
-      <Show when={!props.isUniqueFixedValue}>
-        <label class="toggle-switch" onClick={(e) => e.stopPropagation()}>
-          <input
-            type="checkbox"
-            checked={props.enabled}
-            onChange={props.onToggle}
-            disabled={props.isSearchable !== undefined && !props.isSearchable}
-          />
-          <span class="toggle-slider"></span>
-        </label>
-      </Show>
+      {/* Right section: toggle (vertically centered) */}
+      <label class="toggle-switch" onClick={(e) => e.stopPropagation()}>
+        <input
+          type="checkbox"
+          checked={props.enabled}
+          onChange={props.onToggle}
+          disabled={props.isSearchable !== undefined && !props.isSearchable}
+        />
+        <span class="toggle-slider"></span>
+      </label>
     </div>
   );
 }
