@@ -100,6 +100,7 @@ fn get_mods_static(is_poe2: bool) -> &'static Lazy<RwLock<Vec<CachedAreaLine>>> 
 /// - Replace (N-N) ranges with #
 /// - Replace standalone numbers with #
 /// - Strip +/- signs immediately before #
+/// - Collapse whitespace (newlines, tabs, multiple spaces → single space)
 /// - Lowercase and trim
 fn normalize_for_matching(text: &str) -> String {
     lazy_static::lazy_static! {
@@ -115,11 +116,15 @@ fn normalize_for_matching(text: &str) -> String {
         // Match +# or -# (sign immediately before hash)
         static ref SIGN_HASH_RE: regex::Regex =
             regex::Regex::new(r"[+-]#").unwrap();
+        // Collapse any whitespace sequence (newlines, tabs, multiple spaces) into single space
+        static ref WHITESPACE_RE: regex::Regex =
+            regex::Regex::new(r"\s+").unwrap();
     }
     let text = BRACKET_RE.replace_all(text, "$1");
     let text = RANGE_RE.replace_all(&text, "#");
     let text = NUM_RE.replace_all(&text, "#");
     let text = SIGN_HASH_RE.replace_all(&text, "#");
+    let text = WHITESPACE_RE.replace_all(&text, " ");
     text.to_lowercase().trim().to_string()
 }
 

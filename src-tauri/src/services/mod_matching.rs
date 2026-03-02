@@ -14,7 +14,7 @@ static BOOLEAN_TO_PCT: &[(&str, &str)] = &[
     ("monsters gain a frenzy charge on hit", "monsters have #% chance to gain a frenzy charge on hit"),
     ("monsters gain a power charge on hit", "monsters have #% chance to gain a power charge on hit"),
     ("monsters gain an endurance charge on hit", "monsters have #% chance to gain an endurance charge on hit"),
-    ("monsters gain an endurance charge when hit", "monsters have #% chance to gain an endurance charge when hit"),
+    ("monsters gain an endurance charge when hit", "monsters have a #% chance to gain an endurance charge when hit"),
     ("monsters' attacks impale on hit", "monsters' attacks have #% chance to impale on hit"),
     ("monsters steal power, frenzy and endurance charges on hit", "monsters have #% chance to steal power, frenzy and endurance charges on hit"),
     ("monsters ignite, freeze and shock on hit", "monsters have a #% chance to ignite, freeze and shock on hit"),
@@ -31,6 +31,11 @@ static PLURAL_FIXES: &[(&str, &str)] = &[
     ("additional modifiers", "additional modifier"),
     ("# fewer mine", "up to # fewer mines"),
     ("# fewer trap", "up to # fewer traps"),
+];
+
+/// Full text rewrites where RePoE and filter DB use entirely different wording.
+static TEXT_REWRITES: &[(&str, &str)] = &[
+    ("players have #% to amount of suppressed spell damage prevented", "players prevent #% of suppressed spell damage"),
 ];
 
 /// Generate fuzzy matching variants for a normalized mod line.
@@ -70,6 +75,15 @@ pub fn generate_match_variants(normalized: &str) -> Vec<String> {
             variants.push(normalized.replace(plural, singular));
         } else if normalized.contains(singular) {
             variants.push(normalized.replace(singular, plural));
+        }
+    }
+
+    // Full text rewrites (bidirectional)
+    for (repoe_form, filter_form) in TEXT_REWRITES {
+        if normalized == *repoe_form {
+            variants.push(filter_form.to_string());
+        } else if normalized == *filter_form {
+            variants.push(repoe_form.to_string());
         }
     }
 
