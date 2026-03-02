@@ -64,8 +64,8 @@ static DECIMAL_PATTERN: Lazy<Regex> = Lazy::new(|| {
 });
 
 /// Regex to match ONLY digit sequences (NOT including preceding signs)
-/// Used for HashMap key normalization where signs must be preserved as literal text.
-/// Example: "+40 to maximum Life" → "+# to maximum Life" (preserves the +)
+/// Used for HashMap key normalization. Matches digit sequences only; signs (+/-)
+/// are stripped separately in normalize_mod_to_lookup_key() after replacement.
 static DIGITS_ONLY_PATTERN: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"\d+(?:\.\d+)?").unwrap()
 });
@@ -112,6 +112,8 @@ fn swap_mod_antonyms(text: &str) -> Option<String> {
         ("more", "less"),
         ("less", "more"),
         ("decreased", "increased"),
+        ("lose", "gain"),
+        ("gain", "lose"),
     ];
     for (from, to) in pairs {
         if text.contains(from) {
@@ -158,7 +160,7 @@ fn swap_plural_singular(text: &str) -> Option<String> {
 ///
 /// Pipeline:
 /// 1. Strip inline tier ranges: "10(9-10)%" → "10%"
-/// 2. Replace digit sequences with # (preserving signs): "+40" → "+#"
+/// 2. Replace digit sequences with #, then strip leading signs: "+40" → "#"
 /// 3. Lowercase for case-insensitive matching
 ///
 /// Note: Antonym swapping (increased↔reduced, more↔less) is NOT done here.
@@ -171,8 +173,13 @@ pub(crate) fn normalize_mod_to_lookup_key(mod_text: &str) -> String {
     let stripped = TIER_RANGE_PATTERN.replace_all(&text, "$1");
     let stripped = TIER_SINGLE_PATTERN.replace_all(&stripped, "$1");
 
-    // Step 2: Replace digit sequences with # (preserving signs like +/-)
+    // Step 2: Replace digit sequences with #
     let with_hashes = DIGITS_ONLY_PATTERN.replace_all(&stripped, "#");
+
+    // Step 2b: Strip signs (+/-) before # — PoE uses the same stat ID for both
+    // positive and negative values. Filter DB uses "+#" canonically, but clipboard
+    // may show "-4" (normalized to "-#"). Stripping signs ensures both sides match.
+    let with_hashes = with_hashes.replace("+#", "#").replace("-#", "#");
 
     // Step 3: Lowercase
     with_hashes.to_lowercase()
@@ -191,65 +198,122 @@ fn normalize_unicode(text: &str) -> String {
         .replace('\u{00A0}', " ")   // Non-breaking space → space
 }
 
-/// Fallback for the PoE "an additional" convention.
-/// Filter DB stores "an additional X" (singular, article for value=1).
-/// Clipboard with value>1 shows "N additional Xs" (number, plural).
-/// After normalization, lookup_key has "# additional xs" but DB has "an additional x".
+/// Fallback for the PoE "an additional" convention (both directions).
+/// Forward: clipboard "# additional Xs" → DB "an additional X" (value>1, number+plural vs article+singular).
+/// Reverse: clipboard "an additional X" → DB "# additional Xs" (value=1, article+singular vs placeholder+plural).
 fn try_article_number_fallback(
     lookup_key: &str,
     is_poe2: bool,
 ) -> Vec<crate::services::filter_service::FilterLookupEntry> {
-    if !lookup_key.contains("# additional ") {
-        return vec![];
-    }
+    // Forward direction: clipboard "# additional Xs" → DB "an additional X"
+    if lookup_key.contains("# additional ") {
+        let base = lookup_key.replace("# additional ", "an additional ");
 
-    let base = lookup_key.replace("# additional ", "an additional ");
-
-    // Try direct lookup with article replacement (works if noun is already singular)
-    let candidates = crate::services::filter_service::lookup_by_normalized_text(&base, is_poe2);
-    if !candidates.is_empty() {
-        return candidates;
-    }
-
-    // Try singularizing words after "an additional" — handles both
-    // 1-word nouns ("projectiles"→"projectile") and
-    // 2-word nouns ("power charges"→"power charge")
-    if let Some(pos) = base.find("an additional ") {
-        let start = pos + "an additional ".len();
-        let rest = &base[start..];
-        let words: Vec<&str> = rest.split_whitespace().collect();
-
-        // Try singularizing 1st word (e.g., "projectiles" → "projectile")
-        if !words.is_empty() && words[0].ends_with('s') && words[0].len() > 2 {
-            let singular = &words[0][..words[0].len() - 1];
-            let new_rest = std::iter::once(singular)
-                .chain(words[1..].iter().copied())
-                .collect::<Vec<&str>>()
-                .join(" ");
-            let attempt = format!("{}{}", &base[..start], new_rest);
-            let candidates = crate::services::filter_service::lookup_by_normalized_text(&attempt, is_poe2);
-            if !candidates.is_empty() {
-                return candidates;
-            }
+        // Try direct lookup with article replacement (works if noun is already singular)
+        let candidates = crate::services::filter_service::lookup_by_normalized_text(&base, is_poe2);
+        if !candidates.is_empty() {
+            return candidates;
         }
 
-        // Try singularizing 2nd word (e.g., "power charges" → "power charge")
-        if words.len() >= 2 && words[1].ends_with('s') && words[1].len() > 2 {
-            let singular = &words[1][..words[1].len() - 1];
-            let new_rest = std::iter::once(words[0])
-                .chain(std::iter::once(singular))
-                .chain(words[2..].iter().copied())
-                .collect::<Vec<&str>>()
-                .join(" ");
-            let attempt = format!("{}{}", &base[..start], new_rest);
-            let candidates = crate::services::filter_service::lookup_by_normalized_text(&attempt, is_poe2);
-            if !candidates.is_empty() {
-                return candidates;
+        // Try singularizing words after "an additional" — handles both
+        // 1-word nouns ("projectiles"→"projectile") and
+        // 2-word nouns ("power charges"→"power charge")
+        if let Some(pos) = base.find("an additional ") {
+            let start = pos + "an additional ".len();
+            let rest = &base[start..];
+            let words: Vec<&str> = rest.split_whitespace().collect();
+
+            // Try singularizing 1st word (e.g., "projectiles" → "projectile")
+            if !words.is_empty() && words[0].ends_with('s') && words[0].len() > 2 {
+                let singular = &words[0][..words[0].len() - 1];
+                let new_rest = std::iter::once(singular)
+                    .chain(words[1..].iter().copied())
+                    .collect::<Vec<&str>>()
+                    .join(" ");
+                let attempt = format!("{}{}", &base[..start], new_rest);
+                let candidates = crate::services::filter_service::lookup_by_normalized_text(&attempt, is_poe2);
+                if !candidates.is_empty() {
+                    return candidates;
+                }
+            }
+
+            // Try singularizing 2nd word (e.g., "power charges" → "power charge")
+            if words.len() >= 2 && words[1].ends_with('s') && words[1].len() > 2 {
+                let singular = &words[1][..words[1].len() - 1];
+                let new_rest = std::iter::once(words[0])
+                    .chain(std::iter::once(singular))
+                    .chain(words[2..].iter().copied())
+                    .collect::<Vec<&str>>()
+                    .join(" ");
+                let attempt = format!("{}{}", &base[..start], new_rest);
+                let candidates = crate::services::filter_service::lookup_by_normalized_text(&attempt, is_poe2);
+                if !candidates.is_empty() {
+                    return candidates;
+                }
+            }
+        }
+    }
+
+    // Reverse direction: clipboard has "an additional X" (value=1, article+singular),
+    // but DB uses "# additional Xs" (placeholder+plural).
+    if lookup_key.contains("an additional ") {
+        let base = lookup_key.replace("an additional ", "# additional ");
+
+        // Try direct lookup
+        let candidates = crate::services::filter_service::lookup_by_normalized_text(&base, is_poe2);
+        if !candidates.is_empty() {
+            return candidates;
+        }
+
+        // Try pluralizing words after "# additional"
+        if let Some(pos) = base.find("# additional ") {
+            let start = pos + "# additional ".len();
+            let rest = &base[start..];
+            let words: Vec<&str> = rest.split_whitespace().collect();
+
+            // Try pluralizing 1st word (e.g., "curse" → "curses")
+            if !words.is_empty() && !words[0].ends_with('s') {
+                let plural = format!("{}s", words[0]);
+                let new_rest = std::iter::once(plural.as_str())
+                    .chain(words[1..].iter().copied())
+                    .collect::<Vec<&str>>()
+                    .join(" ");
+                let attempt = format!("{}{}", &base[..start], new_rest);
+                let candidates = crate::services::filter_service::lookup_by_normalized_text(&attempt, is_poe2);
+                if !candidates.is_empty() {
+                    return candidates;
+                }
+            }
+
+            // Try pluralizing 2nd word (for multi-word nouns)
+            if words.len() >= 2 && !words[1].ends_with('s') {
+                let plural = format!("{}s", words[1]);
+                let new_rest = std::iter::once(words[0])
+                    .chain(std::iter::once(plural.as_str()))
+                    .chain(words[2..].iter().copied())
+                    .collect::<Vec<&str>>()
+                    .join(" ");
+                let attempt = format!("{}{}", &base[..start], new_rest);
+                let candidates = crate::services::filter_service::lookup_by_normalized_text(&attempt, is_poe2);
+                if !candidates.is_empty() {
+                    return candidates;
+                }
             }
         }
     }
 
     vec![]
+}
+
+/// Fallback for the PoE "chance to" convention.
+/// When a mod has 100% chance, PoE omits the "#% chance to" prefix on clipboard.
+/// Filter DB always stores the full form: "#% chance to X".
+fn try_chance_prefix_fallback(
+    lookup_key: &str,
+    is_poe2: bool,
+) -> Vec<crate::services::filter_service::FilterLookupEntry> {
+    let prefixed = format!("#% chance to {}", lookup_key);
+    crate::services::filter_service::lookup_by_normalized_text(&prefixed, is_poe2)
 }
 
 // ============================================================================
@@ -2102,6 +2166,15 @@ fn match_mod_to_filter(
         }
     }
 
+    // Try chance prefix: "X on Hit" → "#% chance to X on Hit"
+    if candidates.is_empty() {
+        let chance_candidates = try_chance_prefix_fallback(&lookup_key, item.is_poe2);
+        if !chance_candidates.is_empty() {
+            log_to_file(&format!("         Found via chance prefix: {} candidate(s)", chance_candidates.len()));
+            candidates = chance_candidates;
+        }
+    }
+
     if candidates.is_empty() {
         log_to_file("         NOT FOUND (no HashMap match)");
         return Some(ModMatchResult::unfetched(mod_text));
@@ -3460,6 +3533,13 @@ pub fn check_mod_searchability(item: &ItemData) -> Vec<bool> {
             return true;
         }
 
+        // 8. Chance prefix: "X on Hit" → "#% chance to X on Hit"
+        let chance_candidates = try_chance_prefix_fallback(&lookup_key, item.is_poe2);
+        if !chance_candidates.is_empty() {
+            log_to_file(&format!("  [Searchability] mod[{}] FOUND (chance prefix)", idx));
+            return true;
+        }
+
         log_to_file(&format!("  [Searchability] mod[{}] NOT FOUND", idx));
         false
     };
@@ -3791,5 +3871,25 @@ mod tests {
         // Should return empty when "# additional" is not present
         let result = try_article_number_fallback("# to maximum life", false);
         assert!(result.is_empty());
+    }
+
+    #[test]
+    fn test_normalize_strips_signs_before_hash() {
+        // Positive sign stripped
+        assert_eq!(normalize_mod_to_lookup_key("+40 to maximum Life"), "# to maximum life");
+        // Negative sign stripped
+        assert_eq!(
+            normalize_mod_to_lookup_key("-4 Physical Damage taken from Attack Hits"),
+            "# physical damage taken from attack hits"
+        );
+        // Filter DB form (+#) also strips sign
+        assert_eq!(
+            normalize_mod_to_lookup_key("+# Physical Damage taken from Attack Hits"),
+            "# physical damage taken from attack hits"
+        );
+        // No sign — unchanged
+        assert_eq!(normalize_mod_to_lookup_key("40% increased Damage"), "#% increased damage");
+        // Percentage with sign
+        assert_eq!(normalize_mod_to_lookup_key("+15% to Fire Resistance"), "#% to fire resistance");
     }
 }
