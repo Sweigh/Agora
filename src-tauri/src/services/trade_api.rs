@@ -99,6 +99,39 @@ fn swap_mod_antonyms(text: &str) -> Option<String> {
     None
 }
 
+/// Generate an alternate lookup key by swapping plural↔singular forms of
+/// nouns that follow the `#` placeholder.
+///
+/// PoE uses the same stat ID for both singular and plural forms. When the
+/// item value is > 1 the game shows plural text, but the filter DB may
+/// store either form. Returns None if no swap applies.
+fn swap_plural_singular(text: &str) -> Option<String> {
+    // Pairs: (plural, singular) — all lowercase since lookup keys are lowercased.
+    // Only match words immediately following # to avoid false positives.
+    static PLURAL_PAIRS: &[(&str, &str)] = &[
+        ("# charges", "# charge"),
+        ("# seconds", "# second"),
+        ("# metres", "# metre"),
+        ("# stacks", "# stack"),
+        ("# remnants", "# remnant"),
+        ("# times", "# time"),
+        ("# targets", "# target"),
+        ("# souls", "# soul"),
+        ("# corpses", "# corpse"),
+        ("# bolts", "# bolt"),
+    ];
+
+    for (plural, singular) in PLURAL_PAIRS {
+        if text.contains(plural) {
+            return Some(text.replacen(plural, singular, 1));
+        }
+        if text.contains(singular) {
+            return Some(text.replacen(singular, plural, 1));
+        }
+    }
+    None
+}
+
 /// Normalize mod text into a HashMap lookup key.
 ///
 /// Pipeline:
@@ -1826,6 +1859,18 @@ fn match_mod_to_filter(
         }
     }
 
+    // Try plural↔singular swap if still not found
+    // e.g., "# charges" ↔ "# charge", "# seconds" ↔ "# second"
+    if candidates.is_empty() {
+        if let Some(swapped) = swap_plural_singular(&lookup_key) {
+            log_to_file(&format!("         Trying plural/singular swap: '{}'", swapped));
+            candidates = crate::services::filter_service::lookup_by_normalized_text(
+                &swapped,
+                item.is_poe2,
+            );
+        }
+    }
+
     if candidates.is_empty() {
         log_to_file("         NOT FOUND (no HashMap match)");
         return Some(ModMatchResult::unfetched(mod_text));
@@ -3003,7 +3048,19 @@ pub fn check_mod_searchability(item: &ItemData) -> Vec<bool> {
                 &swapped,
                 item.is_poe2,
             );
-            return !candidates.is_empty();
+            if !candidates.is_empty() {
+                return true;
+            }
+        }
+        // Try plural↔singular swap (e.g., "# charges" ↔ "# charge")
+        if let Some(swapped) = swap_plural_singular(&lookup_key) {
+            let candidates = crate::services::filter_service::lookup_by_normalized_text(
+                &swapped,
+                item.is_poe2,
+            );
+            if !candidates.is_empty() {
+                return true;
+            }
         }
         false
     }).collect()
@@ -3085,5 +3142,35 @@ mod tests {
         assert_eq!(get_affix_label("IMPLICIT"), "Implicit");
         assert_eq!(get_affix_label("rune"), "Rune");
         assert_eq!(get_affix_label("unknown"), "");
+    }
+
+    #[test]
+    fn test_swap_plural_singular_depluralize() {
+        let result = swap_plural_singular("recharges # charges when you consume an ignited corpse");
+        assert_eq!(result, Some("recharges # charge when you consume an ignited corpse".to_string()));
+    }
+
+    #[test]
+    fn test_swap_plural_singular_pluralize() {
+        let result = swap_plural_singular("recharges # charge when you consume an ignited corpse");
+        assert_eq!(result, Some("recharges # charges when you consume an ignited corpse".to_string()));
+    }
+
+    #[test]
+    fn test_swap_plural_singular_seconds() {
+        let result = swap_plural_singular("you cannot be shocked for # seconds after being shocked");
+        assert_eq!(result, Some("you cannot be shocked for # second after being shocked".to_string()));
+    }
+
+    #[test]
+    fn test_swap_plural_singular_no_match() {
+        let result = swap_plural_singular("+# to maximum life");
+        assert_eq!(result, None);
+    }
+
+    #[test]
+    fn test_swap_plural_singular_no_false_positive() {
+        let result = swap_plural_singular("#% increased attack speed");
+        assert_eq!(result, None);
     }
 }
