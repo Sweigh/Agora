@@ -1879,6 +1879,38 @@ fn build_cluster_enchant_stat_filter(parsed_text: &str, is_poe2: bool) -> Option
     })
 }
 
+/// Build a stat filter for anointment enchant mods ("Allocates X").
+/// PoE1 uses a single "Allocates #" entry with option dropdowns (like cluster jewels).
+/// PoE2 uses individual entries per passive — this function returns None so normal matching applies.
+fn build_anoint_stat_filter(parsed_text: &str, is_poe2: bool) -> Option<StatFilter> {
+    let text_lower = parsed_text.to_lowercase();
+
+    // Extract passive name after "allocates "
+    let passive_name = text_lower.strip_prefix("allocates ")?;
+    let passive_name = passive_name.trim();
+
+    // Look up "allocates #" base pattern in filter DB
+    let candidates = crate::services::filter_service::lookup_by_normalized_text(
+        "allocates #", is_poe2,
+    );
+    let entry = candidates.iter().find(|c| c.category_label.eq_ignore_ascii_case("Enchant"))?;
+
+    // Find matching option by passive name
+    let option = entry.entry.option.as_ref()?;
+    let opt = option.options.iter().find(|o| {
+        o.text.to_lowercase().trim() == passive_name
+    })?;
+
+    log_to_file(&format!("         ANOINT MATCH: id='{}', option={} ('{}')",
+        entry.entry.id, opt.id, opt.text));
+
+    Some(StatFilter {
+        id: entry.entry.id.clone(),
+        value: Some(MinMax { min: None, max: None, option: Some(opt.id.to_string()) }),
+        disabled: None,
+    })
+}
+
 /// Build stat filters from item mods
 /// Matches mods against filter database and extracts min/max values
 /// enabled_mod_indices: Optional list of mod indices to include (None = all mods)
@@ -2034,6 +2066,20 @@ fn build_stat_filters(
             if let Some(enchant_filter) = build_cluster_enchant_stat_filter(&item_mod.parsed_text, item.is_poe2) {
                 filters.push(enchant_filter);
                 continue;
+            }
+        }
+
+        // Special handling for anointment enchant mods ("Allocates X").
+        // PoE1: filter DB has "Allocates #" with option dropdowns (like cluster jewels).
+        // PoE2: filter DB has individual entries — fall through to normal matching.
+        if item_mod.affix_flag.enchant {
+            let text_lower = item_mod.parsed_text.to_lowercase();
+            if text_lower.starts_with("allocates ") {
+                if let Some(anoint_filter) = build_anoint_stat_filter(&item_mod.parsed_text, item.is_poe2) {
+                    filters.push(anoint_filter);
+                    continue;
+                }
+                // Fall through to normal matching (works for PoE2 individual entries)
             }
         }
 
@@ -3631,6 +3677,19 @@ pub fn check_mod_searchability(item: &ItemData) -> Vec<bool> {
                 log_to_file(&format!("  [Searchability] mod[{}] FOUND (cluster enchant)", *primary_idx));
                 for &idx in &all_indices { result[idx] = true; }
                 continue;
+            }
+        }
+
+        // Anointment enchant mods ("Allocates X") are searchable via option matching
+        if primary_mod.affix_flag.enchant {
+            let text_lower = primary_mod.parsed_text.to_lowercase();
+            if text_lower.starts_with("allocates ") {
+                if build_anoint_stat_filter(&primary_mod.parsed_text, item.is_poe2).is_some() {
+                    log_to_file(&format!("  [Searchability] mod[{}] FOUND (anoint enchant)", *primary_idx));
+                    for &idx in &all_indices { result[idx] = true; }
+                    continue;
+                }
+                // Fall through to normal matching check (PoE2 individual entries)
             }
         }
 
