@@ -120,6 +120,10 @@ impl ItemFlag {
         // Special item types
         flag.detect_special_types(&text, is_poe2);
 
+        // Exchange-type items (fragments, scarabs, allflames, etc.)
+        // Must run AFTER parse_rarity and detect_special_types so we can override Normal -> Currency
+        flag.detect_exchange_type();
+
         // Influence detection (PoE1 only)
         if !is_poe2 {
             flag.detect_influences(&text);
@@ -295,6 +299,63 @@ impl ItemFlag {
             } else if class_lower.contains("brooch") {
                 self.heist_brooch = true;
             }
+        }
+    }
+
+    /// Detect exchange-type items that should be routed to the bulk exchange endpoint.
+    /// These items may have Rarity: Normal in the clipboard but are currency-like items
+    /// (Fragments, Scarabs, Allflames, Essences, etc.) that belong on the exchange endpoint.
+    fn detect_exchange_type(&mut self) {
+        // Skip if already detected as currency (Rarity: Currency)
+        if self.currency {
+            return;
+        }
+
+        let class_lower = self.item_class.to_lowercase();
+
+        // Known exchange-type item classes (exact match)
+        let exchange_classes: &[&str] = &[
+            // Core exchange types
+            "map fragments",
+            "scarabs",
+            "allflames",
+            "essences",
+            "catalysts",
+            "incubators",
+            "oils",
+            "delirium orbs",
+            "scouting reports",
+            "tattoos",
+            "omens",
+            "runegrafts",
+            "captured beasts",
+            // PoE2-specific
+            "idols",
+            "uncut gems",
+            "lineage support gems",
+        ];
+
+        for ec in exchange_classes {
+            if class_lower == *ec {
+                self.currency = true;
+                self.normal = false;
+                return;
+            }
+        }
+
+        // PoE2 league-specific currency classes end with " currency"
+        // e.g., "Incursion Currency", "Expedition Currency", "Ritual Currency"
+        // but NOT "Stackable Currency" which already has Rarity: Currency
+        if class_lower.ends_with(" currency") && class_lower != "stackable currency" {
+            self.currency = true;
+            self.normal = false;
+            return;
+        }
+
+        // Runes and Soul Cores (already have their own flags) are also exchange items
+        if self.rune || self.soul_core {
+            self.currency = true;
+            self.normal = false;
         }
     }
 
@@ -532,6 +593,87 @@ Level: 20
 Transfigured"#;
         let flag = ItemFlag::parse(clipboard, false);
         assert!(flag.transfigured);
+        assert!(flag.gem);
+    }
+
+    // Exchange-type item detection tests
+
+    #[test]
+    fn test_fragment_detected_as_currency() {
+        let clipboard = "Item Class: Map Fragments\nRarity: Normal\nSimulacrum Splinter\n--------\nStack Size: 1/300";
+        let flag = ItemFlag::parse(clipboard, false);
+        assert!(flag.currency, "Fragments should be detected as currency");
+        assert!(!flag.normal, "Fragments should not remain Normal");
+    }
+
+    #[test]
+    fn test_scarab_detected_as_currency() {
+        let clipboard = "Item Class: Scarabs\nRarity: Normal\nScarab of Monstrous Lineage\n--------\nStack Size: 1/20";
+        let flag = ItemFlag::parse(clipboard, false);
+        assert!(flag.currency, "Scarabs should be detected as currency");
+        assert!(!flag.normal, "Scarabs should not remain Normal");
+    }
+
+    #[test]
+    fn test_allflame_detected_as_currency() {
+        let clipboard = "Item Class: Allflames\nRarity: Normal\nAllflame Ember of Esh\n--------\nStack Size: 1/10";
+        let flag = ItemFlag::parse(clipboard, false);
+        assert!(flag.currency, "Allflames should be detected as currency");
+        assert!(!flag.normal, "Allflames should not remain Normal");
+    }
+
+    #[test]
+    fn test_essence_detected_as_currency() {
+        let clipboard = "Item Class: Essences\nRarity: Normal\nDeafening Essence of Contempt\n--------\nStack Size: 1/9";
+        let flag = ItemFlag::parse(clipboard, false);
+        assert!(flag.currency, "Essences should be detected as currency");
+    }
+
+    #[test]
+    fn test_poe2_league_currency() {
+        let clipboard = "Class: Incursion Currency\nRarity: Normal\nStone of Passage\n--------\nStack Size: 1/10";
+        let flag = ItemFlag::parse(clipboard, true);
+        assert!(flag.currency, "PoE2 league currency should be detected as currency");
+        assert!(!flag.normal);
+    }
+
+    #[test]
+    fn test_poe2_rune_is_exchange_item() {
+        let clipboard = "Class: Runes\nRarity: Normal\nRune of Rebirth\n--------\nStack Size: 1/10";
+        let flag = ItemFlag::parse(clipboard, true);
+        assert!(flag.rune, "Should be detected as rune");
+        assert!(flag.currency, "Runes should also be detected as currency for exchange routing");
+    }
+
+    #[test]
+    fn test_poe2_soul_core_is_exchange_item() {
+        let clipboard = "Class: Soul Cores\nRarity: Normal\nSoul Core of Azmeri\n--------\nStack Size: 1/10";
+        let flag = ItemFlag::parse(clipboard, true);
+        assert!(flag.soul_core, "Should be detected as soul core");
+        assert!(flag.currency, "Soul cores should also be detected as currency for exchange routing");
+    }
+
+    #[test]
+    fn test_regular_currency_still_works() {
+        let clipboard = "Item Class: Stackable Currency\nRarity: Currency\nChaos Orb\n--------\nStack Size: 1/10";
+        let flag = ItemFlag::parse(clipboard, false);
+        assert!(flag.currency, "Regular currency should still work");
+    }
+
+    #[test]
+    fn test_equipment_not_affected() {
+        let clipboard = "Item Class: Body Armours\nRarity: Rare\nDoom Wrap\nAstral Plate\n--------\n+80 to maximum Life";
+        let flag = ItemFlag::parse(clipboard, false);
+        assert!(!flag.currency, "Equipment should not be detected as currency");
+        assert!(flag.rare);
+        assert!(flag.armour);
+    }
+
+    #[test]
+    fn test_gem_not_affected() {
+        let clipboard = "Item Class: Gems\nRarity: Gem\nSpark\n--------\nLevel: 20";
+        let flag = ItemFlag::parse(clipboard, false);
+        assert!(!flag.currency, "Gems should not be detected as currency");
         assert!(flag.gem);
     }
 }

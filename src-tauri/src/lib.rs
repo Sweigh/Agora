@@ -606,7 +606,23 @@ fn greet(name: &str) -> String {
 /// Tauri command: Parse clipboard item text
 #[tauri::command]
 fn parse_item(text: &str, is_poe2: bool) -> Option<ItemData> {
-    let item = ItemData::parse(text, is_poe2);
+    let mut item = ItemData::parse(text, is_poe2);
+
+    // Fallback: if item wasn't detected as currency by class, check currency data.
+    // This catches exchange items with unusual/new item classes not in our hardcoded list.
+    if !item.flag.currency && !item.flag.divination_card && !item.flag.gem
+        && !item.flag.weapon && !item.flag.armour && !item.flag.accessory
+        && !item.flag.jewel && !item.flag.flask
+        && !item.flag.map && !item.flag.waystones && !item.flag.tablet
+    {
+        let lookup_name = if !item.name.is_empty() { &item.name } else { &item.type_line };
+        if !lookup_name.is_empty() && currency_service::find_trade_tag(lookup_name, is_poe2).is_some() {
+            println!("[parse_item] Fallback: '{}' found in currency data, setting currency flag", lookup_name);
+            item.flag.currency = true;
+            item.flag.normal = false;
+        }
+    }
+
     if item.is_valid() {
         Some(item)
     } else {
