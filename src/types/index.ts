@@ -59,4 +59,4 @@ export type {
 } from './theme';
 
 // View types for navigation
-export type ViewType = 'trade' | 'mods' | 'currency' | 'history' | 'settings';
+export type ViewType = 'trade' | 'mods' | 'currency' | 'history' | 'stash' | 'settings';
