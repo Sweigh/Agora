@@ -187,6 +187,7 @@ mod tests {
             tier: None,
             tier_label: None,
             is_continuation: false,
+            is_essence: false,
         }
     }
 

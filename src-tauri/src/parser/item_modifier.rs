@@ -63,14 +63,14 @@ impl ModKind {
     /// Parse ModKind from descriptor text
     pub fn from_descriptor(text: &str) -> Self {
         let text_lower = text.to_lowercase();
-        // Check "crafted" BEFORE prefix/suffix because "Master Crafted Suffix Modifier"
-        // contains both "suffix" and "crafted" — crafted should take priority
-        if text_lower.contains("crafted") {
-            ModKind::Crafted
-        } else if text_lower.contains("prefix") {
+        // Check prefix/suffix BEFORE crafted so "Master Crafted Prefix Modifier"
+        // returns Prefix (crafted status tracked separately via affix_flag.crafted)
+        if text_lower.contains("prefix") {
             ModKind::Prefix
         } else if text_lower.contains("suffix") {
             ModKind::Suffix
+        } else if text_lower.contains("crafted") {
+            ModKind::Crafted
         // Influence-specific implicits must be checked BEFORE generic "implicit"
         } else if text_lower.contains("searing exarch") {
             ModKind::SearingExarch
@@ -116,6 +116,12 @@ static MOD_DESCRIPTOR_REGEX: LazyLock<Regex> = LazyLock::new(|| {
 /// Regex to extract tier number from descriptor line
 static DESCRIPTOR_TIER_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\(Tier:\s*(\d+)\)").unwrap()
+});
+
+/// Regex to extract quoted modifier name from descriptor line
+/// e.g., { Suffix Modifier "of the Essence" — Damage } → "of the Essence"
+static DESCRIPTOR_NAME_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#""([^"]+)""#).unwrap()
 });
 
 static SINGLE_TIER_REGEX: LazyLock<Regex> = LazyLock::new(|| {
@@ -181,6 +187,10 @@ pub struct ItemModifier {
     /// Whether this is a continuation line of a multi-line mod (shares descriptor with previous line)
     #[serde(default)]
     pub is_continuation: bool,
+
+    /// Whether this mod comes from an essence (descriptor name contains "Essence")
+    #[serde(default)]
+    pub is_essence: bool,
 }
 
 impl ItemModifier {
@@ -193,10 +203,10 @@ impl ItemModifier {
     /// Parse a mod line with optional descriptor info (for tier labels)
     pub fn parse_with_descriptor(line: &str, descriptor: Option<&str>) -> Self {
         // Parse tier info from descriptor if provided
-        let (mod_kind, tier) = if let Some(desc) = descriptor {
+        let (mod_kind, tier, is_essence) = if let Some(desc) = descriptor {
             parse_descriptor_info(desc)
         } else {
-            (ModKind::Unknown, None)
+            (ModKind::Unknown, None, false)
         };
 
         // Build tier label from kind and tier number
@@ -215,19 +225,12 @@ impl ItemModifier {
             tier,
             tier_label,
             is_continuation: false,
+            is_essence,
         };
 
         // First, parse affix flags (crafted, implicit, etc.)
         modifier.affix_flag = AffixFlag::parse(line);
         let mut text = modifier.affix_flag.parsed_data.clone();
-
-        // If text has (crafted) marker, override descriptor-based mod_kind
-        // This handles "Master Crafted Suffix Modifier" descriptors where the
-        // descriptor parsing returns Suffix but the mod is actually Crafted
-        if modifier.affix_flag.crafted && modifier.mod_kind != ModKind::Crafted {
-            modifier.mod_kind = ModKind::Crafted;
-            modifier.tier_label = make_tier_label(ModKind::Crafted, modifier.tier);
-        }
 
         // If mod_kind is still Unknown, try to infer from affix_flag
         if modifier.mod_kind == ModKind::Unknown {
@@ -360,10 +363,10 @@ impl ItemModifier {
     }
 }
 
-/// Parse descriptor line to extract mod kind and tier
+/// Parse descriptor line to extract mod kind, tier, and essence status
 /// Input: "{ Prefix Modifier "Cruel" (Tier: 6) — Damage }"
-/// Output: (ModKind::Prefix, Some(6))
-fn parse_descriptor_info(descriptor: &str) -> (ModKind, Option<u32>) {
+/// Output: (ModKind::Prefix, Some(6), false)
+fn parse_descriptor_info(descriptor: &str) -> (ModKind, Option<u32>, bool) {
     // Extract mod kind from descriptor
     // Standard descriptors match regex: { Prefix Modifier "Name" (Tier: 6) — Tags }
     // Influence descriptors don't match: { Searing Exarch Implicit Modifier (Grand) }
@@ -383,7 +386,13 @@ fn parse_descriptor_info(descriptor: &str) -> (ModKind, Option<u32>) {
         .and_then(|c| c.get(1))
         .and_then(|m| m.as_str().parse().ok());
 
-    (mod_kind, tier)
+    // Check if descriptor name contains "Essence" (e.g., "of the Essence")
+    let is_essence = DESCRIPTOR_NAME_REGEX.captures(descriptor)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().contains("Essence"))
+        .unwrap_or(false);
+
+    (mod_kind, tier, is_essence)
 }
 
 /// Build tier label from kind and tier number

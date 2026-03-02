@@ -39,6 +39,8 @@ export interface ItemModifier {
   tier_label: string | null;
   /** Whether this is a continuation line of a multi-line mod (shares descriptor with previous line) */
   is_continuation: boolean;
+  /** Whether this mod comes from an essence (descriptor name contains "Essence") */
+  is_essence: boolean;
 }
 
 /** Item type/state flags */

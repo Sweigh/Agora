@@ -192,6 +192,12 @@ input:checked + .toggle-slider::before {
   border: 1px solid rgba(180, 180, 255, 0.4);
 }
 
+.tier-badge--essence {
+  background: rgba(80, 50, 100, 0.8);
+  color: #c090e0;
+  border: 1px solid rgba(160, 120, 200, 0.4);
+}
+
 .tier-badge--enchant {
   background: var(--poe-tier-enchant-bg);
   color: var(--poe-tier-enchant);

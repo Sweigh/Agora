@@ -194,6 +194,26 @@ export function ModRow(props: ModRowProps) {
           </span>
         </Show>
 
+        {/* Crafted badge (secondary, when descriptor provided prefix/suffix info) */}
+        <Show when={props.mod.affix_flag.crafted && props.mod.mod_kind !== 'crafted'}>
+          <span
+            class="tier-badge tier-badge--crafted"
+            title={!props.descriptiveAffixLabels ? 'Crafted' : undefined}
+          >
+            {props.descriptiveAffixLabels ? 'Crafted' : 'Craft'}
+          </span>
+        </Show>
+
+        {/* Essence badge */}
+        <Show when={props.mod.is_essence}>
+          <span
+            class="tier-badge tier-badge--essence"
+            title={!props.descriptiveAffixLabels ? 'Essence' : undefined}
+          >
+            {props.descriptiveAffixLabels ? 'Essence' : 'Ess'}
+          </span>
+        </Show>
+
         {/* Fractured badge */}
         <Show when={props.mod.affix_flag.fractured}>
           <span
