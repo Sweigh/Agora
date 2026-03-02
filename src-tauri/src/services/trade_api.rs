@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use crate::parser::ItemData;
+use crate::parser::item_modifier::{ItemModifier, ModKind};
 use crate::services::filter_service::FilterData;
 use super::rate_limit_service;
 
@@ -35,13 +36,26 @@ fn log_to_file(message: &str) {
     }
 }
 
-/// Clear the log file at the start of a new search
+/// Write a separator at the start of a new search (rolling log — no longer truncates).
+/// If the file exceeds 1MB, truncate it first to prevent unbounded growth.
 fn clear_log() {
     let path = get_log_path();
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let _ = File::create(&path);
+    // Cap file size at 1MB — truncate if exceeded
+    if let Ok(meta) = std::fs::metadata(&path) {
+        if meta.len() > 1_048_576 {
+            let _ = File::create(&path);
+        }
+    }
+    // Append a separator instead of truncating
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
+        let timestamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+        let _ = writeln!(file, "\n================================================================================");
+        let _ = writeln!(file, "=== NEW SEARCH === {}", timestamp);
+        let _ = writeln!(file, "================================================================================");
+    }
 }
 
 /// Regex to match decimal numbers for normalization (includes optional sign)
@@ -70,6 +84,14 @@ static TIER_RANGE_PATTERN: Lazy<Regex> = Lazy::new(|| {
 /// Regex to strip single-value tier: "10(10)" → "10"
 static TIER_SINGLE_PATTERN: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"(\d+(?:\.\d+)?)\s*\([\d.]+\)").unwrap()
+});
+
+/// Regex to strip inline parenthetical annotations from clipboard text.
+/// E.g., "(Animated Weapons-Summoned Spectral Wolves)" in unique variant mods.
+/// Used as a fallback when normal matching fails — safe because known markers
+/// like (crafted), (implicit) are already stripped by AffixFlag::parse().
+static INLINE_PAREN_PATTERN: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"\s*\([^)]+\)").unwrap()
 });
 
 // ============================================================================
@@ -142,8 +164,11 @@ fn swap_plural_singular(text: &str) -> Option<String> {
 /// Note: Antonym swapping (increased↔reduced, more↔less) is NOT done here.
 /// It's handled as a retry in lookup functions via swap_mod_antonyms().
 pub(crate) fn normalize_mod_to_lookup_key(mod_text: &str) -> String {
+    // Step 0: Normalize Unicode characters to ASCII equivalents
+    let text = normalize_unicode(mod_text);
+
     // Step 1: Strip inline tier ranges
-    let stripped = TIER_RANGE_PATTERN.replace_all(mod_text, "$1");
+    let stripped = TIER_RANGE_PATTERN.replace_all(&text, "$1");
     let stripped = TIER_SINGLE_PATTERN.replace_all(&stripped, "$1");
 
     // Step 2: Replace digit sequences with # (preserving signs like +/-)
@@ -151,6 +176,19 @@ pub(crate) fn normalize_mod_to_lookup_key(mod_text: &str) -> String {
 
     // Step 3: Lowercase
     with_hashes.to_lowercase()
+}
+
+/// Normalize Unicode characters to ASCII equivalents for matching.
+/// Both clipboard text and filter DB text may use different Unicode variants
+/// (e.g., fancy quotes, em-dashes). This ensures consistent comparison.
+fn normalize_unicode(text: &str) -> String {
+    text.replace('\u{2019}', "'")   // Right single quotation mark → apostrophe
+        .replace('\u{2018}', "'")   // Left single quotation mark → apostrophe
+        .replace('\u{201C}', "\"")  // Left double quotation mark → quote
+        .replace('\u{201D}', "\"")  // Right double quotation mark → quote
+        .replace('\u{2014}', "-")   // Em dash → hyphen
+        .replace('\u{2013}', "-")   // En dash → hyphen
+        .replace('\u{00A0}', " ")   // Non-breaking space → space
 }
 
 // ============================================================================
@@ -1592,7 +1630,93 @@ fn build_stat_filters(
         None => log_to_file("Enabled mod indices: ALL"),
     }
 
+    // Pre-pass: handle multi-line continuation groups.
+    // Filter DB stores some mods as "Line1\nLine2" entries. The parser creates separate
+    // ItemModifiers per line. We combine them here and match as a group.
+    let groups = build_mod_groups(&item.all_mods);
+    let mut combined_indices: std::collections::HashSet<usize> = std::collections::HashSet::new();
+
+    for (primary_idx, continuation_indices) in &groups {
+        if continuation_indices.is_empty() {
+            continue; // Single-line mods handled in the per-mod loop below
+        }
+
+        let group_indices: Vec<usize> = std::iter::once(*primary_idx)
+            .chain(continuation_indices.iter().copied())
+            .collect();
+
+        // Check if any mod in the group is enabled
+        let any_enabled = if let Some(indices) = enabled_mod_indices {
+            group_indices.iter().any(|i| indices.contains(i))
+        } else {
+            true
+        };
+
+        if !any_enabled {
+            continue;
+        }
+
+        let primary_mod = &item.all_mods[*primary_idx];
+        let affix_type = if primary_mod.affix_flag.fractured {
+            if let Some(indices) = fractured_as_explicit_indices {
+                if indices.contains(primary_idx) { "Explicit" } else { primary_mod.affix_flag.get_type_name() }
+            } else {
+                primary_mod.affix_flag.get_type_name()
+            }
+        } else if primary_mod.mod_kind == ModKind::Unique {
+            "Unique"
+        } else {
+            primary_mod.affix_flag.get_type_name()
+        };
+
+        let group_mods: Vec<&ItemModifier> = group_indices.iter()
+            .map(|&i| &item.all_mods[i])
+            .collect();
+
+        log_to_file(&format!("[Mod Group {}-{}] Attempting multi-line match ({} lines)",
+            primary_idx, group_indices.last().unwrap(), group_mods.len()));
+
+        if let Some(result) = try_combined_multiline_match(&group_mods, affix_type, item) {
+            if result.is_fetched {
+                // Check for user adjustment on primary index
+                let (final_min, final_max) = if let Some(adjustments) = mod_adjustments {
+                    if let Some(adj) = adjustments.iter().find(|a| a.mod_index == *primary_idx) {
+                        let min = if adj.min.is_some() { adj.min } else { result.min };
+                        let max = if adj.max.is_some() { adj.max } else { result.max };
+                        log_to_file(&format!("         USER ADJUSTMENT: min={:?}, max={:?}", adj.min, adj.max));
+                        (min, max)
+                    } else {
+                        (result.min, result.max)
+                    }
+                } else {
+                    (result.min, result.max)
+                };
+
+                log_to_file(&format!("         MULTI-LINE MATCHED: id='{}', min={:?}, max={:?}",
+                    result.id, final_min, final_max));
+
+                filters.push(StatFilter {
+                    id: result.id,
+                    value: Some(MinMax {
+                        min: final_min,
+                        max: final_max,
+                        option: None,
+                    }),
+                    disabled: None,
+                });
+
+                // Mark all indices as handled so the per-mod loop skips them
+                combined_indices.extend(group_indices);
+            }
+        }
+    }
+
     for (i, item_mod) in item.all_mods.iter().enumerate() {
+        // Skip mods already handled by combined multi-line matching
+        if combined_indices.contains(&i) {
+            log_to_file(&format!("[Mod {}] SKIPPED (part of combined multi-line group)", i));
+            continue;
+        }
         // Skip mods that are not enabled
         if let Some(indices) = enabled_mod_indices {
             if !indices.contains(&i) {
@@ -1631,6 +1755,8 @@ fn build_stat_filters(
 
         // Determine affix type from affix_flag
         // For fractured mods, allow override to search as Explicit instead
+        // For unique mods (ModKind::Unique), use "Unique" which maps to empty label
+        // via get_affix_label → searches ALL categories without preference
         let affix_type = if item_mod.affix_flag.fractured {
             if let Some(indices) = fractured_as_explicit_indices {
                 if indices.contains(&i) {
@@ -1641,6 +1767,8 @@ fn build_stat_filters(
             } else {
                 item_mod.affix_flag.get_type_name()
             }
+        } else if item_mod.mod_kind == ModKind::Unique {
+            "Unique" // Maps to "" in get_affix_label → category-agnostic matching
         } else {
             item_mod.affix_flag.get_type_name()
         };
@@ -1871,6 +1999,39 @@ fn match_mod_to_filter(
         }
     }
 
+    // Try stripping inline parenthetical annotations if still not found.
+    // PoE clipboard can include variant annotations like "(Animated Weapons-Summoned Spectral Wolves)"
+    // that don't appear in filter entries. Known markers (crafted, implicit, etc.) are already
+    // stripped by AffixFlag::parse(), so remaining parens are safe to remove as a fallback.
+    if candidates.is_empty() {
+        let stripped = INLINE_PAREN_PATTERN.replace_all(&lookup_key, "").to_string();
+        if stripped != lookup_key {
+            log_to_file(&format!("         Trying inline paren strip: '{}'", stripped));
+            candidates = crate::services::filter_service::lookup_by_normalized_text(
+                &stripped,
+                item.is_poe2,
+            );
+            // Also try antonym swap on the stripped key
+            if candidates.is_empty() {
+                if let Some(swapped) = swap_mod_antonyms(&stripped) {
+                    candidates = crate::services::filter_service::lookup_by_normalized_text(
+                        &swapped,
+                        item.is_poe2,
+                    );
+                }
+            }
+            // Also try plural/singular swap on the stripped key
+            if candidates.is_empty() {
+                if let Some(swapped) = swap_plural_singular(&stripped) {
+                    candidates = crate::services::filter_service::lookup_by_normalized_text(
+                        &swapped,
+                        item.is_poe2,
+                    );
+                }
+            }
+        }
+    }
+
     if candidates.is_empty() {
         log_to_file("         NOT FOUND (no HashMap match)");
         return Some(ModMatchResult::unfetched(mod_text));
@@ -1948,6 +2109,153 @@ fn get_affix_label(affix_type: &str) -> &'static str {
         "veiled" => "Veiled",
         _ => "",
     }
+}
+
+// ============================================================================
+// MULTI-LINE MOD MATCHING
+// ============================================================================
+// The filter database stores some mods as multi-line entries with \n separators.
+// The parser creates separate ItemModifier entries per line, with is_continuation
+// marking secondary lines. These helpers combine continuation groups for matching.
+// ============================================================================
+
+/// Group mods into (primary_index, continuation_indices) pairs.
+/// Mirrors the frontend's groupedMods() logic in ModList.tsx.
+fn build_mod_groups(mods: &[ItemModifier]) -> Vec<(usize, Vec<usize>)> {
+    let mut groups: Vec<(usize, Vec<usize>)> = Vec::new();
+    for (i, m) in mods.iter().enumerate() {
+        if m.is_continuation && !groups.is_empty() {
+            groups.last_mut().unwrap().1.push(i);
+        } else {
+            groups.push((i, Vec::new()));
+        }
+    }
+    groups
+}
+
+/// Attempt to match a group of continuation mods as a single multi-line filter entry.
+///
+/// Pipeline:
+/// 1. Join texts with \n → normalize → lookup
+/// 2. Try antonym swap, plural/singular swap
+/// 3. If still no match: strip inline parens from each line, rejoin, retry
+/// 4. Use select_best_candidate() for category-aware selection
+/// 5. Apply context-dependent ID switching
+fn try_combined_multiline_match(
+    mods: &[&ItemModifier],
+    affix_type: &str,
+    item: &ItemData,
+) -> Option<ModMatchResult> {
+    // Build combined text from all mods in the group
+    let combined_text: String = mods.iter()
+        .map(|m| m.parsed_text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let label = get_affix_label(affix_type);
+
+    // Try direct combined lookup
+    if let Some(result) = try_multiline_key(&combined_text, label, item) {
+        return Some(result);
+    }
+
+    // Fallback: strip inline parenthetical annotations from each line and retry
+    let stripped_combined: String = mods.iter()
+        .map(|m| INLINE_PAREN_PATTERN.replace_all(&m.parsed_text, "").to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    if stripped_combined != combined_text {
+        log_to_file(&format!("         Multi-line paren-stripped: '{}'",
+            stripped_combined.replace('\n', "\\n")));
+        if let Some(result) = try_multiline_key(&stripped_combined, label, item) {
+            return Some(result);
+        }
+    }
+
+    None
+}
+
+/// Helper: attempt a single key lookup for a multi-line combined mod.
+/// Tries the key directly, then antonym swap, then plural/singular swap.
+fn try_multiline_key(
+    combined_text: &str,
+    label: &str,
+    item: &ItemData,
+) -> Option<ModMatchResult> {
+    let lookup_key = normalize_mod_to_lookup_key(combined_text);
+    let mut antonym_swapped = false;
+
+    log_to_file(&format!("         Multi-line combined key: '{}'",
+        lookup_key.replace('\n', "\\n")));
+
+    // Direct lookup
+    let mut candidates = crate::services::filter_service::lookup_by_normalized_text(
+        &lookup_key, item.is_poe2,
+    );
+
+    // Try antonym swap
+    if candidates.is_empty() {
+        if let Some(swapped) = swap_mod_antonyms(&lookup_key) {
+            candidates = crate::services::filter_service::lookup_by_normalized_text(
+                &swapped, item.is_poe2,
+            );
+            if !candidates.is_empty() {
+                antonym_swapped = true;
+            }
+        }
+    }
+
+    // Try plural/singular swap
+    if candidates.is_empty() {
+        if let Some(swapped) = swap_plural_singular(&lookup_key) {
+            candidates = crate::services::filter_service::lookup_by_normalized_text(
+                &swapped, item.is_poe2,
+            );
+        }
+    }
+
+    if candidates.is_empty() {
+        return None;
+    }
+
+    log_to_file(&format!("         Multi-line found {} candidate(s)", candidates.len()));
+
+    let matched = select_best_candidate(&candidates, label, &item.flag)?;
+    let entry = &matched.entry;
+
+    log_to_file(&format!("         MULTI-LINE FOUND: id='{}', text='{}'",
+        entry.id, entry.text.replace('\n', "\\n")));
+
+    // Apply context-dependent ID switching
+    let final_id = if item.is_poe2 {
+        switch_poe2_entry_id(&entry.id, &item.flag, &item.name)
+    } else {
+        switch_poe1_entry_id(&entry.id, &item.flag, &item.name)
+    };
+
+    if final_id != entry.id {
+        log_to_file(&format!("         ID switched: '{}' -> '{}'", entry.id, final_id));
+    }
+
+    // Extract min/max from the combined text
+    let (min, max) = extract_min_max(combined_text, &entry.text);
+
+    let (min, max) = if antonym_swapped {
+        (min.map(|v| -v), max.map(|v| -v))
+    } else {
+        (min, max)
+    };
+
+    Some(ModMatchResult {
+        id: final_id,
+        affix_type: entry.entry_type.clone(),
+        min,
+        max,
+        is_fetched: true,
+        original_text: combined_text.to_string(),
+        antonym_swapped,
+    })
 }
 
 /// Map item_class to trade API category value
@@ -3017,53 +3325,122 @@ pub async fn fetch_trade_results(
 /// Check which mods in an item are searchable (exist in the trade API filter database).
 /// Returns a Vec<bool> where each element corresponds to a mod in item.all_mods.
 /// true = mod found in filter DB (searchable), false = not found (will be skipped in search).
+///
+/// Group-aware: for multi-line mods (continuation groups), tries combined matching first
+/// before falling back to individual lookups. This allows matching filter entries stored
+/// with \n separators (e.g., "Line1\nLine2" as one entry).
 pub fn check_mod_searchability(item: &ItemData) -> Vec<bool> {
-    item.all_mods.iter().map(|item_mod| {
-        // Veiled mods are always searchable in PoE1 (hardcoded filter IDs)
-        if item_mod.affix_flag.veiled && !item.is_poe2 {
+    log_to_file(&format!("\n=== check_mod_searchability: {} ({}) ===", item.name, item.type_line));
+
+    let mut result = vec![false; item.all_mods.len()];
+    let groups = build_mod_groups(&item.all_mods);
+
+    // Helper: check if a single mod text is searchable via text lookup.
+    // Mirrors the full fallback chain of match_mod_to_filter() for consistency.
+    let check_single = |idx: usize, parsed_text: &str| -> bool {
+        let lookup_key = normalize_mod_to_lookup_key(parsed_text);
+        log_to_file(&format!("  [Searchability] mod[{}] parsed='{}' -> key='{}'", idx, parsed_text, lookup_key));
+
+        // 1. Direct lookup
+        if !crate::services::filter_service::lookup_by_normalized_text(&lookup_key, item.is_poe2).is_empty() {
+            log_to_file(&format!("  [Searchability] mod[{}] FOUND (direct)", idx));
             return true;
         }
-
-        // PoE1 map influence implicits are searchable via map_shaper/map_elder boolean filters
-        // (the filter DB uses "Area is influenced by #" with wildcard, which doesn't match the
-        // specific entity name like "The Elder" via normal text lookup)
-        if item.flag.map && !item.is_poe2 && item_mod.affix_flag.implicit {
-            let text_lower = item_mod.raw_text.to_lowercase();
-            if text_lower.contains("area is influenced by") || text_lower.contains("map is occupied by") || text_lower.contains("map contains") {
-                return true;
-            }
-        }
-
-        let lookup_key = normalize_mod_to_lookup_key(&item_mod.parsed_text);
-        let candidates = crate::services::filter_service::lookup_by_normalized_text(
-            &lookup_key,
-            item.is_poe2,
-        );
-        if !candidates.is_empty() {
-            return true;
-        }
-        // Try antonym swap (increased ↔ reduced, more ↔ less)
+        // 2. Antonym swap (increased ↔ reduced, more ↔ less)
         if let Some(swapped) = swap_mod_antonyms(&lookup_key) {
-            let candidates = crate::services::filter_service::lookup_by_normalized_text(
-                &swapped,
-                item.is_poe2,
-            );
-            if !candidates.is_empty() {
+            if !crate::services::filter_service::lookup_by_normalized_text(&swapped, item.is_poe2).is_empty() {
+                log_to_file(&format!("  [Searchability] mod[{}] FOUND (antonym)", idx));
                 return true;
             }
         }
-        // Try plural↔singular swap (e.g., "# charges" ↔ "# charge")
+        // 3. Plural↔singular swap
         if let Some(swapped) = swap_plural_singular(&lookup_key) {
-            let candidates = crate::services::filter_service::lookup_by_normalized_text(
-                &swapped,
-                item.is_poe2,
-            );
-            if !candidates.is_empty() {
+            if !crate::services::filter_service::lookup_by_normalized_text(&swapped, item.is_poe2).is_empty() {
+                log_to_file(&format!("  [Searchability] mod[{}] FOUND (plural)", idx));
                 return true;
             }
         }
+        // 4. Inline paren stripping
+        let stripped = INLINE_PAREN_PATTERN.replace_all(&lookup_key, "").to_string();
+        if stripped != lookup_key {
+            if !crate::services::filter_service::lookup_by_normalized_text(&stripped, item.is_poe2).is_empty() {
+                log_to_file(&format!("  [Searchability] mod[{}] FOUND (paren strip)", idx));
+                return true;
+            }
+            // 5. Paren strip + antonym swap (matches match_mod_to_filter behavior)
+            if let Some(swapped) = swap_mod_antonyms(&stripped) {
+                if !crate::services::filter_service::lookup_by_normalized_text(&swapped, item.is_poe2).is_empty() {
+                    log_to_file(&format!("  [Searchability] mod[{}] FOUND (paren+antonym)", idx));
+                    return true;
+                }
+            }
+            // 6. Paren strip + plural/singular swap
+            if let Some(swapped) = swap_plural_singular(&stripped) {
+                if !crate::services::filter_service::lookup_by_normalized_text(&swapped, item.is_poe2).is_empty() {
+                    log_to_file(&format!("  [Searchability] mod[{}] FOUND (paren+plural)", idx));
+                    return true;
+                }
+            }
+        }
+
+        log_to_file(&format!("  [Searchability] mod[{}] NOT FOUND", idx));
         false
-    }).collect()
+    };
+
+    for (primary_idx, continuation_indices) in &groups {
+        let primary_mod = &item.all_mods[*primary_idx];
+        let all_indices: Vec<usize> = std::iter::once(*primary_idx)
+            .chain(continuation_indices.iter().copied())
+            .collect();
+
+        // Veiled mods are always searchable in PoE1 (hardcoded filter IDs)
+        if primary_mod.affix_flag.veiled && !item.is_poe2 {
+            log_to_file(&format!("  [Searchability] mod[{}] FOUND (veiled)", *primary_idx));
+            for &idx in &all_indices { result[idx] = true; }
+            continue;
+        }
+
+        // PoE1 map influence implicits are searchable via special handling
+        if item.flag.map && !item.is_poe2 && primary_mod.affix_flag.implicit {
+            let text_lower = primary_mod.raw_text.to_lowercase();
+            if text_lower.contains("area is influenced by")
+                || text_lower.contains("map is occupied by")
+                || text_lower.contains("map contains")
+            {
+                log_to_file(&format!("  [Searchability] mod[{}] FOUND (map influence)", *primary_idx));
+                for &idx in &all_indices { result[idx] = true; }
+                continue;
+            }
+        }
+
+        // For multi-line groups: try combined matching first
+        if !continuation_indices.is_empty() {
+            let group_mods: Vec<&ItemModifier> = all_indices.iter()
+                .map(|&i| &item.all_mods[i])
+                .collect();
+
+            let affix_type = if primary_mod.mod_kind == ModKind::Unique {
+                "Unique"
+            } else {
+                primary_mod.affix_flag.get_type_name()
+            };
+
+            if try_combined_multiline_match(&group_mods, affix_type, item).is_some() {
+                log_to_file(&format!("  [Searchability] mod[{}-{}] FOUND (multi-line)", *primary_idx, all_indices.last().unwrap()));
+                for &idx in &all_indices { result[idx] = true; }
+                continue;
+            }
+        }
+
+        // Fall back to individual mod matching
+        result[*primary_idx] = check_single(*primary_idx, &primary_mod.parsed_text);
+        for &ci in continuation_indices {
+            result[ci] = check_single(ci, &item.all_mods[ci].parsed_text);
+        }
+    }
+
+    log_to_file(&format!("  [Searchability] Result: {:?}", result));
+    result
 }
 
 #[cfg(test)]
@@ -3172,5 +3549,109 @@ mod tests {
     fn test_swap_plural_singular_no_false_positive() {
         let result = swap_plural_singular("#% increased attack speed");
         assert_eq!(result, None);
+    }
+
+    // ============================================================================
+    // Multi-line mod matching tests
+    // ============================================================================
+
+    #[test]
+    fn test_build_mod_groups_no_continuations() {
+        let make_mod = |cont: bool| -> ItemModifier {
+            let mut m = ItemModifier::parse("");
+            m.is_continuation = cont;
+            m
+        };
+        let mods = vec![make_mod(false), make_mod(false), make_mod(false)];
+        let groups = build_mod_groups(&mods);
+        assert_eq!(groups.len(), 3);
+        assert_eq!(groups[0], (0, vec![]));
+        assert_eq!(groups[1], (1, vec![]));
+        assert_eq!(groups[2], (2, vec![]));
+    }
+
+    #[test]
+    fn test_build_mod_groups_with_continuation() {
+        let make_mod = |cont: bool| -> ItemModifier {
+            let mut m = ItemModifier::parse("");
+            m.is_continuation = cont;
+            m
+        };
+        let mods = vec![make_mod(false), make_mod(true), make_mod(false)];
+        let groups = build_mod_groups(&mods);
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0], (0, vec![1]));
+        assert_eq!(groups[1], (2, vec![]));
+    }
+
+    #[test]
+    fn test_build_mod_groups_multiple_continuations() {
+        let make_mod = |cont: bool| -> ItemModifier {
+            let mut m = ItemModifier::parse("");
+            m.is_continuation = cont;
+            m
+        };
+        let mods = vec![make_mod(false), make_mod(true), make_mod(true), make_mod(false)];
+        let groups = build_mod_groups(&mods);
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0], (0, vec![1, 2]));
+        assert_eq!(groups[1], (3, vec![]));
+    }
+
+    #[test]
+    fn test_inline_paren_stripping() {
+        let text = "Maximum number of Summoned Golems (Animated Weapons-Summoned Spectral Wolves) is Doubled";
+        let stripped = INLINE_PAREN_PATTERN.replace_all(text, "");
+        assert_eq!(stripped, "Maximum number of Summoned Golems is Doubled");
+    }
+
+    #[test]
+    fn test_inline_paren_stripping_multiple() {
+        let text = "Some mod (variant A) with more text (variant B)";
+        let stripped = INLINE_PAREN_PATTERN.replace_all(text, "");
+        assert_eq!(stripped, "Some mod with more text");
+    }
+
+    #[test]
+    fn test_inline_paren_stripping_no_parens() {
+        let text = "+40 to maximum Life";
+        let stripped = INLINE_PAREN_PATTERN.replace_all(text, "");
+        assert_eq!(stripped, "+40 to maximum Life");
+    }
+
+    #[test]
+    fn test_normalize_combined_multiline() {
+        let combined = "Maximum number of Summoned Golems is Doubled\nCannot have Minions other than Summoned Golems";
+        let key = normalize_mod_to_lookup_key(combined);
+        assert_eq!(key, "maximum number of summoned golems is doubled\ncannot have minions other than summoned golems");
+    }
+
+    #[test]
+    fn test_get_affix_label_unique() {
+        // "Unique" should fall through to empty string → category-agnostic matching
+        assert_eq!(get_affix_label("Unique"), "");
+    }
+
+    #[test]
+    fn test_normalize_unicode() {
+        // Right single quotation mark → ASCII apostrophe
+        assert_eq!(normalize_unicode("can\u{2019}t"), "can't");
+        // Em dash → hyphen
+        assert_eq!(normalize_unicode("foo\u{2014}bar"), "foo-bar");
+        // En dash → hyphen
+        assert_eq!(normalize_unicode("foo\u{2013}bar"), "foo-bar");
+        // Non-breaking space → regular space
+        assert_eq!(normalize_unicode("foo\u{00A0}bar"), "foo bar");
+        // Left/right double quotes → regular quotes
+        assert_eq!(normalize_unicode("\u{201C}test\u{201D}"), "\"test\"");
+        // No change for normal ASCII
+        assert_eq!(normalize_unicode("normal text"), "normal text");
+    }
+
+    #[test]
+    fn test_normalize_mod_lookup_key_with_unicode() {
+        // Unicode apostrophe should normalize to ASCII for matching
+        let key = normalize_mod_to_lookup_key("Hits can\u{2019}t be Evaded");
+        assert_eq!(key, "hits can't be evaded");
     }
 }
