@@ -191,6 +191,67 @@ fn normalize_unicode(text: &str) -> String {
         .replace('\u{00A0}', " ")   // Non-breaking space → space
 }
 
+/// Fallback for the PoE "an additional" convention.
+/// Filter DB stores "an additional X" (singular, article for value=1).
+/// Clipboard with value>1 shows "N additional Xs" (number, plural).
+/// After normalization, lookup_key has "# additional xs" but DB has "an additional x".
+fn try_article_number_fallback(
+    lookup_key: &str,
+    is_poe2: bool,
+) -> Vec<crate::services::filter_service::FilterLookupEntry> {
+    if !lookup_key.contains("# additional ") {
+        return vec![];
+    }
+
+    let base = lookup_key.replace("# additional ", "an additional ");
+
+    // Try direct lookup with article replacement (works if noun is already singular)
+    let candidates = crate::services::filter_service::lookup_by_normalized_text(&base, is_poe2);
+    if !candidates.is_empty() {
+        return candidates;
+    }
+
+    // Try singularizing words after "an additional" — handles both
+    // 1-word nouns ("projectiles"→"projectile") and
+    // 2-word nouns ("power charges"→"power charge")
+    if let Some(pos) = base.find("an additional ") {
+        let start = pos + "an additional ".len();
+        let rest = &base[start..];
+        let words: Vec<&str> = rest.split_whitespace().collect();
+
+        // Try singularizing 1st word (e.g., "projectiles" → "projectile")
+        if !words.is_empty() && words[0].ends_with('s') && words[0].len() > 2 {
+            let singular = &words[0][..words[0].len() - 1];
+            let new_rest = std::iter::once(singular)
+                .chain(words[1..].iter().copied())
+                .collect::<Vec<&str>>()
+                .join(" ");
+            let attempt = format!("{}{}", &base[..start], new_rest);
+            let candidates = crate::services::filter_service::lookup_by_normalized_text(&attempt, is_poe2);
+            if !candidates.is_empty() {
+                return candidates;
+            }
+        }
+
+        // Try singularizing 2nd word (e.g., "power charges" → "power charge")
+        if words.len() >= 2 && words[1].ends_with('s') && words[1].len() > 2 {
+            let singular = &words[1][..words[1].len() - 1];
+            let new_rest = std::iter::once(words[0])
+                .chain(std::iter::once(singular))
+                .chain(words[2..].iter().copied())
+                .collect::<Vec<&str>>()
+                .join(" ");
+            let attempt = format!("{}{}", &base[..start], new_rest);
+            let candidates = crate::services::filter_service::lookup_by_normalized_text(&attempt, is_poe2);
+            if !candidates.is_empty() {
+                return candidates;
+            }
+        }
+    }
+
+    vec![]
+}
+
 // ============================================================================
 // Trade Request Structures (matching PoE Trade API format)
 // ============================================================================
@@ -2032,6 +2093,15 @@ fn match_mod_to_filter(
         }
     }
 
+    // Try article-number swap: "# additional Xs" → "an additional X"
+    if candidates.is_empty() {
+        let article_candidates = try_article_number_fallback(&lookup_key, item.is_poe2);
+        if !article_candidates.is_empty() {
+            log_to_file(&format!("         Found via article swap: {} candidate(s)", article_candidates.len()));
+            candidates = article_candidates;
+        }
+    }
+
     if candidates.is_empty() {
         log_to_file("         NOT FOUND (no HashMap match)");
         return Some(ModMatchResult::unfetched(mod_text));
@@ -3383,6 +3453,13 @@ pub fn check_mod_searchability(item: &ItemData) -> Vec<bool> {
             }
         }
 
+        // 7. Article-number swap: "# additional Xs" → "an additional X"
+        let article_candidates = try_article_number_fallback(&lookup_key, item.is_poe2);
+        if !article_candidates.is_empty() {
+            log_to_file(&format!("  [Searchability] mod[{}] FOUND (article swap)", idx));
+            return true;
+        }
+
         log_to_file(&format!("  [Searchability] mod[{}] NOT FOUND", idx));
         false
     };
@@ -3653,5 +3730,66 @@ mod tests {
         // Unicode apostrophe should normalize to ASCII for matching
         let key = normalize_mod_to_lookup_key("Hits can\u{2019}t be Evaded");
         assert_eq!(key, "hits can't be evaded");
+    }
+
+    #[test]
+    fn test_article_number_key_transform() {
+        // Verify the key transformation logic: "# additional X" → "an additional X"
+        let key = "skills fire # additional projectiles";
+        let base = key.replace("# additional ", "an additional ");
+        assert_eq!(base, "skills fire an additional projectiles");
+    }
+
+    #[test]
+    fn test_article_number_singularization_first_word() {
+        // Verify singularization of 1st word after "an additional"
+        let base = "skills fire an additional projectiles";
+        let pos = base.find("an additional ").unwrap();
+        let start = pos + "an additional ".len();
+        let rest = &base[start..];
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        assert_eq!(words[0], "projectiles");
+        // Singularize: "projectiles" → "projectile"
+        let singular = &words[0][..words[0].len() - 1];
+        assert_eq!(singular, "projectile");
+        let attempt = format!("{}{}",
+            &base[..start],
+            std::iter::once(singular)
+                .chain(words[1..].iter().copied())
+                .collect::<Vec<&str>>()
+                .join(" ")
+        );
+        assert_eq!(attempt, "skills fire an additional projectile");
+    }
+
+    #[test]
+    fn test_article_number_singularization_second_word() {
+        // Verify singularization of 2nd word (multi-word nouns like "power charges")
+        let key = "gain # additional power charges";
+        let base = key.replace("# additional ", "an additional ");
+        assert_eq!(base, "gain an additional power charges");
+        let pos = base.find("an additional ").unwrap();
+        let start = pos + "an additional ".len();
+        let rest = &base[start..];
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        assert_eq!(words[0], "power");
+        assert_eq!(words[1], "charges");
+        // Singularize 2nd word: "charges" → "charge"
+        let singular = &words[1][..words[1].len() - 1];
+        let attempt = format!("{}{}",
+            &base[..start],
+            std::iter::once(words[0])
+                .chain(std::iter::once(singular))
+                .collect::<Vec<&str>>()
+                .join(" ")
+        );
+        assert_eq!(attempt, "gain an additional power charge");
+    }
+
+    #[test]
+    fn test_article_number_fallback_no_match_without_additional() {
+        // Should return empty when "# additional" is not present
+        let result = try_article_number_fallback("# to maximum life", false);
+        assert!(result.is_empty());
     }
 }
