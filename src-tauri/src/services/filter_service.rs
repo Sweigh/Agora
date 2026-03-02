@@ -249,9 +249,30 @@ fn cache_filter_data(data: FilterData, is_poe2: bool) -> Result<(), String> {
             let normalized_key = crate::services::trade_api::normalize_mod_to_lookup_key(&entry.text);
             if normalized_key != key {
                 lookup
-                    .entry(normalized_key)
+                    .entry(normalized_key.clone())
                     .or_insert_with(Vec::new)
                     .push(lookup_entry.clone());
+
+                // Also strip trailing qualifiers from the normalized key.
+                // e.g., "#% chance to block attack damage while wielding a staff (staves)"
+                //   also indexes as "#% chance to block attack damage while wielding a staff"
+                // This ensures qualifier-stripped entries are findable via normalized lookup.
+                let norm_stripped = TRAILING_QUALIFIER.replace(&normalized_key, "");
+                if norm_stripped != normalized_key {
+                    let qualifier = TRAILING_QUALIFIER.find(&normalized_key).map(|m| {
+                        let matched = m.as_str().trim();
+                        matched.trim_start_matches('(').trim_end_matches(')').to_string()
+                    });
+
+                    lookup
+                        .entry(norm_stripped.to_string())
+                        .or_insert_with(Vec::new)
+                        .push(FilterLookupEntry {
+                            category_label: category.label.clone(),
+                            entry: entry.clone(),
+                            original_qualifier: qualifier,
+                        });
+                }
             }
         }
     }

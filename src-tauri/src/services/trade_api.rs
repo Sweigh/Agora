@@ -306,14 +306,120 @@ fn try_article_number_fallback(
 }
 
 /// Fallback for the PoE "chance to" convention.
-/// When a mod has 100% chance, PoE omits the "#% chance to" prefix on clipboard.
-/// Filter DB always stores the full form: "#% chance to X".
+/// When a mod has 100% value, PoE omits the percentage prefix from the clipboard.
+/// Five patterns:
+/// 1. Prefix: "#% chance to X" → clipboard shows "X"
+/// 1b. Prefix: "#% of X" → clipboard shows "X"
+/// 1c. Reverse: clipboard has "#% chance to X" but DB has just "X"
+/// 2. Infix: "Subject have a #% chance to X" → clipboard shows "Subject X"
+/// 3. Infix (no article): "Subject have #% chance to X" → clipboard shows "Subject X"
 fn try_chance_prefix_fallback(
     lookup_key: &str,
     is_poe2: bool,
 ) -> Vec<crate::services::filter_service::FilterLookupEntry> {
+    // 1. Try prepending "#% chance to " (e.g., "Steal X on Hit" → "#% chance to Steal X on Hit")
     let prefixed = format!("#% chance to {}", lookup_key);
-    crate::services::filter_service::lookup_by_normalized_text(&prefixed, is_poe2)
+    let candidates = crate::services::filter_service::lookup_by_normalized_text(&prefixed, is_poe2);
+    if !candidates.is_empty() {
+        return candidates;
+    }
+
+    // 1b. Try prepending "#% of " (e.g., "Chaos Damage is taken..." → "#% of Chaos Damage is taken...")
+    let prefixed_of = format!("#% of {}", lookup_key);
+    let candidates = crate::services::filter_service::lookup_by_normalized_text(&prefixed_of, is_poe2);
+    if !candidates.is_empty() {
+        return candidates;
+    }
+
+    // 1c. Reverse: try stripping "#% chance to " prefix
+    //     Some DB entries omit the chance prefix entirely
+    if let Some(stripped) = lookup_key.strip_prefix("#% chance to ") {
+        let candidates = crate::services::filter_service::lookup_by_normalized_text(stripped, is_poe2);
+        if !candidates.is_empty() {
+            return candidates;
+        }
+    }
+
+    // 2. Try inserting "have a #% chance to " at each word boundary
+    //    e.g., "summoned skeletons cover enemies..." → "summoned skeletons have a #% chance to cover enemies..."
+    let words: Vec<&str> = lookup_key.split_whitespace().collect();
+    for i in 1..words.len() {
+        let subject = words[..i].join(" ");
+        let action = words[i..].join(" ");
+        let attempt = format!("{} have a #% chance to {}", subject, action);
+        let candidates = crate::services::filter_service::lookup_by_normalized_text(&attempt, is_poe2);
+        if !candidates.is_empty() {
+            return candidates;
+        }
+    }
+
+    // 3. Try inserting "have #% chance to " (without article "a") at each word boundary
+    //    e.g., "melee hits which stun fortify" → "melee hits which stun have #% chance to fortify"
+    for i in 1..words.len() {
+        let subject = words[..i].join(" ");
+        let action = words[i..].join(" ");
+        let attempt = format!("{} have #% chance to {}", subject, action);
+        let candidates = crate::services::filter_service::lookup_by_normalized_text(&attempt, is_poe2);
+        if !candidates.is_empty() {
+            return candidates;
+        }
+    }
+
+    vec![]
+}
+
+/// Static text aliases: clipboard display text → filter DB text.
+/// PoE sometimes shows shortened/different text on the clipboard compared to
+/// the filter database entry for the same stat.
+static TEXT_ALIASES: &[(&str, &str)] = &[
+    ("no physical damage", "#% increased physical damage"),
+    // Inextricable Fate — Grasping Vine mods
+    ("you gain # grasping vines when you take a critical strike", "you gain a grasping vine when you take a critical strike"),
+    ("nearby stationary enemies gain a grasping vine every # seconds", "nearby stationary enemies gain a grasping vine every second"),
+    ("all damage inflicts poison against enemies affected by at least # grasping vines", "all damage inflicts poison against enemies affected by at least # grasping vine"),
+    // Lightpoacher — Abyssal Socket (singular→plural, # not adjacent to socket)
+    ("has # abyssal socket", "has # abyssal sockets"),
+    // The Eternal Apple — prefix + wording difference (on losing → when you lose)
+    ("trigger a socketed warcry skill on losing endurance charges, with a # second cooldown",
+     "#% chance to trigger a socketed warcry skill when you lose endurance charges, with a # second cooldown"),
+];
+
+/// Fallback for known PoE text aliases where clipboard wording differs from
+/// the filter DB entry for the same stat.
+fn try_text_alias_fallback(
+    lookup_key: &str,
+    is_poe2: bool,
+) -> Vec<crate::services::filter_service::FilterLookupEntry> {
+    for (from, to) in TEXT_ALIASES {
+        if lookup_key == *from {
+            let candidates = crate::services::filter_service::lookup_by_normalized_text(to, is_poe2);
+            if !candidates.is_empty() {
+                return candidates;
+            }
+        }
+    }
+    vec![]
+}
+
+/// Fallback for flat-to-range damage values.
+/// When min=max in a damage range, PoE shows "X Damage" but the DB has "# to # Damage".
+fn try_flat_to_range_fallback(
+    lookup_key: &str,
+    is_poe2: bool,
+) -> Vec<crate::services::filter_service::FilterLookupEntry> {
+    static DAMAGE_TYPES: &[&str] = &[
+        "# physical", "# fire", "# cold", "# lightning", "# chaos",
+    ];
+    for dt in DAMAGE_TYPES {
+        if lookup_key.contains(dt) {
+            let expanded = lookup_key.replacen(dt, &dt.replace("# ", "# to # "), 1);
+            let candidates = crate::services::filter_service::lookup_by_normalized_text(&expanded, is_poe2);
+            if !candidates.is_empty() {
+                return candidates;
+            }
+        }
+    }
+    vec![]
 }
 
 // ============================================================================
@@ -2013,6 +2119,8 @@ fn select_best_candidate<'a>(
     candidates: &'a [crate::services::filter_service::FilterLookupEntry],
     label: &str,
     flag: &crate::parser::ItemFlag,
+    item_class: &str,
+    lookup_key: &str,
 ) -> Option<&'a crate::services::filter_service::FilterLookupEntry> {
     if candidates.is_empty() {
         return None;
@@ -2039,9 +2147,38 @@ fn select_best_candidate<'a>(
     }
 
     // Multiple candidates in the same category: use qualifier metadata to disambiguate
-    let wants_local = flag.weapon || flag.armour;
+    // For weapons: always prefer (Local) — all local mods apply
+    // For armour (non-weapon): only prefer (Local) for defensive mods (armour/evasion/ES)
+    //   Offensive mods like attack speed or damage leech are global on armour pieces
+    let wants_local = if flag.weapon {
+        true
+    } else if flag.armour {
+        lookup_key.contains("armour")
+            || lookup_key.contains("evasion")
+            || lookup_key.contains("energy shield")
+            || lookup_key.contains("block")
+            || lookup_key.contains("stun")
+    } else {
+        false
+    };
 
     if wants_local {
+        // First, check for equipment-class qualifier match (e.g., (Staves), (Shields))
+        // These are more specific than (Local) and should take priority
+        if !item_class.is_empty() {
+            let item_class_lower = item_class.to_lowercase();
+            if let Some(typed) = pool.iter().find(|c| {
+                c.original_qualifier.as_deref()
+                    .map(|q| q.eq_ignore_ascii_case(&item_class_lower)
+                          || item_class_lower.contains(&q.to_lowercase()))
+                    .unwrap_or(false)
+            }) {
+                log_to_file(&format!("         Selected ({}) variant for {} item",
+                    typed.original_qualifier.as_deref().unwrap_or("?"), item_class));
+                return Some(typed);
+            }
+        }
+
         // Prefer the (Local) variant for weapons and armour
         // Note: qualifier is stored lowercase (from lowercased key), so compare case-insensitively
         if let Some(local) = pool.iter().find(|c| {
@@ -2175,6 +2312,24 @@ fn match_mod_to_filter(
         }
     }
 
+    // Try text alias: known clipboard→DB text mappings
+    if candidates.is_empty() {
+        let alias_candidates = try_text_alias_fallback(&lookup_key, item.is_poe2);
+        if !alias_candidates.is_empty() {
+            log_to_file(&format!("         Found via text alias: {} candidate(s)", alias_candidates.len()));
+            candidates = alias_candidates;
+        }
+    }
+
+    // Try flat-to-range: "# TYPE damage" → "# to # TYPE damage"
+    if candidates.is_empty() {
+        let range_candidates = try_flat_to_range_fallback(&lookup_key, item.is_poe2);
+        if !range_candidates.is_empty() {
+            log_to_file(&format!("         Found via flat-to-range: {} candidate(s)", range_candidates.len()));
+            candidates = range_candidates;
+        }
+    }
+
     if candidates.is_empty() {
         log_to_file("         NOT FOUND (no HashMap match)");
         return Some(ModMatchResult::unfetched(mod_text));
@@ -2183,7 +2338,7 @@ fn match_mod_to_filter(
     log_to_file(&format!("         Found {} candidate(s) in HashMap", candidates.len()));
 
     // Select best match: prefer matching affix category, then use qualifier-aware selection
-    let matched = select_best_candidate(&candidates, label, &item.flag);
+    let matched = select_best_candidate(&candidates, label, &item.flag, &item.item_class, &lookup_key);
 
     let matched = match matched {
         Some(m) => m,
@@ -2364,7 +2519,7 @@ fn try_multiline_key(
 
     log_to_file(&format!("         Multi-line found {} candidate(s)", candidates.len()));
 
-    let matched = select_best_candidate(&candidates, label, &item.flag)?;
+    let matched = select_best_candidate(&candidates, label, &item.flag, &item.item_class, &lookup_key)?;
     let entry = &matched.entry;
 
     log_to_file(&format!("         MULTI-LINE FOUND: id='{}', text='{}'",
@@ -3537,6 +3692,20 @@ pub fn check_mod_searchability(item: &ItemData) -> Vec<bool> {
         let chance_candidates = try_chance_prefix_fallback(&lookup_key, item.is_poe2);
         if !chance_candidates.is_empty() {
             log_to_file(&format!("  [Searchability] mod[{}] FOUND (chance prefix)", idx));
+            return true;
+        }
+
+        // 9. Text alias: known clipboard→DB text mappings
+        let alias_candidates = try_text_alias_fallback(&lookup_key, item.is_poe2);
+        if !alias_candidates.is_empty() {
+            log_to_file(&format!("  [Searchability] mod[{}] FOUND (text alias)", idx));
+            return true;
+        }
+
+        // 10. Flat-to-range: "# TYPE damage" → "# to # TYPE damage"
+        let range_candidates = try_flat_to_range_fallback(&lookup_key, item.is_poe2);
+        if !range_candidates.is_empty() {
+            log_to_file(&format!("  [Searchability] mod[{}] FOUND (flat-to-range)", idx));
             return true;
         }
 
