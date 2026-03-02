@@ -86,6 +86,7 @@ fn is_flavor_section(section: &str) -> bool {
         if !has_mod_indicator {
             if line_lower.contains("(enchant)")
                 || line_lower.contains("(implicit)")
+                || line_lower.contains("(explicit)")
                 || line_lower.contains("(crafted)")
                 || line_lower.contains("(fractured)")
                 || line_lower.contains("(scourge)")
@@ -93,6 +94,11 @@ fn is_flavor_section(section: &str) -> bool {
                 || line_lower.contains("(desecrated)")
                 || line_lower.contains("(augmented)")
             {
+                has_mod_indicator = true;
+            }
+            // Advanced Mod Description descriptor lines (e.g., "{ Unique Modifier ... }")
+            // indicate this section contains mods, even if no digits are present
+            if line.starts_with('{') && line.ends_with('}') {
                 has_mod_indicator = true;
             }
         }
