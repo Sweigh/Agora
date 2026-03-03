@@ -500,13 +500,14 @@ input:checked + .toggle-slider::before {
 .mod-list__header-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: var(--spacing-sm);
 }
 
 .mod-list__title {
   font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--color-accent);
+  margin-left: auto;
 }
 
 .mod-list__hint {
@@ -543,8 +544,6 @@ input:checked + .toggle-slider::before {
   display: flex;
   gap: var(--spacing-md);
   font-size: var(--font-size-xs);
-  margin-top: var(--spacing-xs);
-  padding-top: var(--spacing-xs);
 }
 
 .tier-count {
@@ -553,11 +552,11 @@ input:checked + .toggle-slider::before {
 }
 
 .tier-count--t1 {
-  color: var(--poe-tier-t1); /* Gold (unique) */
+  color: #dd2222; /* Matches T1 badge */
 }
 
 .tier-count--t2 {
-  color: var(--poe-tier-t2); /* Yellow (rare) */
+  color: #e8d44d; /* Matches T2 badge */
 }
 
 .tier-count--t3plus {
@@ -715,10 +714,9 @@ input:checked + .toggle-slider::before {
 }
 
 .tier-number-badge--t2 {
-  color: #ffff99;
-  background: rgba(80, 80, 20, 0.8);
-  border: 1px solid rgba(200, 200, 60, 0.5);
-  text-shadow: 0 0 4px rgba(255, 255, 120, 0.4);
+  color: #e8d44d;
+  background: rgba(60, 54, 20, 0.8);
+  border: 1px solid rgba(232, 212, 77, 0.5);
 }
 
 .tier-number-badge--t3plus {

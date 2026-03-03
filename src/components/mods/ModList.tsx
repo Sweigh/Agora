@@ -85,12 +85,25 @@ export function ModList(props: ModListProps) {
     <div class="mod-list">
       <div class="mod-list__header">
         <div class="mod-list__header-top">
-          <h3 class="mod-list__title">
-            Modifiers ({enabledCount()}/{totalCount()} enabled)
-            <Show when={props.showTierHighlight}>
-              <span class="mod-list__hint">(Click to cycle tier)</span>
-            </Show>
-          </h3>
+          <Show when={hasTierCounts() && !props.isJewel}>
+            <div class="tier-counts">
+              <Show when={tierBuckets().t1 > 0}>
+                <span class="tier-count tier-count--t1">T1: {tierBuckets().t1}</span>
+              </Show>
+              <Show when={tierBuckets().t2 > 0}>
+                <span class="tier-count tier-count--t2">T2: {tierBuckets().t2}</span>
+              </Show>
+              <Show when={tierBuckets().t3plus > 0}>
+                <span class="tier-count tier-count--t3plus">T3+: {tierBuckets().t3plus}</span>
+              </Show>
+            </div>
+          </Show>
+          <Show when={props.showTierHighlight}>
+            <span class="mod-list__hint">(Click to cycle tier)</span>
+          </Show>
+          <span class="mod-list__title">
+            Modifiers ({enabledCount()}/{totalCount()})
+          </span>
           <button
             class="mod-list__toggle-all"
             onClick={props.onToggleAllMods}
@@ -99,20 +112,6 @@ export function ModList(props: ModListProps) {
             {allEnabled() ? 'Disable All' : 'Enable All'}
           </button>
         </div>
-        {/* Tier counts summary */}
-        <Show when={hasTierCounts() && !props.isJewel}>
-          <div class="tier-counts">
-            <Show when={tierBuckets().t1 > 0}>
-              <span class="tier-count tier-count--t1">T1: {tierBuckets().t1}</span>
-            </Show>
-            <Show when={tierBuckets().t2 > 0}>
-              <span class="tier-count tier-count--t2">T2: {tierBuckets().t2}</span>
-            </Show>
-            <Show when={tierBuckets().t3plus > 0}>
-              <span class="tier-count tier-count--t3plus">T3+: {tierBuckets().t3plus}</span>
-            </Show>
-          </div>
-        </Show>
       </div>
 
       <div class="mod-list__items">
