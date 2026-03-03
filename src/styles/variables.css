@@ -65,7 +65,7 @@
 
   /* Item status colors */
   --poe-corrupted: #d20000;
-  --poe-crafted: #b4b4ff;
+  --poe-crafted: #8888ff;
   --poe-fractured: #a29162;
   --poe-synthesised: #88d;
   --poe-mirrored: #d4a84b;
@@ -76,9 +76,9 @@
   --poe-tier-prefix: #6baed6;
   --poe-tier-suffix-bg: rgba(74, 106, 42, 0.8);
   --poe-tier-suffix: #a6d96a;
-  --poe-tier-implicit-bg: rgba(74, 74, 106, 0.8);
-  --poe-tier-implicit: #9090ff;
-  --poe-tier-crafted-bg: rgba(74, 42, 106, 0.8);
+  --poe-tier-implicit-bg: rgba(60, 48, 52, 0.8);
+  --poe-tier-implicit: #b89098;
+  --poe-tier-crafted-bg: rgba(136, 136, 255, 0.8);
   --poe-tier-enchant-bg: rgba(42, 106, 106, 0.8);
   --poe-tier-enchant: #2eb8b8;
   --poe-tier-fractured-bg: rgba(106, 90, 42, 0.8);
