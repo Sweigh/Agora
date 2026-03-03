@@ -641,6 +641,9 @@ fn augment_parsed_item(item: &mut ItemData, is_poe2: bool) {
         if m.mod_kind != ModKind::Prefix && m.mod_kind != ModKind::Suffix {
             continue;
         }
+        if m.is_essence {
+            continue;
+        }
 
         if let Some(ref name) = m.descriptor_name {
             if let Some(group) = mod_tier_service::get_tier_group(name, is_poe2) {
@@ -653,10 +656,14 @@ fn augment_parsed_item(item: &mut ItemData, is_poe2: bool) {
                 // Determine which tiers apply to this item type.
                 // AMD uses relative tier numbers (T1 = best for this item type),
                 // our data uses absolute tiers (T1 = globally best).
-                // If relative < absolute, higher tiers aren't available on this item type
-                // (e.g., "of the Polymath" T1 exists on jewelry but not boots).
+                // Compute the best available absolute tier from the offset:
+                //   best_absolute = matched_absolute - relative + 1
+                // e.g., relative=3 at absolute=7 → best available = T5 (tiers 5-10)
                 let min_applicable_tier = match (m.tier, &matched_entry) {
-                    (Some(rel), Some(entry)) if rel < entry.tier => entry.tier,
+                    (Some(rel), Some(entry)) if rel > 0 => {
+                        let best = entry.tier as i32 - rel as i32 + 1;
+                        best.max(1) as u32
+                    },
                     _ => 1,
                 };
 
@@ -670,13 +677,20 @@ fn augment_parsed_item(item: &mut ItemData, is_poe2: bool) {
                     if clip_min.abs() > 0.01 && clip_max.abs() > 0.01 {
                         if let Some(entry) = &matched_entry {
                             if let (Some(&raw_min), Some(&raw_max)) = (entry.stat_min.get(pos), entry.stat_max.get(pos)) {
-                                let factor_min = (raw_min as f64) / clip_min;
-                                let factor_max = (raw_max as f64) / clip_max;
+                                // Use absolute values to handle negative mods correctly
+                                let factor_min = (raw_min as f64).abs() / clip_min.abs();
+                                let factor_max = (raw_max as f64).abs() / clip_max.abs();
                                 let avg = (factor_min + factor_max) / 2.0;
                                 if avg.abs() > 0.01 {
                                     let diff = (factor_min - factor_max).abs() / avg.abs();
                                     if diff < 0.15 {
-                                        divisor = avg;
+                                        // Preserve sign: if raw and displayed have opposite signs, negate
+                                        let raw_negative = raw_min < 0 || (raw_min == 0 && raw_max < 0);
+                                        let clip_negative = clip_min < 0.0 || (clip_min == 0.0 && clip_max < 0.0);
+                                        divisor = if raw_negative != clip_negative { -avg } else { avg };
+                                    } else {
+                                        println!("[TierAugment] Divisor rejected for '{}': factors {:.2}/{:.2} differ by {:.1}%",
+                                            name, factor_min, factor_max, diff * 100.0);
                                     }
                                 }
                             }
@@ -699,15 +713,26 @@ fn augment_parsed_item(item: &mut ItemData, is_poe2: bool) {
 
                     let scaled_min = (amin as f64) / divisor;
                     let scaled_max = (amax as f64) / divisor;
-                    m.all_tier_min = Some(scaled_min);
-                    m.all_tier_max = Some(scaled_max);
 
-                    // Round tier values based on displayed value precision
+                    // Detect display precision from the mod's primary value
+                    // e.g., 56.0 → 0 decimals, 1.6 → 1, 0.14 → 2
                     let primary_val = m.values.first().copied().unwrap_or(0.0);
-                    let is_int_display = (primary_val - primary_val.round()).abs() < 0.01;
-                    let round_val = |v: f64| -> f64 {
-                        if is_int_display { v.round() } else { (v * 10.0).round() / 10.0 }
+                    let display_decimals = {
+                        let s = format!("{}", primary_val);
+                        match s.find('.') {
+                            Some(dot) => s.trim_end_matches('0').len() - dot - 1,
+                            None => 0,
+                        }
                     };
+                    let is_int_display = display_decimals == 0;
+                    let round_val = |v: f64| -> f64 {
+                        let factor = 10f64.powi(display_decimals as i32);
+                        (v * factor).round() / factor
+                    };
+
+                    // Set rounded all-tier min/max
+                    m.all_tier_min = Some(round_val(scaled_min));
+                    m.all_tier_max = Some(round_val(scaled_max));
 
                     // Build tier entries with scaled values (applicable tiers only)
                     m.all_tiers = Some(
@@ -728,16 +753,21 @@ fn augment_parsed_item(item: &mut ItemData, is_poe2: bool) {
                         let range = (scaled_max - scaled_min).abs();
                         let tolerance = range * 0.15 + 1.0;
                         if primary_val < scaled_min - tolerance || primary_val > scaled_max + tolerance {
+                            println!("[TierAugment] Value out of range for '{}': {:.1} not in [{:.1}, {:.1}] (tol={:.1})",
+                                name, primary_val, scaled_min, scaled_max, tolerance);
                             m.all_tier_min = None;
                             m.all_tier_max = None;
                             m.all_tiers = None;
                         }
                     }
 
-                    // Validate: all-tier range must encompass current tier range
+                    // Validate: all-tier range must encompass current tier range (with tolerance)
                     if let (Some(tier_min), Some(tier_max)) = (m.tier_min, m.tier_max) {
                         if m.all_tier_min.is_some() {
-                            if tier_min < scaled_min || tier_max > scaled_max {
+                            let tol = if is_int_display { 0.6 } else { 0.15 };
+                            if tier_min < scaled_min - tol || tier_max > scaled_max + tol {
+                                println!("[TierAugment] Tier range not encompassed for '{}': [{:.1}, {:.1}] not in [{:.1}, {:.1}]",
+                                    name, tier_min, tier_max, scaled_min, scaled_max);
                                 m.all_tier_min = None;
                                 m.all_tier_max = None;
                                 m.all_tiers = None;

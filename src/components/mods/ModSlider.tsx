@@ -116,22 +116,30 @@ export function ModSlider(props: ModSliderProps) {
     return eldritchNames.includes(tiers[0].name.toLowerCase());
   };
 
-  // Compute step size from the decimal precision of tier values
+  // Count decimal places in a number (trimming trailing zeros)
+  const getDecimals = (v: number): number => {
+    const str = String(v);
+    const dot = str.indexOf('.');
+    if (dot < 0) return 0;
+    return str.replace(/0+$/, '').length - dot - 1;
+  };
+
+  // Compute step size from the decimal precision of all available value sources
   const computeStep = (): number => {
-    const tiers = props.allTiers;
-    if (!tiers?.length) return 1;
     let maxDecimals = 0;
-    for (const t of tiers) {
-      for (const v of [...(t.min || []), ...(t.max || [])]) {
-        const str = String(v);
-        const dot = str.indexOf('.');
-        if (dot >= 0) {
-          // Trim trailing zeros for precision detection
-          const decimals = str.replace(/0+$/, '').length - dot - 1;
-          maxDecimals = Math.max(maxDecimals, decimals);
+    // Check tier entry values (most accurate when available)
+    const tiers = props.allTiers;
+    if (tiers?.length) {
+      for (const t of tiers) {
+        for (const v of [...(t.min || []), ...(t.max || [])]) {
+          maxDecimals = Math.max(maxDecimals, getDecimals(v));
         }
       }
     }
+    // Also check tierMin/tierMax from clipboard and original value
+    if (props.tierMin != null) maxDecimals = Math.max(maxDecimals, getDecimals(props.tierMin));
+    if (props.tierMax != null) maxDecimals = Math.max(maxDecimals, getDecimals(props.tierMax));
+    maxDecimals = Math.max(maxDecimals, getDecimals(props.originalValue));
     return maxDecimals === 0 ? 1 : Math.pow(10, -maxDecimals);
   };
 
@@ -218,10 +226,10 @@ export function ModSlider(props: ModSliderProps) {
       }
     }
     if (hasAllTierRange() && hasTierRange()) {
-      return `This tier: ${props.tierMin}-${props.tierMax} | All tiers: ${props.allTierMin}-${props.allTierMax}`;
+      return `This tier: ${fmtVal(props.tierMin!)}-${fmtVal(props.tierMax!)} | All tiers: ${fmtVal(props.allTierMin!)}-${fmtVal(props.allTierMax!)}`;
     }
     if (hasTierRange()) {
-      return `This tier: ${props.tierMin}-${props.tierMax}`;
+      return `This tier: ${fmtVal(props.tierMin!)}-${fmtVal(props.tierMax!)}`;
     }
     return `Range: ${sliderMin()} - ${sliderMax()}`;
   };
