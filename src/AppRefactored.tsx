@@ -483,6 +483,10 @@ function AppRefactored() {
       console.error("Failed to load hourly price history for new league:", e);
       setHourlyPriceHistory(new Map());
     }
+    // Clear stale data so loading indicators appear immediately
+    setPricingStore('items', []);
+    // Fetch fresh pricing for the newly selected league
+    await fetchPricing();
   };
 
   // Format league for trade API
@@ -1872,6 +1876,7 @@ function AppRefactored() {
         title="Agora"
         exchangeRate={exchangeRateText()}
         exchangeRateTimestamp={pricingStore.fetchTime}
+        isPricingLoading={isPricingLoading()}
         leagues={leagues()}
         selectedLeague={selectedLeague()}
         onLeagueChange={handleLeagueChange}
