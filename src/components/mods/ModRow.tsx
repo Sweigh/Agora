@@ -175,7 +175,27 @@ export function ModRow(props: ModRowProps) {
         {/* Tier number badge (T1, T2, etc.) */}
         <Show when={props.mod.tier_label && props.mod.tier && !props.isJewel}>
           <span class={`tier-number-badge ${getTierNumberBadgeClass(props.mod.tier)}`}>
-            T{props.mod.tier}
+            {props.descriptiveAffixLabels ? `Tier ${props.mod.tier}` : `T${props.mod.tier}`}
+          </span>
+        </Show>
+
+        {/* Crafted badge (before mod-kind for visual scanning consistency) */}
+        <Show when={props.mod.affix_flag.crafted && props.mod.mod_kind !== 'crafted'}>
+          <span
+            class="tier-badge tier-badge--crafted"
+            title={!props.descriptiveAffixLabels ? 'Crafted' : undefined}
+          >
+            {props.descriptiveAffixLabels ? 'Crafted' : 'Craft'}
+          </span>
+        </Show>
+
+        {/* Essence badge */}
+        <Show when={props.mod.is_essence}>
+          <span
+            class="tier-badge tier-badge--essence"
+            title={!props.descriptiveAffixLabels ? 'Essence' : undefined}
+          >
+            {props.descriptiveAffixLabels ? 'Essence' : 'Ess'}
           </span>
         </Show>
 
@@ -195,23 +215,13 @@ export function ModRow(props: ModRowProps) {
           </span>
         </Show>
 
-        {/* Crafted badge (secondary, when descriptor provided prefix/suffix info) */}
-        <Show when={props.mod.affix_flag.crafted && props.mod.mod_kind !== 'crafted'}>
+        {/* Secondary Implicit badge for eldritch influence mods (Searing Exarch / Eater of Worlds) */}
+        <Show when={props.mod.mod_kind === 'searingexarch' || props.mod.mod_kind === 'eaterofworlds'}>
           <span
-            class="tier-badge tier-badge--crafted"
-            title={!props.descriptiveAffixLabels ? 'Crafted' : undefined}
+            class="tier-badge tier-badge--implicit"
+            title={!props.descriptiveAffixLabels ? 'Implicit' : undefined}
           >
-            {props.descriptiveAffixLabels ? 'Crafted' : 'Craft'}
-          </span>
-        </Show>
-
-        {/* Essence badge */}
-        <Show when={props.mod.is_essence}>
-          <span
-            class="tier-badge tier-badge--essence"
-            title={!props.descriptiveAffixLabels ? 'Essence' : undefined}
-          >
-            {props.descriptiveAffixLabels ? 'Essence' : 'Ess'}
+            {props.descriptiveAffixLabels ? 'Implicit' : 'Imp'}
           </span>
         </Show>
 
