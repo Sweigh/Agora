@@ -1,12 +1,20 @@
 /**
  * ModSlider - Slider for adjusting mod values
- * When tier range is available: uses tier min/max with 20% buffer on each end
- *   - Lower bound: tierMin - (tierMin * 0.2)
- *   - Upper bound: tierMax + (tierMax * 0.2)
- * When no tier range: calculates reasonable range from original mod value (±50% or ±10 for small values)
+ *
+ * Value mode (default):
+ *   Priority for slider range:
+ *     1. allTierMin/allTierMax (full tier data): exact min/max across all tiers
+ *     2. tierMin/tierMax (current tier only): exact tier bounds
+ *     3. Fallback: ±50% of original value (or ±10 for small values)
+ *
+ * Tier mode (searchByTier=true, requires allTiers):
+ *   Slider snaps to tier positions. Each step = one tier.
+ *   Displays tier label (T1, T2...) and the tier's min value.
+ *   Selected tier's min → sent as search minimum (finds items with this tier or better).
  */
 
 import { createSignal, createEffect, onMount } from "solid-js";
+import type { TierRangeInfo } from "../../types";
 
 interface ModSliderProps {
   /** Current slider value (may be adjusted) */
@@ -17,7 +25,17 @@ interface ModSliderProps {
   tierMin?: number | null;
   /** Maximum value for this tier (optional) */
   tierMax?: number | null;
-  /** Callback when value changes */
+  /** Absolute minimum across all tiers (from tier data file) */
+  allTierMin?: number | null;
+  /** Absolute maximum across all tiers (from tier data file) */
+  allTierMax?: number | null;
+  /** All tier entries for this mod family */
+  allTiers?: TierRangeInfo[];
+  /** Current item's tier number (1-based, for pre-selecting in tier mode) */
+  currentTier?: number | null;
+  /** Whether to use tier-stepping mode */
+  searchByTier?: boolean;
+  /** Callback when value changes (in value mode: the slider value; in tier mode: the tier's min) */
   onValueChange: (value: number) => void;
   /** Use compact layout (smaller track, inline value) for multi-line mods */
   condensed?: boolean;
@@ -26,50 +44,127 @@ interface ModSliderProps {
 export function ModSlider(props: ModSliderProps) {
   let sliderRef: HTMLInputElement | undefined;
 
-  // Calculate slider range based on tier info or fallback to original value-based range
-  // IMPORTANT: Use originalValue (not currentValue) to keep range stable during adjustment
+  // --- Tier mode helpers ---
+  const hasTierMode = () => props.searchByTier && props.allTiers && props.allTiers.length > 1;
+  // Regular mod tiers arrive T1→Tn (best→worst), reverse for worst→best left→right
+  // Eldritch tiers arrive Lesser→Perfect (already worst→best), no reverse needed
+  const sortedTiers = () => {
+    if (!props.allTiers) return [];
+    const firstTierName = props.allTiers[0]?.name?.toLowerCase() ?? '';
+    const eldritchNames = ['lesser', 'greater', 'grand', 'exceptional', 'exquisite', 'perfect'];
+    if (eldritchNames.includes(firstTierName)) return props.allTiers;
+    return [...props.allTiers].reverse();
+  };
+  const tierCount = () => sortedTiers().length;
+
+  // Find which tier index the item's current tier corresponds to
+  const currentTierIndex = () => {
+    if (!props.currentTier || !hasTierMode()) return 0;
+    const tiers = sortedTiers();
+    const idx = tiers.findIndex(t => t.tier === props.currentTier);
+    return idx >= 0 ? idx : 0;
+  };
+
+  // --- Value mode range ---
+  const hasAllTierRange = () => props.allTierMin != null && props.allTierMax != null;
   const hasTierRange = () => props.tierMin != null && props.tierMax != null;
 
-  // When we have tier range: buffer is 20% of min for lower, 20% of max for upper
-  // Example: tier 30-40 → lower = 30-(30*0.2)=24, upper = 40+(40*0.2)=48
-  // When no tier range: use ±50% of ORIGINAL value (min ±10 for small values)
   const sliderMin = () => {
-    if (hasTierRange()) {
-      // 20% of the min value as buffer
-      const buffer = Math.max(Math.abs(props.tierMin!) * 0.2, 1);
-      return Math.floor(props.tierMin! - buffer);
-    }
-    // Fallback: 50% below ORIGINAL value, minimum of 10 units below or 0
+    if (hasTierMode()) return 0;
+    if (hasAllTierRange()) return props.allTierMin!;
+    if (hasTierRange()) return props.tierMin!;
     const val = props.originalValue;
-    const buffer = Math.max(Math.abs(val * 0.5), 10);
+    const buffer = Math.max(Math.abs(val * 0.5), Math.abs(val) >= 10 ? 10 : 1);
     return Math.floor(Math.max(0, val - buffer));
   };
 
   const sliderMax = () => {
-    if (hasTierRange()) {
-      // 20% of the max value as buffer
-      const buffer = Math.max(Math.abs(props.tierMax!) * 0.2, 1);
-      return Math.ceil(props.tierMax! + buffer);
-    }
-    // Fallback: 50% above ORIGINAL value, minimum of 10 units above
+    if (hasTierMode()) return Math.max(tierCount() - 1, 0);
+    if (hasAllTierRange()) return props.allTierMax!;
+    if (hasTierRange()) return props.tierMax!;
     const val = props.originalValue;
-    const buffer = Math.max(Math.abs(val * 0.5), 10);
+    const buffer = Math.max(Math.abs(val * 0.5), Math.abs(val) >= 10 ? 10 : 1);
     return Math.ceil(val + buffer);
   };
 
   // Track the current slider value (local state for immediate UI feedback)
   const [value, setValue] = createSignal(props.currentValue);
+  // Track tier index separately for tier mode
+  const [tierIndex, setTierIndex] = createSignal(0);
 
-  // Sync with external value changes (when props.currentValue changes, e.g., reset)
+  // Sync with external value changes and mode switches
   createEffect(() => {
-    setValue(props.currentValue);
+    if (hasTierMode()) {
+      setTierIndex(currentTierIndex());
+    } else {
+      setValue(props.currentValue);
+    }
   });
+
+  // Get the selected tier (in tier mode)
+  const selectedTier = () => {
+    const tiers = sortedTiers();
+    const idx = tierIndex();
+    return tiers[idx] ?? null;
+  };
+
+  // Check if this looks like an eldritch tier (tier names are "Lesser", "Grand", etc.)
+  const isEldritchTier = () => {
+    const tiers = props.allTiers;
+    if (!tiers || tiers.length === 0) return false;
+    const eldritchNames = ['lesser', 'greater', 'grand', 'exceptional', 'exquisite', 'perfect'];
+    return eldritchNames.includes(tiers[0].name.toLowerCase());
+  };
+
+  // Compute step size from the decimal precision of tier values
+  const computeStep = (): number => {
+    const tiers = props.allTiers;
+    if (!tiers?.length) return 1;
+    let maxDecimals = 0;
+    for (const t of tiers) {
+      for (const v of [...(t.min || []), ...(t.max || [])]) {
+        const str = String(v);
+        const dot = str.indexOf('.');
+        if (dot >= 0) {
+          // Trim trailing zeros for precision detection
+          const decimals = str.replace(/0+$/, '').length - dot - 1;
+          maxDecimals = Math.max(maxDecimals, decimals);
+        }
+      }
+    }
+    return maxDecimals === 0 ? 1 : Math.pow(10, -maxDecimals);
+  };
+
+  // Format a tier value: show decimals matching the step precision
+  const fmtVal = (v: number) => {
+    const step = computeStep();
+    if (step >= 1) return String(Math.round(v));
+    const decimals = Math.round(-Math.log10(step));
+    return v.toFixed(decimals);
+  };
+
+  // Display value: in tier mode show tier label + min value
+  const displayText = () => {
+    if (hasTierMode()) {
+      const tier = selectedTier();
+      if (tier) {
+        const min = tier.min[0] ?? 0;
+        const max = tier.max[0] ?? 0;
+        if (isEldritchTier()) {
+          // Eldritch: show tier name + value (fixed per tier, so min === max)
+          return min === max ? `${tier.name} (${fmtVal(min)})` : `${tier.name} (${fmtVal(min)}-${fmtVal(max)})`;
+        }
+        return `T${tier.tier} (${fmtVal(min)}-${fmtVal(max)})`;
+      }
+    }
+    return fmtVal(value());
+  };
 
   // Calculate fill percentage for visual indicator
   const fillPercent = () => {
     const min = sliderMin();
     const max = sliderMax();
-    const val = value();
+    const val = hasTierMode() ? tierIndex() : value();
     if (max === min) return 50;
     return Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100));
   };
@@ -83,33 +178,80 @@ export function ModSlider(props: ModSliderProps) {
 
   // Update visual on value change
   createEffect(() => {
-    value(); // Track value changes
+    value();
+    tierIndex();
     updateSliderVisual();
   });
 
-  // Initialize on mount
   onMount(() => {
     updateSliderVisual();
   });
 
   const handleInput = (e: InputEvent) => {
     const target = e.currentTarget as HTMLInputElement;
-    const newValue = parseInt(target.value, 10);
-    setValue(newValue);
-    updateSliderVisual();
-    props.onValueChange(newValue);
+    const newValue = parseFloat(target.value);
+
+    if (hasTierMode()) {
+      setTierIndex(Math.round(newValue));
+      updateSliderVisual();
+      // In tier mode, emit the selected tier's min value as the search value
+      const tiers = sortedTiers();
+      const tier = tiers[Math.round(newValue)];
+      if (tier) {
+        props.onValueChange(tier.min[0] ?? 0);
+      }
+    } else {
+      setValue(newValue);
+      updateSliderVisual();
+      props.onValueChange(newValue);
+    }
   };
 
   const tooltipText = () => {
-    if (hasTierRange()) {
-      return `Tier range: ${props.tierMin} - ${props.tierMax} (current: ${value()})`;
+    if (hasTierMode()) {
+      const tier = selectedTier();
+      if (tier) {
+        if (isEldritchTier()) {
+          return `${tier.name} (${fmtVal(tier.min[0])}) — searches for ${tier.name} or better`;
+        }
+        return `T${tier.tier} "${tier.name}" (${fmtVal(tier.min[0])}-${fmtVal(tier.max[0])}) — searches for T${tier.tier} or better`;
+      }
     }
-    return `Range: ${sliderMin()} - ${sliderMax()} (current: ${value()})`;
+    if (hasAllTierRange() && hasTierRange()) {
+      return `This tier: ${props.tierMin}-${props.tierMax} | All tiers: ${props.allTierMin}-${props.allTierMax}`;
+    }
+    if (hasTierRange()) {
+      return `This tier: ${props.tierMin}-${props.tierMax}`;
+    }
+    return `Range: ${sliderMin()} - ${sliderMax()}`;
+  };
+
+  // Labels for slider ends
+  const minLabel = () => {
+    if (hasTierMode()) {
+      const tiers = sortedTiers();
+      if (tiers.length > 0) {
+        return isEldritchTier() ? tiers[0].name.substring(0, 3) : `T${tiers[0].tier}`;
+      }
+      return '0';
+    }
+    return fmtVal(sliderMin());
+  };
+
+  const maxLabel = () => {
+    if (hasTierMode()) {
+      const tiers = sortedTiers();
+      if (tiers.length > 0) {
+        return isEldritchTier() ? tiers[tiers.length - 1].name.substring(0, 3) : `T${tiers[tiers.length - 1].tier}`;
+      }
+      return '0';
+    }
+    return fmtVal(sliderMax());
   };
 
   return (
-    <div class={`mod-slider${props.condensed ? ' mod-slider--condensed' : ''}`} onClick={(e) => e.stopPropagation()}>
-      <span class="mod-slider__min">{sliderMin()}</span>
+    <div class={`mod-slider${props.condensed ? ' mod-slider--condensed' : ''}${hasTierMode() ? ' mod-slider--tier-mode' : ''}`} onClick={(e) => e.stopPropagation()}>
+      <span class="mod-slider__min">{minLabel()}</span>
       <div class="mod-slider__track-wrapper">
         <input
           ref={(el) => { sliderRef = el; }}
@@ -117,7 +259,8 @@ export function ModSlider(props: ModSliderProps) {
           class="mod-slider__range"
           min={sliderMin()}
           max={sliderMax()}
-          value={value()}
+          step={hasTierMode() ? 1 : computeStep()}
+          value={hasTierMode() ? tierIndex() : value()}
           onInput={handleInput}
           title={tooltipText()}
         />
@@ -125,10 +268,10 @@ export function ModSlider(props: ModSliderProps) {
           class="mod-slider__thumb-value"
           style={{ left: `${fillPercent()}%` }}
         >
-          {value()}
+          {displayText()}
         </span>
       </div>
-      <span class="mod-slider__max">{sliderMax()}</span>
+      <span class="mod-slider__max">{maxLabel()}</span>
     </div>
   );
 }

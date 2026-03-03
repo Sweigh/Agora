@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Text.Encodings.Web;
 using System.Text.Json.Serialization;
 using System.Text.Json;
@@ -114,6 +115,14 @@ namespace Agora.Library.Models.Serializable.SourceGeneration;
 [JsonSerializable(typeof(NinjaLeagues))]
 [JsonSerializable(typeof(DustData))]
 [JsonSerializable(typeof(DustLevel))]
+[JsonSerializable(typeof(ModTierData))]
+[JsonSerializable(typeof(ModTierGroup))]
+[JsonSerializable(typeof(ModTierEntry))]
+[JsonSerializable(typeof(Dictionary<string, ModTierGroup>))]
+[JsonSerializable(typeof(EldritchTierData))]
+[JsonSerializable(typeof(EldritchModGroup))]
+[JsonSerializable(typeof(EldritchTierEntry))]
+[JsonSerializable(typeof(Dictionary<string, EldritchModGroup>))]
 public partial class SourceGenerationContext : JsonSerializerContext
 {
     public static SourceGenerationContext ContextWithOptions { get; } = new(new JsonSerializerOptions

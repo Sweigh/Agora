@@ -90,6 +90,8 @@ interface TradeViewProps {
   onInfoMouseLeave?: (result: TradeResultItem, event: MouseEvent) => void;
   onInfoClick?: (result: TradeResultItem, event: MouseEvent) => void;
   descriptiveAffixLabels?: boolean;
+  searchByTier?: boolean;
+  onToggleSearchByTier?: () => void;
 
   // Browser tab
   browserContainerRef?: (el: HTMLDivElement) => void;
@@ -686,11 +688,13 @@ export function TradeView(props: TradeViewProps) {
                   uniqueKindMods={props.uniqueKindMods}
                   descriptiveAffixLabels={props.descriptiveAffixLabels}
                   isJewel={item().flag.jewel}
+                  searchByTier={props.searchByTier}
                   onToggleMod={props.onToggleMod}
                   onToggleAllMods={props.onToggleAllMods}
                   onUpdateAdjustment={props.onUpdateAdjustment}
                   onCycleTier={props.onCycleTier}
                   onToggleFracturedAsExplicit={props.onToggleFracturedAsExplicit}
+                  onToggleSearchByTier={props.onToggleSearchByTier}
                 />
               </Show>
 

@@ -187,6 +187,13 @@ input:checked + .toggle-slider::before {
   border: 1px solid rgba(160, 120, 130, 0.4);
 }
 
+.tier-badge--eldritch-tier {
+  background: rgba(100, 80, 50, 0.6);
+  color: #d4b896;
+  border: 1px solid rgba(212, 184, 150, 0.3);
+  font-style: italic;
+}
+
 .tier-badge--crafted {
   background: var(--poe-tier-crafted-bg);
   color: #1a1a2e;
@@ -530,6 +537,28 @@ input:checked + .toggle-slider::before {
   background: var(--color-bg-hover);
 }
 
+/* Search mode toggle (Value / Tier) */
+.mod-list__search-mode {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  padding: 1px var(--spacing-sm);
+  border: 1px solid rgba(100, 100, 100, 0.4);
+  border-radius: var(--radius-sm);
+  transition: var(--transition-fast);
+  cursor: pointer;
+  background: transparent;
+}
+
+.mod-list__search-mode:hover {
+  color: var(--color-text-secondary);
+  border-color: rgba(140, 140, 140, 0.5);
+}
+
+.mod-list__search-mode--active {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
 .mod-list__items {
   display: flex;
   flex-direction: column;
@@ -864,6 +893,17 @@ input:checked + .toggle-slider::before {
 .mod-slider--condensed .mod-slider__thumb-value {
   font-size: 9px;
   padding: 0px 3px;
+}
+
+/* Tier mode: wider thumb label for "T3 (10-20)" style text */
+.mod-slider--tier-mode .mod-slider__thumb-value {
+  white-space: nowrap;
+  font-size: 9px;
+}
+
+.mod-slider--tier-mode .mod-slider__min,
+.mod-slider--tier-mode .mod-slider__max {
+  min-width: 16px;
 }
 
 /* Legacy value class - kept for compatibility */

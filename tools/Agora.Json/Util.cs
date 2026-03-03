@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using CsvHelper.Configuration;
 using System.Globalization;
 using CsvHelper;
@@ -13,6 +14,12 @@ namespace Agora.Json
         internal static BaseData? ModsEn { get; set; }
         internal static BaseData? MonstersEn { get; set; }
         internal static GemData? GemsEn { get; set; }
+
+        /// <summary>
+        /// Regex to strip trailing digits from mod IDs for tier grouping.
+        /// E.g., "Strength8" → "Strength", "IncreasedLife1" → "IncreasedLife"
+        /// </summary>
+        private static readonly Regex TrailingDigitsRegex = new(@"\d+$", RegexOptions.Compiled);
 
         /// <summary>
         /// Game executable version to embed in generated JSON files.
@@ -61,6 +68,8 @@ namespace Agora.Json
                 List<BaseResultData> listResultData = new();
                 List<WordResultData> listWordResultData = new();
                 List<GemResultData> listGemResultData = new();
+                List<(string Id, string Name, int Level, int[] StatMin, int[] StatMax)> tierRawEntries = new();
+                List<(string Id, int Domain, int Level, int[] StatMin, int[] StatMax)> eldritchEntries = new();
 
                 // PARSING CSV TO JSON
                 string[]? header = null;
@@ -148,6 +157,30 @@ namespace Agora.Json
                     }
                     if (isMods)
                     {
+                        // Collect eldritch mods before skipping empty-name entries.
+                        // Eldritch implicit IDs contain "EldritchImplicit" (e.g., "IncreasedAttackSpeedEldritchImplicitPinnaclePresence1").
+                        string? modId = csv.GetField(0);
+                        if (modId != null && modId.Contains("EldritchImplicit", StringComparison.Ordinal))
+                        {
+                            int domain = GetIntField(csv, "Domain");
+                            int level = GetIntField(csv, "Level");
+                            int[] statMin = new int[6];
+                            int[] statMax = new int[6];
+                            for (int s = 1; s <= 6; s++)
+                            {
+                                statMin[s - 1] = GetIntField(csv, $"Stat{s}Min");
+                                statMax[s - 1] = GetIntField(csv, $"Stat{s}Max");
+                            }
+                            int statCount = 6;
+                            while (statCount > 0 && statMin[statCount - 1] == 0 && statMax[statCount - 1] == 0)
+                                statCount--;
+                            if (statCount > 0)
+                            {
+                                eldritchEntries.Add((modId, domain, level, statMin[..statCount], statMax[..statCount]));
+                            }
+                            continue; // Don't process as regular mod
+                        }
+
                         if (csv.GetField(9)?.Length == 0)
                         {
                             continue;
@@ -189,6 +222,9 @@ namespace Agora.Json
                         }
 
                         if (listResultData.FirstOrDefault(x => x.Name == d.Name) == null) listResultData.Add(d);
+
+                        // Collect tier range data from stat columns
+                        CollectTierEntry(csv, d.Id, csv.GetField(9)?.Trim(), tierRawEntries);
                     }
                     if (isMonsters)
                     {
@@ -286,6 +322,31 @@ namespace Agora.Json
                     }
                 }
                 // END OF PARSING
+
+                // Generate tier range data file alongside ModsTwo.json
+                if (isMods && tierRawEntries.Count > 0)
+                {
+                    var tierData = BuildModTierData(tierRawEntries);
+                    string tierFileName = game.Names[game.Mods].Replace("Mods", "ModTiers");
+                    string tierPath = jsonPath + tierFileName;
+                    using (StreamWriter writer = new(tierPath, false, Encoding.UTF8))
+                    {
+                        writer.Write(Json.Serialize<ModTierData>(tierData));
+                    }
+                }
+
+                // Generate eldritch tier data file
+                if (isMods && eldritchEntries.Count > 0)
+                {
+                    var eldritchData = BuildEldritchTierData(eldritchEntries);
+                    string eldritchFileName = game.Names[game.Mods].Replace("Mods", "EldritchTiers");
+                    string eldritchPath = jsonPath + eldritchFileName;
+                    using (StreamWriter writer = new(eldritchPath, false, Encoding.UTF8))
+                    {
+                        writer.Write(Json.Serialize<EldritchTierData>(eldritchData));
+                    }
+                }
+
                 if (listWordResultData.Count > 0)
                 {
                     return WriteJson(game, datName, jsonPath, listWordResultData);
@@ -457,6 +518,190 @@ namespace Agora.Json
                 }
             }
             return outputJson;
+        }
+
+        /// <summary>
+        /// Reads stat min/max fields from the current CSV row and adds a tier entry.
+        /// Uses header-based access so column indices don't need to match between PoE1/PoE2.
+        /// </summary>
+        private static void CollectTierEntry(
+            CsvReader csv,
+            string? modId,
+            string? modName,
+            List<(string Id, string Name, int Level, int[] StatMin, int[] StatMax)> tierEntries)
+        {
+            if (string.IsNullOrEmpty(modId) || string.IsNullOrEmpty(modName))
+                return;
+
+            int level = GetIntField(csv, "Level");
+
+            int[] statMin = new int[6];
+            int[] statMax = new int[6];
+
+            for (int s = 1; s <= 6; s++)
+            {
+                statMin[s - 1] = GetIntField(csv, $"Stat{s}Min");
+                statMax[s - 1] = GetIntField(csv, $"Stat{s}Max");
+            }
+
+            // Trim trailing zero-value stats
+            int statCount = 6;
+            while (statCount > 0 && statMin[statCount - 1] == 0 && statMax[statCount - 1] == 0)
+                statCount--;
+
+            if (statCount > 0)
+            {
+                tierEntries.Add((
+                    modId,
+                    modName,
+                    level,
+                    statMin[..statCount],
+                    statMax[..statCount]
+                ));
+            }
+        }
+
+        /// <summary>
+        /// Safely reads an integer field by header name from the CSV reader.
+        /// Returns 0 if the field is missing or not a valid integer.
+        /// </summary>
+        private static int GetIntField(CsvReader csv, string headerName)
+        {
+            try
+            {
+                string? val = csv.GetField(headerName);
+                if (val is not null && int.TryParse(val, out int result))
+                    return result;
+            }
+            catch
+            {
+                // Header not found or other CSV error - return default
+            }
+            return 0;
+        }
+
+        /// <summary>
+        /// Groups raw mod entries by ID prefix (tiers of the same mod share the same prefix),
+        /// computes absolute ranges, and builds a name-keyed lookup dictionary.
+        /// </summary>
+        private static ModTierData BuildModTierData(
+            List<(string Id, string Name, int Level, int[] StatMin, int[] StatMax)> entries)
+        {
+            // Group by mod ID prefix (strip trailing digits)
+            // E.g., "Strength1", "Strength2" → group "Strength"
+            var groups = entries
+                .GroupBy(e => TrailingDigitsRegex.Replace(e.Id, string.Empty))
+                .ToList();
+
+            Dictionary<string, ModTierGroup> modTiers = new(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var group in groups)
+            {
+                var sortedEntries = group
+                    .OrderByDescending(e => e.Level)
+                    .ToList();
+
+                if (sortedEntries.Count == 0)
+                    continue;
+
+                // Build tier entries with tier numbers (T1 = highest level)
+                var tierEntries = sortedEntries
+                    .Select((e, idx) => new ModTierEntry
+                    {
+                        Tier = idx + 1,
+                        Name = e.Name,
+                        Level = e.Level,
+                        StatMin = e.StatMin,
+                        StatMax = e.StatMax
+                    })
+                    .ToArray();
+
+                // Compute absolute min/max across all tiers
+                int statCount = tierEntries.Max(t => t.StatMin.Length);
+                int[] absMin = new int[statCount];
+                int[] absMax = new int[statCount];
+
+                for (int i = 0; i < statCount; i++)
+                {
+                    var minsAtPos = tierEntries.Where(t => t.StatMin.Length > i).Select(t => t.StatMin[i]);
+                    var maxsAtPos = tierEntries.Where(t => t.StatMax.Length > i).Select(t => t.StatMax[i]);
+                    absMin[i] = minsAtPos.Any() ? minsAtPos.Min() : 0;
+                    absMax[i] = maxsAtPos.Any() ? maxsAtPos.Max() : 0;
+                }
+
+                var tierGroup = new ModTierGroup
+                {
+                    AbsoluteStatMin = absMin,
+                    AbsoluteStatMax = absMax,
+                    Tiers = tierEntries
+                };
+
+                // Map each mod name (lowercase) to this group
+                foreach (var tier in tierEntries)
+                {
+                    if (string.IsNullOrEmpty(tier.Name))
+                        continue;
+
+                    string key = tier.Name.ToLowerInvariant();
+                    if (!modTiers.ContainsKey(key))
+                    {
+                        modTiers[key] = tierGroup;
+                    }
+                }
+            }
+
+            return new ModTierData
+            {
+                GameVersion = GameExeVersion,
+                GeneratedAt = GeneratedAt,
+                ModTiers = modTiers
+            };
+        }
+
+        /// <summary>
+        /// Groups eldritch mod entries by ID prefix (strip trailing digits),
+        /// assigns tier names (Lesser→Perfect) by level order, and builds a lookup dictionary.
+        /// </summary>
+        private static EldritchTierData BuildEldritchTierData(
+            List<(string Id, int Domain, int Level, int[] StatMin, int[] StatMax)> entries)
+        {
+            string[] tierNames = { "Lesser", "Greater", "Grand", "Exceptional", "Exquisite", "Perfect" };
+
+            // Group by ID prefix (strip trailing digits)
+            var groups = entries
+                .GroupBy(e => TrailingDigitsRegex.Replace(e.Id, string.Empty))
+                .ToList();
+
+            Dictionary<string, EldritchModGroup> result = new();
+
+            foreach (var group in groups)
+            {
+                // Sort by level ascending: lowest level = Lesser tier
+                var sorted = group.OrderBy(e => e.Level).ToList();
+
+                if (sorted.Count == 0) continue;
+
+                var tiers = sorted.Select((e, idx) => new EldritchTierEntry
+                {
+                    Name = idx < tierNames.Length ? tierNames[idx] : $"Tier{idx + 1}",
+                    Level = e.Level,
+                    StatMin = e.StatMin,
+                    StatMax = e.StatMax
+                }).ToArray();
+
+                result[group.Key] = new EldritchModGroup
+                {
+                    Domain = sorted[0].Domain,
+                    Tiers = tiers
+                };
+            }
+
+            return new EldritchTierData
+            {
+                GameVersion = GameExeVersion,
+                GeneratedAt = GeneratedAt,
+                Groups = result
+            };
         }
     }
 }

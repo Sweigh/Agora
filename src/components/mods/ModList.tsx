@@ -17,11 +17,13 @@ interface ModListProps {
   uniqueKindMods?: boolean[];
   descriptiveAffixLabels?: boolean;
   isJewel?: boolean;
+  searchByTier?: boolean;
   onToggleMod: (index: number) => void;
   onToggleAllMods: () => void;
   onUpdateAdjustment: (index: number, field: 'min' | 'max', value: string) => void;
   onCycleTier: (index: number) => void;
   onToggleFracturedAsExplicit?: (index: number) => void;
+  onToggleSearchByTier?: () => void;
 }
 
 /** Group of a primary mod + its continuation lines (multi-line mods from one descriptor) */
@@ -104,6 +106,15 @@ export function ModList(props: ModListProps) {
           <span class="mod-list__title">
             Modifiers ({enabledCount()}/{totalCount()})
           </span>
+          <Show when={props.onToggleSearchByTier}>
+            <button
+              class={`mod-list__search-mode${props.searchByTier ? ' mod-list__search-mode--active' : ''}`}
+              onClick={() => props.onToggleSearchByTier?.()}
+              title={props.searchByTier ? "Search by tier (click for value mode)" : "Search by value (click for tier mode)"}
+            >
+              {props.searchByTier ? 'Tier' : 'Value'}
+            </button>
+          </Show>
           <button
             class="mod-list__toggle-all"
             onClick={props.onToggleAllMods}
@@ -138,6 +149,7 @@ export function ModList(props: ModListProps) {
                 isUniqueKind={props.uniqueKindMods?.[group.primary] ?? false}
                 descriptiveAffixLabels={props.descriptiveAffixLabels}
                 isJewel={props.isJewel}
+                searchByTier={props.searchByTier}
                 onToggle={() => allIndices().forEach(i => props.onToggleMod(i))}
                 onAdjustmentChange={(field, value) => props.onUpdateAdjustment(group.primary, field, value)}
                 onTierCycle={() => props.onCycleTier(group.primary)}

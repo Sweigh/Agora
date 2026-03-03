@@ -21,6 +21,14 @@ export interface AffixFlag {
 /** Modifier kind (prefix, suffix, implicit, etc.) */
 export type ModKind = 'prefix' | 'suffix' | 'implicit' | 'rune' | 'unique' | 'crafted' | 'enchant' | 'fractured' | 'desecrated' | 'scourge' | 'searingexarch' | 'eaterofworlds' | 'shaper' | 'elder' | 'crusader' | 'redeemer' | 'hunter' | 'warlord' | 'unknown';
 
+/** Tier range info for a single tier within a mod family */
+export interface TierRangeInfo {
+  tier: number;
+  name: string;
+  min: number[];
+  max: number[];
+}
+
 /** Single modifier on an item */
 export interface ItemModifier {
   raw_text: string;
@@ -41,6 +49,16 @@ export interface ItemModifier {
   is_continuation: boolean;
   /** Whether this mod comes from an essence (descriptor name contains "Essence") */
   is_essence: boolean;
+  /** Affix display name from descriptor (e.g., "Tyrannical") */
+  descriptor_name?: string;
+  /** Eldritch tier name (e.g., "Grand", "Lesser") - from eldritch descriptor */
+  eldritch_tier_name?: string;
+  /** Absolute minimum stat value across all tiers */
+  all_tier_min?: number;
+  /** Absolute maximum stat value across all tiers */
+  all_tier_max?: number;
+  /** All tiers for this mod family */
+  all_tiers?: TierRangeInfo[];
 }
 
 /** Item type/state flags */

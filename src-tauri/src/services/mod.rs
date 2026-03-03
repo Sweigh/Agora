@@ -15,3 +15,4 @@ pub mod area_mod_service;
 pub mod mod_matching;
 pub mod stat_ids;
 pub mod gem_data_service;
+pub mod mod_tier_service;

@@ -32,6 +32,7 @@ interface ModRowProps {
   isUniqueKind?: boolean;
   descriptiveAffixLabels?: boolean;
   isJewel?: boolean;
+  searchByTier?: boolean;
   continuationMods?: ContinuationMod[];
   onToggle: () => void;
   onAdjustmentChange: (field: 'min' | 'max', value: string) => void;
@@ -71,7 +72,7 @@ function getTierNumberBadgeClass(tier: number | null | undefined): string {
 
 /** Check if a mod has a fixed value (no meaningful range to slide) */
 function isModFixedValue(mod: ItemModifier): boolean {
-  if (mod.mod_kind === 'searingexarch' || mod.mod_kind === 'eaterofworlds') return false;
+  if (mod.mod_kind === 'searingexarch' || mod.mod_kind === 'eaterofworlds') return true;
   if (mod.is_unscalable && mod.values.length === 0) return true;
   if (mod.values.length === 0) return false;
   if (mod.tier_min == null && mod.tier_max == null) return true;
@@ -85,6 +86,7 @@ function StatLine(props: {
   enabled: boolean;
   adjustment?: { min?: number; max?: number };
   condensed?: boolean;
+  searchByTier?: boolean;
   onAdjustmentChange: (field: 'min' | 'max', value: string) => void;
 }) {
   const hasRange = () => !isModFixedValue(props.mod);
@@ -100,6 +102,11 @@ function StatLine(props: {
           originalValue={props.mod.values[0] ?? 0}
           tierMin={props.mod.tier_min}
           tierMax={props.mod.tier_max}
+          allTierMin={props.mod.all_tier_min}
+          allTierMax={props.mod.all_tier_max}
+          allTiers={props.mod.all_tiers}
+          currentTier={props.mod.tier}
+          searchByTier={props.searchByTier}
           condensed={props.condensed}
           onValueChange={(value) => props.onAdjustmentChange('min', String(value))}
         />
@@ -225,6 +232,16 @@ export function ModRow(props: ModRowProps) {
           </span>
         </Show>
 
+        {/* Eldritch tier name badge (Lesser, Greater, Grand, etc.) */}
+        <Show when={(props.mod.mod_kind === 'searingexarch' || props.mod.mod_kind === 'eaterofworlds') && props.mod.eldritch_tier_name}>
+          <span
+            class="tier-badge tier-badge--eldritch-tier"
+            title={props.mod.eldritch_tier_name}
+          >
+            {props.mod.eldritch_tier_name}
+          </span>
+        </Show>
+
         {/* Fractured badge */}
         <Show when={props.mod.affix_flag.fractured}>
           <span
@@ -257,7 +274,7 @@ export function ModRow(props: ModRowProps) {
           enabled={props.enabled}
           adjustment={props.adjustment}
           condensed={hasContinuations()}
-
+          searchByTier={props.searchByTier}
           onAdjustmentChange={props.onAdjustmentChange}
         />
 
@@ -269,6 +286,7 @@ export function ModRow(props: ModRowProps) {
               enabled={cont.enabled}
               adjustment={cont.adjustment}
               condensed
+              searchByTier={props.searchByTier}
               onAdjustmentChange={props.onAdjustmentChange}
             />
           )}

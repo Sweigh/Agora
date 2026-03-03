@@ -19,7 +19,7 @@ use overlay::MouseTracker;
 use parser::ItemData;
 use services::game_detection::detect_games;
 use services::input_service::{send_ctrl_alt_c, send_alt_release, send_key_release, send_chat_command, wait_for_modifiers_released};
-use services::{filter_service, trade_api, league_service, config_service, game_data_service, base_service, rate_limit_service, currency_service, ninja_pricing_service, price_history_service, area_mod_service, gem_data_service};
+use services::{filter_service, trade_api, league_service, config_service, game_data_service, base_service, rate_limit_service, currency_service, ninja_pricing_service, price_history_service, area_mod_service, gem_data_service, mod_tier_service};
 
 /// Wrapper for GlobalHotKeyManager that implements Sync
 /// SAFETY: The GlobalHotKeyManager is only accessed from the main thread during setup
@@ -603,13 +603,10 @@ fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
 }
 
-/// Tauri command: Parse clipboard item text
-#[tauri::command]
-fn parse_item(text: &str, is_poe2: bool) -> Option<ItemData> {
-    let mut item = ItemData::parse(text, is_poe2);
-
+/// Post-process a parsed item: currency fallback detection and tier data augmentation.
+/// Called from both the parse_item command and the hotkey handler.
+fn augment_parsed_item(item: &mut ItemData, is_poe2: bool) {
     // Fallback: if item wasn't detected as currency by class, check currency data.
-    // This catches exchange items with unusual/new item classes not in our hardcoded list.
     if !item.flag.currency && !item.flag.divination_card && !item.flag.gem
         && !item.flag.weapon && !item.flag.armour && !item.flag.accessory
         && !item.flag.jewel && !item.flag.flask
@@ -617,11 +614,148 @@ fn parse_item(text: &str, is_poe2: bool) -> Option<ItemData> {
     {
         let lookup_name = if !item.name.is_empty() { &item.name } else { &item.type_line };
         if !lookup_name.is_empty() && currency_service::find_trade_tag(lookup_name, is_poe2).is_some() {
-            println!("[parse_item] Fallback: '{}' found in currency data, setting currency flag", lookup_name);
             item.flag.currency = true;
             item.flag.normal = false;
         }
     }
+
+    // Build stat position map for multi-line mods.
+    // A descriptor can cover multiple stat lines; the first line is position 0,
+    // continuation lines increment the position (used to index into stat arrays).
+    let mut stat_positions: Vec<usize> = Vec::with_capacity(item.all_mods.len());
+    let mut current_position = 0usize;
+    for m in item.all_mods.iter() {
+        if m.is_continuation {
+            current_position += 1;
+        } else {
+            current_position = 0;
+        }
+        stat_positions.push(current_position);
+    }
+
+    // Augment mods with tier data from ModTiers JSON
+    for (i, m) in item.all_mods.iter_mut().enumerate() {
+        // Only regular prefix/suffix mods get tier data — crafted, enchant,
+        // implicit, unique, fractured etc. come from different mod pools
+        use parser::item_modifier::ModKind;
+        if m.mod_kind != ModKind::Prefix && m.mod_kind != ModKind::Suffix {
+            continue;
+        }
+
+        if let Some(ref name) = m.descriptor_name {
+            if let Some(group) = mod_tier_service::get_tier_group(name, is_poe2) {
+                let pos = stat_positions[i];
+
+                // Find the tier entry matching this mod's affix name
+                let matched_entry = group.tiers.iter()
+                    .find(|t| t.name.eq_ignore_ascii_case(name));
+
+                // Determine which tiers apply to this item type.
+                // AMD uses relative tier numbers (T1 = best for this item type),
+                // our data uses absolute tiers (T1 = globally best).
+                // If relative < absolute, higher tiers aren't available on this item type
+                // (e.g., "of the Polymath" T1 exists on jewelry but not boots).
+                let min_applicable_tier = match (m.tier, &matched_entry) {
+                    (Some(rel), Some(entry)) if rel < entry.tier => entry.tier,
+                    _ => 1,
+                };
+
+                // --- Detect scaling divisor ---
+                // PoE stores many stats as raw integers with hidden per-stat divisors
+                // (e.g., mana leech raw 60 → displayed 2.6%). The clipboard's tier range
+                // is ground truth; compare it against the matching raw tier entry to
+                // derive the divisor, then apply it to all tier data.
+                let mut divisor = 1.0_f64;
+                if let (Some(clip_min), Some(clip_max)) = (m.tier_min, m.tier_max) {
+                    if clip_min.abs() > 0.01 && clip_max.abs() > 0.01 {
+                        if let Some(entry) = &matched_entry {
+                            if let (Some(&raw_min), Some(&raw_max)) = (entry.stat_min.get(pos), entry.stat_max.get(pos)) {
+                                let factor_min = (raw_min as f64) / clip_min;
+                                let factor_max = (raw_max as f64) / clip_max;
+                                let avg = (factor_min + factor_max) / 2.0;
+                                if avg.abs() > 0.01 {
+                                    let diff = (factor_min - factor_max).abs() / avg.abs();
+                                    if diff < 0.15 {
+                                        divisor = avg;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // --- Filter to applicable tiers and compute range ---
+                let applicable_tiers: Vec<_> = group.tiers.iter()
+                    .filter(|t| t.tier >= min_applicable_tier)
+                    .collect();
+
+                if !applicable_tiers.is_empty() {
+                    let amin = applicable_tiers.iter()
+                        .filter_map(|t| t.stat_min.get(pos).copied())
+                        .min().unwrap_or(0);
+                    let amax = applicable_tiers.iter()
+                        .filter_map(|t| t.stat_max.get(pos).copied())
+                        .max().unwrap_or(0);
+
+                    let scaled_min = (amin as f64) / divisor;
+                    let scaled_max = (amax as f64) / divisor;
+                    m.all_tier_min = Some(scaled_min);
+                    m.all_tier_max = Some(scaled_max);
+
+                    // Round tier values based on displayed value precision
+                    let primary_val = m.values.first().copied().unwrap_or(0.0);
+                    let is_int_display = (primary_val - primary_val.round()).abs() < 0.01;
+                    let round_val = |v: f64| -> f64 {
+                        if is_int_display { v.round() } else { (v * 10.0).round() / 10.0 }
+                    };
+
+                    // Build tier entries with scaled values (applicable tiers only)
+                    m.all_tiers = Some(
+                        applicable_tiers.iter().filter_map(|t| {
+                            let tmin = t.stat_min.get(pos).copied()?;
+                            let tmax = t.stat_max.get(pos).copied()?;
+                            Some(parser::item_modifier::TierRangeInfo {
+                                tier: t.tier,
+                                name: t.name.clone(),
+                                min: vec![round_val(tmin as f64 / divisor)],
+                                max: vec![round_val(tmax as f64 / divisor)],
+                            })
+                        }).collect()
+                    );
+
+                    // Validate: mod's actual value should be in scaled range
+                    if let Some(&primary_val) = m.values.first() {
+                        let range = (scaled_max - scaled_min).abs();
+                        let tolerance = range * 0.15 + 1.0;
+                        if primary_val < scaled_min - tolerance || primary_val > scaled_max + tolerance {
+                            m.all_tier_min = None;
+                            m.all_tier_max = None;
+                            m.all_tiers = None;
+                        }
+                    }
+
+                    // Validate: all-tier range must encompass current tier range
+                    if let (Some(tier_min), Some(tier_max)) = (m.tier_min, m.tier_max) {
+                        if m.all_tier_min.is_some() {
+                            if tier_min < scaled_min || tier_max > scaled_max {
+                                m.all_tier_min = None;
+                                m.all_tier_max = None;
+                                m.all_tiers = None;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+}
+
+/// Tauri command: Parse clipboard item text
+#[tauri::command]
+fn parse_item(text: &str, is_poe2: bool) -> Option<ItemData> {
+    let mut item = ItemData::parse(text, is_poe2);
+    augment_parsed_item(&mut item, is_poe2);
 
     if item.is_valid() {
         Some(item)
@@ -2123,7 +2257,8 @@ fn handle_item_lookup(app: tauri::AppHandle, hotkey: &'static str) {
         match app_clone.clipboard().read_text() {
             Ok(text) => {
                 let is_poe2 = game_version == 1;
-                let item = ItemData::parse(&text, is_poe2);
+                let mut item = ItemData::parse(&text, is_poe2);
+                augment_parsed_item(&mut item, is_poe2);
                 let parsed_item = if item.is_valid() { Some(item) } else { None };
 
                 let payload = ItemCopiedPayload {
@@ -2468,6 +2603,17 @@ pub fn run() {
                         println!("[Startup] Base type data load failed: {}", e);
                         // Non-fatal: magic item searches may fail but other items work
                     }
+                }
+
+                // Load mod tier range data (for expanded slider ranges and tier toggle)
+                // Must happen after game data is updated (ModTiersTwo.json produced alongside ModsTwo.json)
+                match mod_tier_service::load_tier_data(true) {
+                    Ok(count) => println!("[Startup] Loaded {} PoE2 mod tier entries", count),
+                    Err(e) => println!("[Startup] PoE2 mod tier data not available: {}", e),
+                }
+                match mod_tier_service::load_tier_data(false) {
+                    Ok(count) => println!("[Startup] Loaded {} PoE1 mod tier entries", count),
+                    Err(e) => println!("[Startup] PoE1 mod tier data not available: {}", e),
                 }
 
                 // Refresh currency data from API (or fall back to disk cache)

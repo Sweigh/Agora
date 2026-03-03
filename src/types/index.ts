@@ -6,6 +6,7 @@
 // Item types
 export type {
   AffixFlag,
+  TierRangeInfo,
   ItemModifier,
   ItemFlag,
   PseudoStats,

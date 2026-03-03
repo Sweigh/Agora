@@ -124,6 +124,12 @@ static DESCRIPTOR_NAME_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#""([^"]+)""#).unwrap()
 });
 
+/// Regex to extract eldritch tier name from descriptor line
+/// e.g., { Eater of Worlds Implicit Modifier (Grand) } → "Grand"
+static ELDRITCH_TIER_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\((Lesser|Greater|Grand|Exceptional|Exquisite|Perfect)\)").unwrap()
+});
+
 static SINGLE_TIER_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     // Matches (value) at end of line (single value, not a range)
     Regex::new(r"\((-?\d+(?:\.\d+)?)\)$").unwrap()
@@ -191,6 +197,37 @@ pub struct ItemModifier {
     /// Whether this mod comes from an essence (descriptor name contains "Essence")
     #[serde(default)]
     pub is_essence: bool,
+
+    /// Affix display name from descriptor (e.g., "Tyrannical", "of the Brute")
+    /// Extracted from: { Prefix Modifier "Tyrannical" (Tier: 1) — Tags }
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub descriptor_name: Option<String>,
+
+    /// Eldritch tier name (e.g., "Lesser", "Grand", "Perfect")
+    /// Extracted from: { Eater of Worlds Implicit Modifier (Grand) }
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub eldritch_tier_name: Option<String>,
+
+    /// Absolute minimum stat value across all tiers (from tier data file)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub all_tier_min: Option<f64>,
+
+    /// Absolute maximum stat value across all tiers (from tier data file)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub all_tier_max: Option<f64>,
+
+    /// All tiers for this mod family, serialized to frontend
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub all_tiers: Option<Vec<TierRangeInfo>>,
+}
+
+/// Tier range info passed to the frontend for the tier toggle feature
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TierRangeInfo {
+    pub tier: u32,
+    pub name: String,
+    pub min: Vec<f64>,
+    pub max: Vec<f64>,
 }
 
 impl ItemModifier {
@@ -203,10 +240,10 @@ impl ItemModifier {
     /// Parse a mod line with optional descriptor info (for tier labels)
     pub fn parse_with_descriptor(line: &str, descriptor: Option<&str>) -> Self {
         // Parse tier info from descriptor if provided
-        let (mod_kind, tier, is_essence) = if let Some(desc) = descriptor {
+        let (mod_kind, tier, is_essence, descriptor_name, eldritch_tier_name) = if let Some(desc) = descriptor {
             parse_descriptor_info(desc)
         } else {
-            (ModKind::Unknown, None, false)
+            (ModKind::Unknown, None, false, None, None)
         };
 
         // Build tier label from kind and tier number
@@ -226,6 +263,11 @@ impl ItemModifier {
             tier_label,
             is_continuation: false,
             is_essence,
+            descriptor_name,
+            eldritch_tier_name,
+            all_tier_min: None,
+            all_tier_max: None,
+            all_tiers: None,
         };
 
         // First, parse affix flags (crafted, implicit, etc.)
@@ -363,10 +405,12 @@ impl ItemModifier {
     }
 }
 
-/// Parse descriptor line to extract mod kind, tier, and essence status
+/// Parse descriptor line to extract mod kind, tier, essence status, and eldritch tier name
 /// Input: "{ Prefix Modifier "Cruel" (Tier: 6) — Damage }"
-/// Output: (ModKind::Prefix, Some(6), false)
-fn parse_descriptor_info(descriptor: &str) -> (ModKind, Option<u32>, bool) {
+/// Output: (ModKind::Prefix, Some(6), false, Some("Cruel"), None)
+/// Input: "{ Eater of Worlds Implicit Modifier (Grand) }"
+/// Output: (ModKind::EaterOfWorlds, None, false, None, Some("Grand"))
+fn parse_descriptor_info(descriptor: &str) -> (ModKind, Option<u32>, bool, Option<String>, Option<String>) {
     // Extract mod kind from descriptor
     // Standard descriptors match regex: { Prefix Modifier "Name" (Tier: 6) — Tags }
     // Influence descriptors don't match: { Searing Exarch Implicit Modifier (Grand) }
@@ -386,13 +430,26 @@ fn parse_descriptor_info(descriptor: &str) -> (ModKind, Option<u32>, bool) {
         .and_then(|c| c.get(1))
         .and_then(|m| m.as_str().parse().ok());
 
-    // Check if descriptor name contains "Essence" (e.g., "of the Essence")
-    let is_essence = DESCRIPTOR_NAME_REGEX.captures(descriptor)
+    // Extract quoted modifier name (e.g., "Tyrannical", "of the Brute")
+    let descriptor_name = DESCRIPTOR_NAME_REGEX.captures(descriptor)
         .and_then(|c| c.get(1))
-        .map(|m| m.as_str().contains("Essence"))
+        .map(|m| m.as_str().to_string());
+
+    // Extract eldritch tier name (e.g., "Grand" from "(Grand)")
+    let eldritch_tier_name = if mod_kind == ModKind::SearingExarch || mod_kind == ModKind::EaterOfWorlds {
+        ELDRITCH_TIER_REGEX.captures(descriptor)
+            .and_then(|c| c.get(1))
+            .map(|m| m.as_str().to_string())
+    } else {
+        None
+    };
+
+    // Check if descriptor name contains "Essence" (e.g., "of the Essence")
+    let is_essence = descriptor_name.as_ref()
+        .map(|n| n.contains("Essence"))
         .unwrap_or(false);
 
-    (mod_kind, tier, is_essence)
+    (mod_kind, tier, is_essence, descriptor_name, eldritch_tier_name)
 }
 
 /// Build tier label from kind and tier number

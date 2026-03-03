@@ -90,6 +90,8 @@ function AppRefactored() {
   const [modSearchability, setModSearchability] = createSignal<boolean[]>([]);
   // Unique-kind mods: mods inherent to a unique item (always present on every copy)
   const [uniqueKindMods, setUniqueKindMods] = createSignal<boolean[]>([]);
+  // Search by tier toggle: when true, sliders snap to tier positions
+  const [searchByTier, setSearchByTier] = createSignal(false);
   // Area mod pool (all known map/waystone mods from RePoE)
   const [areaMods, setAreaMods] = createSignal<AreaModEntry[]>([]);
 
@@ -1941,6 +1943,8 @@ function AppRefactored() {
                   onInfoMouseLeave={handleInfoMouseLeave}
                   onInfoClick={handleInfoClick}
                   descriptiveAffixLabels={descriptiveAffixLabels()}
+                  searchByTier={searchByTier()}
+                  onToggleSearchByTier={() => setSearchByTier(prev => !prev)}
                   browserContainerRef={(el: HTMLDivElement) => { browserContainerEl = el; }}
                   isRateLimited={isRateLimited()}
                   isRateWaiting={isRateWaiting()}
