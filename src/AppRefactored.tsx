@@ -48,6 +48,7 @@ import { ModHighlightTier } from "./types";
 
 // Utils
 import { mapItemClassToCategory } from "./utils/itemCategoryMap";
+import { computeSmartDefaults } from "./utils/smartDefaults";
 import type { BaseSearchResult } from "./types/trade";
 
 // Theme system
@@ -1177,6 +1178,11 @@ function AppRefactored() {
     if (saveSizeTimeout) clearTimeout(saveSizeTimeout);
   });
 
+  // Check if any mod of a given kind is currently enabled
+  const hasEnabledModOfKind = (item: ItemData, kind: string): boolean => {
+    return item.all_mods.some((m, i) => m.mod_kind === kind && enabledMods().has(i));
+  };
+
   // Handle item copied event
   const handleItemCopied = async (payload: ItemCopiedPayload) => {
     const { clipboard_text: _clipboard_text, game_version, hotkey, item } = payload;
@@ -1250,21 +1256,15 @@ function AppRefactored() {
       setUniqueKindMods([]);
     }
 
-    // Enable all searchable mods by default (unique fixed mods are always included)
+    // Smart defaults: enable mods based on rarity, tier, and mod properties
     if (item && item.all_mods.length > 0) {
-      const allEnabled = new Set<number>();
-      for (let i = 0; i < item.all_mods.length; i++) {
-        if (searchability[i] !== false) {
-          allEnabled.add(i);
-        }
-      }
-      setEnabledMods(allEnabled);
+      const defaults = computeSmartDefaults(item, searchability);
+      setEnabledMods(defaults.enabledIndices);
+      setModAdjustments(defaults.defaultAdjustments);
     } else {
       setEnabledMods(new Set<number>());
+      setModAdjustments(new Map());
     }
-
-    // Reset adjustments and results
-    setModAdjustments(new Map());
     setTradeResults([]);
     setTotalResults(0);
     // Reset pagination state for new item
@@ -1309,8 +1309,9 @@ function AppRefactored() {
         if (item.flag.crucible) toggles.crucible = "true";
         if (item.flag.scourged) toggles.scourged = "true";
         if (item.flag.imbued && item.built_in_support) toggles.built_in_support = item.built_in_support;
-        if (item.flag.searing_exarch) toggles.searing = "true";
-        if (item.flag.eater_of_worlds) toggles.tangled = "true";
+        // Only set influence chips to "yes" if at least one mod of that type is enabled
+        if (item.flag.searing_exarch && hasEnabledModOfKind(item, 'searingexarch')) toggles.searing = "true";
+        if (item.flag.eater_of_worlds && hasEnabledModOfKind(item, 'eaterofworlds')) toggles.tangled = "true";
         if (!item.flag.identified) toggles.identified = "false";
         // Pre-populate category/base type/rarity from item
         toggles.base_type_value = item.type_line ?? "";
@@ -1322,13 +1323,13 @@ function AppRefactored() {
           : item.flag.magic   ? "magic"
           : item.flag.normal  ? "normal"
           : "any";
-        // Influence flags (PoE1)
-        if (item.flag.shaper) toggles.shaper = "true";
-        if (item.flag.elder) toggles.elder = "true";
-        if (item.flag.crusader) toggles.crusader = "true";
-        if (item.flag.redeemer) toggles.redeemer = "true";
-        if (item.flag.hunter) toggles.hunter = "true";
-        if (item.flag.warlord) toggles.warlord = "true";
+        // Influence flags (PoE1) — only set if at least one mod of that type is enabled
+        if (item.flag.shaper && hasEnabledModOfKind(item, 'shaper')) toggles.shaper = "true";
+        if (item.flag.elder && hasEnabledModOfKind(item, 'elder')) toggles.elder = "true";
+        if (item.flag.crusader && hasEnabledModOfKind(item, 'crusader')) toggles.crusader = "true";
+        if (item.flag.redeemer && hasEnabledModOfKind(item, 'redeemer')) toggles.redeemer = "true";
+        if (item.flag.hunter && hasEnabledModOfKind(item, 'hunter')) toggles.hunter = "true";
+        if (item.flag.warlord && hasEnabledModOfKind(item, 'warlord')) toggles.warlord = "true";
       }
 
       setSearchToggles(toggles);

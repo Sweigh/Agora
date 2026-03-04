@@ -234,10 +234,10 @@ export function ItemProvider(props: { children: JSX.Element }) {
   const initPseudoFilters = (item: ItemData) => {
     if (item.pseudo_stats) {
       setPseudoFilters({
-        total_life_enabled: false,
+        total_life_enabled: item.pseudo_stats.total_life > 0,
         total_life_min: item.pseudo_stats.total_life > 0 ? Math.floor(item.pseudo_stats.total_life) : null,
         total_life_max: null,
-        total_resistance_enabled: false,
+        total_resistance_enabled: item.pseudo_stats.total_resistance > 0,
         total_resistance_min: item.pseudo_stats.total_resistance > 0 ? item.pseudo_stats.total_resistance : null,
         total_resistance_max: null,
         total_energy_shield_enabled: false,
