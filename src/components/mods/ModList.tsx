@@ -99,64 +99,88 @@ export function ModList(props: ModListProps) {
     <div class="mod-list">
       <div class="mod-list__header">
         <div class="mod-list__header-top">
-          <Show when={hasTierCounts() && !props.isJewel}>
-            <div class="tier-counts">
-              <Show when={tierBuckets().t1 > 0}>
-                <span class="tier-count tier-count--t1">T1: {tierBuckets().t1}</span>
-              </Show>
-              <Show when={tierBuckets().t2 > 0}>
-                <span class="tier-count tier-count--t2">T2: {tierBuckets().t2}</span>
-              </Show>
-              <Show when={tierBuckets().t3plus > 0}>
-                <span class="tier-count tier-count--t3plus">T3+: {tierBuckets().t3plus}</span>
-              </Show>
-              <Show when={dataIssueCount() > 0}>
-                <span
-                  class="tier-count tier-count--data-issue"
-                  title={`${dataIssueCount()} mod(s) had tier data discarded due to validation failure. Check tier_validation_log.txt for details.`}
-                >
-                  ?: {dataIssueCount()}
-                </span>
-              </Show>
-            </div>
-          </Show>
-          <Show when={props.showTierHighlight}>
-            <span class="mod-list__hint">(Click to cycle tier)</span>
-          </Show>
+          {/* LEFT: Modifiers count */}
           <span class="mod-list__title">
             Modifiers ({enabledCount()}/{totalCount()})
           </span>
-          <Show when={props.onToggleSearchByTier}>
+
+          {/* CENTER: Tier counts + hint */}
+          <div class="mod-list__header-center">
+            <Show when={hasTierCounts() && !props.isJewel}>
+              <div class="tier-counts">
+                <Show when={tierBuckets().t1 > 0}>
+                  <span class="tier-count tier-count--t1">T1: {tierBuckets().t1}</span>
+                </Show>
+                <Show when={tierBuckets().t2 > 0}>
+                  <span class="tier-count tier-count--t2">T2: {tierBuckets().t2}</span>
+                </Show>
+                <Show when={tierBuckets().t3plus > 0}>
+                  <span class="tier-count tier-count--t3plus">T3+: {tierBuckets().t3plus}</span>
+                </Show>
+                <Show when={dataIssueCount() > 0}>
+                  <span
+                    class="tier-count tier-count--data-issue"
+                    title={`${dataIssueCount()} mod(s) had tier data discarded due to validation failure. Check tier_validation_log.txt for details.`}
+                  >
+                    ?: {dataIssueCount()}
+                  </span>
+                </Show>
+              </div>
+            </Show>
+            <Show when={props.showTierHighlight}>
+              <span class="mod-list__hint">(Click to cycle tier)</span>
+            </Show>
+          </div>
+
+          {/* RIGHT: Toggles */}
+          <div class="mod-list__header-right">
+            <Show when={props.onToggleSearchByTier}>
+              <div
+                class="search-mode-toggle"
+                onClick={() => props.onToggleSearchByTier?.()}
+                title={props.searchByTier ? "Searching by tier (click for value mode)" : "Searching by value (click for tier mode)"}
+              >
+                <span
+                  class="search-mode-toggle__option"
+                  classList={{ 'search-mode-toggle__option--active': !props.searchByTier }}
+                >
+                  Value
+                </span>
+                <span
+                  class="search-mode-toggle__option"
+                  classList={{ 'search-mode-toggle__option--active': props.searchByTier === true }}
+                >
+                  Tier
+                </span>
+                <span
+                  class="search-mode-toggle__indicator"
+                  classList={{ 'search-mode-toggle__indicator--right': props.searchByTier === true }}
+                />
+              </div>
+            </Show>
             <div
               class="search-mode-toggle"
-              onClick={() => props.onToggleSearchByTier?.()}
-              title={props.searchByTier ? "Searching by tier (click for value mode)" : "Searching by value (click for tier mode)"}
+              onClick={props.onToggleAllMods}
+              title={allEnabled() ? "Disable all mods" : "Enable all mods"}
             >
               <span
                 class="search-mode-toggle__option"
-                classList={{ 'search-mode-toggle__option--active': !props.searchByTier }}
+                classList={{ 'search-mode-toggle__option--active': allEnabled() }}
               >
-                Value
+                On
               </span>
               <span
                 class="search-mode-toggle__option"
-                classList={{ 'search-mode-toggle__option--active': props.searchByTier === true }}
+                classList={{ 'search-mode-toggle__option--active': !allEnabled() }}
               >
-                Tier
+                Off
               </span>
               <span
                 class="search-mode-toggle__indicator"
-                classList={{ 'search-mode-toggle__indicator--right': props.searchByTier === true }}
+                classList={{ 'search-mode-toggle__indicator--right': !allEnabled() }}
               />
             </div>
-          </Show>
-          <button
-            class="mod-list__toggle-all"
-            onClick={props.onToggleAllMods}
-            title={allEnabled() ? "Disable all mods" : "Enable all mods"}
-          >
-            {allEnabled() ? 'Disable All' : 'Enable All'}
-          </button>
+          </div>
         </div>
       </div>
 

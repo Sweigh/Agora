@@ -547,27 +547,26 @@ input:checked + .toggle-slider::before {
   font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--color-accent);
-  margin-left: auto;
+}
+
+.mod-list__header-center {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.mod-list__header-right {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
 }
 
 .mod-list__hint {
   font-size: var(--font-size-xs);
   font-weight: normal;
   color: var(--color-text-muted);
-  margin-left: var(--spacing-sm);
-}
-
-.mod-list__toggle-all {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-  padding: var(--spacing-xs) var(--spacing-sm);
-  border-radius: var(--radius-sm);
-  transition: var(--transition-fast);
-}
-
-.mod-list__toggle-all:hover {
-  color: var(--color-accent);
-  background: var(--color-bg-hover);
 }
 
 /* =========================================
@@ -662,22 +661,32 @@ input:checked + .toggle-slider::before {
 .tier-count {
   font-weight: 600;
   font-family: var(--font-mono);
+  padding: 1px 5px;
+  border-radius: 3px;
 }
 
 .tier-count--t1 {
-  color: #dd2222; /* Matches T1 badge */
+  color: #ff9090;
+  background: rgba(180, 30, 30, 0.3);
+  border: 1px solid rgba(180, 30, 30, 0.5);
 }
 
 .tier-count--t2 {
-  color: #e8d44d; /* Matches T2 badge */
+  color: #f0d060;
+  background: rgba(200, 170, 30, 0.25);
+  border: 1px solid rgba(200, 170, 30, 0.45);
 }
 
 .tier-count--t3plus {
-  color: var(--poe-tier-t3plus); /* Grey (common) */
+  color: #aaa;
+  background: rgba(100, 100, 100, 0.2);
+  border: 1px solid rgba(100, 100, 100, 0.35);
 }
 
 .tier-count--data-issue {
   color: #d4a017;
+  background: rgba(212, 160, 23, 0.15);
+  border: 1px solid rgba(212, 160, 23, 0.35);
   cursor: help;
 }
 
