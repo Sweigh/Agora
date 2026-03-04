@@ -1314,9 +1314,14 @@ function AppRefactored() {
         if (item.flag.eater_of_worlds && hasEnabledModOfKind(item, 'eaterofworlds')) toggles.tangled = "true";
         if (!item.flag.identified) toggles.identified = "false";
         // Pre-populate category/base type/rarity from item
-        toggles.base_type_value = item.type_line ?? "";
         if (!item.flag.unique) {
           toggles.category_value = mapItemClassToCategory(item.item_class);
+        }
+        // Base type: omit for rares/jewels where mods define price, not the specific base
+        if (item.flag.rare || item.flag.jewel) {
+          toggles.base_type_value = "";
+        } else {
+          toggles.base_type_value = item.type_line ?? "";
         }
         toggles.rarity_value = item.flag.unique ? "any"
           : item.flag.rare    ? "rare"
