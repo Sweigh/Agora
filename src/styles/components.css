@@ -1974,6 +1974,114 @@ input:checked + .toggle-slider::before {
 }
 
 /* =========================================
+   FILTER SECTIONS - Collapsible grouped containers
+   ========================================= */
+
+.filter-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 0;
+  margin-top: 6px;
+  border-top: 1px solid rgba(58, 48, 20, var(--opacity-background));
+}
+
+.filter-section {
+  border: 1px solid rgba(58, 48, 20, var(--opacity-background));
+  border-radius: 4px;
+  overflow: hidden;
+  background: rgba(12, 10, 6, calc(var(--opacity-background) * 0.5));
+}
+
+.filter-section__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 10px;
+  cursor: pointer;
+  background: rgba(35, 28, 16, 0.75);
+  border: none;
+  width: 100%;
+  text-align: left;
+  user-select: none;
+  transition: background 0.15s;
+  border-bottom: 1px solid transparent;
+}
+
+.filter-section__header:hover {
+  background: rgba(52, 42, 22, 0.9);
+}
+
+.filter-section--expanded .filter-section__header {
+  border-bottom-color: rgba(58, 48, 20, 0.6);
+}
+
+.filter-section__title {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(196, 160, 88, var(--opacity-text));
+}
+
+.filter-section__header-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.filter-section__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: rgba(192, 128, 32, 0.9);
+  color: rgba(255, 245, 210, 0.95);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.filter-section__chevron {
+  font-size: 16px;
+  line-height: 1;
+  color: rgba(160, 120, 48, 0.8);
+  transition: transform 0.2s ease;
+  transform: rotate(0deg);
+  display: inline-block;
+}
+
+.filter-section__chevron--open {
+  transform: rotate(90deg);
+}
+
+/* Smooth expand/collapse using CSS grid row trick */
+.filter-section__content {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.2s ease;
+}
+
+.filter-section__content--visible {
+  grid-template-rows: 1fr;
+}
+
+.filter-section__inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.filter-section__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px;
+}
+
+/* =========================================
    RARITY CHIP
    ========================================= */
 

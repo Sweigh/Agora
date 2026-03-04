@@ -4,6 +4,7 @@
  */
 
 import { Show, For, createSignal, createEffect, onCleanup } from "solid-js";
+import type { Accessor, JSX } from "solid-js";
 import type { ItemData, TradeResultItem, ModHighlightTierType, StatFilters, DescriptionLine, FilterSearchResult, AdditionalModFilter } from "../../types";
 import type { BaseSearchResult } from "../../types/trade";
 import { ItemHeader } from "../item";
@@ -386,6 +387,60 @@ function TriStateChip(chipProps: {
   );
 }
 
+/** Collapsible filter section with active-count badge and smooth animation */
+function FilterSection(sectionProps: {
+  title: string;
+  activeCount?: Accessor<number>;
+  defaultExpanded?: Accessor<boolean> | boolean;
+  children: JSX.Element;
+}) {
+  const [userOverride, setUserOverride] = createSignal<boolean | null>(null);
+
+  const autoDefault = () => {
+    const def = typeof sectionProps.defaultExpanded === 'function'
+      ? sectionProps.defaultExpanded()
+      : (sectionProps.defaultExpanded ?? false);
+    return def;
+  };
+
+  const shouldExpand = () => {
+    const override = userOverride();
+    if (override !== null) return override;
+    if ((sectionProps.activeCount?.() ?? 0) > 0) return true;
+    return autoDefault();
+  };
+
+  // When the auto-default changes (new item loaded), clear user override
+  createEffect(() => {
+    autoDefault(); // track reactively
+    setUserOverride(null);
+  });
+
+  const toggle = () => setUserOverride(!shouldExpand());
+  const count = () => sectionProps.activeCount?.() ?? 0;
+
+  return (
+    <div class="filter-section" classList={{ 'filter-section--expanded': shouldExpand() }}>
+      <button class="filter-section__header" onClick={toggle}>
+        <span class="filter-section__title">{sectionProps.title}</span>
+        <div class="filter-section__header-right">
+          <Show when={count() > 0}>
+            <span class="filter-section__badge">{count()}</span>
+          </Show>
+          <span class="filter-section__chevron" classList={{ 'filter-section__chevron--open': shouldExpand() }}>›</span>
+        </div>
+      </button>
+      <div class="filter-section__content" classList={{ 'filter-section__content--visible': shouldExpand() }}>
+        <div class="filter-section__inner">
+          <div class="filter-section__chips">
+            {sectionProps.children}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function TradeView(props: TradeViewProps) {
   // Tier highlighting is only shown in mapcheck view and Mods tab, not on Trade tab
   const showTierHighlight = () => false;
@@ -438,6 +493,97 @@ export function TradeView(props: TradeViewProps) {
     if (item.lightning_damage) totalAvg += (item.lightning_damage[0] + item.lightning_damage[1]) / 2;
     if (totalAvg === 0) return null;
     return Math.round(totalAvg * item.attack_speed);
+  };
+
+  // === Active count accessors for filter section badges ===
+
+  const typeFiltersActive = () => {
+    let n = 0;
+    if (props.searchToggles.rarity_value !== 'any') n++;
+    if (props.searchToggles.category_value) n++;
+    if (props.searchToggles.base_type_value) n++;
+    return n;
+  };
+
+  const miscFiltersActive = () => {
+    let n = 0;
+    if (props.statFilters.item_level.enabled) n++;
+    if (props.statFilters.quality.enabled) n++;
+    const tristates: (keyof typeof props.searchToggles)[] = [
+      'corrupted', 'mirrored', 'identified', 'synthesised', 'fractured', 'split',
+      'veiled', 'crucible', 'searing', 'tangled', 'scourged', 'foulborn',
+      'foreseeing', 'foil', 'transfigured', 'vaal_gem', 'alternate_art', 'built_in_support',
+    ];
+    for (const key of tristates) {
+      if (props.searchToggles[key] !== 'any') n++;
+    }
+    return n;
+  };
+
+  const weaponFiltersActive = () => {
+    let n = 0;
+    if (props.statFilters.physical_dps.enabled) n++;
+    if (props.statFilters.elemental_dps.enabled) n++;
+    if (props.statFilters.total_dps.enabled) n++;
+    if (props.statFilters.crit_chance.enabled) n++;
+    if (props.statFilters.attack_speed.enabled) n++;
+    return n;
+  };
+
+  const armourFiltersActive = () => {
+    let n = 0;
+    if (props.statFilters.armour.enabled) n++;
+    if (props.statFilters.energy_shield.enabled) n++;
+    if (props.statFilters.evasion.enabled) n++;
+    if (props.statFilters.ward.enabled) n++;
+    if (props.statFilters.block.enabled) n++;
+    if (props.statFilters.spirit.enabled) n++;
+    return n;
+  };
+
+  const mapFiltersActive = () => {
+    let n = 0;
+    if (props.statFilters.map_tier.enabled) n++;
+    if (props.statFilters.area_level.enabled) n++;
+    if (props.statFilters.monster_pack_size.enabled) n++;
+    if (props.statFilters.item_rarity_bonus.enabled) n++;
+    if (props.statFilters.item_quantity_bonus.enabled) n++;
+    if (props.statFilters.waystone_drop_chance.enabled) n++;
+    if (props.statFilters.magic_monsters.enabled) n++;
+    if (props.statFilters.rare_monsters.enabled) n++;
+    return n;
+  };
+
+  const gemFiltersActive = () => {
+    let n = 0;
+    if (props.statFilters.gem_level.enabled) n++;
+    if (props.statFilters.memory_strands.enabled) n++;
+    return n;
+  };
+
+  const socketFiltersActive = () => {
+    let n = 0;
+    if (props.statFilters.sockets.enabled) n++;
+    if (props.statFilters.links.enabled) n++;
+    return n;
+  };
+
+  const reqFiltersActive = () => {
+    let n = 0;
+    if (props.statFilters.req_level.enabled) n++;
+    if (props.statFilters.req_str.enabled) n++;
+    if (props.statFilters.req_dex.enabled) n++;
+    if (props.statFilters.req_int.enabled) n++;
+    return n;
+  };
+
+  const influenceFiltersActive = () => {
+    let n = 0;
+    const keys: (keyof typeof props.searchToggles)[] = ['shaper', 'elder', 'crusader', 'redeemer', 'hunter', 'warlord'];
+    for (const key of keys) {
+      if (props.searchToggles[key] !== 'any') n++;
+    }
+    return n;
   };
 
   return (
@@ -532,352 +678,373 @@ export function TradeView(props: TradeViewProps) {
               <ItemHeader item={props.item!} />
             </Show>
 
-            {/* Unified Search Filter Chips */}
-            <div class="search-toggles">
-              {/* Rarity chip - always visible in active state */}
-              <RarityChip
-                value={props.searchToggles.rarity_value}
-                onCycle={props.onCycleRarity}
-              />
+            {/* Categorized Filter Sections */}
+            <div class="filter-sections">
 
-              {/* Category selector - always visible in active state */}
-              <CategorySelector
-                value={props.searchToggles.category_value}
-                onSelect={props.onSetCategory}
-              />
-
-              {/* Base type search - always visible in active state */}
-              <BaseTypeSearch
-                value={props.searchToggles.base_type_value}
-                categoryFilter={props.searchToggles.category_value}
-                onSelect={props.onSetBaseType}
-                onSearch={props.onSearchBases}
-              />
-
-              {/* Tri-state misc filter chips - always visible in active state */}
-              <TriStateChip label="Corrupted" state={props.searchToggles.corrupted} onCycle={() => props.onCycleFilterState('corrupted')} />
-              <TriStateChip label="Mirrored" state={props.searchToggles.mirrored} onCycle={() => props.onCycleFilterState('mirrored')} />
-              <TriStateChip label="Identified" state={props.searchToggles.identified} onCycle={() => props.onCycleFilterState('identified')} />
-
-              {/* PoE1-specific tri-state filters */}
-              <Show when={!isPoe2()}>
-                <TriStateChip label="Synthesised" state={props.searchToggles.synthesised} onCycle={() => props.onCycleFilterState('synthesised')} />
-                <TriStateChip label="Fractured" state={props.searchToggles.fractured} onCycle={() => props.onCycleFilterState('fractured')} />
-                <TriStateChip label="Split" state={props.searchToggles.split} onCycle={() => props.onCycleFilterState('split')} />
-                <TriStateChip label="Veiled" state={props.searchToggles.veiled} onCycle={() => props.onCycleFilterState('veiled')} />
-                <TriStateChip label="Crucible" state={props.searchToggles.crucible} onCycle={() => props.onCycleFilterState('crucible')} />
-                {/* Detected-only: still gated by item flag */}
-                <Show when={props.item?.flag.searing_exarch}>
-                  <TriStateChip label="Searing Exarch" state={props.searchToggles.searing} onCycle={() => props.onCycleFilterState('searing')} />
-                </Show>
-                <Show when={props.item?.flag.eater_of_worlds}>
-                  <TriStateChip label="Eater of Worlds" state={props.searchToggles.tangled} onCycle={() => props.onCycleFilterState('tangled')} />
-                </Show>
-                <TriStateChip label="Scourged" state={props.searchToggles.scourged} onCycle={() => props.onCycleFilterState('scourged')} />
-                <Show when={props.item?.flag.foulborn && props.item?.flag.unique}>
-                  <TriStateChip label="Foulborn" state={props.searchToggles.foulborn} onCycle={() => props.onCycleFilterState('foulborn')} />
-                </Show>
-                <Show when={props.item?.flag.foreseeing}>
-                  <TriStateChip label="Foreseeing" state={props.searchToggles.foreseeing} onCycle={() => props.onCycleFilterState('foreseeing')} />
-                </Show>
-                <Show when={props.item?.flag.foil_variant}>
-                  <TriStateChip label="Foil" state={props.searchToggles.foil} onCycle={() => props.onCycleFilterState('foil')} />
-                </Show>
-                {/* Transfigured toggle hidden for gems - gem name already identifies it */}
-                <Show when={props.item?.flag.transfigured && !props.item?.flag.gem}>
-                  <TriStateChip label="Transfigured" state={props.searchToggles.transfigured} onCycle={() => props.onCycleFilterState('transfigured')} />
-                </Show>
-                <Show when={props.item?.flag.vaal_gem && props.item?.flag.gem}>
-                  <TriStateChip label="Vaal Gem" state={props.searchToggles.vaal_gem} onCycle={() => props.onCycleFilterState('vaal_gem')} />
-                </Show>
-                <Show when={props.item?.flag.imbued && props.item?.built_in_support}>
-                  <TriStateChip label={"Imbued: " + props.item!.built_in_support} state={props.searchToggles.built_in_support !== "any" ? "true" : "any"} onCycle={() => props.onToggleImbuedSupport()} />
-                </Show>
-                {/* Influence chips - PoE1 only, always visible in active state */}
-                <TriStateChip label="Shaper" state={props.searchToggles.shaper} onCycle={() => props.onCycleFilterState('shaper')} />
-                <TriStateChip label="Elder" state={props.searchToggles.elder} onCycle={() => props.onCycleFilterState('elder')} />
-                <TriStateChip label="Crusader" state={props.searchToggles.crusader} onCycle={() => props.onCycleFilterState('crusader')} />
-                <TriStateChip label="Redeemer" state={props.searchToggles.redeemer} onCycle={() => props.onCycleFilterState('redeemer')} />
-                <TriStateChip label="Hunter" state={props.searchToggles.hunter} onCycle={() => props.onCycleFilterState('hunter')} />
-                <TriStateChip label="Warlord" state={props.searchToggles.warlord} onCycle={() => props.onCycleFilterState('warlord')} />
-              </Show>
-
-              {/* Alternate Art - both PoE1 and PoE2 (detected-only) */}
-              <Show when={props.item?.flag.alternate_art}>
-                <TriStateChip label="Alternate Art" state={props.searchToggles.alternate_art} onCycle={() => props.onCycleFilterState('alternate_art')} />
-              </Show>
-
-              {/* Stat filter chips - all always visible in active state */}
-              <StatFilterChip
-                label="iLvl"
-                value={props.item?.item_level ?? null}
-                enabled={props.statFilters.item_level.enabled}
-                filterMin={props.statFilters.item_level.min}
-                onToggle={() => props.onToggleStatFilter('item_level')}
-                onValueChange={(v) => props.onUpdateStatMin('item_level', v)}
-              />
-
-              <Show when={props.item?.memory_strands}>
-                <StatFilterChip
-                  label="Strands"
-                  value={props.item!.memory_strands}
-                  enabled={props.statFilters.memory_strands.enabled}
-                  filterMin={props.statFilters.memory_strands.min}
-                  onToggle={() => props.onToggleStatFilter('memory_strands')}
-                  onValueChange={(v) => props.onUpdateStatMin('memory_strands', v)}
+              {/* 1. Type Filters - always expanded */}
+              <FilterSection title="Type Filters" activeCount={typeFiltersActive} defaultExpanded={true}>
+                <RarityChip value={props.searchToggles.rarity_value} onCycle={props.onCycleRarity} />
+                <CategorySelector value={props.searchToggles.category_value} onSelect={props.onSetCategory} />
+                <BaseTypeSearch
+                  value={props.searchToggles.base_type_value}
+                  categoryFilter={props.searchToggles.category_value}
+                  onSelect={props.onSetBaseType}
+                  onSearch={props.onSearchBases}
                 />
-              </Show>
+              </FilterSection>
 
-              <StatFilterChip
-                label="Level"
-                value={props.item?.gem_level ?? null}
-                enabled={props.statFilters.gem_level.enabled}
-                filterMin={props.statFilters.gem_level.min}
-                onToggle={() => props.onToggleStatFilter('gem_level')}
-                onValueChange={(v) => props.onUpdateStatMin('gem_level', v)}
-              />
-
-              <StatFilterChip
-                label="Quality"
-                value={props.item?.quality ?? null}
-                suffix="%"
-                enabled={props.statFilters.quality.enabled}
-                filterMin={props.statFilters.quality.min}
-                onToggle={() => props.onToggleStatFilter('quality')}
-                onValueChange={(v) => props.onUpdateStatMin('quality', v)}
-              />
-
-              <StatFilterChip
-                label="Armour"
-                value={props.item?.armour ?? null}
-                enabled={props.statFilters.armour.enabled}
-                filterMin={props.statFilters.armour.min}
-                onToggle={() => props.onToggleStatFilter('armour')}
-                onValueChange={(v) => props.onUpdateStatMin('armour', v)}
-              />
-
-              <StatFilterChip
-                label="ES"
-                value={props.item?.energy_shield ?? null}
-                enabled={props.statFilters.energy_shield.enabled}
-                filterMin={props.statFilters.energy_shield.min}
-                onToggle={() => props.onToggleStatFilter('energy_shield')}
-                onValueChange={(v) => props.onUpdateStatMin('energy_shield', v)}
-              />
-
-              <StatFilterChip
-                label="Evasion"
-                value={props.item?.evasion ?? null}
-                enabled={props.statFilters.evasion.enabled}
-                filterMin={props.statFilters.evasion.min}
-                onToggle={() => props.onToggleStatFilter('evasion')}
-                onValueChange={(v) => props.onUpdateStatMin('evasion', v)}
-              />
-
-              <Show when={isPoe2()}>
+              {/* 2. Miscellaneous - always expanded; holds iLvl, quality, boolean flags */}
+              <FilterSection title="Miscellaneous" activeCount={miscFiltersActive} defaultExpanded={true}>
                 <StatFilterChip
-                  label="Spirit"
-                  value={props.item?.spirit ?? null}
-                  enabled={props.statFilters.spirit.enabled}
-                  filterMin={props.statFilters.spirit.min}
-                  onToggle={() => props.onToggleStatFilter('spirit')}
-                  onValueChange={(v) => props.onUpdateStatMin('spirit', v)}
+                  label="iLvl"
+                  value={props.item?.item_level ?? null}
+                  enabled={props.statFilters.item_level.enabled}
+                  filterMin={props.statFilters.item_level.min}
+                  onToggle={() => props.onToggleStatFilter('item_level')}
+                  onValueChange={(v) => props.onUpdateStatMin('item_level', v)}
                 />
-              </Show>
-
-              <StatFilterChip
-                label="Ward"
-                value={props.item?.ward ?? null}
-                enabled={props.statFilters.ward.enabled}
-                filterMin={props.statFilters.ward.min}
-                onToggle={() => props.onToggleStatFilter('ward')}
-                onValueChange={(v) => props.onUpdateStatMin('ward', v)}
-              />
-
-              <StatFilterChip
-                label="Block"
-                value={props.item?.block ?? null}
-                suffix="%"
-                enabled={props.statFilters.block.enabled}
-                filterMin={props.statFilters.block.min}
-                onToggle={() => props.onToggleStatFilter('block')}
-                onValueChange={(v) => props.onUpdateStatMin('block', v)}
-              />
-
-              <StatFilterChip
-                label="pDPS"
-                value={physicalDps()}
-                enabled={props.statFilters.physical_dps.enabled}
-                filterMin={props.statFilters.physical_dps.min}
-                onToggle={() => props.onToggleStatFilter('physical_dps')}
-                onValueChange={(v) => props.onUpdateStatMin('physical_dps', v)}
-              />
-
-              <StatFilterChip
-                label="eDPS"
-                value={elementalDps()}
-                enabled={props.statFilters.elemental_dps.enabled}
-                filterMin={props.statFilters.elemental_dps.min}
-                onToggle={() => props.onToggleStatFilter('elemental_dps')}
-                onValueChange={(v) => props.onUpdateStatMin('elemental_dps', v)}
-              />
-
-              <Show when={isPoe2()}>
                 <StatFilterChip
-                  label="Total DPS"
-                  value={totalDps()}
-                  enabled={props.statFilters.total_dps.enabled}
-                  filterMin={props.statFilters.total_dps.min}
-                  onToggle={() => props.onToggleStatFilter('total_dps')}
-                  onValueChange={(v) => props.onUpdateStatMin('total_dps', v)}
+                  label="Quality"
+                  value={props.item?.quality ?? null}
+                  suffix="%"
+                  enabled={props.statFilters.quality.enabled}
+                  filterMin={props.statFilters.quality.min}
+                  onToggle={() => props.onToggleStatFilter('quality')}
+                  onValueChange={(v) => props.onUpdateStatMin('quality', v)}
                 />
-              </Show>
+                <TriStateChip label="Corrupted" state={props.searchToggles.corrupted} onCycle={() => props.onCycleFilterState('corrupted')} />
+                <TriStateChip label="Mirrored" state={props.searchToggles.mirrored} onCycle={() => props.onCycleFilterState('mirrored')} />
+                <TriStateChip label="Identified" state={props.searchToggles.identified} onCycle={() => props.onCycleFilterState('identified')} />
+                {/* Alternate Art - both PoE1 and PoE2 (detected-only) */}
+                <Show when={props.item?.flag.alternate_art}>
+                  <TriStateChip label="Alternate Art" state={props.searchToggles.alternate_art} onCycle={() => props.onCycleFilterState('alternate_art')} />
+                </Show>
+                {/* PoE1-specific tri-state filters */}
+                <Show when={!isPoe2()}>
+                  <TriStateChip label="Synthesised" state={props.searchToggles.synthesised} onCycle={() => props.onCycleFilterState('synthesised')} />
+                  <TriStateChip label="Fractured" state={props.searchToggles.fractured} onCycle={() => props.onCycleFilterState('fractured')} />
+                  <TriStateChip label="Split" state={props.searchToggles.split} onCycle={() => props.onCycleFilterState('split')} />
+                  <TriStateChip label="Veiled" state={props.searchToggles.veiled} onCycle={() => props.onCycleFilterState('veiled')} />
+                  <TriStateChip label="Crucible" state={props.searchToggles.crucible} onCycle={() => props.onCycleFilterState('crucible')} />
+                  <Show when={props.item?.flag.searing_exarch}>
+                    <TriStateChip label="Searing Exarch" state={props.searchToggles.searing} onCycle={() => props.onCycleFilterState('searing')} />
+                  </Show>
+                  <Show when={props.item?.flag.eater_of_worlds}>
+                    <TriStateChip label="Eater of Worlds" state={props.searchToggles.tangled} onCycle={() => props.onCycleFilterState('tangled')} />
+                  </Show>
+                  <TriStateChip label="Scourged" state={props.searchToggles.scourged} onCycle={() => props.onCycleFilterState('scourged')} />
+                  <Show when={props.item?.flag.foulborn && props.item?.flag.unique}>
+                    <TriStateChip label="Foulborn" state={props.searchToggles.foulborn} onCycle={() => props.onCycleFilterState('foulborn')} />
+                  </Show>
+                  <Show when={props.item?.flag.foreseeing}>
+                    <TriStateChip label="Foreseeing" state={props.searchToggles.foreseeing} onCycle={() => props.onCycleFilterState('foreseeing')} />
+                  </Show>
+                  <Show when={props.item?.flag.foil_variant}>
+                    <TriStateChip label="Foil" state={props.searchToggles.foil} onCycle={() => props.onCycleFilterState('foil')} />
+                  </Show>
+                  <Show when={props.item?.flag.transfigured && !props.item?.flag.gem}>
+                    <TriStateChip label="Transfigured" state={props.searchToggles.transfigured} onCycle={() => props.onCycleFilterState('transfigured')} />
+                  </Show>
+                  <Show when={props.item?.flag.vaal_gem && props.item?.flag.gem}>
+                    <TriStateChip label="Vaal Gem" state={props.searchToggles.vaal_gem} onCycle={() => props.onCycleFilterState('vaal_gem')} />
+                  </Show>
+                  <Show when={props.item?.flag.imbued && props.item?.built_in_support}>
+                    <TriStateChip label={"Imbued: " + props.item!.built_in_support} state={props.searchToggles.built_in_support !== "any" ? "true" : "any"} onCycle={() => props.onToggleImbuedSupport()} />
+                  </Show>
+                </Show>
+              </FilterSection>
 
-              <StatFilterChip
-                label="Crit"
-                value={props.item?.crit_chance ?? null}
-                suffix="%"
-                enabled={props.statFilters.crit_chance.enabled}
-                filterMin={props.statFilters.crit_chance.min}
-                onToggle={() => props.onToggleStatFilter('crit_chance')}
-                onValueChange={(v) => props.onUpdateStatMin('crit_chance', v)}
-                step={0.01}
-              />
+              {/* 3. Weapon Filters - auto-expands for weapons */}
+              <FilterSection
+                title="Weapon Filters"
+                activeCount={weaponFiltersActive}
+                defaultExpanded={() => !!props.item?.flag.weapon}
+              >
+                <StatFilterChip
+                  label="pDPS"
+                  value={physicalDps()}
+                  enabled={props.statFilters.physical_dps.enabled}
+                  filterMin={props.statFilters.physical_dps.min}
+                  onToggle={() => props.onToggleStatFilter('physical_dps')}
+                  onValueChange={(v) => props.onUpdateStatMin('physical_dps', v)}
+                />
+                <StatFilterChip
+                  label="eDPS"
+                  value={elementalDps()}
+                  enabled={props.statFilters.elemental_dps.enabled}
+                  filterMin={props.statFilters.elemental_dps.min}
+                  onToggle={() => props.onToggleStatFilter('elemental_dps')}
+                  onValueChange={(v) => props.onUpdateStatMin('elemental_dps', v)}
+                />
+                <Show when={isPoe2()}>
+                  <StatFilterChip
+                    label="Total DPS"
+                    value={totalDps()}
+                    enabled={props.statFilters.total_dps.enabled}
+                    filterMin={props.statFilters.total_dps.min}
+                    onToggle={() => props.onToggleStatFilter('total_dps')}
+                    onValueChange={(v) => props.onUpdateStatMin('total_dps', v)}
+                  />
+                </Show>
+                <StatFilterChip
+                  label="Crit"
+                  value={props.item?.crit_chance ?? null}
+                  suffix="%"
+                  enabled={props.statFilters.crit_chance.enabled}
+                  filterMin={props.statFilters.crit_chance.min}
+                  onToggle={() => props.onToggleStatFilter('crit_chance')}
+                  onValueChange={(v) => props.onUpdateStatMin('crit_chance', v)}
+                  step={0.01}
+                />
+                <StatFilterChip
+                  label="APS"
+                  value={props.item?.attack_speed ?? null}
+                  enabled={props.statFilters.attack_speed.enabled}
+                  filterMin={props.statFilters.attack_speed.min}
+                  onToggle={() => props.onToggleStatFilter('attack_speed')}
+                  onValueChange={(v) => props.onUpdateStatMin('attack_speed', v)}
+                  step={0.01}
+                />
+              </FilterSection>
 
-              <StatFilterChip
-                label="APS"
-                value={props.item?.attack_speed ?? null}
-                enabled={props.statFilters.attack_speed.enabled}
-                filterMin={props.statFilters.attack_speed.min}
-                onToggle={() => props.onToggleStatFilter('attack_speed')}
-                onValueChange={(v) => props.onUpdateStatMin('attack_speed', v)}
-                step={0.01}
-              />
+              {/* 4. Armour Filters - auto-expands for armour */}
+              <FilterSection
+                title="Armour Filters"
+                activeCount={armourFiltersActive}
+                defaultExpanded={() => !!props.item?.flag.armour}
+              >
+                <StatFilterChip
+                  label="Armour"
+                  value={props.item?.armour ?? null}
+                  enabled={props.statFilters.armour.enabled}
+                  filterMin={props.statFilters.armour.min}
+                  onToggle={() => props.onToggleStatFilter('armour')}
+                  onValueChange={(v) => props.onUpdateStatMin('armour', v)}
+                />
+                <StatFilterChip
+                  label="ES"
+                  value={props.item?.energy_shield ?? null}
+                  enabled={props.statFilters.energy_shield.enabled}
+                  filterMin={props.statFilters.energy_shield.min}
+                  onToggle={() => props.onToggleStatFilter('energy_shield')}
+                  onValueChange={(v) => props.onUpdateStatMin('energy_shield', v)}
+                />
+                <StatFilterChip
+                  label="Evasion"
+                  value={props.item?.evasion ?? null}
+                  enabled={props.statFilters.evasion.enabled}
+                  filterMin={props.statFilters.evasion.min}
+                  onToggle={() => props.onToggleStatFilter('evasion')}
+                  onValueChange={(v) => props.onUpdateStatMin('evasion', v)}
+                />
+                <StatFilterChip
+                  label="Ward"
+                  value={props.item?.ward ?? null}
+                  enabled={props.statFilters.ward.enabled}
+                  filterMin={props.statFilters.ward.min}
+                  onToggle={() => props.onToggleStatFilter('ward')}
+                  onValueChange={(v) => props.onUpdateStatMin('ward', v)}
+                />
+                <StatFilterChip
+                  label="Block"
+                  value={props.item?.block ?? null}
+                  suffix="%"
+                  enabled={props.statFilters.block.enabled}
+                  filterMin={props.statFilters.block.min}
+                  onToggle={() => props.onToggleStatFilter('block')}
+                  onValueChange={(v) => props.onUpdateStatMin('block', v)}
+                />
+                <Show when={isPoe2()}>
+                  <StatFilterChip
+                    label="Spirit"
+                    value={props.item?.spirit ?? null}
+                    enabled={props.statFilters.spirit.enabled}
+                    filterMin={props.statFilters.spirit.min}
+                    onToggle={() => props.onToggleStatFilter('spirit')}
+                    onValueChange={(v) => props.onUpdateStatMin('spirit', v)}
+                  />
+                </Show>
+              </FilterSection>
 
-              {/* Map/waystone filters - shown for map/waystone items OR in blank mode */}
+              {/* 5. Map Filters - shown for maps/waystones or blank state; auto-expands for map items */}
               <Show when={props.item?.flag.map || props.item?.flag.waystones || !props.item}>
-                <StatFilterChip
-                  label="Tier"
-                  value={props.item?.map_tier ?? null}
-                  enabled={props.statFilters.map_tier.enabled}
-                  filterMin={props.statFilters.map_tier.min}
-                  onToggle={() => props.onToggleStatFilter('map_tier')}
-                  onValueChange={(v) => props.onUpdateStatMin('map_tier', v)}
-                />
-                <StatFilterChip
-                  label="aLvl"
-                  value={props.item?.area_level ?? null}
-                  enabled={props.statFilters.area_level.enabled}
-                  filterMin={props.statFilters.area_level.min}
-                  onToggle={() => props.onToggleStatFilter('area_level')}
-                  onValueChange={(v) => props.onUpdateStatMin('area_level', v)}
-                />
-                <StatFilterChip
-                  label="Pack"
-                  value={props.item?.monster_pack_size ?? null}
-                  enabled={props.statFilters.monster_pack_size.enabled}
-                  filterMin={props.statFilters.monster_pack_size.min}
-                  onToggle={() => props.onToggleStatFilter('monster_pack_size')}
-                  onValueChange={(v) => props.onUpdateStatMin('monster_pack_size', v)}
-                />
-                <StatFilterChip
-                  label="IIR"
-                  value={props.item?.item_rarity_bonus ?? null}
-                  enabled={props.statFilters.item_rarity_bonus.enabled}
-                  filterMin={props.statFilters.item_rarity_bonus.min}
-                  onToggle={() => props.onToggleStatFilter('item_rarity_bonus')}
-                  onValueChange={(v) => props.onUpdateStatMin('item_rarity_bonus', v)}
-                />
-                <StatFilterChip
-                  label="IIQ"
-                  value={props.item?.item_quantity_bonus ?? null}
-                  enabled={props.statFilters.item_quantity_bonus.enabled}
-                  filterMin={props.statFilters.item_quantity_bonus.min}
-                  onToggle={() => props.onToggleStatFilter('item_quantity_bonus')}
-                  onValueChange={(v) => props.onUpdateStatMin('item_quantity_bonus', v)}
-                />
-                {/* Waystone-specific: Drop%, Magic%, Rare% */}
-                <Show when={isPoe2() || props.item?.flag.waystones || !props.item}>
+                <FilterSection
+                  title="Map Filters"
+                  activeCount={mapFiltersActive}
+                  defaultExpanded={() => !!(props.item?.flag.map || props.item?.flag.waystones)}
+                >
                   <StatFilterChip
-                    label="Drop%"
-                    value={props.item?.waystone_drop_chance ?? null}
-                    enabled={props.statFilters.waystone_drop_chance.enabled}
-                    filterMin={props.statFilters.waystone_drop_chance.min}
-                    onToggle={() => props.onToggleStatFilter('waystone_drop_chance')}
-                    onValueChange={(v) => props.onUpdateStatMin('waystone_drop_chance', v)}
+                    label="Tier"
+                    value={props.item?.map_tier ?? null}
+                    enabled={props.statFilters.map_tier.enabled}
+                    filterMin={props.statFilters.map_tier.min}
+                    onToggle={() => props.onToggleStatFilter('map_tier')}
+                    onValueChange={(v) => props.onUpdateStatMin('map_tier', v)}
                   />
                   <StatFilterChip
-                    label="Magic%"
-                    value={props.item?.magic_monsters ?? null}
-                    enabled={props.statFilters.magic_monsters.enabled}
-                    filterMin={props.statFilters.magic_monsters.min}
-                    onToggle={() => props.onToggleStatFilter('magic_monsters')}
-                    onValueChange={(v) => props.onUpdateStatMin('magic_monsters', v)}
+                    label="aLvl"
+                    value={props.item?.area_level ?? null}
+                    enabled={props.statFilters.area_level.enabled}
+                    filterMin={props.statFilters.area_level.min}
+                    onToggle={() => props.onToggleStatFilter('area_level')}
+                    onValueChange={(v) => props.onUpdateStatMin('area_level', v)}
                   />
                   <StatFilterChip
-                    label="Rare%"
-                    value={props.item?.rare_monsters ?? null}
-                    enabled={props.statFilters.rare_monsters.enabled}
-                    filterMin={props.statFilters.rare_monsters.min}
-                    onToggle={() => props.onToggleStatFilter('rare_monsters')}
-                    onValueChange={(v) => props.onUpdateStatMin('rare_monsters', v)}
+                    label="Pack"
+                    value={props.item?.monster_pack_size ?? null}
+                    enabled={props.statFilters.monster_pack_size.enabled}
+                    filterMin={props.statFilters.monster_pack_size.min}
+                    onToggle={() => props.onToggleStatFilter('monster_pack_size')}
+                    onValueChange={(v) => props.onUpdateStatMin('monster_pack_size', v)}
                   />
-                </Show>
+                  <StatFilterChip
+                    label="IIR"
+                    value={props.item?.item_rarity_bonus ?? null}
+                    enabled={props.statFilters.item_rarity_bonus.enabled}
+                    filterMin={props.statFilters.item_rarity_bonus.min}
+                    onToggle={() => props.onToggleStatFilter('item_rarity_bonus')}
+                    onValueChange={(v) => props.onUpdateStatMin('item_rarity_bonus', v)}
+                  />
+                  <StatFilterChip
+                    label="IIQ"
+                    value={props.item?.item_quantity_bonus ?? null}
+                    enabled={props.statFilters.item_quantity_bonus.enabled}
+                    filterMin={props.statFilters.item_quantity_bonus.min}
+                    onToggle={() => props.onToggleStatFilter('item_quantity_bonus')}
+                    onValueChange={(v) => props.onUpdateStatMin('item_quantity_bonus', v)}
+                  />
+                  {/* Waystone-specific stats */}
+                  <Show when={isPoe2() || props.item?.flag.waystones || !props.item}>
+                    <StatFilterChip
+                      label="Drop%"
+                      value={props.item?.waystone_drop_chance ?? null}
+                      enabled={props.statFilters.waystone_drop_chance.enabled}
+                      filterMin={props.statFilters.waystone_drop_chance.min}
+                      onToggle={() => props.onToggleStatFilter('waystone_drop_chance')}
+                      onValueChange={(v) => props.onUpdateStatMin('waystone_drop_chance', v)}
+                    />
+                    <StatFilterChip
+                      label="Magic%"
+                      value={props.item?.magic_monsters ?? null}
+                      enabled={props.statFilters.magic_monsters.enabled}
+                      filterMin={props.statFilters.magic_monsters.min}
+                      onToggle={() => props.onToggleStatFilter('magic_monsters')}
+                      onValueChange={(v) => props.onUpdateStatMin('magic_monsters', v)}
+                    />
+                    <StatFilterChip
+                      label="Rare%"
+                      value={props.item?.rare_monsters ?? null}
+                      enabled={props.statFilters.rare_monsters.enabled}
+                      filterMin={props.statFilters.rare_monsters.min}
+                      onToggle={() => props.onToggleStatFilter('rare_monsters')}
+                      onValueChange={(v) => props.onUpdateStatMin('rare_monsters', v)}
+                    />
+                  </Show>
+                </FilterSection>
               </Show>
 
-              {/* Requirement filters - always visible */}
-              <StatFilterChip
-                label="Req Lvl"
-                value={props.item?.required_level ?? null}
-                enabled={props.statFilters.req_level.enabled}
-                filterMin={props.statFilters.req_level.min}
-                onToggle={() => props.onToggleStatFilter('req_level')}
-                onValueChange={(v) => props.onUpdateStatMin('req_level', v)}
-              />
-              <StatFilterChip
-                label="Req Str"
-                value={props.item?.req_str ?? null}
-                enabled={props.statFilters.req_str.enabled}
-                filterMin={props.statFilters.req_str.min}
-                onToggle={() => props.onToggleStatFilter('req_str')}
-                onValueChange={(v) => props.onUpdateStatMin('req_str', v)}
-              />
-              <StatFilterChip
-                label="Req Dex"
-                value={props.item?.req_dex ?? null}
-                enabled={props.statFilters.req_dex.enabled}
-                filterMin={props.statFilters.req_dex.min}
-                onToggle={() => props.onToggleStatFilter('req_dex')}
-                onValueChange={(v) => props.onUpdateStatMin('req_dex', v)}
-              />
-              <StatFilterChip
-                label="Req Int"
-                value={props.item?.req_int ?? null}
-                enabled={props.statFilters.req_int.enabled}
-                filterMin={props.statFilters.req_int.min}
-                onToggle={() => props.onToggleStatFilter('req_int')}
-                onValueChange={(v) => props.onUpdateStatMin('req_int', v)}
-              />
+              {/* 6. Gem Filters - shown for gems or blank state; auto-expands for gems */}
+              <Show when={props.item?.flag.gem || !props.item}>
+                <FilterSection
+                  title="Gem Filters"
+                  activeCount={gemFiltersActive}
+                  defaultExpanded={() => !!props.item?.flag.gem}
+                >
+                  <StatFilterChip
+                    label="Level"
+                    value={props.item?.gem_level ?? null}
+                    enabled={props.statFilters.gem_level.enabled}
+                    filterMin={props.statFilters.gem_level.min}
+                    onToggle={() => props.onToggleStatFilter('gem_level')}
+                    onValueChange={(v) => props.onUpdateStatMin('gem_level', v)}
+                  />
+                  <Show when={props.item?.memory_strands || !props.item}>
+                    <StatFilterChip
+                      label="Strands"
+                      value={props.item?.memory_strands ?? null}
+                      enabled={props.statFilters.memory_strands.enabled}
+                      filterMin={props.statFilters.memory_strands.min}
+                      onToggle={() => props.onToggleStatFilter('memory_strands')}
+                      onValueChange={(v) => props.onUpdateStatMin('memory_strands', v)}
+                    />
+                  </Show>
+                </FilterSection>
+              </Show>
 
-              {/* Socket/Link filters - PoE1 only, always visible */}
+              {/* 7. Socket Filters - PoE1 only, collapsed by default */}
               <Show when={!isPoe2()}>
-                <StatFilterChip
-                  label="Sockets"
-                  value={props.item?.socket_count ?? null}
-                  enabled={props.statFilters.sockets.enabled}
-                  filterMin={props.statFilters.sockets.min}
-                  onToggle={() => props.onToggleStatFilter('sockets')}
-                  onValueChange={(v) => props.onUpdateStatMin('sockets', v)}
-                />
-                <StatFilterChip
-                  label="Links"
-                  value={props.item?.largest_link ?? null}
-                  enabled={props.statFilters.links.enabled}
-                  filterMin={props.statFilters.links.min}
-                  onToggle={() => props.onToggleStatFilter('links')}
-                  onValueChange={(v) => props.onUpdateStatMin('links', v)}
-                />
+                <FilterSection title="Socket Filters" activeCount={socketFiltersActive} defaultExpanded={false}>
+                  <StatFilterChip
+                    label="Sockets"
+                    value={props.item?.socket_count ?? null}
+                    enabled={props.statFilters.sockets.enabled}
+                    filterMin={props.statFilters.sockets.min}
+                    onToggle={() => props.onToggleStatFilter('sockets')}
+                    onValueChange={(v) => props.onUpdateStatMin('sockets', v)}
+                  />
+                  <StatFilterChip
+                    label="Links"
+                    value={props.item?.largest_link ?? null}
+                    enabled={props.statFilters.links.enabled}
+                    filterMin={props.statFilters.links.min}
+                    onToggle={() => props.onToggleStatFilter('links')}
+                    onValueChange={(v) => props.onUpdateStatMin('links', v)}
+                  />
+                </FilterSection>
               </Show>
+
+              {/* 8. Requirements - collapsed by default */}
+              <FilterSection title="Requirements" activeCount={reqFiltersActive} defaultExpanded={false}>
+                <StatFilterChip
+                  label="Req Lvl"
+                  value={props.item?.required_level ?? null}
+                  enabled={props.statFilters.req_level.enabled}
+                  filterMin={props.statFilters.req_level.min}
+                  onToggle={() => props.onToggleStatFilter('req_level')}
+                  onValueChange={(v) => props.onUpdateStatMin('req_level', v)}
+                />
+                <StatFilterChip
+                  label="Req Str"
+                  value={props.item?.req_str ?? null}
+                  enabled={props.statFilters.req_str.enabled}
+                  filterMin={props.statFilters.req_str.min}
+                  onToggle={() => props.onToggleStatFilter('req_str')}
+                  onValueChange={(v) => props.onUpdateStatMin('req_str', v)}
+                />
+                <StatFilterChip
+                  label="Req Dex"
+                  value={props.item?.req_dex ?? null}
+                  enabled={props.statFilters.req_dex.enabled}
+                  filterMin={props.statFilters.req_dex.min}
+                  onToggle={() => props.onToggleStatFilter('req_dex')}
+                  onValueChange={(v) => props.onUpdateStatMin('req_dex', v)}
+                />
+                <StatFilterChip
+                  label="Req Int"
+                  value={props.item?.req_int ?? null}
+                  enabled={props.statFilters.req_int.enabled}
+                  filterMin={props.statFilters.req_int.min}
+                  onToggle={() => props.onToggleStatFilter('req_int')}
+                  onValueChange={(v) => props.onUpdateStatMin('req_int', v)}
+                />
+              </FilterSection>
+
+              {/* 9. Influence - PoE1 only, auto-expands if item has influence */}
+              <Show when={!isPoe2()}>
+                <FilterSection
+                  title="Influence"
+                  activeCount={influenceFiltersActive}
+                  defaultExpanded={() => !!(props.item?.flag.shaper || props.item?.flag.elder || props.item?.flag.crusader || props.item?.flag.redeemer || props.item?.flag.hunter || props.item?.flag.warlord)}
+                >
+                  <TriStateChip label="Shaper" state={props.searchToggles.shaper} onCycle={() => props.onCycleFilterState('shaper')} />
+                  <TriStateChip label="Elder" state={props.searchToggles.elder} onCycle={() => props.onCycleFilterState('elder')} />
+                  <TriStateChip label="Crusader" state={props.searchToggles.crusader} onCycle={() => props.onCycleFilterState('crusader')} />
+                  <TriStateChip label="Redeemer" state={props.searchToggles.redeemer} onCycle={() => props.onCycleFilterState('redeemer')} />
+                  <TriStateChip label="Hunter" state={props.searchToggles.hunter} onCycle={() => props.onCycleFilterState('hunter')} />
+                  <TriStateChip label="Warlord" state={props.searchToggles.warlord} onCycle={() => props.onCycleFilterState('warlord')} />
+                </FilterSection>
+              </Show>
+
             </div>
 
             {/* Mod List - only when item loaded */}
