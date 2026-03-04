@@ -137,6 +137,10 @@ export interface TradeResultItem {
   tier_t1_count?: number;
   tier_t2_count?: number;
   tier_t3plus_count?: number;
+  // Per-mod tier labels (parallel arrays to mod text arrays)
+  explicit_mod_tiers?: string[];
+  fractured_mod_tiers?: string[];
+  implicit_mod_tiers?: string[];
 }
 
 /** Mod with tier information for display */
@@ -163,14 +167,6 @@ export interface PinnedPopup {
 // =============================================================================
 // Results Tab Types
 // =============================================================================
-
-/** Sort mode for trade results list */
-export type ResultsSortMode =
-  | 'default'        // API order (no sort)
-  | 'price_asc'      // Cheapest first
-  | 'price_desc'     // Most expensive first
-  | 'listed_newest'  // Most recently listed first
-  | 'listed_oldest'; // Oldest listed first
 
 // =============================================================================
 // Currency Exchange & Pricing Types

@@ -1121,6 +1121,13 @@ pub struct TradeResultItem {
     pub tier_t1_count: u32,
     pub tier_t2_count: u32,
     pub tier_t3plus_count: u32,
+    // Per-mod tier labels (parallel arrays to mod text arrays)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub explicit_mod_tiers: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fractured_mod_tiers: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub implicit_mod_tiers: Option<Vec<String>>,
 }
 
 // ============================================================================
@@ -3488,55 +3495,126 @@ pub async fn search_for_purchase(
     })
 }
 
-/// Parse tier counts from the extended.mods field of a fetch result.
-/// Tiers like "P1"/"S1" → T1, "P2"/"S2" → T2, everything else (P3+/S3+) → T3+.
-fn parse_tier_counts(item: &serde_json::Value) -> (u32, u32, u32) {
-    let mut t1: u32 = 0;
-    let mut t2: u32 = 0;
-    let mut t3plus: u32 = 0;
+/// Parsed tier data: aggregate counts + per-mod tier labels by category.
+struct TierData {
+    t1: u32,
+    t2: u32,
+    t3plus: u32,
+    explicit_tiers: Vec<String>,
+    fractured_tiers: Vec<String>,
+    implicit_tiers: Vec<String>,
+}
 
-    // "extended" is nested inside the "item" JSON object
-    let mods = match item.get("extended") {
-        Some(ext) => {
-            log_to_file("  [TierParse] extended field found inside item");
-            match ext.get("mods") {
-                Some(m) => m,
-                None => {
-                    log_to_file("  [TierParse] extended.mods is None");
-                    return (0, 0, 0);
-                }
-            }
-        },
-        None => {
-            log_to_file("  [TierParse] no extended field in item");
-            return (0, 0, 0);
-        }
+/// Parse tier data from the extended.mods and extended.hashes fields of a fetch result.
+/// Uses extended.hashes for display-order mapping (matches {category}Mods text arrays).
+/// Returns both aggregate counts (T1/T2/T3+) and per-mod tier labels by category.
+fn parse_tier_data(item: &serde_json::Value) -> TierData {
+    let mut data = TierData {
+        t1: 0, t2: 0, t3plus: 0,
+        explicit_tiers: Vec::new(),
+        fractured_tiers: Vec::new(),
+        implicit_tiers: Vec::new(),
     };
 
-    // Iterate over all mod categories (explicit, implicit, crafted, etc.)
-    if let Some(obj) = mods.as_object() {
-        for (category, mod_list) in obj {
-            if let Some(arr) = mod_list.as_array() {
-                for mod_entry in arr {
-                    if let Some(tier_str) = mod_entry.get("tier").and_then(|v| v.as_str()) {
-                        // Tier format: "P1", "S1", "P2", "S2", "P3", "S3", etc.
-                        // Extract the number after P/S
-                        let tier_num = tier_str.chars().skip(1).collect::<String>()
-                            .parse::<u32>().unwrap_or(99);
-                        log_to_file(&format!("  [TierParse] {}: tier='{}' -> num={}", category, tier_str, tier_num));
-                        match tier_num {
-                            1 => t1 += 1,
-                            2 => t2 += 1,
-                            _ => t3plus += 1,
-                        }
+    let ext = match item.get("extended") {
+        Some(e) => e,
+        None => return data,
+    };
+    let mods = match ext.get("mods") {
+        Some(m) => m,
+        None => return data,
+    };
+
+    let hashes = ext.get("hashes");
+    let mods_obj = match mods.as_object() {
+        Some(o) => o,
+        None => return data,
+    };
+
+    // Categories we care about for per-mod tier labels
+    let tier_categories = ["explicit", "implicit", "fractured"];
+
+    for category in &tier_categories {
+        let mod_arr = match mods_obj.get(*category).and_then(|v| v.as_array()) {
+            Some(a) => a,
+            None => continue,
+        };
+
+        // Build tier lookup: internal index → tier string (e.g. "P1", "S2")
+        let tier_lookup: Vec<&str> = mod_arr.iter()
+            .map(|entry| entry.get("tier").and_then(|v| v.as_str()).unwrap_or(""))
+            .collect();
+
+        // Try to use extended.hashes for display-order mapping
+        let display_tiers: Vec<String> = if let Some(hash_arr) = hashes
+            .and_then(|h| h.get(*category))
+            .and_then(|v| v.as_array())
+        {
+            // Each hash entry: ["stat_hash_id", [mod_index, ...]]
+            // The array is in display order; mod_index points into extended.mods.{category}
+            hash_arr.iter().map(|entry| {
+                let mod_idx = entry.get(1)
+                    .and_then(|v| v.as_array())
+                    .and_then(|arr| arr.first())
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0) as usize;
+
+                if mod_idx < tier_lookup.len() {
+                    tier_lookup[mod_idx].to_string()
+                } else {
+                    String::new()
+                }
+            }).collect()
+        } else {
+            // Fallback: use internal order if hashes not available
+            tier_lookup.iter().map(|s| s.to_string()).collect()
+        };
+
+        // Accumulate T1/T2/T3+ counts and store display-ordered tier labels
+        for tier_str in &display_tiers {
+            if !tier_str.is_empty() {
+                let tier_num = tier_str.chars().skip(1).collect::<String>()
+                    .parse::<u32>().unwrap_or(99);
+                match tier_num {
+                    1 => data.t1 += 1,
+                    2 => data.t2 += 1,
+                    _ => data.t3plus += 1,
+                }
+            }
+        }
+
+        match *category {
+            "explicit" => data.explicit_tiers = display_tiers,
+            "fractured" => data.fractured_tiers = display_tiers,
+            "implicit" => data.implicit_tiers = display_tiers,
+            _ => {}
+        }
+    }
+
+    // Also count tiers from other categories (crafted, enchant, etc.) that we don't track per-mod
+    for (category, mod_list) in mods_obj {
+        if tier_categories.contains(&category.as_str()) {
+            continue; // Already counted above
+        }
+        if let Some(arr) = mod_list.as_array() {
+            for mod_entry in arr {
+                let tier_str = mod_entry.get("tier")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                if !tier_str.is_empty() {
+                    let tier_num = tier_str.chars().skip(1).collect::<String>()
+                        .parse::<u32>().unwrap_or(99);
+                    match tier_num {
+                        1 => data.t1 += 1,
+                        2 => data.t2 += 1,
+                        _ => data.t3plus += 1,
                     }
                 }
             }
         }
     }
 
-    log_to_file(&format!("  [TierParse] Result: T1={}, T2={}, T3+={}", t1, t2, t3plus));
-    (t1, t2, t3plus)
+    data
 }
 
 /// Fetch item details for a list of result IDs
@@ -3680,11 +3758,13 @@ pub async fn fetch_trade_results(
                 warlord: obj.get("warlord").and_then(|v| v.as_bool()),
             });
 
-        // Parse tier counts from item.extended.mods
-        log_to_file(&format!("  [Item {}] Parsing tier counts", get_str_or_default("typeLine")));
-        let (tier_t1_count, tier_t2_count, tier_t3plus_count) = parse_tier_counts(&result.item);
-        log_to_file(&format!("  [Item {}] Final tiers: T1={}, T2={}, T3+={}",
-            get_str_or_default("typeLine"), tier_t1_count, tier_t2_count, tier_t3plus_count));
+        // Parse tier data from item.extended.mods
+        // Diagnostic: log explicitMods text order for comparison with extended.mods order
+        if let Some(emods) = item.get("explicitMods").and_then(|v| v.as_array()) {
+            let texts: Vec<&str> = emods.iter().filter_map(|v| v.as_str()).collect();
+            log_to_file(&format!("  [TierDiag] explicitMods text order: {:?}", texts));
+        }
+        let tier_data = parse_tier_data(&result.item);
 
         TradeResultItem {
             id: result.id,
@@ -3715,9 +3795,13 @@ pub async fn fetch_trade_results(
             properties,
             influences,
             // Tier counts
-            tier_t1_count,
-            tier_t2_count,
-            tier_t3plus_count,
+            tier_t1_count: tier_data.t1,
+            tier_t2_count: tier_data.t2,
+            tier_t3plus_count: tier_data.t3plus,
+            // Per-mod tier labels
+            explicit_mod_tiers: if tier_data.explicit_tiers.is_empty() { None } else { Some(tier_data.explicit_tiers) },
+            fractured_mod_tiers: if tier_data.fractured_tiers.is_empty() { None } else { Some(tier_data.fractured_tiers) },
+            implicit_mod_tiers: if tier_data.implicit_tiers.is_empty() { None } else { Some(tier_data.implicit_tiers) },
         }
     }).collect();
 

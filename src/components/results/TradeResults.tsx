@@ -1,17 +1,14 @@
 /**
- * TradeResults - Container for trade search results with comparison panel and sort controls.
+ * TradeResults - Container for trade search results with comparison panel.
  */
 
 import { Show, For } from "solid-js";
-import type { TradeResultItem, ResultsSortMode } from "../../types";
+import type { TradeResultItem } from "../../types";
 import { TradeResultRow } from "./TradeResultRow";
 import { ComparisonPanel } from "./ComparisonPanel";
-import { SortBar } from "./SortBar";
-import { sortTradeResults } from "../../utils/tradeResultUtils";
 
 interface TradeResultsProps {
   results: TradeResultItem[];
-  totalCount: number;
   isLoading?: boolean;
   error?: string | null;
   // Star/comparison
@@ -21,49 +18,21 @@ interface TradeResultsProps {
   // Expand/collapse
   expandedId: string | null;
   onToggleExpand: (id: string) => void;
-  // Sorting
-  sortMode: ResultsSortMode;
-  onSortChange: (mode: ResultsSortMode) => void;
   // Purchase
   onPurchaseClick?: (result: TradeResultItem) => void;
   purchaseStates?: Map<string, 'idle' | 'loading' | 'success' | 'error'>;
   isTradeAuthed?: boolean | null;
-  // Diagnostics
-  onDiagnose?: () => void;
 }
 
 export function TradeResults(props: TradeResultsProps) {
-  const sortedResults = () => sortTradeResults(props.results, props.sortMode);
-
   return (
     <div class="trade-results">
-      <div class="trade-results__header">
-        <span class="trade-results__title">Results</span>
-        <Show when={props.totalCount > 0}>
-          <span class="trade-results__count">{props.totalCount} total</span>
-        </Show>
-        <Show when={props.onDiagnose}>
-          <button
-            class="trade-results__diag-btn"
-            onClick={() => props.onDiagnose?.()}
-            title="Run DOM diagnostics on trade webview (check console)"
-          >
-            Diag DOM
-          </button>
-        </Show>
-      </div>
-
       {/* Comparison Panel */}
       <ComparisonPanel
         starredItems={props.starredItems}
         onRemoveStar={props.onToggleStar}
         onClearAll={props.onClearStarred}
       />
-
-      {/* Sort Controls */}
-      <Show when={props.results.length > 0}>
-        <SortBar sortMode={props.sortMode} onSortChange={props.onSortChange} />
-      </Show>
 
       {/* Error Display */}
       <Show when={props.error}>
@@ -93,7 +62,7 @@ export function TradeResults(props: TradeResultsProps) {
             <span style="text-align: right">Price</span>
             <span></span>
           </div>
-          <For each={sortedResults()}>
+          <For each={props.results}>
             {(result) => (
               <TradeResultRow
                 result={result}
@@ -111,7 +80,7 @@ export function TradeResults(props: TradeResultsProps) {
       </Show>
 
       {/* Empty State */}
-      <Show when={!props.isLoading && !props.error && props.results.length === 0 && props.totalCount === 0}>
+      <Show when={!props.isLoading && !props.error && props.results.length === 0}>
         <div class="trade-results__empty">
           No results found
         </div>

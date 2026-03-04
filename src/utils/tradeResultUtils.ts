@@ -3,7 +3,7 @@
  * Extracted from TradeResultRow and ItemPopup to avoid duplication.
  */
 
-import type { TradeResultItem, ResultsSortMode } from "../types";
+import type { TradeResultItem } from "../types";
 
 /** Map frame_type number to rarity text string for RarityChip */
 export function frameTypeToRarity(frameType: number): string {
@@ -103,6 +103,14 @@ export function getModBadgeLabel(modType: string): string {
   }
 }
 
+/** Get tier-colored badge class from a tier label like "P1", "S2", "P4", etc. */
+export function getTierBadgeClass(tierLabel: string): string {
+  const num = parseInt(tierLabel.slice(1), 10);
+  if (num === 1) return 'tier-badge--t1';
+  if (num === 2) return 'tier-badge--t2';
+  return 'tier-badge--t3plus';
+}
+
 /** Get frame type CSS class for item name coloring */
 export function getFrameTypeClass(frameType: number): string {
   switch (frameType) {
@@ -111,23 +119,6 @@ export function getFrameTypeClass(frameType: number): string {
     case 1: return 'trade-result-row__name--magic';
     default: return 'trade-result-row__name--normal';
   }
-}
-
-/** Sort trade results by the given mode */
-export function sortTradeResults(results: TradeResultItem[], mode: ResultsSortMode): TradeResultItem[] {
-  if (mode === 'default') return results;
-  const sorted = [...results];
-  switch (mode) {
-    case 'price_asc':
-      return sorted.sort((a, b) => (a.price_amount ?? Infinity) - (b.price_amount ?? Infinity));
-    case 'price_desc':
-      return sorted.sort((a, b) => (b.price_amount ?? -Infinity) - (a.price_amount ?? -Infinity));
-    case 'listed_newest':
-      return sorted.sort((a, b) => new Date(b.listed_time).getTime() - new Date(a.listed_time).getTime());
-    case 'listed_oldest':
-      return sorted.sort((a, b) => new Date(a.listed_time).getTime() - new Date(b.listed_time).getTime());
-  }
-  return sorted;
 }
 
 /** Extract numeric property value by name (e.g., "Armour", "Evasion Rating") */

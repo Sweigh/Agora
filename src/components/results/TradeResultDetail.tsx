@@ -5,7 +5,7 @@
 
 import { Show, For } from "solid-js";
 import type { TradeResultItem } from "../../types";
-import { formatListedTime, getQuality, getModBadgeClass, getModBadgeLabel } from "../../utils/tradeResultUtils";
+import { formatListedTime, getQuality, getModBadgeClass, getModBadgeLabel, getTierBadgeClass } from "../../utils/tradeResultUtils";
 
 interface TradeResultDetailProps {
   item: TradeResultItem;
@@ -15,6 +15,7 @@ interface ModSectionData {
   type: string;
   label: string;
   mods: string[] | undefined;
+  tiers: string[] | undefined;
 }
 
 export function TradeResultDetail(props: TradeResultDetailProps) {
@@ -22,14 +23,14 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
   const showTypeLine = () => props.item.name && props.item.type_line !== props.item.name;
 
   const modSections = (): ModSectionData[] => [
-    { type: 'enchant', label: 'Enchant', mods: props.item.enchant_mods },
-    { type: 'implicit', label: 'Implicit', mods: props.item.implicit_mods },
-    { type: 'explicit', label: 'Explicit', mods: props.item.explicit_mods },
-    { type: 'fractured', label: 'Fractured', mods: props.item.fractured_mods },
-    { type: 'crafted', label: 'Crafted', mods: props.item.crafted_mods },
-    { type: 'rune', label: 'Rune', mods: props.item.rune_mods },
-    { type: 'desecrated', label: 'Desecrated', mods: props.item.desecrated_mods },
-    { type: 'scourge', label: 'Scourge', mods: props.item.scourge_mods },
+    { type: 'enchant', label: 'Enchant', mods: props.item.enchant_mods, tiers: undefined },
+    { type: 'implicit', label: 'Implicit', mods: props.item.implicit_mods, tiers: props.item.implicit_mod_tiers },
+    { type: 'explicit', label: 'Explicit', mods: props.item.explicit_mods, tiers: props.item.explicit_mod_tiers },
+    { type: 'fractured', label: 'Fractured', mods: props.item.fractured_mods, tiers: props.item.fractured_mod_tiers },
+    { type: 'crafted', label: 'Crafted', mods: props.item.crafted_mods, tiers: undefined },
+    { type: 'rune', label: 'Rune', mods: props.item.rune_mods, tiers: undefined },
+    { type: 'desecrated', label: 'Desecrated', mods: props.item.desecrated_mods, tiers: undefined },
+    { type: 'scourge', label: 'Scourge', mods: props.item.scourge_mods, tiers: undefined },
   ];
 
   const nonEmptySections = () => modSections().filter(s => s.mods && s.mods.length > 0);
@@ -90,16 +91,26 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
               <div class="trade-result-detail__mod-section">
                 <div class="trade-result-detail__mod-section-title">{section.label}</div>
                 <For each={section.mods!}>
-                  {(mod) => (
-                    <div class="trade-result-detail__mod-row">
-                      <span class={`tier-badge ${getModBadgeClass(section.type)}`}>
-                        {getModBadgeLabel(section.type)}
-                      </span>
-                      <span class={`trade-result-detail__mod-text trade-result-detail__mod-text--${section.type}`}>
-                        {mod}
-                      </span>
-                    </div>
-                  )}
+                  {(mod, index) => {
+                    const tierLabel = () => section.tiers?.[index()];
+                    const hasTier = () => !!tierLabel();
+                    return (
+                      <div class="trade-result-detail__mod-row">
+                        <Show when={hasTier()} fallback={
+                          <span class={`tier-badge ${getModBadgeClass(section.type)}`}>
+                            {getModBadgeLabel(section.type)}
+                          </span>
+                        }>
+                          <span class={`tier-badge ${getTierBadgeClass(tierLabel()!)}`}>
+                            {tierLabel()}
+                          </span>
+                        </Show>
+                        <span class={`trade-result-detail__mod-text trade-result-detail__mod-text--${section.type}`}>
+                          {mod}
+                        </span>
+                      </div>
+                    );
+                  }}
                 </For>
               </div>
             )}

@@ -38,7 +38,6 @@ export type {
   CurrencyEntry,
   FilterSearchResult,
   AdditionalModFilter,
-  ResultsSortMode,
 } from './trade';
 
 // Config types

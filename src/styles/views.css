@@ -279,6 +279,27 @@
   cursor: not-allowed;
 }
 
+.trade-view__diag-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--spacing-xs);
+}
+
+.trade-view__diag-btn {
+  font-size: 9px;
+  padding: 1px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(180, 180, 180, 0.6);
+  cursor: pointer;
+}
+
+.trade-view__diag-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(220, 220, 220, 0.8);
+}
+
 /* =========================================
    LEAGUE SELECTOR
    ========================================= */

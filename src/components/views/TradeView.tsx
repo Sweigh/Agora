@@ -5,7 +5,7 @@
 
 import { Show, For, createSignal, createEffect, onCleanup } from "solid-js";
 import type { Accessor, JSX } from "solid-js";
-import type { ItemData, TradeResultItem, ModHighlightTierType, StatFilters, DescriptionLine, FilterSearchResult, AdditionalModFilter, ResultsSortMode } from "../../types";
+import type { ItemData, TradeResultItem, ModHighlightTierType, StatFilters, DescriptionLine, FilterSearchResult, AdditionalModFilter } from "../../types";
 import type { BaseSearchResult } from "../../types/trade";
 import { ItemHeader } from "../item";
 import { ModList, AdditionalModFilters } from "../mods";
@@ -109,14 +109,12 @@ interface TradeViewProps {
   allResultIds: string[];
   isLoadingMore: boolean;
   onLoadMore: (count?: number) => void;
-  // Results interaction (star/expand/sort)
+  // Results interaction (star/expand)
   starredItems: Map<string, TradeResultItem>;
   onToggleStar: (id: string) => void;
   onClearStarred: () => void;
   expandedResultId: string | null;
   onToggleExpand: (id: string) => void;
-  resultsSortMode: ResultsSortMode;
-  onSortModeChange: (mode: ResultsSortMode) => void;
   descriptiveAffixLabels?: boolean;
   searchByTier?: boolean;
   onToggleSearchByTier?: () => void;
@@ -1110,7 +1108,6 @@ export function TradeView(props: TradeViewProps) {
             <Show when={props.tradeResults.length > 0 || props.isSearching || props.searchError || props.hasSearched}>
               <TradeResults
                 results={props.tradeResults}
-                totalCount={props.totalResults}
                 isLoading={props.isSearching}
                 error={props.searchError}
                 starredItems={props.starredItems}
@@ -1118,12 +1115,9 @@ export function TradeView(props: TradeViewProps) {
                 onClearStarred={props.onClearStarred}
                 expandedId={props.expandedResultId}
                 onToggleExpand={props.onToggleExpand}
-                sortMode={props.resultsSortMode}
-                onSortChange={props.onSortModeChange}
                 onPurchaseClick={props.onPurchaseClick}
                 purchaseStates={props.purchaseStates}
                 isTradeAuthed={props.isTradeAuthed}
-                onDiagnose={props.onDiagnose}
               />
             </Show>
 
@@ -1141,8 +1135,21 @@ export function TradeView(props: TradeViewProps) {
                 onClick={() => props.onLoadMore(20)}
                 disabled={props.isLoadingMore}
               >
-                {props.isLoadingMore ? 'Loading...' : `Load More (${props.loadedCount}/${Math.min(props.searchInfo?.total ?? 0, props.allResultIds.length)})`}
+                {props.isLoadingMore ? 'Loading...' : `Load More (${props.loadedCount}/${props.searchInfo?.total ?? 0})`}
               </button>
+            </Show>
+
+            {/* Diag DOM - developer debug button */}
+            <Show when={props.onDiagnose}>
+              <div class="trade-view__diag-row">
+                <button
+                  class="trade-view__diag-btn"
+                  onClick={() => props.onDiagnose?.()}
+                  title="Run DOM diagnostics on trade webview (check console)"
+                >
+                  Diag DOM
+                </button>
+              </div>
             </Show>
           </div>
 

@@ -187,6 +187,26 @@ input:checked + .toggle-slider::before {
   border: 1px solid rgba(160, 120, 130, 0.4);
 }
 
+/* Tier-colored badges for per-mod tier labels (P1/S1, P2/S2, P3+/S3+) */
+.tier-badge--t1 {
+  color: #dd2222;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid #dd2222;
+  font-weight: 700;
+}
+
+.tier-badge--t2 {
+  color: #e8d44d;
+  background: rgba(60, 54, 20, 0.8);
+  border: 1px solid rgba(232, 212, 77, 0.5);
+}
+
+.tier-badge--t3plus {
+  color: var(--poe-tier-t3plus);
+  background: rgba(60, 60, 60, 0.8);
+  border: 1px solid rgba(157, 157, 157, 0.4);
+}
+
 .tier-badge--eldritch-tier {
   font-style: italic;
 }
@@ -1200,43 +1220,6 @@ input:checked + .toggle-slider::before {
   margin-bottom: var(--spacing-lg);
 }
 
-.trade-results__header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--spacing-md);
-  padding-bottom: var(--spacing-sm);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-}
-
-.trade-results__title {
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--color-accent);
-}
-
-.trade-results__count {
-  font-weight: normal;
-  color: rgba(180, 180, 180, var(--opacity-text));
-  font-size: var(--font-size-xs);
-}
-
-.trade-results__diag-btn {
-  font-size: 9px;
-  padding: 1px 6px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.05);
-  color: rgba(180, 180, 180, 0.6);
-  cursor: pointer;
-  margin-left: auto;
-}
-
-.trade-results__diag-btn:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: rgba(220, 220, 220, 0.8);
-}
-
 .trade-results__list {
   display: flex;
   flex-direction: column;
@@ -1278,7 +1261,7 @@ input:checked + .toggle-slider::before {
 
 .trade-result-row {
   display: grid;
-  grid-template-columns: 24px 28px 1fr 130px 160px 80px 110px;
+  grid-template-columns: 24px 28px minmax(80px, 1fr) auto auto 80px 110px;
   align-items: center;
   gap: var(--spacing-xs);
   padding: var(--spacing-sm) var(--spacing-sm);
@@ -1290,7 +1273,7 @@ input:checked + .toggle-slider::before {
 /* Column header row for results table */
 .trade-results__header-row {
   display: grid;
-  grid-template-columns: 24px 28px 1fr 130px 160px 80px 110px;
+  grid-template-columns: 24px 28px minmax(80px, 1fr) auto auto 80px 110px;
   align-items: center;
   gap: var(--spacing-xs);
   padding: 4px var(--spacing-sm);
@@ -2539,7 +2522,6 @@ input:checked + .toggle-slider::before {
   flex-wrap: wrap;
   gap: 3px;
   align-items: center;
-  flex-shrink: 0;
 }
 
 /* Tier badges column in results row — fixed 3-slot grid for vertical alignment */
@@ -2548,6 +2530,7 @@ input:checked + .toggle-slider::before {
   grid-template-columns: 1fr 1fr 1fr;
   gap: 3px;
   align-items: center;
+  width: 116px;
 }
 
 /* Trade Influence Chips (compact for row) */
@@ -2569,6 +2552,7 @@ input:checked + .toggle-slider::before {
   min-width: 16px;
   height: 16px;
   padding: 0 3px;
+  white-space: nowrap;
 }
 
 /* Expanded row highlight */
@@ -2853,45 +2837,4 @@ input:checked + .toggle-slider::before {
   font-weight: 700;
 }
 
-/* =========================================
-   RESULTS TAB - SORT BAR
-   ========================================= */
-
-.sort-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-  padding: var(--spacing-xs) 0;
-  margin-bottom: var(--spacing-xs);
-}
-
-.sort-bar__label {
-  font-size: 10px;
-  color: rgba(102, 102, 102, var(--opacity-text));
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-right: 2px;
-}
-
-.sort-bar__btn {
-  padding: 2px 8px;
-  font-size: var(--font-size-xs);
-  background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: var(--radius-sm);
-  color: rgba(140, 140, 140, var(--opacity-text));
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-
-.sort-bar__btn:hover {
-  border-color: rgba(175, 96, 37, 0.3);
-  color: rgba(192, 192, 192, var(--opacity-text));
-}
-
-.sort-bar__btn--active {
-  border-color: rgba(175, 96, 37, 0.6) !important;
-  color: rgba(175, 96, 37, var(--opacity-text)) !important;
-  background: rgba(175, 96, 37, 0.08);
-}
 

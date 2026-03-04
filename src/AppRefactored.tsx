@@ -43,7 +43,6 @@ import type {
   HourlyPricePoint,
   FilterSearchResult,
   AdditionalModFilter,
-  ResultsSortMode,
 } from "./types";
 import { ModHighlightTier } from "./types";
 
@@ -325,7 +324,6 @@ function AppRefactored() {
   // Results interaction state (star/expand/sort)
   const [starredItems, setStarredItems] = createSignal<Map<string, TradeResultItem>>(new Map());
   const [expandedResultId, setExpandedResultId] = createSignal<string | null>(null);
-  const [resultsSortMode, setResultsSortMode] = createSignal<ResultsSortMode>('default');
 
   // Currency state
   const [currencyItem, setCurrencyItem] = createSignal<ItemData | null>(null);
@@ -1731,7 +1729,6 @@ function AppRefactored() {
     // Reset results interaction state
     setExpandedResultId(null);
     setStarredItems(new Map());
-    setResultsSortMode('default');
 
     try {
       const league = formatLeagueForApi();
@@ -2072,8 +2069,6 @@ function AppRefactored() {
                   onClearStarred={clearStarredItems}
                   expandedResultId={expandedResultId()}
                   onToggleExpand={toggleExpandResult}
-                  resultsSortMode={resultsSortMode()}
-                  onSortModeChange={setResultsSortMode}
                   descriptiveAffixLabels={descriptiveAffixLabels()}
                   searchByTier={searchByTier()}
                   onToggleSearchByTier={() => setSearchByTier(prev => !prev)}
