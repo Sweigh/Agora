@@ -1117,36 +1117,14 @@ pub struct ModAdjustment {
     pub max: Option<f64>,
 }
 
-/// Pseudo-mod filter settings for search
-/// Allows user to include calculated pseudo-stats in the trade search
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct PseudoModFilters {
-    /// Include Total Life pseudo-mod in search
-    pub total_life_enabled: bool,
-    /// Minimum Total Life value
-    pub total_life_min: Option<f64>,
-    /// Maximum Total Life value
-    pub total_life_max: Option<f64>,
-
-    /// Include Total Resistance pseudo-mod in search
-    pub total_resistance_enabled: bool,
-    /// Minimum Total Resistance value
-    pub total_resistance_min: Option<f64>,
-    /// Maximum Total Resistance value
-    pub total_resistance_max: Option<f64>,
-
-    /// Include Total Energy Shield pseudo-mod in search
-    pub total_energy_shield_enabled: bool,
-    /// Minimum Total Energy Shield value
-    pub total_energy_shield_min: Option<f64>,
-    /// Maximum Total Energy Shield value
-    pub total_energy_shield_max: Option<f64>,
+/// A manually-added filter from the filter database search UI.
+/// The stat ID is already known (user selected it), so no text matching is needed.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AdditionalFilter {
+    pub id: String,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
 }
-
-/// Trade API IDs for pseudo-mods
-pub const PSEUDO_TOTAL_LIFE: &str = "pseudo.pseudo_total_life";
-pub const PSEUDO_TOTAL_RESISTANCE: &str = "pseudo.pseudo_total_resistance";
-pub const PSEUDO_TOTAL_ENERGY_SHIELD: &str = "pseudo.pseudo_total_energy_shield";
 
 /// Single stat filter value
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1312,7 +1290,7 @@ pub struct ItemStatFilters {
 /// Ports JsonDataTwo constructor logic
 /// enabled_mod_indices: Optional list of mod indices to include (None = all mods)
 /// mod_adjustments: Optional user-provided min/max overrides for specific mods
-/// pseudo_filters: Optional pseudo-mod filter settings
+/// additional_filters: Optional manually-added filters from the stat filter search UI
 /// stat_filters: Optional item stat filter settings (equipment/misc filters)
 /// search_toggles: Optional toggles for category/base type/rarity filters
 /// fractured_as_explicit_indices: Optional list of fractured mod indices to search as Explicit
@@ -1321,7 +1299,7 @@ pub fn build_trade_request(
     _league: &str,
     enabled_mod_indices: Option<&[usize]>,
     mod_adjustments: Option<&[ModAdjustment]>,
-    pseudo_filters: Option<&PseudoModFilters>,
+    additional_filters: Option<&[AdditionalFilter]>,
     stat_filters: Option<&ItemStatFilters>,
     search_toggles: Option<&SearchToggles>,
     fractured_as_explicit_indices: Option<&[usize]>,
@@ -1373,10 +1351,20 @@ pub fn build_trade_request(
     if let Some(filter_data) = crate::services::filter_service::get_cached_filter_data(item.is_poe2) {
         let mut stat_filters = build_stat_filters(item, &filter_data, enabled_mod_indices, mod_adjustments, fractured_as_explicit_indices);
 
-        // Add pseudo-mod filters if enabled
-        if let Some(pseudo) = pseudo_filters {
-            let pseudo_stat_filters = build_pseudo_stat_filters(pseudo);
-            stat_filters.extend(pseudo_stat_filters);
+        // Append manually-added additional filters (ID already resolved, no text matching needed)
+        if let Some(additional) = additional_filters {
+            for af in additional {
+                log_to_file(&format!("[Additional] id='{}' min={:?} max={:?}", af.id, af.min, af.max));
+                stat_filters.push(StatFilter {
+                    id: af.id.clone(),
+                    value: if af.min.is_some() || af.max.is_some() {
+                        Some(MinMax { min: af.min, max: af.max, option: None })
+                    } else {
+                        None
+                    },
+                    disabled: None,
+                });
+            }
         }
 
         if !stat_filters.is_empty() {
@@ -2167,67 +2155,6 @@ fn build_stat_filters(
 
 /// Build stat filters from pseudo-mod filter settings
 /// Returns a list of StatFilter entries for enabled pseudo-mods
-fn build_pseudo_stat_filters(pseudo: &PseudoModFilters) -> Vec<StatFilter> {
-    let mut filters = Vec::new();
-
-    // Total Life pseudo-mod
-    if pseudo.total_life_enabled {
-        log_to_file(&format!(
-            "[Pseudo] Total Life: enabled, min={:?}, max={:?}",
-            pseudo.total_life_min, pseudo.total_life_max
-        ));
-        filters.push(StatFilter {
-            id: PSEUDO_TOTAL_LIFE.to_string(),
-            value: Some(MinMax {
-                min: pseudo.total_life_min,
-                max: pseudo.total_life_max,
-                option: None,
-            }),
-            disabled: None,
-        });
-    }
-
-    // Total Resistance pseudo-mod
-    if pseudo.total_resistance_enabled {
-        log_to_file(&format!(
-            "[Pseudo] Total Resistance: enabled, min={:?}, max={:?}",
-            pseudo.total_resistance_min, pseudo.total_resistance_max
-        ));
-        filters.push(StatFilter {
-            id: PSEUDO_TOTAL_RESISTANCE.to_string(),
-            value: Some(MinMax {
-                min: pseudo.total_resistance_min,
-                max: pseudo.total_resistance_max,
-                option: None,
-            }),
-            disabled: None,
-        });
-    }
-
-    // Total Energy Shield pseudo-mod
-    if pseudo.total_energy_shield_enabled {
-        log_to_file(&format!(
-            "[Pseudo] Total Energy Shield: enabled, min={:?}, max={:?}",
-            pseudo.total_energy_shield_min, pseudo.total_energy_shield_max
-        ));
-        filters.push(StatFilter {
-            id: PSEUDO_TOTAL_ENERGY_SHIELD.to_string(),
-            value: Some(MinMax {
-                min: pseudo.total_energy_shield_min,
-                max: pseudo.total_energy_shield_max,
-                option: None,
-            }),
-            disabled: None,
-        });
-    }
-
-    if !filters.is_empty() {
-        log_to_file(&format!("--- Total pseudo-mod filters: {} ---", filters.len()));
-    }
-
-    filters
-}
-
 /// Select the best matching filter candidate considering:
 /// 1. Affix category (Explicit, Implicit, etc.)
 /// 2. Item context (weapon/armour) for Local qualifier preference
@@ -3153,7 +3080,7 @@ fn switch_poe1_entry_id(id: &str, flag: &crate::parser::ItemFlag, item_name: &st
 /// Send trade search request and return SearchResult with URL and query info
 /// enabled_mod_indices: Optional list of mod indices to include in search (None = all mods)
 /// mod_adjustments: Optional user-provided min/max overrides for specific mods
-/// pseudo_filters: Optional pseudo-mod filter settings
+/// additional_filters: Optional manually-added filters from the stat filter search UI
 /// stat_filters: Optional item stat filter settings
 /// search_toggles: Optional toggles for category/base type/rarity filters
 /// fractured_as_explicit_indices: Optional list of fractured mod indices to search as Explicit
@@ -3162,7 +3089,7 @@ pub async fn search_trade(
     league: &str,
     enabled_mod_indices: Option<&[usize]>,
     mod_adjustments: Option<&[ModAdjustment]>,
-    pseudo_filters: Option<&PseudoModFilters>,
+    additional_filters: Option<&[AdditionalFilter]>,
     stat_filters: Option<&ItemStatFilters>,
     search_toggles: Option<&SearchToggles>,
     fractured_as_explicit_indices: Option<&[usize]>,
@@ -3175,13 +3102,15 @@ pub async fn search_trade(
     log_to_file(&format!("League: {}", league));
     log_to_file(&format!("Total Mods: {}", item.all_mods.len()));
 
-    // Log pseudo-stats if available
-    if let Some(ps) = &item.pseudo_stats {
-        log_to_file("--- Pseudo Stats ---");
-        log_to_file(&format!("  Total Life: {}", ps.total_life));
-        log_to_file(&format!("  Total Resistance: {}", ps.total_resistance));
-        log_to_file(&format!("  Total Energy Shield: {}", ps.total_energy_shield));
-        log_to_file("--- End Pseudo Stats ---");
+    // Log additional filters if provided
+    if let Some(additional) = additional_filters {
+        if !additional.is_empty() {
+            log_to_file(&format!("--- Additional Filters ({}) ---", additional.len()));
+            for af in additional {
+                log_to_file(&format!("  id='{}' min={:?} max={:?}", af.id, af.min, af.max));
+            }
+            log_to_file("--- End Additional Filters ---");
+        }
     }
 
     // Log all mods
@@ -3198,7 +3127,7 @@ pub async fn search_trade(
     log_to_file("--- End Item Mods ---");
 
     // Build the request
-    let request = build_trade_request(item, league, enabled_mod_indices, mod_adjustments, pseudo_filters, stat_filters, search_toggles, fractured_as_explicit_indices);
+    let request = build_trade_request(item, league, enabled_mod_indices, mod_adjustments, additional_filters, stat_filters, search_toggles, fractured_as_explicit_indices);
 
     // Cache for purchase flow reuse (includes all filters, item name/type, stats)
     if let Ok(mut cache) = LAST_TRADE_REQUEST.lock() {

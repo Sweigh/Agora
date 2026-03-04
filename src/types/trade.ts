@@ -218,3 +218,20 @@ export interface CurrencyEntry {
   image: string;
   category: string;
 }
+
+/** A filter entry returned by the search_filters Tauri command */
+export interface FilterSearchResult {
+  id: string;
+  text: string;
+  category: string; // "Explicit", "Implicit", "Pseudo", etc.
+}
+
+/** A manually-added stat filter selected from the filter database search UI */
+export interface AdditionalModFilter {
+  id: string;
+  text: string;
+  category: string;
+  enabled: boolean;
+  min: number | null;
+  max: number | null;
+}

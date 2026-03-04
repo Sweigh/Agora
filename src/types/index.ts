@@ -36,6 +36,8 @@ export type {
   HourlyPricePoint,
   ChartDataPoint,
   CurrencyEntry,
+  FilterSearchResult,
+  AdditionalModFilter,
 } from './trade';
 
 // Config types

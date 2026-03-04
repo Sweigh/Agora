@@ -337,6 +337,80 @@ pub fn find_entries_by_label(label: &str, is_poe2: bool) -> Vec<FilterResultEntr
         .unwrap_or_default()
 }
 
+/// Result type for filter database searches — safe to serialize and send to frontend
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FilterSearchResult {
+    pub id: String,
+    pub text: String,
+    pub category: String, // "Explicit", "Implicit", "Pseudo", etc.
+}
+
+/// Search filter entries using word-based fuzzy matching.
+/// Splits query into words; an entry matches if it contains ALL words (any order).
+/// Results sorted: Pseudo category first, then by match quality (phrase > ordered words > any words), then alphabetically.
+/// Returns up to `limit` results.
+pub fn search_filter_entries(query: &str, is_poe2: bool, limit: usize) -> Vec<FilterSearchResult> {
+    if query.trim().is_empty() {
+        return Vec::new();
+    }
+    let query_lower = query.to_lowercase();
+    let words: Vec<&str> = query_lower.split_whitespace().collect();
+    let data = match get_cached_filter_data(is_poe2) {
+        Some(d) => d,
+        None => return Vec::new(),
+    };
+
+    // Score tuple: (not_pseudo: bool, match_quality: u8, text: String)
+    // not_pseudo=false sorts Pseudo to the top; quality 0=phrase, 1=words in order, 2=words any order
+    let mut scored: Vec<(bool, u8, FilterSearchResult)> = Vec::new();
+
+    for category in &data.result {
+        for entry in &category.entries {
+            let text_lower = entry.text.to_lowercase();
+
+            // Must contain all query words somewhere in the text
+            if !words.iter().all(|w| text_lower.contains(w)) {
+                continue;
+            }
+
+            let quality = if text_lower.contains(&query_lower) {
+                0u8 // full phrase match (best)
+            } else if words_in_order(&text_lower, &words) {
+                1u8 // all words present in original order
+            } else {
+                2u8 // all words present, any order
+            };
+
+            let is_pseudo = category.label == "Pseudo";
+            scored.push((!is_pseudo, quality, FilterSearchResult {
+                id: entry.id.clone(),
+                text: entry.text.clone(),
+                category: category.label.clone(),
+            }));
+        }
+    }
+
+    // Sort: pseudo first, then quality, then alphabetically within each group
+    scored.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then(a.1.cmp(&b.1))
+            .then(a.2.text.cmp(&b.2.text))
+    });
+
+    scored.into_iter().take(limit).map(|(_, _, r)| r).collect()
+}
+
+fn words_in_order(text: &str, words: &[&str]) -> bool {
+    let mut pos = 0;
+    for word in words {
+        match text[pos..].find(word) {
+            Some(i) => pos += i + word.len(),
+            None => return false,
+        }
+    }
+    true
+}
+
 /// Look up filter entries by normalized mod text (lowercased, with # placeholders)
 /// Returns all entries whose filter text matches the given normalized key
 pub fn lookup_by_normalized_text(normalized_key: &str, is_poe2: bool) -> Vec<FilterLookupEntry> {

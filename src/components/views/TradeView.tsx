@@ -4,10 +4,9 @@
  */
 
 import { Show, For } from "solid-js";
-import type { ItemData, TradeResultItem, ModHighlightTierType, PseudoModFilters, StatFilters, DescriptionLine } from "../../types";
-import type { PseudoField } from "../../context";
+import type { ItemData, TradeResultItem, ModHighlightTierType, StatFilters, DescriptionLine, FilterSearchResult, AdditionalModFilter } from "../../types";
 import { ItemHeader } from "../item";
-import { ModList, PseudoModList } from "../mods";
+import { ModList, AdditionalModFilters } from "../mods";
 import { TradeResults } from "../results";
 
 type TradeTab = 'filters' | 'results' | 'browser';
@@ -28,8 +27,14 @@ interface TradeViewProps {
   modSearchability?: boolean[];
   uniqueKindMods?: boolean[];
 
-  // Pseudo-mod state
-  pseudoFilters: PseudoModFilters;
+  // Additional (manually-added) stat filters
+  additionalFilters: AdditionalModFilter[];
+  onAddAdditionalFilter: (result: FilterSearchResult) => void;
+  onRemoveAdditionalFilter: (id: string) => void;
+  onToggleAdditionalFilter: (id: string) => void;
+  onUpdateAdditionalMin: (id: string, value: string) => void;
+  onUpdateAdditionalMax: (id: string, value: string) => void;
+  onSearchFilters: (query: string) => Promise<FilterSearchResult[]>;
 
   // Stat filter state
   statFilters: StatFilters;
@@ -46,9 +51,6 @@ interface TradeViewProps {
   onUpdateAdjustment: (index: number, field: 'min' | 'max', value: string) => void;
   onCycleTier: (index: number) => void;
   onToggleFracturedAsExplicit: (index: number) => void;
-  onTogglePseudoFilter: (field: PseudoField) => void;
-  onUpdatePseudoMin: (field: PseudoField, value: string) => void;
-  onUpdatePseudoMax: (field: PseudoField, value: string) => void;
   onToggleStatFilter: (field: keyof StatFilters) => void;
   onUpdateStatMin: (field: keyof StatFilters, value: string) => void;
   onUpdateStatMax: (field: keyof StatFilters, value: string) => void;
@@ -197,24 +199,6 @@ function TriStateChip(chipProps: {
 export function TradeView(props: TradeViewProps) {
   // Tier highlighting is only shown in mapcheck view and Mods tab, not on Trade tab
   const showTierHighlight = () => false;
-
-  const hasPseudoStats = () => {
-    if (!props.item || !props.item.pseudo_stats) return false;
-    return props.item.pseudo_stats.total_life > 0 ||
-           props.item.pseudo_stats.total_resistance > 0 ||
-           props.item.pseudo_stats.total_energy_shield > 0;
-  };
-
-  const shouldShowPseudoMods = () => {
-    return hasPseudoStats() &&
-           props.item &&
-           props.item.flag.identified &&
-           !props.item.flag.unique &&
-           !props.item.flag.jewel &&
-           !props.item.flag.waystones &&
-           !props.item.flag.map &&
-           !props.item.flag.gem;
-  };
 
   /** Collect description lines: unsearchable mod texts + item description/flavor text */
   const descriptionLines = (): DescriptionLine[] => {
@@ -719,16 +703,16 @@ export function TradeView(props: TradeViewProps) {
                 </div>
               </Show>
 
-              {/* Pseudo-Mods */}
-              <Show when={shouldShowPseudoMods() && item().pseudo_stats}>
-                <PseudoModList
-                  pseudoStats={item().pseudo_stats!}
-                  filters={props.pseudoFilters}
-                  onToggleFilter={props.onTogglePseudoFilter}
-                  onUpdateMin={props.onUpdatePseudoMin}
-                  onUpdateMax={props.onUpdatePseudoMax}
-                />
-              </Show>
+              {/* Additional stat filters (unified search + manually-added, replaces Pseudo Stats section) */}
+              <AdditionalModFilters
+                filters={props.additionalFilters}
+                onAdd={props.onAddAdditionalFilter}
+                onRemove={props.onRemoveAdditionalFilter}
+                onToggle={props.onToggleAdditionalFilter}
+                onUpdateMin={props.onUpdateAdditionalMin}
+                onUpdateMax={props.onUpdateAdditionalMax}
+                onSearch={props.onSearchFilters}
+              />
             </div>
 
             {/* Results Tab Content - always rendered, hidden via CSS for scroll preservation */}

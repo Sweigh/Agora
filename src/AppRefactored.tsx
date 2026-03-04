@@ -30,7 +30,6 @@ import type {
   TradeResultItem,
   SearchResult,
   ModAdjustment,
-  PseudoModFilters,
   StatFilter,
   StatFilters,
   ModHighlightTierType,
@@ -41,11 +40,10 @@ import type {
   PricingSnapshot,
   PricingItem,
   HourlyPricePoint,
+  FilterSearchResult,
+  AdditionalModFilter,
 } from "./types";
 import { ModHighlightTier } from "./types";
-
-// Contexts
-import type { PseudoField } from "./context";
 
 // Theme system
 import { applyThemeById } from "./themes";
@@ -95,18 +93,8 @@ function AppRefactored() {
   // Area mod pool (all known map/waystone mods from RePoE)
   const [areaMods, setAreaMods] = createSignal<AreaModEntry[]>([]);
 
-  // Pseudo-mod state
-  const [pseudoFilters, setPseudoFilters] = createSignal<PseudoModFilters>({
-    total_life_enabled: false,
-    total_life_min: null,
-    total_life_max: null,
-    total_resistance_enabled: false,
-    total_resistance_min: null,
-    total_resistance_max: null,
-    total_energy_shield_enabled: false,
-    total_energy_shield_min: null,
-    total_energy_shield_max: null,
-  });
+  // Additional (manually-added) stat filters from the filter search UI
+  const [additionalFilters, setAdditionalFilters] = createStore<AdditionalModFilter[]>([]);
 
   // Stat filter state - helper functions
   const createDefaultStatFilter = (): StatFilter => ({
@@ -552,15 +540,14 @@ function AppRefactored() {
           adjustmentsArray.push({ mod_index: modIndex, min: adj.min ?? null, max: adj.max ?? null });
         }
       });
-      const pf = pseudoFilters();
-      const hasPseudo = pf.total_life_enabled || pf.total_resistance_enabled || pf.total_energy_shield_enabled;
       const sf = statFilters();
       const hasStats = Object.values(sf).some(f => f.enabled);
+      const enabledAdditional = additionalFilters.filter(f => f.enabled).map(f => ({ id: f.id, min: f.min, max: f.max }));
 
       const fracturedOverrides = Array.from(fracturedAsExplicit()).sort((a, b) => a - b);
       const searchResult = await invoke<SearchResult>("search_trade", {
         item, league, enabledModIndices, modAdjustments: adjustmentsArray,
-        pseudoFilters: hasPseudo ? pf : null,
+        additionalFilters: enabledAdditional.length > 0 ? enabledAdditional : null,
         statFilters: hasStats ? sf : null,
         searchToggles: searchToggles(),
         fracturedAsExplicitIndices: fracturedOverrides.length > 0 ? fracturedOverrides : null,
@@ -1195,20 +1182,8 @@ function AppRefactored() {
     setFiltersChanged(false);
     setSearchInfo(null);
 
-    // Initialize pseudo filters
-    if (item?.pseudo_stats) {
-      setPseudoFilters({
-        total_life_enabled: false,
-        total_life_min: item.pseudo_stats.total_life > 0 ? Math.floor(item.pseudo_stats.total_life) : null,
-        total_life_max: null,
-        total_resistance_enabled: false,
-        total_resistance_min: item.pseudo_stats.total_resistance > 0 ? item.pseudo_stats.total_resistance : null,
-        total_resistance_max: null,
-        total_energy_shield_enabled: false,
-        total_energy_shield_min: item.pseudo_stats.total_energy_shield > 0 ? item.pseudo_stats.total_energy_shield : null,
-        total_energy_shield_max: null,
-      });
-    }
+    // Reset additional stat filters on new item
+    setAdditionalFilters(reconcile([]));
 
     // Initialize stat filters from item values
     if (item) {
@@ -1449,34 +1424,46 @@ function AppRefactored() {
     }
   };
 
-  // Pseudo filter actions
-  const togglePseudoFilter = (field: PseudoField) => {
-    setPseudoFilters(prev => ({
-      ...prev,
-      [`${field}_enabled`]: !prev[`${field}_enabled` as keyof PseudoModFilters],
-    }));
+  // Additional stat filter actions
+  const addAdditionalFilter = (result: FilterSearchResult) => {
+    if (additionalFilters.some(f => f.id === result.id)) return; // no duplicates
+    setAdditionalFilters(additionalFilters.length, { id: result.id, text: result.text, category: result.category, enabled: true, min: null, max: null });
     setFiltersChanged(true);
   };
 
-  const updatePseudoMin = (field: PseudoField, value: string) => {
-    const numValue = value === '' ? null : parseFloat(value);
-    if (numValue === null || !isNaN(numValue)) {
-      setPseudoFilters(prev => ({
-        ...prev,
-        [`${field}_min`]: numValue,
-      }));
-      setFiltersChanged(true);
-    }
+  const removeAdditionalFilter = (id: string) => {
+    setAdditionalFilters(reconcile(additionalFilters.filter(f => f.id !== id)));
+    setFiltersChanged(true);
   };
 
-  const updatePseudoMax = (field: PseudoField, value: string) => {
-    const numValue = value === '' ? null : parseFloat(value);
-    if (numValue === null || !isNaN(numValue)) {
-      setPseudoFilters(prev => ({
-        ...prev,
-        [`${field}_max`]: numValue,
-      }));
-      setFiltersChanged(true);
+  const toggleAdditionalFilter = (id: string) => {
+    const idx = additionalFilters.findIndex(f => f.id === id);
+    if (idx !== -1) setAdditionalFilters(idx, 'enabled', (v: boolean) => !v);
+    setFiltersChanged(true);
+  };
+
+  const updateAdditionalFilterMin = (id: string, value: string) => {
+    const num = value === '' ? null : Number(value);
+    const idx = additionalFilters.findIndex(f => f.id === id);
+    if (idx !== -1) setAdditionalFilters(idx, 'min', num);
+    setFiltersChanged(true);
+  };
+
+  const updateAdditionalFilterMax = (id: string, value: string) => {
+    const num = value === '' ? null : Number(value);
+    const idx = additionalFilters.findIndex(f => f.id === id);
+    if (idx !== -1) setAdditionalFilters(idx, 'max', num);
+    setFiltersChanged(true);
+  };
+
+  const searchFilters = async (query: string): Promise<FilterSearchResult[]> => {
+    try {
+      return await invoke<FilterSearchResult[]>("search_filters", {
+        query,
+        isPoe2: parsedItem()?.is_poe2 ?? true,
+      });
+    } catch {
+      return [];
     }
   };
 
@@ -1568,12 +1555,10 @@ function AppRefactored() {
         }
       });
 
-      const pf = pseudoFilters();
-      const hasPseudo = pf.total_life_enabled || pf.total_resistance_enabled || pf.total_energy_shield_enabled;
-
       // Check if any stat filters are enabled
       const sf = statFilters();
       const hasStatFilters = Object.values(sf).some(f => f.enabled);
+      const enabledAdditional = additionalFilters.filter(f => f.enabled).map(f => ({ id: f.id, min: f.min, max: f.max }));
 
       const fracturedOverrides = Array.from(fracturedAsExplicit()).sort((a, b) => a - b);
       const searchResult = await invoke<SearchResult>("search_trade", {
@@ -1581,7 +1566,7 @@ function AppRefactored() {
         league: league,
         enabledModIndices: enabledModIndices,
         modAdjustments: adjustmentsArray,
-        pseudoFilters: hasPseudo ? pf : null,
+        additionalFilters: enabledAdditional.length > 0 ? enabledAdditional : null,
         statFilters: hasStatFilters ? sf : null,
         searchToggles: searchToggles(),
         fracturedAsExplicitIndices: fracturedOverrides.length > 0 ? fracturedOverrides : null,
@@ -1932,7 +1917,13 @@ function AppRefactored() {
                   fracturedAsExplicit={fracturedAsExplicit()}
                   modSearchability={modSearchability()}
                   uniqueKindMods={uniqueKindMods()}
-                  pseudoFilters={pseudoFilters()}
+                  additionalFilters={additionalFilters}
+                  onAddAdditionalFilter={addAdditionalFilter}
+                  onRemoveAdditionalFilter={removeAdditionalFilter}
+                  onToggleAdditionalFilter={toggleAdditionalFilter}
+                  onUpdateAdditionalMin={updateAdditionalFilterMin}
+                  onUpdateAdditionalMax={updateAdditionalFilterMax}
+                  onSearchFilters={searchFilters}
                   statFilters={statFilters()}
                   isSearching={isSearching()}
                   searchError={searchError()}
@@ -1943,9 +1934,6 @@ function AppRefactored() {
                   onUpdateAdjustment={updateModAdjustment}
                   onCycleTier={cycleTier}
                   onToggleFracturedAsExplicit={toggleFracturedAsExplicit}
-                  onTogglePseudoFilter={togglePseudoFilter}
-                  onUpdatePseudoMin={updatePseudoMin}
-                  onUpdatePseudoMax={updatePseudoMax}
                   onToggleStatFilter={toggleStatFilter}
                   onUpdateStatMin={updateStatMin}
                   onUpdateStatMax={updateStatMax}

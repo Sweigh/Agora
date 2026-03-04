@@ -1014,7 +1014,7 @@ async fn search_trade(
     league: String,
     enabled_mod_indices: Option<Vec<usize>>,
     mod_adjustments: Option<Vec<trade_api::ModAdjustment>>,
-    pseudo_filters: Option<trade_api::PseudoModFilters>,
+    additional_filters: Option<Vec<trade_api::AdditionalFilter>>,
     stat_filters: Option<trade_api::ItemStatFilters>,
     search_toggles: Option<trade_api::SearchToggles>,
     fractured_as_explicit_indices: Option<Vec<usize>>,
@@ -1024,13 +1024,13 @@ async fn search_trade(
         filter_service::load_filter_data(item.is_poe2).await?;
     }
 
-    // Search trade API with optional mod filtering, adjustments, pseudo-mods, stat filters, and search toggles
+    // Search trade API with optional mod filtering, adjustments, additional filters, stat filters, and search toggles
     trade_api::search_trade(
         &item,
         &league,
         enabled_mod_indices.as_deref(),
         mod_adjustments.as_deref(),
-        pseudo_filters.as_ref(),
+        additional_filters.as_deref(),
         stat_filters.as_ref(),
         search_toggles.as_ref(),
         fractured_as_explicit_indices.as_deref(),
@@ -1053,6 +1053,16 @@ async fn fetch_results(
 #[tauri::command]
 fn check_mod_searchability(item: ItemData) -> Vec<bool> {
     trade_api::check_mod_searchability(&item)
+}
+
+/// Tauri command: Search the filter database for stat mods matching a query string.
+/// Returns up to 20 results sorted by relevance, with Pseudo stats shown first.
+#[tauri::command]
+async fn search_filters(query: String, is_poe2: bool) -> Result<Vec<filter_service::FilterSearchResult>, String> {
+    if filter_service::get_cached_filter_data(is_poe2).is_none() {
+        filter_service::load_filter_data(is_poe2).await?;
+    }
+    Ok(filter_service::search_filter_entries(&query, is_poe2, 20))
 }
 
 /// Tauri command: Open URL in default browser
@@ -3010,6 +3020,7 @@ pub fn run() {
             search_trade,
             fetch_results,
             check_mod_searchability,
+            search_filters,
             open_url,
             show_trade_webview,
             hide_trade_webview,
