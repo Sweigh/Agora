@@ -1179,16 +1179,19 @@ fn default_any() -> String {
 }
 
 /// Toggle settings for search parameters
-/// Binary toggles control category/base type/rarity inclusion.
+/// Value fields for category/base type/rarity: empty or "any" = no filter, non-empty = apply.
 /// Tri-state filters use "any" / "true" / "false" for misc trade filters.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchToggles {
-    /// Include item category filter in search (e.g., "Rings", "Body Armours")
-    pub include_category: bool,
-    /// Include base type filter in search (e.g., "Breach Ring", "Astral Plate")
-    pub include_base_type: bool,
-    /// Include rarity filter in search (e.g., "Rare", "Magic")
-    pub include_rarity: bool,
+    /// API category value to filter by (e.g., "accessory.ring"); empty = no filter
+    #[serde(default)]
+    pub category_value: String,
+    /// Base type name to filter by (e.g., "Hubris Circlet"); empty = no filter
+    #[serde(default)]
+    pub base_type_value: String,
+    /// Rarity to filter by: "any"|"normal"|"magic"|"rare"|"unique"|"foil"|"nonunique"
+    #[serde(default = "default_any")]
+    pub rarity_value: String,
 
     // Tri-state misc filters: "any" = don't send, "true" = send true, "false" = send false
     /// Corrupted filter
@@ -1273,9 +1276,9 @@ pub struct SearchToggles {
 impl Default for SearchToggles {
     fn default() -> Self {
         Self {
-            include_category: true,
-            include_base_type: true,
-            include_rarity: true,
+            category_value: String::new(),
+            base_type_value: String::new(),
+            rarity_value: "any".to_string(),
             corrupted: "any".to_string(),
             mirrored: "any".to_string(),
             identified: "any".to_string(),
@@ -1411,11 +1414,12 @@ pub fn build_trade_request(
             // Currency items always search by type — category-only search is too broad
             // (without type, searching "currency" returns ALL currency items)
             request.query.item_type = Some(TypeQuery::Simple(item.type_line.clone()));
-        } else if toggles.include_base_type && !item.type_line.is_empty() && !item.flag.waystones {
-            // For waystones, don't set type - let map_tier filter handle it
-            // Only set type if toggle is enabled
-            request.query.item_type = Some(TypeQuery::Simple(item.type_line.clone()));
         }
+    }
+
+    // Base type from user selection (applies when item loaded or in blank mode)
+    if request.query.item_type.is_none() && !toggles.base_type_value.is_empty() {
+        request.query.item_type = Some(TypeQuery::Simple(toggles.base_type_value.clone()));
     }
 
     // Build stat filters from item mods (only when item is loaded)
@@ -1454,31 +1458,16 @@ pub fn build_trade_request(
     let mut type_filters = TypeFilterOptions::default();
     let mut has_type_filter = false;
 
-    if let Some(item) = item {
-        // Category filter (item class) - only if toggle enabled and not unique
-        if toggles.include_category && !item.flag.unique && !item.item_class.is_empty() {
-            if let Some(category) = map_item_class_to_category(&item.item_class) {
-                type_filters.category = Some(OptionTxt::new(&category));
-                has_type_filter = true;
-            }
-        }
+    // Category filter — from user-selected value
+    if !toggles.category_value.is_empty() {
+        type_filters.category = Some(OptionTxt::new(&toggles.category_value));
+        has_type_filter = true;
+    }
 
-        // Rarity filter (skip for unique since we use name)
-        if toggles.include_rarity && !item.flag.unique {
-            let rarity = if item.flag.rare {
-                Some("rare")
-            } else if item.flag.magic {
-                Some("magic")
-            } else if item.flag.normal {
-                Some("normal")
-            } else {
-                None
-            };
-            if let Some(r) = rarity {
-                type_filters.rarity = Some(OptionTxt::new(r));
-                has_type_filter = true;
-            }
-        }
+    // Rarity filter — from user-selected value ("any" = no filter)
+    if toggles.rarity_value != "any" && !toggles.rarity_value.is_empty() {
+        type_filters.rarity = Some(OptionTxt::new(&toggles.rarity_value));
+        has_type_filter = true;
     }
 
     // Item level and quality filters

@@ -46,6 +46,10 @@ import type {
 } from "./types";
 import { ModHighlightTier } from "./types";
 
+// Utils
+import { mapItemClassToCategory } from "./utils/itemCategoryMap";
+import type { BaseSearchResult } from "./types/trade";
+
 // Theme system
 import { applyThemeById } from "./themes";
 import { useThemeInit } from "./hooks";
@@ -220,9 +224,9 @@ function AppRefactored() {
   // Search toggles - which parameters to include in trade search
   // Boolean toggles for category/base/rarity; tri-state strings ("any"|"true"|"false") for misc filters
   interface SearchToggles {
-    include_category: boolean;
-    include_base_type: boolean;
-    include_rarity: boolean;
+    category_value: string;    // API category, e.g., "accessory.ring"; empty = no filter
+    base_type_value: string;   // Base type name, e.g., "Hubris Circlet"; empty = no filter
+    rarity_value: string;      // "any"|"normal"|"magic"|"rare"|"unique"|"foil"|"nonunique"
     // Tri-state misc filters: "any" = don't send, "true" = yes, "false" = no
     corrupted: string;
     mirrored: string;
@@ -253,9 +257,9 @@ function AppRefactored() {
   }
 
   const defaultTriStateToggles: SearchToggles = {
-    include_category: true,
-    include_base_type: true,
-    include_rarity: true,
+    category_value: "",
+    base_type_value: "",
+    rarity_value: "any",
     corrupted: "any",
     mirrored: "any",
     identified: "any",
@@ -1308,8 +1312,16 @@ function AppRefactored() {
         if (item.flag.searing_exarch) toggles.searing = "true";
         if (item.flag.eater_of_worlds) toggles.tangled = "true";
         if (!item.flag.identified) toggles.identified = "false";
-        // Gems: always search by base type (gem name is the type)
-        if (item.flag.gem) toggles.include_base_type = true;
+        // Pre-populate category/base type/rarity from item
+        toggles.base_type_value = item.type_line ?? "";
+        if (!item.flag.unique) {
+          toggles.category_value = mapItemClassToCategory(item.item_class);
+        }
+        toggles.rarity_value = item.flag.unique ? "any"
+          : item.flag.rare    ? "rare"
+          : item.flag.magic   ? "magic"
+          : item.flag.normal  ? "normal"
+          : "any";
         // Influence flags (PoE1)
         if (item.flag.shaper) toggles.shaper = "true";
         if (item.flag.elder) toggles.elder = "true";
@@ -1646,10 +1658,29 @@ function AppRefactored() {
     }
   };
 
-  // Search toggle actions - boolean toggle for category/base/rarity
-  const toggleSearchOption = (field: 'include_category' | 'include_base_type' | 'include_rarity') => {
-    setSearchToggles(prev => ({ ...prev, [field]: !prev[field] as boolean }));
+  // Category / base type / rarity handlers
+  const handleSetCategory = (value: string) => {
+    setSearchToggles(prev => ({ ...prev, category_value: value, base_type_value: "" }));
     setFiltersChanged(true);
+  };
+  const handleSetBaseType = (value: string) => {
+    setSearchToggles(prev => ({ ...prev, base_type_value: value }));
+    setFiltersChanged(true);
+  };
+  const handleCycleRarity = (direction: 1 | -1) => {
+    const seq = ["any", "normal", "magic", "rare", "unique", "foil", "nonunique"] as const;
+    const cur = searchToggles().rarity_value;
+    const idx = seq.indexOf(cur as typeof seq[number]);
+    const next = seq[(idx + direction + seq.length) % seq.length];
+    setSearchToggles(prev => ({ ...prev, rarity_value: next }));
+    setFiltersChanged(true);
+  };
+  const handleSearchBases = async (query: string, categoryFilter: string): Promise<BaseSearchResult[]> => {
+    return invoke<BaseSearchResult[]>("search_bases", {
+      query,
+      categoryFilter,
+      isPoe2: currentGameIsPoe2(),
+    });
   };
 
   // Tri-state cycle for misc filters: "any" → "true" → "false" → "any"
@@ -2122,7 +2153,10 @@ function AppRefactored() {
                   onUpdateStatMin={updateStatMin}
                   onUpdateStatMax={updateStatMax}
                   searchToggles={searchToggles()}
-                  onToggleSearchOption={toggleSearchOption}
+                  onSetCategory={handleSetCategory}
+                  onSetBaseType={handleSetBaseType}
+                  onCycleRarity={handleCycleRarity}
+                  onSearchBases={handleSearchBases}
                   onCycleFilterState={cycleFilterState}
                   onToggleImbuedSupport={toggleImbuedSupport}
                   hasSearched={hasSearched()}

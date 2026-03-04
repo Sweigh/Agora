@@ -1067,6 +1067,17 @@ async fn search_filters(query: String, is_poe2: bool) -> Result<Vec<filter_servi
     Ok(filter_service::search_filter_entries(&query, is_poe2, 20))
 }
 
+/// Tauri command: Search base types by name with optional category filter.
+/// Returns up to 20 results sorted by relevance.
+#[tauri::command]
+async fn search_bases(
+    query: String,
+    category_filter: String,
+    is_poe2: bool,
+) -> Result<Vec<base_service::BaseSearchResult>, String> {
+    Ok(base_service::search_base_entries(&query, &category_filter, is_poe2, 20))
+}
+
 /// Tauri command: Open URL in default browser
 #[tauri::command]
 async fn open_url(url: String) -> Result<(), String> {
@@ -3033,6 +3044,7 @@ pub fn run() {
             fetch_results,
             check_mod_searchability,
             search_filters,
+            search_bases,
             open_url,
             show_trade_webview,
             hide_trade_webview,

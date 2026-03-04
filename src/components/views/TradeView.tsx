@@ -3,11 +3,14 @@
  * Tabbed layout: Filters tab (header, search toggles, mods) | Results tab (trade results)
  */
 
-import { Show, For } from "solid-js";
+import { Show, For, createSignal, createEffect, onCleanup } from "solid-js";
 import type { ItemData, TradeResultItem, ModHighlightTierType, StatFilters, DescriptionLine, FilterSearchResult, AdditionalModFilter } from "../../types";
+import type { BaseSearchResult } from "../../types/trade";
 import { ItemHeader } from "../item";
 import { ModList, AdditionalModFilters } from "../mods";
 import { TradeResults } from "../results";
+import { searchCategories, getCategoryLabel } from "../../utils/itemCategoryMap";
+import type { CategoryEntry } from "../../utils/itemCategoryMap";
 
 type TradeTab = 'filters' | 'results' | 'browser';
 
@@ -63,9 +66,9 @@ interface TradeViewProps {
   onUpdateStatMax: (field: keyof StatFilters, value: string) => void;
   // Search toggles (Category, Base Type, Rarity + tri-state misc filters)
   searchToggles: {
-    include_category: boolean;
-    include_base_type: boolean;
-    include_rarity: boolean;
+    category_value: string;
+    base_type_value: string;
+    rarity_value: string;
     corrupted: string;
     mirrored: string;
     identified: string;
@@ -92,7 +95,10 @@ interface TradeViewProps {
     hunter: string;
     warlord: string;
   };
-  onToggleSearchOption: (field: 'include_category' | 'include_base_type' | 'include_rarity') => void;
+  onSetCategory: (value: string) => void;
+  onSetBaseType: (value: string) => void;
+  onCycleRarity: (direction: 1 | -1) => void;
+  onSearchBases: (query: string, categoryFilter: string) => Promise<BaseSearchResult[]>;
   onCycleFilterState: (field: string) => void;
   onToggleImbuedSupport: () => void;
   // Pagination props (for results tab)
@@ -174,6 +180,173 @@ function StatFilterChip(chipProps: {
         <span class="search-toggle__suffix">{chipProps.suffix}</span>
       </Show>
     </label>
+  );
+}
+
+/** Rarity selector chip — left click forward, right click backward */
+function RarityChip(chipProps: { value: string; onCycle: (d: 1 | -1) => void }) {
+  const LABELS: Record<string, string> = {
+    any: "Any Rarity", normal: "Normal", magic: "Magic",
+    rare: "Rare", unique: "Unique", foil: "Unique (Foil)", nonunique: "Non-Unique",
+  };
+  const label = () => LABELS[chipProps.value] ?? chipProps.value;
+  const cls = () => `rarity-chip rarity-chip--${chipProps.value}`;
+  return (
+    <label
+      class={cls()}
+      onClick={(e) => { e.preventDefault(); chipProps.onCycle(1); }}
+      onContextMenu={(e) => { e.preventDefault(); chipProps.onCycle(-1); }}
+      title="Left-click: next rarity | Right-click: previous"
+    >
+      <span class="search-toggle__label">Rarity</span>
+      <span class="search-toggle__value">{label()}</span>
+    </label>
+  );
+}
+
+/** Category selector with dropdown autocomplete */
+function CategorySelector(chipProps: {
+  value: string;
+  onSelect: (value: string) => void;
+}) {
+  const [query, setQuery] = createSignal("");
+  const [open, setOpen] = createSignal(false);
+  const [focused, setFocused] = createSignal(false);
+
+  // Sync query input with external value changes (e.g., item loaded)
+  createEffect(() => {
+    const v = chipProps.value;
+    if (!focused()) {
+      setQuery(v ? getCategoryLabel(v) : "");
+    }
+  });
+
+  const results = () => searchCategories(query());
+  const hasValue = () => chipProps.value !== "";
+
+  const select = (entry: CategoryEntry) => {
+    chipProps.onSelect(entry.value);
+    setQuery(entry.label);
+    setOpen(false);
+  };
+  const clear = (e: MouseEvent) => {
+    e.stopPropagation();
+    chipProps.onSelect("");
+    setQuery("");
+    setOpen(false);
+  };
+
+  return (
+    <div class="item-search-chip item-search-chip--category">
+      <span class="search-toggle__label">Category</span>
+      <div class="item-search-chip__input-wrap">
+        <input
+          type="text"
+          class="item-search-chip__input"
+          value={query()}
+          placeholder="Any category"
+          onInput={(e) => { setQuery(e.currentTarget.value); setOpen(true); }}
+          onFocus={() => { setFocused(true); setOpen(true); }}
+          onBlur={() => { setTimeout(() => { setFocused(false); setOpen(false); }, 150); }}
+        />
+        <Show when={hasValue()}>
+          <button class="item-search-chip__clear" onClick={clear} title="Clear category">×</button>
+        </Show>
+      </div>
+      <Show when={open() && results().length > 0}>
+        <ul class="item-search-chip__dropdown">
+          <For each={results()}>{(entry) => (
+            <li
+              class={`item-search-chip__option${entry.value === chipProps.value ? " item-search-chip__option--selected" : ""}`}
+              onMouseDown={(e) => { e.preventDefault(); select(entry); }}
+            >
+              {entry.label}
+            </li>
+          )}</For>
+        </ul>
+      </Show>
+    </div>
+  );
+}
+
+/** Base type search with async fuzzy lookup */
+function BaseTypeSearch(chipProps: {
+  value: string;
+  categoryFilter: string;
+  onSelect: (name: string) => void;
+  onSearch: (query: string, categoryFilter: string) => Promise<BaseSearchResult[]>;
+}) {
+  const [query, setQuery] = createSignal("");
+  const [open, setOpen] = createSignal(false);
+  const [focused, setFocused] = createSignal(false);
+  const [results, setResults] = createSignal<BaseSearchResult[]>([]);
+  let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+
+  // Sync query input with external value changes (e.g., item loaded)
+  createEffect(() => {
+    const v = chipProps.value;
+    if (!focused()) setQuery(v);
+  });
+
+  const runSearch = (q: string) => {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(async () => {
+      const r = await chipProps.onSearch(q, chipProps.categoryFilter);
+      setResults(r);
+      setOpen(r.length > 0);
+    }, 180);
+  };
+
+  onCleanup(() => clearTimeout(debounceTimer));
+
+  const hasValue = () => chipProps.value !== "";
+
+  const select = (name: string) => {
+    chipProps.onSelect(name);
+    setQuery(name);
+    setOpen(false);
+  };
+  const clear = (e: MouseEvent) => {
+    e.stopPropagation();
+    chipProps.onSelect("");
+    setQuery("");
+    setResults([]);
+    setOpen(false);
+  };
+
+  return (
+    <div class="item-search-chip item-search-chip--base">
+      <span class="search-toggle__label">Base</span>
+      <div class="item-search-chip__input-wrap">
+        <input
+          type="text"
+          class="item-search-chip__input"
+          value={query()}
+          placeholder="Any base type"
+          onInput={(e) => { setQuery(e.currentTarget.value); setFocused(true); runSearch(e.currentTarget.value); }}
+          onFocus={() => { setFocused(true); if (query()) runSearch(query()); }}
+          onBlur={() => { setTimeout(() => { setFocused(false); setOpen(false); }, 150); }}
+        />
+        <Show when={hasValue()}>
+          <button class="item-search-chip__clear" onClick={clear} title="Clear base type">×</button>
+        </Show>
+      </div>
+      <Show when={open() && results().length > 0}>
+        <ul class="item-search-chip__dropdown">
+          <For each={results()}>{(r) => (
+            <li
+              class={`item-search-chip__option${r.name === chipProps.value ? " item-search-chip__option--selected" : ""}`}
+              onMouseDown={(e) => { e.preventDefault(); select(r.name); }}
+            >
+              {r.name}
+              <Show when={r.category}>
+                <span class="item-search-chip__cat-hint">{r.category}</span>
+              </Show>
+            </li>
+          )}</For>
+        </ul>
+      </Show>
+    </div>
   );
 }
 
@@ -358,44 +531,25 @@ export function TradeView(props: TradeViewProps) {
 
             {/* Unified Search Filter Chips */}
             <div class="search-toggles">
-              {/* Category chip - item only */}
-              <Show when={props.item?.item_class}>
-                <label class="search-toggle">
-                  <input
-                    type="checkbox"
-                    checked={props.searchToggles.include_category}
-                    onChange={() => props.onToggleSearchOption('include_category')}
-                  />
-                  <span class="search-toggle__label">Category</span>
-                  <span class="search-toggle__value">{props.item!.item_class}</span>
-                </label>
-              </Show>
+              {/* Rarity chip - always visible in active state */}
+              <RarityChip
+                value={props.searchToggles.rarity_value}
+                onCycle={props.onCycleRarity}
+              />
 
-              {/* Base chip - item only, not unique */}
-              <Show when={props.item && !props.item.flag.unique && props.item.type_line}>
-                <label class="search-toggle">
-                  <input
-                    type="checkbox"
-                    checked={props.searchToggles.include_base_type}
-                    onChange={() => props.onToggleSearchOption('include_base_type')}
-                  />
-                  <span class="search-toggle__label">Base</span>
-                  <span class="search-toggle__value">{props.item!.type_line}</span>
-                </label>
-              </Show>
+              {/* Category selector - always visible in active state */}
+              <CategorySelector
+                value={props.searchToggles.category_value}
+                onSelect={props.onSetCategory}
+              />
 
-              {/* Rarity chip - item only, not unique/gem */}
-              <Show when={props.item && !props.item.flag.unique && props.item.rarity !== 'Unique' && !props.item.flag.gem}>
-                <label class="search-toggle">
-                  <input
-                    type="checkbox"
-                    checked={props.searchToggles.include_rarity}
-                    onChange={() => props.onToggleSearchOption('include_rarity')}
-                  />
-                  <span class="search-toggle__label">Rarity</span>
-                  <span class="search-toggle__value">{props.item!.rarity}</span>
-                </label>
-              </Show>
+              {/* Base type search - always visible in active state */}
+              <BaseTypeSearch
+                value={props.searchToggles.base_type_value}
+                categoryFilter={props.searchToggles.category_value}
+                onSelect={props.onSetBaseType}
+                onSearch={props.onSearchBases}
+              />
 
               {/* Tri-state misc filter chips - always visible in active state */}
               <TriStateChip label="Corrupted" state={props.searchToggles.corrupted} onCycle={() => props.onCycleFilterState('corrupted')} />

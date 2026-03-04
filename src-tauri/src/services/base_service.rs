@@ -3,7 +3,7 @@
 // Ports logic from C# ItemData.cs (lines 409-424)
 
 use once_cell::sync::Lazy;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::RwLock;
 
@@ -29,11 +29,21 @@ pub struct BaseEntry {
     pub inherits_from: String,
 }
 
+/// Search result for base type lookup (returned to frontend)
+#[derive(Debug, Clone, Serialize)]
+pub struct BaseSearchResult {
+    pub name: String,      // e.g., "Hubris Circlet"
+    pub category: String,  // e.g., "armour.helmet" (empty if unknown)
+}
+
 /// Cached base data - loaded once and reused
 static BASE_DATA: Lazy<RwLock<Option<BaseData>>> = Lazy::new(|| RwLock::new(None));
 
-/// Flattened base names for fast lookup - avoids repeated iteration
+/// Flattened base names for fast lookup - avoids repeated iteration (used for magic item extraction)
 static BASE_NAMES: Lazy<RwLock<Vec<String>>> = Lazy::new(|| RwLock::new(Vec::new()));
+
+/// Flattened (name, category) pairs for search - includes all entries with derived categories
+static BASE_SEARCH_DATA: Lazy<RwLock<Vec<(String, String)>>> = Lazy::new(|| RwLock::new(Vec::new()));
 
 /// Get the AppData path for Agora data files
 fn get_appdata_path() -> Option<PathBuf> {
@@ -71,9 +81,98 @@ pub fn load_base_data() -> Result<(), String> {
     Err("Could not load BasesTwo.json".to_string())
 }
 
+/// Derive an API category string from a base entry's inherits_from path.
+/// Matches patterns in the PoE game data metadata paths.
+/// Returns empty string if the path cannot be mapped to a known category.
+fn derive_category_from_path(inherits_from: &str) -> String {
+    let path = inherits_from.to_lowercase();
+
+    // Accessories
+    if path.contains("/rings/")      { return "accessory.ring".to_string(); }
+    if path.contains("/amulets/")    { return "accessory.amulet".to_string(); }
+    if path.contains("/belts/")      { return "accessory.belt".to_string(); }
+    if path.contains("/trinkets/")   { return "accessory.trinket".to_string(); }
+
+    // Armour
+    if path.contains("/bodyarmours/") || path.contains("/body/") {
+        return "armour.chest".to_string();
+    }
+    if path.contains("/helmets/")    { return "armour.helmet".to_string(); }
+    if path.contains("/gloves/")     { return "armour.gloves".to_string(); }
+    if path.contains("/boots/")      { return "armour.boots".to_string(); }
+    if path.contains("/shields/")    { return "armour.shield".to_string(); }
+    if path.contains("/bucklers/")   { return "armour.buckler".to_string(); }
+    if path.contains("/quivers/")    { return "armour.quiver".to_string(); }
+    if path.contains("/focus/")      { return "armour.focus".to_string(); }
+
+    // Weapons — check specific subtypes before broad ones
+    if path.contains("/runedaggers/")  { return "weapon.runedagger".to_string(); }
+    if path.contains("/daggers/")      { return "weapon.basedagger".to_string(); }
+    if path.contains("/wands/")        { return "weapon.wand".to_string(); }
+    if path.contains("/claws/")        { return "weapon.claw".to_string(); }
+    if path.contains("/sceptres/")     { return "weapon.sceptre".to_string(); }
+    // Thrusting swords before generic one-hand swords
+    if path.contains("/thrustingonehandswords/") { return "weapon.rapier".to_string(); }
+    if path.contains("/onehandswords/")  { return "weapon.onesword".to_string(); }
+    if path.contains("/onehandaxes/")    { return "weapon.oneaxe".to_string(); }
+    if path.contains("/onehandmaces/")   { return "weapon.onemace".to_string(); }
+    if path.contains("/bows/")           { return "weapon.bow".to_string(); }
+    // Warstaves / Quarterstaves before generic staves
+    if path.contains("/warstaves/") || path.contains("/quarterstaves/") {
+        return "weapon.warstaff".to_string();
+    }
+    if path.contains("/staves/")         { return "weapon.staff".to_string(); }
+    if path.contains("/twohandswords/")  { return "weapon.twosword".to_string(); }
+    if path.contains("/twohandaxes/")    { return "weapon.twoaxe".to_string(); }
+    if path.contains("/twohandmaces/")   { return "weapon.twomace".to_string(); }
+    if path.contains("/fishingrods/")    { return "weapon.rod".to_string(); }
+    if path.contains("/crossbows/")      { return "weapon.crossbow".to_string(); }
+    if path.contains("/flails/")         { return "weapon.flail".to_string(); }
+    if path.contains("/spears/")         { return "weapon.spear".to_string(); }
+    if path.contains("/traps/")          { return "weapon.trap".to_string(); }
+
+    // Jewels — specific before generic
+    if path.contains("/abyssjewels/")   { return "jewel.abyss".to_string(); }
+    if path.contains("/clusterjewels/") { return "jewel.cluster".to_string(); }
+    if path.contains("/jewels/")        { return "jewel".to_string(); }
+
+    // Flasks — specific before generic
+    if path.contains("/lifeflasks/")    { return "flask.life".to_string(); }
+    if path.contains("/manaflasks/")    { return "flask.mana".to_string(); }
+    if path.contains("/utilityflasks/") { return "flask.utility".to_string(); }
+    if path.contains("/flasks/")        { return "flask".to_string(); }
+
+    // Maps / Waystones
+    if path.contains("/waystones/")     { return "map.waystone".to_string(); }
+    if path.contains("/maps/")          { return "map".to_string(); }
+    if path.contains("/tablets/")       { return "map.tablet".to_string(); }
+    if path.contains("/barya/") || path.contains("/trialcoins/") {
+        return "map.barya".to_string();
+    }
+    if path.contains("/mapfragments/") || path.contains("/fragments/") {
+        return "map.fragment".to_string();
+    }
+
+    // Currency
+    if path.contains("/currency/")      { return "currency".to_string(); }
+
+    // Gems
+    if path.contains("/gems/")          { return "gem".to_string(); }
+
+    // Divination cards
+    if path.contains("/divinationcards/") || path.contains("/cards/") {
+        return "card".to_string();
+    }
+
+    // Tinctures
+    if path.contains("/tinctures/")     { return "tincture".to_string(); }
+
+    String::new()
+}
+
 /// Cache base data in memory and create flattened names list for matching
 fn cache_base_data(data: BaseData) -> Result<(), String> {
-    // Create flattened list of base names for matching
+    // Create flattened list of base names for magic item extraction
     // Filter out gems (per C# logic: !result.Id.StartWith("Gems"))
     let names: Vec<String> = data
         .result
@@ -84,9 +183,22 @@ fn cache_base_data(data: BaseData) -> Result<(), String> {
         .map(|entry| entry.name.clone())
         .collect();
 
-    let name_count = names.len();
+    // Create (name, category) pairs for search — include all entries, derive category from path
+    let search_data: Vec<(String, String)> = data
+        .result
+        .iter()
+        .flat_map(|r| r.data.iter())
+        .filter(|entry| !entry.name.is_empty())
+        .map(|entry| {
+            let category = derive_category_from_path(&entry.inherits_from);
+            (entry.name.clone(), category)
+        })
+        .collect();
 
-    // Store both
+    let name_count = names.len();
+    let search_count = search_data.len();
+
+    // Store all caches
     {
         let mut guard = BASE_DATA.write().map_err(|e| e.to_string())?;
         *guard = Some(data);
@@ -95,10 +207,83 @@ fn cache_base_data(data: BaseData) -> Result<(), String> {
         let mut guard = BASE_NAMES.write().map_err(|e| e.to_string())?;
         *guard = names;
     }
+    {
+        let mut guard = BASE_SEARCH_DATA.write().map_err(|e| e.to_string())?;
+        *guard = search_data;
+    }
 
-    println!("[BaseService] Cached {} base names for matching", name_count);
+    println!(
+        "[BaseService] Cached {} base names for matching, {} entries for search",
+        name_count, search_count
+    );
 
     Ok(())
+}
+
+/// Fuzzy search base type entries by name.
+///
+/// - `query`: words to match (all must appear in the base name, any order)
+/// - `category_filter`: if non-empty, only return entries where category starts with this value
+/// - `_is_poe2`: reserved for future PoE1/PoE2 data separation
+/// - `limit`: max results to return
+pub fn search_base_entries(
+    query: &str,
+    category_filter: &str,
+    _is_poe2: bool,
+    limit: usize,
+) -> Vec<BaseSearchResult> {
+    let guard = match BASE_SEARCH_DATA.read() {
+        Ok(g) => g,
+        Err(_) => return Vec::new(),
+    };
+
+    if guard.is_empty() {
+        return Vec::new();
+    }
+
+    let query_lower = query.trim().to_lowercase();
+    let words: Vec<&str> = if query_lower.is_empty() {
+        vec![]
+    } else {
+        query_lower.split_whitespace().collect()
+    };
+
+    // Score: 0 = exact match, 1 = starts with query, 2 = all words present
+    let mut scored: Vec<(i32, String, String)> = guard
+        .iter()
+        .filter(|(name, category)| {
+            // Category filter: if set, category must start with filter value
+            if !category_filter.is_empty() && !category.starts_with(category_filter) {
+                return false;
+            }
+            // Text filter: all query words must appear in the name
+            if words.is_empty() {
+                return true;
+            }
+            let name_lower = name.to_lowercase();
+            words.iter().all(|w| name_lower.contains(w))
+        })
+        .map(|(name, category)| {
+            let name_lower = name.to_lowercase();
+            let score = if name_lower == query_lower {
+                0
+            } else if name_lower.starts_with(&query_lower) {
+                1
+            } else {
+                2
+            };
+            (score, name.clone(), category.clone())
+        })
+        .collect();
+
+    // Sort: by score ascending, then alphabetically
+    scored.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+
+    scored
+        .into_iter()
+        .take(limit)
+        .map(|(_, name, category)| BaseSearchResult { name, category })
+        .collect()
 }
 
 /// Get all base names for matching magic items
@@ -151,6 +336,9 @@ pub fn clear_cache() {
         *guard = None;
     }
     if let Ok(mut guard) = BASE_NAMES.write() {
+        guard.clear();
+    }
+    if let Ok(mut guard) = BASE_SEARCH_DATA.write() {
         guard.clear();
     }
 }
@@ -209,5 +397,29 @@ mod tests {
             .cloned();
 
         assert_eq!(result3, Some("Leather Boots".to_string()));
+    }
+
+    #[test]
+    fn test_derive_category_from_path() {
+        assert_eq!(
+            derive_category_from_path("Metadata/Items/Rings/Ring"),
+            "accessory.ring"
+        );
+        assert_eq!(
+            derive_category_from_path("Metadata/Items/Armours/Helmets/Helmet"),
+            "armour.helmet"
+        );
+        assert_eq!(
+            derive_category_from_path("Metadata/Items/Armours/Boots/Boot"),
+            "armour.boots"
+        );
+        assert_eq!(
+            derive_category_from_path("Metadata/Items/Weapons/OneHandWeapons/Wands/Wand"),
+            "weapon.wand"
+        );
+        assert_eq!(
+            derive_category_from_path("Metadata/Items/Unknown/Thing"),
+            ""
+        );
     }
 }

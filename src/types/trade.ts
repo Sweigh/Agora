@@ -3,6 +3,12 @@
  * Used for trade API interactions and search results
  */
 
+/** A base type result returned by the search_bases Tauri command */
+export interface BaseSearchResult {
+  name: string;      // e.g., "Hubris Circlet"
+  category: string;  // e.g., "armour.helmet"; empty if unknown
+}
+
 /** User adjustment for a mod's min/max search values */
 export interface ModAdjustment {
   mod_index: number;

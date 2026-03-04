@@ -1974,6 +1974,150 @@ input:checked + .toggle-slider::before {
 }
 
 /* =========================================
+   RARITY CHIP
+   ========================================= */
+
+.rarity-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background: rgba(26, 26, 26, var(--opacity-background));
+  border: 1px solid rgba(58, 58, 58, var(--opacity-background));
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.15s;
+  font-size: 12px;
+  user-select: none;
+}
+
+.rarity-chip .search-toggle__value {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+.rarity-chip--any {
+  opacity: 0.45;
+}
+.rarity-chip--any .search-toggle__value {
+  color: rgba(136, 136, 136, var(--opacity-text));
+}
+.rarity-chip--normal .search-toggle__value  { color: #c8c8c8; }
+.rarity-chip--normal                        { border-color: rgba(200, 200, 200, 0.35); }
+.rarity-chip--magic .search-toggle__value   { color: #8888ff; }
+.rarity-chip--magic                         { border-color: rgba(100, 100, 255, 0.45); }
+.rarity-chip--rare .search-toggle__value    { color: #ffff77; }
+.rarity-chip--rare                          { border-color: rgba(200, 200, 50, 0.45); }
+.rarity-chip--unique .search-toggle__value  { color: #af6025; }
+.rarity-chip--unique                        { border-color: rgba(175, 96, 37, 0.55); }
+.rarity-chip--foil .search-toggle__value    { color: #00d4c8; }
+.rarity-chip--foil                          { border-color: rgba(0, 212, 200, 0.45); }
+.rarity-chip--nonunique .search-toggle__value { color: #aaffaa; }
+.rarity-chip--nonunique                     { border-color: rgba(100, 200, 100, 0.35); }
+
+/* =========================================
+   ITEM SEARCH CHIPS (Category / Base Type)
+   ========================================= */
+
+.item-search-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  background: rgba(26, 26, 26, var(--opacity-background));
+  border: 1px solid rgba(58, 58, 58, var(--opacity-background));
+  border-radius: 4px;
+  font-size: 12px;
+  position: relative;
+}
+
+.item-search-chip--category {
+  min-width: 130px;
+}
+
+.item-search-chip--base {
+  min-width: 150px;
+}
+
+.item-search-chip__input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 1;
+}
+
+.item-search-chip__input {
+  background: transparent;
+  border: none;
+  outline: none;
+  color: rgba(200, 200, 200, var(--opacity-text));
+  font-size: 11px;
+  width: 100%;
+  min-width: 0;
+  padding: 1px 2px;
+}
+
+.item-search-chip__input::placeholder {
+  color: rgba(100, 100, 100, var(--opacity-text));
+}
+
+.item-search-chip__clear {
+  background: transparent;
+  border: none;
+  color: rgba(136, 136, 136, var(--opacity-text));
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 13px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.item-search-chip__clear:hover {
+  color: rgba(200, 200, 200, var(--opacity-text));
+}
+
+.item-search-chip__dropdown {
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 0;
+  min-width: 100%;
+  max-height: 200px;
+  overflow-y: auto;
+  background: rgba(30, 30, 30, 0.97);
+  border: 1px solid rgba(80, 80, 80, 0.6);
+  border-radius: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 2px 0;
+  z-index: 1000;
+}
+
+.item-search-chip__option {
+  padding: 5px 10px;
+  cursor: pointer;
+  font-size: 11px;
+  color: rgba(200, 200, 200, var(--opacity-text));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.item-search-chip__option:hover,
+.item-search-chip__option--selected {
+  background: rgba(175, 96, 37, 0.25);
+  color: rgba(224, 224, 224, var(--opacity-text));
+}
+
+.item-search-chip__cat-hint {
+  margin-left: auto;
+  font-size: 9px;
+  color: rgba(100, 100, 100, var(--opacity-text));
+  font-family: monospace;
+}
+
+/* =========================================
    RATE LIMIT INDICATOR
    ========================================= */
 
