@@ -2529,8 +2529,15 @@ fn handle_item_lookup(app: tauri::AppHandle, hotkey: &'static str) {
                 };
                 let _ = app_clone.emit("item-copied", payload);
             }
-            Err(e) => {
-                eprintln!("Failed to read clipboard: {}", e);
+            Err(_) => {
+                // Clipboard is empty or non-text — emit with no item to open trade view for manual search
+                let payload = ItemCopiedPayload {
+                    clipboard_text: String::new(),
+                    game_version,
+                    hotkey: hotkey_owned,
+                    item: None,
+                };
+                let _ = app_clone.emit("item-copied", payload);
             }
         }
     });
