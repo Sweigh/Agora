@@ -296,11 +296,20 @@ impl SlidingWindow {
         if current_usage > self.requests.len() as u32 {
             let now = Utc::now();
             let deficit = current_usage as usize - self.requests.len();
+            let window_ms = self.window_size_ms as i64;
             for i in 0..deficit {
-                // Add synthetic entries spread across the recent window
-                let offset = chrono::Duration::milliseconds((i as i64) * 100);
-                self.requests.push_back(now - offset);
+                // Spread entries evenly across the window so they expire one by one
+                // as the sliding window advances, producing gradual meter decay.
+                // i=0 lands at `now`, i=deficit-1 lands near the start of the window.
+                let age_ms = if deficit > 1 {
+                    window_ms * i as i64 / deficit as i64
+                } else {
+                    0
+                };
+                self.requests.push_back(now - chrono::Duration::milliseconds(age_ms));
             }
+            // Sort so clean_old_requests() (front-pop, oldest-first) works correctly.
+            self.requests.make_contiguous().sort();
         }
     }
 }
@@ -458,13 +467,13 @@ pub fn init(app_handle: tauri::AppHandle) {
         println!("[RateLimit] Initialized with app handle");
     });
 
-    // Background polling task: emit status every 2s so natural sliding window
+    // Background polling task: emit status every 1s so natural sliding window
     // decay (old requests expiring) is always reflected in the UI without
     // needing to wait for the next trade search to trigger an update.
     let limiter = RATE_LIMITER.clone();
     tauri::async_runtime::spawn(async move {
         loop {
-            tokio::time::sleep(tokio::time::Duration::from_secs(2)).await;
+            tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
             let mut rl = limiter.lock().await;
             rl.emit_status();
         }

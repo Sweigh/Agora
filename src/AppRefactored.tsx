@@ -555,13 +555,41 @@ function AppRefactored() {
         fracturedAsExplicitIndices: fracturedOverrides.length > 0 ? fracturedOverrides : null,
       });
 
-      setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: searchResult.trade_url });
-      setTradeUrl(searchResult.trade_url);
+      const url = searchResult.trade_url;
+
+      // Set webviewNavigatedUrl BEFORE updating reactive signals so the createEffect
+      // sees url === webviewNavigatedUrl and takes the resizeTradeWebview() path
+      // instead of calling showTradeWebview() again (preventing a double-navigate).
+      webviewNavigatedUrl = url;
+      setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: url });
+      setTradeUrl(url);
       setFiltersChanged(false);
       setHasSearched(true);
       setActiveTradeTab('browser');
+
+      // Await the webview navigation directly so isSearching stays true for
+      // the full duration (including rate-limit waiting in Rust). This prevents
+      // the button from re-enabling mid-navigation and allowing re-entrant clicks.
+      await showTradeWebview(url);
     } catch (e) {
       console.error("Trade search for browser failed:", e);
+      setSearchError(String(e));
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  // Reload the trade site webview without a new search_trade call.
+  // Used when filters haven't changed and a fresh listing view is needed.
+  // Consumes 2 rate-limit slots (via show_trade_webview's acquire_slot calls).
+  const handleRefreshBrowserPage = async () => {
+    const url = tradeUrl();
+    if (!url) return;
+    setIsSearching(true);
+    try {
+      await showTradeWebview(url);
+    } catch (e) {
+      console.error("Browser page refresh failed:", e);
       setSearchError(String(e));
     } finally {
       setIsSearching(false);
@@ -747,8 +775,9 @@ function AppRefactored() {
       // Re-click on active tab → refresh
       if (tab === 'results' && canSearch) handleSearch();
       else if (tab === 'browser') {
-        if (canSearch && filtersChanged()) handleOpenBrowser();
-        else if (tradeUrl()) showTradeWebview(tradeUrl()!);
+        if (canSearch && filtersChanged()) handleOpenBrowser();        // full re-search (3 slots)
+        else if (canSearch && tradeUrl()) handleRefreshBrowserPage(); // page reload (2 slots)
+        else if (tradeUrl()) resizeTradeWebview();                    // blocked/waiting — reposition
       }
       return;
     }
@@ -1302,6 +1331,17 @@ function AppRefactored() {
       }
       return newSet;
     });
+
+    // When a fractured badge is disabled, reset the header chip to "any"
+    // if all fractured mods are now disabled (mirrors searing/eater behavior)
+    const item = parsedItem();
+    if (item && fracturedAsExplicit().has(index)) {
+      const allFracturedDisabled = item.all_mods.every(
+        (m, i) => !m.affix_flag?.fractured || fracturedAsExplicit().has(i)
+      );
+      if (allFracturedDisabled) setSearchToggles(prev => ({ ...prev, fractured: "any" }));
+    }
+
     setFiltersChanged(true);
   };
 
@@ -1333,6 +1373,15 @@ function AppRefactored() {
         );
         if (allEaterDisabled) setSearchToggles(prev => ({ ...prev, tangled: "any" }));
       }
+      // When a fractured mod is disabled, switch its chip to the disabled state
+      // and reset the header chip to "any" if all fractured mods are now disabled
+      if (mod?.affix_flag?.fractured) {
+        setFracturedAsExplicit(prev => { const s = new Set(prev); s.add(index); return s; });
+        const allFracturedDisabled = item.all_mods.every(
+          (m, i) => !m.affix_flag?.fractured || fracturedAsExplicit().has(i)
+        );
+        if (allFracturedDisabled) setSearchToggles(prev => ({ ...prev, fractured: "any" }));
+      }
     }
 
     setFiltersChanged(true);
@@ -1358,6 +1407,15 @@ function AppRefactored() {
       // Reset influence chips when all mods are disabled
       if (item.flag.searing_exarch) setSearchToggles(prev => ({ ...prev, searing: "any" }));
       if (item.flag.eater_of_worlds) setSearchToggles(prev => ({ ...prev, tangled: "any" }));
+      // Switch all fractured chips to disabled state
+      const fracturedIndices = item.all_mods.reduce((set, mod, i) => {
+        if (mod.affix_flag?.fractured) set.add(i);
+        return set;
+      }, new Set<number>());
+      if (fracturedIndices.size > 0) {
+        setFracturedAsExplicit(fracturedIndices);
+        setSearchToggles(prev => ({ ...prev, fractured: "any" }));
+      }
     } else {
       setEnabledMods(new Set(enableableIndices));
     }

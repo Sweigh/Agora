@@ -251,11 +251,25 @@ input:checked + .toggle-slider::before {
   border: 1px solid rgba(162, 145, 98, 0.4);
 }
 
+/* Brighter color + dashed border signals enabled/active interactive state */
+.tier-badge--fractured.tier-badge--clickable {
+  color: #c8b47a;
+  border-style: dashed;
+  border-color: rgba(200, 180, 122, 0.9);
+}
+
 .tier-badge--fractured-disabled {
   background: transparent;
   color: var(--color-text-muted);
   border: 1px solid var(--color-border);
   text-decoration: line-through;
+}
+
+/* Hover on disabled Fractured badge hints that it can be re-activated */
+.tier-badge--fractured-disabled.tier-badge--clickable:hover {
+  border-color: rgba(162, 145, 98, 0.5);
+  color: var(--poe-fractured);
+  text-decoration: none;
 }
 
 .tier-badge--clickable {
@@ -901,7 +915,6 @@ input:checked + .toggle-slider::before {
   position: relative;
   flex: 1;
   min-width: 60px;
-  padding-top: 16px; /* Space for the value label above */
 }
 
 /* --- Track --- */
@@ -944,48 +957,25 @@ input:checked + .toggle-slider::before {
   border-color: rgba(212, 168, 75, 0.5);
 }
 
-/* --- Thumb (Chromium/WebView2) --- */
+/* --- Thumb (Chromium/WebView2) — transparent; pill label is the visual thumb --- */
 .mod-slider__range::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 14px;
   height: 14px;
-  background: radial-gradient(circle at 40% 35%, #f0c674 0%, #d4a84b 40%, #af6025 100%);
-  border: 1.5px solid rgba(240, 198, 116, 0.8);
-  border-radius: 50%;
+  background: transparent;
+  border: none;
+  box-shadow: none;
   cursor: pointer;
-  box-shadow:
-    0 0 6px rgba(212, 168, 75, 0.5),
-    0 2px 4px rgba(0, 0, 0, 0.5);
-  transition: transform 0.1s ease, box-shadow 0.15s ease;
-}
-
-.mod-slider__range::-webkit-slider-thumb:hover {
-  transform: scale(1.15);
-  box-shadow:
-    0 0 10px rgba(240, 198, 116, 0.6),
-    0 0 20px rgba(175, 96, 37, 0.25),
-    0 2px 6px rgba(0, 0, 0, 0.5);
-}
-
-.mod-slider__range::-webkit-slider-thumb:active {
-  transform: scale(0.95);
-  box-shadow:
-    0 0 14px rgba(240, 198, 116, 0.7),
-    0 0 28px rgba(175, 96, 37, 0.3),
-    0 1px 3px rgba(0, 0, 0, 0.6);
 }
 
 /* --- Thumb (Firefox fallback) --- */
 .mod-slider__range::-moz-range-thumb {
   width: 14px;
   height: 14px;
-  background: radial-gradient(circle at 40% 35%, #f0c674 0%, #d4a84b 40%, #af6025 100%);
-  border: 1.5px solid rgba(240, 198, 116, 0.8);
-  border-radius: 50%;
+  background: transparent;
+  border: none;
+  box-shadow: none;
   cursor: pointer;
-  box-shadow:
-    0 0 6px rgba(212, 168, 75, 0.5),
-    0 2px 4px rgba(0, 0, 0, 0.5);
 }
 
 .mod-slider__range::-moz-range-track {
@@ -994,48 +984,32 @@ input:checked + .toggle-slider::before {
   border-radius: 3px;
 }
 
-/* --- Value label above thumb --- */
+/* --- Value pill centered on thumb --- */
 .mod-slider__thumb-value {
   position: absolute;
-  top: 0;
-  transform: translateX(-50%);
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 2;
   font-size: 10px;
   font-weight: 600;
   font-family: var(--font-mono);
   color: var(--color-accent-bright);
-  background: rgba(12, 12, 12, 0.85);
-  padding: 1px 5px;
-  border-radius: var(--radius-sm);
-  border: 1px solid rgba(175, 96, 37, 0.35);
+  background: rgba(20, 20, 20, 0.92);
+  padding: 2px 6px;
+  min-width: 24px;
+  text-align: center;
+  border-radius: 10px;
+  border: 1px solid rgba(175, 96, 37, 0.6);
   pointer-events: none;
   white-space: nowrap;
   transition: color var(--transition-fast), border-color var(--transition-fast), text-shadow var(--transition-fast);
 }
 
-/* Bottom caret connecting label to thumb */
-.mod-slider__thumb-value::after {
-  content: '';
-  position: absolute;
-  bottom: -4px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 0;
-  height: 0;
-  border-left: 4px solid transparent;
-  border-right: 4px solid transparent;
-  border-top: 4px solid rgba(175, 96, 37, 0.35);
-  transition: border-top-color var(--transition-fast);
-}
-
-/* Label brightens when dragging */
+/* Pill brightens when dragging */
 .mod-slider:active .mod-slider__thumb-value {
   color: #ffe8a0;
   border-color: rgba(240, 198, 116, 0.6);
   text-shadow: 0 0 6px rgba(240, 198, 116, 0.4);
-}
-
-.mod-slider:active .mod-slider__thumb-value::after {
-  border-top-color: rgba(240, 198, 116, 0.6);
 }
 
 /* --- Tier mode: blue color scheme --- */
@@ -1071,54 +1045,28 @@ input:checked + .toggle-slider::before {
 }
 
 .mod-slider--tier-mode .mod-slider__range::-webkit-slider-thumb {
-  background: radial-gradient(circle at 40% 35%, #8ec8e8 0%, #6baed6 40%, #3a7ab0 100%);
-  border-color: rgba(107, 174, 214, 0.8);
-  box-shadow:
-    0 0 6px rgba(107, 174, 214, 0.5),
-    0 2px 4px rgba(0, 0, 0, 0.5);
-}
-
-.mod-slider--tier-mode .mod-slider__range::-webkit-slider-thumb:hover {
-  box-shadow:
-    0 0 10px rgba(142, 200, 232, 0.6),
-    0 0 20px rgba(107, 174, 214, 0.25),
-    0 2px 6px rgba(0, 0, 0, 0.5);
-}
-
-.mod-slider--tier-mode .mod-slider__range::-webkit-slider-thumb:active {
-  box-shadow:
-    0 0 14px rgba(142, 200, 232, 0.7),
-    0 0 28px rgba(107, 174, 214, 0.3),
-    0 1px 3px rgba(0, 0, 0, 0.6);
+  background: transparent;
+  border: none;
+  box-shadow: none;
 }
 
 .mod-slider--tier-mode .mod-slider__range::-moz-range-thumb {
-  background: radial-gradient(circle at 40% 35%, #8ec8e8 0%, #6baed6 40%, #3a7ab0 100%);
-  border-color: rgba(107, 174, 214, 0.8);
-  box-shadow:
-    0 0 6px rgba(107, 174, 214, 0.5),
-    0 2px 4px rgba(0, 0, 0, 0.5);
+  background: transparent;
+  border: none;
+  box-shadow: none;
 }
 
 .mod-slider--tier-mode .mod-slider__thumb-value {
   color: #8ec8e8;
-  border-color: rgba(107, 174, 214, 0.35);
+  border-color: rgba(107, 174, 214, 0.6);
   white-space: nowrap;
   font-size: 9px;
-}
-
-.mod-slider--tier-mode .mod-slider__thumb-value::after {
-  border-top-color: rgba(107, 174, 214, 0.35);
 }
 
 .mod-slider--tier-mode:active .mod-slider__thumb-value {
   color: #b8ddf0;
   border-color: rgba(142, 200, 232, 0.6);
   text-shadow: 0 0 6px rgba(142, 200, 232, 0.4);
-}
-
-.mod-slider--tier-mode:active .mod-slider__thumb-value::after {
-  border-top-color: rgba(142, 200, 232, 0.6);
 }
 
 .mod-slider--tier-mode .mod-slider__min,
@@ -1167,7 +1115,6 @@ input:checked + .toggle-slider::before {
 }
 
 .mod-slider--condensed .mod-slider__track-wrapper {
-  padding-top: 12px;
   min-width: 40px;
 }
 
@@ -1178,17 +1125,11 @@ input:checked + .toggle-slider::before {
 .mod-slider--condensed .mod-slider__range::-webkit-slider-thumb {
   width: 10px;
   height: 10px;
-  box-shadow:
-    0 0 4px rgba(212, 168, 75, 0.4),
-    0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
 .mod-slider--condensed .mod-slider__range::-moz-range-thumb {
   width: 10px;
   height: 10px;
-  box-shadow:
-    0 0 4px rgba(212, 168, 75, 0.4),
-    0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
 .mod-slider--condensed .mod-slider__min,
@@ -1199,19 +1140,8 @@ input:checked + .toggle-slider::before {
 
 .mod-slider--condensed .mod-slider__thumb-value {
   font-size: 9px;
-  padding: 0px 3px;
-}
-
-.mod-slider--condensed .mod-slider__thumb-value::after {
-  bottom: -3px;
-  border-left: 3px solid transparent;
-  border-right: 3px solid transparent;
-  border-top: 3px solid rgba(175, 96, 37, 0.35);
-}
-
-/* Condensed tier mode: inherit blue caret */
-.mod-slider--condensed.mod-slider--tier-mode .mod-slider__thumb-value::after {
-  border-top-color: rgba(107, 174, 214, 0.35);
+  padding: 1px 4px;
+  min-width: 20px;
 }
 
 /* =========================================

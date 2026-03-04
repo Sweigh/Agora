@@ -1132,9 +1132,15 @@ async fn show_trade_webview(
     let position = tauri::LogicalPosition::new(x, y);
     let size = tauri::LogicalSize::new(width, height);
 
-    // Acquire a rate limit slot before navigating the webview.
-    // The PoE trade site will make a fetch API call on load; blocking here
-    // prevents a 429 when the budget is near-full from Results tab usage.
+    // Pre-acquire 2 slots for the webview's expected API calls.
+    // When the PoE trade site loads a search URL it makes 2 API calls:
+    //   1. Search request — re-fetches listing IDs from the stored query
+    //   2. Fetch request — retrieves item details for those listings
+    // Pre-acquiring both slots keeps the tracker in sync with PoE's actual
+    // usage and prevents 429 lockouts when clicking the tab multiple times.
+    services::rate_limit_service::acquire_slot(
+        services::rate_limit_service::EndpointType::TradeFetch,
+    ).await?;
     services::rate_limit_service::acquire_slot(
         services::rate_limit_service::EndpointType::TradeFetch,
     ).await?;
