@@ -1295,7 +1295,6 @@ function AppRefactored() {
       if (item) {
         if (item.flag.corrupted) toggles.corrupted = "true";
         if (item.flag.mirrored) toggles.mirrored = "true";
-        if (item.flag.synthesised) toggles.synthesised = "true";
         if (item.flag.fractured) toggles.fractured = "true";
         if (item.flag.split) toggles.split = "true";
 
