@@ -43,6 +43,7 @@ import type {
   HourlyPricePoint,
   FilterSearchResult,
   AdditionalModFilter,
+  ResultsSortMode,
 } from "./types";
 import { ModHighlightTier } from "./types";
 
@@ -321,6 +322,11 @@ function AppRefactored() {
   let currentPurchaseId: string | null = null;
   let purchaseTimeout: ReturnType<typeof setTimeout> | null = null;
 
+  // Results interaction state (star/expand/sort)
+  const [starredItems, setStarredItems] = createSignal<Map<string, TradeResultItem>>(new Map());
+  const [expandedResultId, setExpandedResultId] = createSignal<string | null>(null);
+  const [resultsSortMode, setResultsSortMode] = createSignal<ResultsSortMode>('default');
+
   // Currency state
   const [currencyItem, setCurrencyItem] = createSignal<ItemData | null>(null);
   const [isPricingLoading, setIsPricingLoading] = createSignal(false);
@@ -413,16 +419,6 @@ function AppRefactored() {
       return next;
     });
   };
-
-  // Item popup state - hover timeout for mouse leave delay
-  let hoverHideTimeout: ReturnType<typeof setTimeout> | null = null;
-  // Track pinned window labels - when a window is pinned, we need a new one for future hovers
-  let pinnedWindowLabels: Set<string> = new Set();
-  let hoverWindowCounter = 0;
-  // Track whether popup is ready (show_popup completed) - prevents race condition on quick clicks
-  let popupReady = false;
-  // Track if we're currently showing a popup (to prevent overlapping show calls)
-  let showPopupInProgress = false;
 
   // Unlisten functions
   let unlistenClickThrough: UnlistenFn | null = null;
@@ -1732,6 +1728,10 @@ function AppRefactored() {
     setAllResultIds([]);
     setLoadedCount(0);
     setSearchInfo(null);
+    // Reset results interaction state
+    setExpandedResultId(null);
+    setStarredItems(new Map());
+    setResultsSortMode('default');
 
     try {
       const league = formatLeagueForApi();
@@ -1952,136 +1952,27 @@ function AppRefactored() {
     }
   };
 
-  // Item popup handlers - Using separate Tauri windows
-  // Track the current hover popup label for hide operations
-  let currentHoverLabel = "hover-popup";
-
-  const handleInfoMouseEnter = async (result: TradeResultItem, event: MouseEvent) => {
-    // Clear any pending hide timeout
-    if (hoverHideTimeout) {
-      clearTimeout(hoverHideTimeout);
-      hoverHideTimeout = null;
-    }
-
-    // Prevent overlapping show calls - if one is in progress, skip
-    if (showPopupInProgress) {
-      return;
-    }
-
-    // Mark popup as not ready until show completes
-    popupReady = false;
-    showPopupInProgress = true;
-
-    // Use screen coordinates for the popup window position
-    // Position popup so bottom-left corner is near cursor (popup above and to the right)
-    // Popup is ~480px tall, so place TOP at (cursor_y - popup_height + small_offset)
-    //
-    // IMPORTANT: DPI Scaling
-    // - JavaScript event.screenX/screenY returns LOGICAL (CSS) pixels
-    // - Tauri's PhysicalPosition expects PHYSICAL (device) pixels
-    // - Must multiply by devicePixelRatio to convert logical → physical
-    const scale = window.devicePixelRatio || 1;
-    const POPUP_HEIGHT = 480;
-
-    // Calculate position in logical pixels first
-    let logicalX = event.screenX + 15;  // Right of cursor
-    let logicalY = event.screenY - POPUP_HEIGHT + 20;  // Above cursor (bottom near cursor)
-
-    // Prevent popup going off top of screen (in logical pixels)
-    if (logicalY < 10) {
-      logicalY = event.screenY + 20;  // Flip to below cursor if would go off top
-    }
-
-    // Convert to physical pixels for Tauri
-    const x = Math.round(logicalX * scale);
-    const y = Math.round(logicalY * scale);
-
-    // If current hover window is pinned, we need to create a new one
-    // Otherwise, reuse the existing hover-popup window
-    let windowLabel = currentHoverLabel;
-    if (pinnedWindowLabels.has(currentHoverLabel)) {
-      // Current window is pinned, create a new one for hover
-      hoverWindowCounter++;
-      windowLabel = `hover-popup-${hoverWindowCounter}`;
-    }
-
-    try {
-      // Show popup in separate Tauri window
-      const itemJson = JSON.stringify(result);
-      const label = await invoke<string>("show_popup", {
-        itemJson,
-        x,
-        y,
-        isPinned: false,
-        label: windowLabel,  // Pass the label to use
-      });
-      currentHoverLabel = label;
-      // Popup is now ready for pinning
-      popupReady = true;
-    } catch (err) {
-      console.error("Failed to show popup:", err);
-    } finally {
-      showPopupInProgress = false;
-    }
+  // Results interaction handlers
+  const toggleStarItem = (id: string) => {
+    setStarredItems(prev => {
+      const next = new Map(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        if (next.size >= 5) return prev; // Max 5 starred items
+        const item = tradeResults().find(r => r.id === id);
+        if (item) next.set(id, item);
+      }
+      return next;
+    });
   };
 
-  const handleInfoMouseLeave = async () => {
-    // Don't hide if the current window is pinned
-    if (pinnedWindowLabels.has(currentHoverLabel)) {
-      return;
-    }
-
-    // Delay hiding to allow mouse to move to popup window
-    hoverHideTimeout = setTimeout(async () => {
-      // Double-check it's not pinned (could have been pinned during delay)
-      if (pinnedWindowLabels.has(currentHoverLabel)) {
-        return;
-      }
-      try {
-        await invoke("hide_popup", { label: currentHoverLabel });
-        // Reset ready state when hidden
-        popupReady = false;
-      } catch (err) {
-        console.error("Failed to hide popup:", err);
-      }
-    }, 150);
+  const clearStarredItems = () => {
+    setStarredItems(new Map());
   };
 
-  // Note: Popup mouse events are now handled by the popup window itself (popup.html)
-
-  // Item popup handlers - Pin mode (converts hover popup to pinned in-place)
-  const handleInfoClick = async (_result: TradeResultItem, _event: MouseEvent) => {
-    // Clear any pending hide timeout
-    if (hoverHideTimeout) {
-      clearTimeout(hoverHideTimeout);
-      hoverHideTimeout = null;
-    }
-
-    // Don't allow pinning if popup isn't ready yet (show_popup hasn't completed)
-    // This prevents race conditions when clicking quickly before popup renders
-    if (!popupReady) {
-      console.log("Popup not ready yet, ignoring pin click");
-      return;
-    }
-
-    // Already pinned? Nothing to do
-    if (pinnedWindowLabels.has(currentHoverLabel)) {
-      return;
-    }
-
-    // Add to pinned set BEFORE the async call to prevent race conditions
-    // (handleInfoMouseLeave checks this set to decide whether to hide)
-    pinnedWindowLabels.add(currentHoverLabel);
-
-    try {
-      // Convert the current hover popup to pinned mode (no new window needed!)
-      // Just call JS to switch to pinned UI
-      await invoke("pin_popup_in_place", { label: currentHoverLabel });
-    } catch (err) {
-      console.error("Failed to pin popup:", err);
-      // Remove from set if pin failed
-      pinnedWindowLabels.delete(currentHoverLabel);
-    }
+  const toggleExpandResult = (id: string) => {
+    setExpandedResultId(prev => prev === id ? null : id);
   };
 
   // Render
@@ -2176,9 +2067,13 @@ function AppRefactored() {
                   allResultIds={allResultIds()}
                   isLoadingMore={isLoadingMore()}
                   onLoadMore={loadMoreResults}
-                  onInfoMouseEnter={handleInfoMouseEnter}
-                  onInfoMouseLeave={handleInfoMouseLeave}
-                  onInfoClick={handleInfoClick}
+                  starredItems={starredItems()}
+                  onToggleStar={toggleStarItem}
+                  onClearStarred={clearStarredItems}
+                  expandedResultId={expandedResultId()}
+                  onToggleExpand={toggleExpandResult}
+                  resultsSortMode={resultsSortMode()}
+                  onSortModeChange={setResultsSortMode}
                   descriptiveAffixLabels={descriptiveAffixLabels()}
                   searchByTier={searchByTier()}
                   onToggleSearchByTier={() => setSearchByTier(prev => !prev)}
@@ -2253,8 +2148,6 @@ function AppRefactored() {
 
       {/* Toast Container */}
       <ToastContainer />
-
-      {/* Note: Popups are now rendered in separate Tauri windows via show_popup command */}
     </div>
   );
 }

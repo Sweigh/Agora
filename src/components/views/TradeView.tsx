@@ -5,7 +5,7 @@
 
 import { Show, For, createSignal, createEffect, onCleanup } from "solid-js";
 import type { Accessor, JSX } from "solid-js";
-import type { ItemData, TradeResultItem, ModHighlightTierType, StatFilters, DescriptionLine, FilterSearchResult, AdditionalModFilter } from "../../types";
+import type { ItemData, TradeResultItem, ModHighlightTierType, StatFilters, DescriptionLine, FilterSearchResult, AdditionalModFilter, ResultsSortMode } from "../../types";
 import type { BaseSearchResult } from "../../types/trade";
 import { ItemHeader } from "../item";
 import { ModList, AdditionalModFilters } from "../mods";
@@ -109,10 +109,14 @@ interface TradeViewProps {
   allResultIds: string[];
   isLoadingMore: boolean;
   onLoadMore: (count?: number) => void;
-  // Item popup callbacks
-  onInfoMouseEnter?: (result: TradeResultItem, event: MouseEvent) => void;
-  onInfoMouseLeave?: (result: TradeResultItem, event: MouseEvent) => void;
-  onInfoClick?: (result: TradeResultItem, event: MouseEvent) => void;
+  // Results interaction (star/expand/sort)
+  starredItems: Map<string, TradeResultItem>;
+  onToggleStar: (id: string) => void;
+  onClearStarred: () => void;
+  expandedResultId: string | null;
+  onToggleExpand: (id: string) => void;
+  resultsSortMode: ResultsSortMode;
+  onSortModeChange: (mode: ResultsSortMode) => void;
   descriptiveAffixLabels?: boolean;
   searchByTier?: boolean;
   onToggleSearchByTier?: () => void;
@@ -1109,9 +1113,13 @@ export function TradeView(props: TradeViewProps) {
                 totalCount={props.totalResults}
                 isLoading={props.isSearching}
                 error={props.searchError}
-                onInfoMouseEnter={props.onInfoMouseEnter}
-                onInfoMouseLeave={props.onInfoMouseLeave}
-                onInfoClick={props.onInfoClick}
+                starredItems={props.starredItems}
+                onToggleStar={props.onToggleStar}
+                onClearStarred={props.onClearStarred}
+                expandedId={props.expandedResultId}
+                onToggleExpand={props.onToggleExpand}
+                sortMode={props.resultsSortMode}
+                onSortChange={props.onSortModeChange}
                 onPurchaseClick={props.onPurchaseClick}
                 purchaseStates={props.purchaseStates}
                 isTradeAuthed={props.isTradeAuthed}

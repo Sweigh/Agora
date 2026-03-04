@@ -13,7 +13,7 @@ export { ItemHeader, ItemStats, StatChip, RarityChip, InfluenceChip } from './it
 export { ModList, ModRow, TierBadge, PseudoModList, getModTypeBadge } from './mods';
 
 // Results components
-export { TradeResults, TradeResultRow, ItemPopup } from './results';
+export { TradeResults, TradeResultRow, TradeResultDetail, TradeInfluenceChips, ComparisonPanel, SortBar } from './results';
 
 // View components
 export { TradeView, ModsView, CurrencyView, HistoryView } from './views';

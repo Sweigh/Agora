@@ -1,71 +1,37 @@
 /**
- * TradeResultRow - Single trade result item with price display
- * Supports hover-to-show and click-to-pin for item popup
- * Includes auth-aware "Purchase Now" button for direct hideout travel
+ * TradeResultRow - Single trade result with badges, star, expand/collapse, and purchase.
+ * Layout: [Star] [Name] [RarityChip] [InfluenceChips] [Price] [Listed] [Chevron] [Purchase]
  */
 
 import { Show } from "solid-js";
 import type { TradeResultItem } from "../../types";
+import { RarityChip } from "../item/RarityChip";
+import { TradeInfluenceChips } from "./TradeInfluenceChips";
+import { TradeResultDetail } from "./TradeResultDetail";
+import {
+  frameTypeToRarity,
+  formatPrice,
+  getCurrencyAbbrev,
+  getFrameTypeClass,
+  formatListedTime,
+} from "../../utils/tradeResultUtils";
 
 interface TradeResultRowProps {
   result: TradeResultItem;
-  /** Called when mouse enters the info button (hover to show popup) */
-  onInfoMouseEnter?: (result: TradeResultItem, event: MouseEvent) => void;
-  /** Called when mouse leaves the info button */
-  onInfoMouseLeave?: (result: TradeResultItem, event: MouseEvent) => void;
-  /** Called when info button is clicked (pin the popup) */
-  onInfoClick?: (result: TradeResultItem, event: MouseEvent) => void;
-  /** Called when purchase button is clicked */
+  isExpanded: boolean;
+  onToggleExpand: (id: string) => void;
+  isStarred: boolean;
+  onToggleStar: (id: string) => void;
   onPurchaseClick?: (result: TradeResultItem) => void;
-  /** Per-listing purchase state */
   purchaseState?: 'idle' | 'loading' | 'success' | 'error';
-  /** Whether the user is authenticated on the PoE trade site (null = checking) */
   isTradeAuthed?: boolean | null;
 }
 
-/** Format price for display */
-function formatPrice(price: number): string {
-  if (price >= 1000) return `${(price / 1000).toFixed(1)}k`;
-  if (price >= 100) return price.toFixed(0);
-  if (price >= 10) return price.toFixed(1);
-  return price.toFixed(2);
-}
-
-/** Get currency abbreviation */
-function getCurrencyAbbrev(currency: string): string {
-  const abbrevs: Record<string, string> = {
-    'chaos': 'c',
-    'divine': 'div',
-    'exalted': 'ex',
-    'mirror': 'mir',
-    'vaal': 'vaal',
-    'alchemy': 'alch',
-    'regal': 'regal',
-    'annulment': 'ann',
-    'chance': 'chance',
-  };
-  return abbrevs[currency.toLowerCase()] || currency.slice(0, 4);
-}
-
-/** Get frame type class for item name coloring */
-function getFrameTypeClass(frameType: number): string {
-  switch (frameType) {
-    case 3: return 'trade-result-row__name--unique';
-    case 2: return 'trade-result-row__name--rare';
-    case 1: return 'trade-result-row__name--magic';
-    default: return 'trade-result-row__name--normal';
-  }
-}
-
-/** Get purchase button label text based on auth + purchase state */
 function getPurchaseLabel(isAuthed: boolean | null | undefined, purchaseState: string | undefined): string {
   const state = purchaseState ?? 'idle';
-
   if (state === 'loading') return 'Navigating to H/O...';
   if (state === 'success') return 'Success!';
   if (state === 'error') return 'Failed - Retry';
-
-  // Idle state: depends on auth
   if (isAuthed === null) return 'Checking...';
   if (isAuthed === false) return 'Login to Purchase';
   return 'Purchase Now';
@@ -73,64 +39,104 @@ function getPurchaseLabel(isAuthed: boolean | null | undefined, purchaseState: s
 
 export function TradeResultRow(props: TradeResultRowProps) {
   const displayName = () => props.result.name || props.result.type_line;
-
   const purchaseLabel = () => getPurchaseLabel(props.isTradeAuthed, props.purchaseState);
 
+  const handleRowClick = (e: MouseEvent) => {
+    // Don't expand when clicking star or purchase buttons
+    const target = e.target as HTMLElement;
+    if (target.closest('.trade-result-row__star-btn') || target.closest('.trade-result-row__purchase-btn')) {
+      return;
+    }
+    props.onToggleExpand(props.result.id);
+  };
+
   return (
-    <div class="trade-result-row">
-      <span class={`trade-result-row__name ${getFrameTypeClass(props.result.frame_type)}`}>
-        {displayName()}
-      </span>
-
-      <span class="trade-result-row__price">
-        <Show
-          when={props.result.price_amount !== null}
-          fallback={<span class="trade-result-row__price--none">No price</span>}
+    <div class="trade-result-row-wrapper">
+      {/* Collapsed row - always visible */}
+      <div
+        class="trade-result-row"
+        classList={{ 'trade-result-row--expanded': props.isExpanded }}
+        onClick={handleRowClick}
+      >
+        {/* Star button */}
+        <button
+          class="trade-result-row__star-btn"
+          classList={{ 'trade-result-row__star-btn--starred': props.isStarred }}
+          onClick={(e) => {
+            e.stopPropagation();
+            props.onToggleStar(props.result.id);
+          }}
+          title={props.isStarred ? 'Remove from comparison' : 'Add to comparison'}
         >
-          <span class="trade-result-row__price-amount">
-            {formatPrice(props.result.price_amount!)}
-          </span>
-          <span class="trade-result-row__price-currency">
-            {getCurrencyAbbrev(props.result.price_currency!)}
-          </span>
+          {props.isStarred ? '\u2605' : '\u2606'}
+        </button>
+
+        {/* Item name */}
+        <span class={`trade-result-row__name ${getFrameTypeClass(props.result.frame_type)}`}>
+          {displayName()}
+        </span>
+
+        {/* Rarity chip */}
+        <RarityChip rarity={frameTypeToRarity(props.result.frame_type)} />
+
+        {/* Influence/status chips */}
+        <TradeInfluenceChips item={props.result} />
+
+        {/* Price */}
+        <span class="trade-result-row__price">
+          <Show
+            when={props.result.price_amount !== null}
+            fallback={<span class="trade-result-row__price--none">No price</span>}
+          >
+            <span class="trade-result-row__price-amount">
+              {formatPrice(props.result.price_amount!)}
+            </span>
+            <span class="trade-result-row__price-currency">
+              {getCurrencyAbbrev(props.result.price_currency!)}
+            </span>
+          </Show>
+        </span>
+
+        {/* Listed time */}
+        <span class="trade-result-row__listed-time">
+          {formatListedTime(props.result.listed_time)}
+        </span>
+
+        {/* Expand chevron */}
+        <button
+          class="trade-result-row__expand-btn"
+          title={props.isExpanded ? 'Collapse details' : 'Expand details'}
+        >
+          {props.isExpanded ? '\u25B2' : '\u25BC'}
+        </button>
+
+        {/* Purchase button */}
+        <Show when={props.onPurchaseClick}>
+          <button
+            class="trade-result-row__purchase-btn"
+            classList={{
+              'trade-result-row__purchase-btn--loading': props.purchaseState === 'loading',
+              'trade-result-row__purchase-btn--success': props.purchaseState === 'success',
+              'trade-result-row__purchase-btn--error': props.purchaseState === 'error',
+              'trade-result-row__purchase-btn--login': props.isTradeAuthed === false && props.purchaseState !== 'loading',
+              'trade-result-row__purchase-btn--checking': props.isTradeAuthed === null && props.purchaseState !== 'loading',
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (props.purchaseState !== 'loading' && props.isTradeAuthed !== null) {
+                props.onPurchaseClick!(props.result);
+              }
+            }}
+            disabled={props.purchaseState === 'loading' || props.isTradeAuthed === null}
+          >
+            {purchaseLabel()}
+          </button>
         </Show>
-      </span>
+      </div>
 
-      <Show when={props.onInfoMouseEnter || props.onInfoClick}>
-        <button
-          class="trade-result-row__details-btn"
-          onMouseEnter={(e) => props.onInfoMouseEnter?.(props.result, e)}
-          onMouseLeave={(e) => props.onInfoMouseLeave?.(props.result, e)}
-          onClick={(e) => {
-            e.stopPropagation();
-            props.onInfoClick?.(props.result, e);
-          }}
-          title="Hover for details, click to pin"
-        >
-          i
-        </button>
-      </Show>
-
-      <Show when={props.onPurchaseClick}>
-        <button
-          class="trade-result-row__purchase-btn"
-          classList={{
-            'trade-result-row__purchase-btn--loading': props.purchaseState === 'loading',
-            'trade-result-row__purchase-btn--success': props.purchaseState === 'success',
-            'trade-result-row__purchase-btn--error': props.purchaseState === 'error',
-            'trade-result-row__purchase-btn--login': props.isTradeAuthed === false && props.purchaseState !== 'loading',
-            'trade-result-row__purchase-btn--checking': props.isTradeAuthed === null && props.purchaseState !== 'loading',
-          }}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (props.purchaseState !== 'loading' && props.isTradeAuthed !== null) {
-              props.onPurchaseClick!(props.result);
-            }
-          }}
-          disabled={props.purchaseState === 'loading' || props.isTradeAuthed === null}
-        >
-          {purchaseLabel()}
-        </button>
+      {/* Expanded detail view */}
+      <Show when={props.isExpanded}>
+        <TradeResultDetail item={props.result} />
       </Show>
     </div>
   );

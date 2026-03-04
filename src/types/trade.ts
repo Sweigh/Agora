@@ -157,6 +157,18 @@ export interface PinnedPopup {
 }
 
 // =============================================================================
+// Results Tab Types
+// =============================================================================
+
+/** Sort mode for trade results list */
+export type ResultsSortMode =
+  | 'default'        // API order (no sort)
+  | 'price_asc'      // Cheapest first
+  | 'price_desc'     // Most expensive first
+  | 'listed_newest'  // Most recently listed first
+  | 'listed_oldest'; // Oldest listed first
+
+// =============================================================================
 // Currency Exchange & Pricing Types
 // =============================================================================
 

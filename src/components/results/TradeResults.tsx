@@ -1,33 +1,40 @@
 /**
- * TradeResults - Container for trade search results
+ * TradeResults - Container for trade search results with comparison panel and sort controls.
  */
 
 import { Show, For } from "solid-js";
-import type { TradeResultItem } from "../../types";
+import type { TradeResultItem, ResultsSortMode } from "../../types";
 import { TradeResultRow } from "./TradeResultRow";
+import { ComparisonPanel } from "./ComparisonPanel";
+import { SortBar } from "./SortBar";
+import { sortTradeResults } from "../../utils/tradeResultUtils";
 
 interface TradeResultsProps {
   results: TradeResultItem[];
   totalCount: number;
   isLoading?: boolean;
   error?: string | null;
-  /** Called when mouse enters an info button (hover to show popup) */
-  onInfoMouseEnter?: (result: TradeResultItem, event: MouseEvent) => void;
-  /** Called when mouse leaves an info button */
-  onInfoMouseLeave?: (result: TradeResultItem, event: MouseEvent) => void;
-  /** Called when info button is clicked (pin the popup) */
-  onInfoClick?: (result: TradeResultItem, event: MouseEvent) => void;
-  /** Called when purchase button is clicked */
+  // Star/comparison
+  starredItems: Map<string, TradeResultItem>;
+  onToggleStar: (id: string) => void;
+  onClearStarred: () => void;
+  // Expand/collapse
+  expandedId: string | null;
+  onToggleExpand: (id: string) => void;
+  // Sorting
+  sortMode: ResultsSortMode;
+  onSortChange: (mode: ResultsSortMode) => void;
+  // Purchase
   onPurchaseClick?: (result: TradeResultItem) => void;
-  /** Per-listing purchase state */
   purchaseStates?: Map<string, 'idle' | 'loading' | 'success' | 'error'>;
-  /** Whether the user is authenticated on the PoE trade site */
   isTradeAuthed?: boolean | null;
-  /** Called to run DOM diagnostics on the trade webview */
+  // Diagnostics
   onDiagnose?: () => void;
 }
 
 export function TradeResults(props: TradeResultsProps) {
+  const sortedResults = () => sortTradeResults(props.results, props.sortMode);
+
   return (
     <div class="trade-results">
       <div class="trade-results__header">
@@ -45,6 +52,18 @@ export function TradeResults(props: TradeResultsProps) {
           </button>
         </Show>
       </div>
+
+      {/* Comparison Panel */}
+      <ComparisonPanel
+        starredItems={props.starredItems}
+        onRemoveStar={props.onToggleStar}
+        onClearAll={props.onClearStarred}
+      />
+
+      {/* Sort Controls */}
+      <Show when={props.results.length > 0}>
+        <SortBar sortMode={props.sortMode} onSortChange={props.onSortChange} />
+      </Show>
 
       {/* Error Display */}
       <Show when={props.error}>
@@ -64,13 +83,14 @@ export function TradeResults(props: TradeResultsProps) {
       {/* Results List */}
       <Show when={!props.isLoading && props.results.length > 0}>
         <div class="trade-results__list">
-          <For each={props.results}>
+          <For each={sortedResults()}>
             {(result) => (
               <TradeResultRow
                 result={result}
-                onInfoMouseEnter={props.onInfoMouseEnter}
-                onInfoMouseLeave={props.onInfoMouseLeave}
-                onInfoClick={props.onInfoClick}
+                isExpanded={props.expandedId === result.id}
+                onToggleExpand={props.onToggleExpand}
+                isStarred={props.starredItems.has(result.id)}
+                onToggleStar={props.onToggleStar}
                 onPurchaseClick={props.onPurchaseClick}
                 purchaseState={props.purchaseStates?.get(result.id) ?? 'idle'}
                 isTradeAuthed={props.isTradeAuthed}
