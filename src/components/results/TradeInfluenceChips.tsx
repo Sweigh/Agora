@@ -1,6 +1,7 @@
 /**
- * TradeInfluenceChips - Renders influence/status chips from TradeResultItem fields.
- * Adapter for trade results since the existing InfluenceChip expects ItemFlag.
+ * TradeInfluenceChips - Renders influence/status chips and tier count badges from TradeResultItem.
+ * Ordered rarest to most common: Mirrored > Synthesised > Fractured > Influences > Corrupted.
+ * Tier badges use the same .tier-number-badge styling as the Filters tab.
  */
 
 import { Show } from "solid-js";
@@ -13,14 +14,14 @@ interface TradeInfluenceChipsProps {
 export function TradeInfluenceChips(props: TradeInfluenceChipsProps) {
   return (
     <span class="trade-influence-chips">
-      <Show when={props.item.corrupted}>
-        <span class="influence-chip influence-chip--corrupted">Corrupted</span>
-      </Show>
       <Show when={props.item.mirrored}>
         <span class="influence-chip influence-chip--mirrored">Mirrored</span>
       </Show>
       <Show when={props.item.synthesised}>
         <span class="influence-chip influence-chip--synthesised">Synthesised</span>
+      </Show>
+      <Show when={props.item.fractured_mods && props.item.fractured_mods.length > 0}>
+        <span class="influence-chip influence-chip--fractured">Fractured</span>
       </Show>
       <Show when={props.item.influences?.shaper}>
         <span class="influence-chip influence-chip--shaper">Shaper</span>
@@ -39,6 +40,9 @@ export function TradeInfluenceChips(props: TradeInfluenceChipsProps) {
       </Show>
       <Show when={props.item.influences?.warlord}>
         <span class="influence-chip influence-chip--warlord">Warlord</span>
+      </Show>
+      <Show when={props.item.corrupted}>
+        <span class="influence-chip influence-chip--corrupted">Corrupted</span>
       </Show>
     </span>
   );

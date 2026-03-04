@@ -887,6 +887,7 @@ pub struct FetchResultItem {
     pub id: String,
     pub listing: FetchListing,
     /// Item data as raw JSON - we'll extract fields manually for resilience
+    /// Note: the "extended" field (with tier data) is nested inside "item", not at this level
     pub item: serde_json::Value,
 }
 
@@ -1116,6 +1117,10 @@ pub struct TradeResultItem {
     pub properties: Option<Vec<ItemProperty>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub influences: Option<ItemInfluences>,
+    // Tier counts from extended.mods data
+    pub tier_t1_count: u32,
+    pub tier_t2_count: u32,
+    pub tier_t3plus_count: u32,
 }
 
 // ============================================================================
@@ -3483,6 +3488,57 @@ pub async fn search_for_purchase(
     })
 }
 
+/// Parse tier counts from the extended.mods field of a fetch result.
+/// Tiers like "P1"/"S1" → T1, "P2"/"S2" → T2, everything else (P3+/S3+) → T3+.
+fn parse_tier_counts(item: &serde_json::Value) -> (u32, u32, u32) {
+    let mut t1: u32 = 0;
+    let mut t2: u32 = 0;
+    let mut t3plus: u32 = 0;
+
+    // "extended" is nested inside the "item" JSON object
+    let mods = match item.get("extended") {
+        Some(ext) => {
+            log_to_file("  [TierParse] extended field found inside item");
+            match ext.get("mods") {
+                Some(m) => m,
+                None => {
+                    log_to_file("  [TierParse] extended.mods is None");
+                    return (0, 0, 0);
+                }
+            }
+        },
+        None => {
+            log_to_file("  [TierParse] no extended field in item");
+            return (0, 0, 0);
+        }
+    };
+
+    // Iterate over all mod categories (explicit, implicit, crafted, etc.)
+    if let Some(obj) = mods.as_object() {
+        for (category, mod_list) in obj {
+            if let Some(arr) = mod_list.as_array() {
+                for mod_entry in arr {
+                    if let Some(tier_str) = mod_entry.get("tier").and_then(|v| v.as_str()) {
+                        // Tier format: "P1", "S1", "P2", "S2", "P3", "S3", etc.
+                        // Extract the number after P/S
+                        let tier_num = tier_str.chars().skip(1).collect::<String>()
+                            .parse::<u32>().unwrap_or(99);
+                        log_to_file(&format!("  [TierParse] {}: tier='{}' -> num={}", category, tier_str, tier_num));
+                        match tier_num {
+                            1 => t1 += 1,
+                            2 => t2 += 1,
+                            _ => t3plus += 1,
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    log_to_file(&format!("  [TierParse] Result: T1={}, T2={}, T3+={}", t1, t2, t3plus));
+    (t1, t2, t3plus)
+}
+
 /// Fetch item details for a list of result IDs
 pub async fn fetch_trade_results(
     query_id: &str,
@@ -3624,6 +3680,12 @@ pub async fn fetch_trade_results(
                 warlord: obj.get("warlord").and_then(|v| v.as_bool()),
             });
 
+        // Parse tier counts from item.extended.mods
+        log_to_file(&format!("  [Item {}] Parsing tier counts", get_str_or_default("typeLine")));
+        let (tier_t1_count, tier_t2_count, tier_t3plus_count) = parse_tier_counts(&result.item);
+        log_to_file(&format!("  [Item {}] Final tiers: T1={}, T2={}, T3+={}",
+            get_str_or_default("typeLine"), tier_t1_count, tier_t2_count, tier_t3plus_count));
+
         TradeResultItem {
             id: result.id,
             name: get_str_or_default("name"),
@@ -3652,6 +3714,10 @@ pub async fn fetch_trade_results(
             // Properties and influences
             properties,
             influences,
+            // Tier counts
+            tier_t1_count,
+            tier_t2_count,
+            tier_t3plus_count,
         }
     }).collect();
 

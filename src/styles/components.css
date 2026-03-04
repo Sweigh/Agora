@@ -1277,13 +1277,30 @@ input:checked + .toggle-slider::before {
    ========================================= */
 
 .trade-result-row {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: 24px 28px 1fr 130px 160px 80px 110px;
   align-items: center;
+  gap: var(--spacing-xs);
   padding: var(--spacing-sm) var(--spacing-sm);
   border-radius: var(--radius-sm);
   transition: all 0.15s ease;
   border: 1px solid transparent;
+}
+
+/* Column header row for results table */
+.trade-results__header-row {
+  display: grid;
+  grid-template-columns: 24px 28px 1fr 130px 160px 80px 110px;
+  align-items: center;
+  gap: var(--spacing-xs);
+  padding: 4px var(--spacing-sm);
+  font-size: var(--font-size-xs);
+  color: rgba(120, 120, 120, var(--opacity-text));
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  margin-bottom: var(--spacing-xs);
+  user-select: none;
 }
 
 .trade-result-row:hover {
@@ -1298,12 +1315,12 @@ input:checked + .toggle-slider::before {
 
 .trade-result-row__name {
   font-size: var(--font-size-sm);
-  flex: 1;
+  font-weight: 700;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding-right: var(--spacing-md);
+  flex-shrink: 1;
 }
 
 /* Brighter rarity colors for better contrast */
@@ -1318,9 +1335,7 @@ input:checked + .toggle-slider::before {
   gap: 4px;
   font-size: var(--font-size-sm);
   white-space: nowrap;
-  min-width: 70px;
   justify-content: flex-end;
-  flex-shrink: 0;
 }
 
 .trade-result-row__price-amount {
@@ -1340,34 +1355,7 @@ input:checked + .toggle-slider::before {
   font-weight: normal;
 }
 
-.trade-result-row__details-btn {
-  width: 22px;
-  height: 22px;
-  margin-left: var(--spacing-sm);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.3);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 50%;
-  color: rgba(180, 180, 180, var(--opacity-text));
-  font-size: 11px;
-  font-weight: 600;
-  font-style: italic;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  flex-shrink: 0;
-}
-
-.trade-result-row__details-btn:hover {
-  background: rgba(175, 96, 37, 0.2);
-  border-color: var(--color-accent);
-  color: var(--color-accent);
-}
-
-.trade-result-row__details-btn:active {
-  transform: scale(0.95);
-}
+/* (old details-btn removed — replaced by expand-btn chevron) */
 
 /* Purchase / Travel to Hideout button — pill-shaped label */
 .trade-result-row__purchase-btn {
@@ -2543,27 +2531,44 @@ input:checked + .toggle-slider::before {
   background: rgba(175, 96, 37, 0.1);
 }
 
-/* Listed Time (compact in row) */
-.trade-result-row__listed-time {
-  font-size: var(--font-size-xs);
-  color: rgba(102, 102, 102, var(--opacity-text));
-  white-space: nowrap;
+/* (listed-time removed — visible in expanded detail only) */
+
+/* Badges in results row (inside name-badges wrapper) */
+.trade-result-row__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  align-items: center;
   flex-shrink: 0;
-  min-width: 44px;
-  text-align: right;
+}
+
+/* Tier badges column in results row — fixed 3-slot grid for vertical alignment */
+.trade-result-row__tiers {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 3px;
+  align-items: center;
 }
 
 /* Trade Influence Chips (compact for row) */
 .trade-influence-chips {
   display: inline-flex;
   gap: 3px;
-  flex-shrink: 0;
+  flex-wrap: wrap;
 }
 
 .trade-influence-chips .influence-chip {
   font-size: 9px;
   padding: 0 4px;
   line-height: 1.4;
+}
+
+/* Tier count badges in results row (compact) */
+.trade-result-row__tiers .tier-number-badge {
+  font-size: 9px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
 }
 
 /* Expanded row highlight */

@@ -83,6 +83,16 @@ export function TradeResults(props: TradeResultsProps) {
       {/* Results List */}
       <Show when={!props.isLoading && props.results.length > 0}>
         <div class="trade-results__list">
+          {/* Column headers */}
+          <div class="trade-results__header-row">
+            <span></span>
+            <span></span>
+            <span>Name</span>
+            <span>Tiers</span>
+            <span>Badges</span>
+            <span style="text-align: right">Price</span>
+            <span></span>
+          </div>
           <For each={sortedResults()}>
             {(result) => (
               <TradeResultRow

@@ -133,6 +133,10 @@ export interface TradeResultItem {
   // Properties and influences
   properties?: ItemProperty[];
   influences?: ItemInfluences;
+  // Tier counts from extended.mods data
+  tier_t1_count?: number;
+  tier_t2_count?: number;
+  tier_t3plus_count?: number;
 }
 
 /** Mod with tier information for display */

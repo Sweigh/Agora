@@ -1,19 +1,16 @@
 /**
  * TradeResultRow - Single trade result with badges, star, expand/collapse, and purchase.
- * Layout: [Star] [Name] [RarityChip] [InfluenceChips] [Price] [Listed] [Chevron] [Purchase]
+ * Layout: [Chevron] [Star] [Name] [Tiers] [Badges] [Price] [Purchase]
  */
 
 import { Show } from "solid-js";
 import type { TradeResultItem } from "../../types";
-import { RarityChip } from "../item/RarityChip";
 import { TradeInfluenceChips } from "./TradeInfluenceChips";
 import { TradeResultDetail } from "./TradeResultDetail";
 import {
-  frameTypeToRarity,
   formatPrice,
   getCurrencyAbbrev,
   getFrameTypeClass,
-  formatListedTime,
 } from "../../utils/tradeResultUtils";
 
 interface TradeResultRowProps {
@@ -58,6 +55,14 @@ export function TradeResultRow(props: TradeResultRowProps) {
         classList={{ 'trade-result-row--expanded': props.isExpanded }}
         onClick={handleRowClick}
       >
+        {/* Expand chevron (far left) */}
+        <button
+          class="trade-result-row__expand-btn"
+          title={props.isExpanded ? 'Collapse details' : 'Expand details'}
+        >
+          {props.isExpanded ? '\u25B2' : '\u25BC'}
+        </button>
+
         {/* Star button */}
         <button
           class="trade-result-row__star-btn"
@@ -71,16 +76,34 @@ export function TradeResultRow(props: TradeResultRowProps) {
           {props.isStarred ? '\u2605' : '\u2606'}
         </button>
 
-        {/* Item name */}
+        {/* Item name (bold, rarity-colored) */}
         <span class={`trade-result-row__name ${getFrameTypeClass(props.result.frame_type)}`}>
           {displayName()}
         </span>
 
-        {/* Rarity chip */}
-        <RarityChip rarity={frameTypeToRarity(props.result.frame_type)} />
+        {/* Tier count badges — fixed 3-slot grid so T1/T2/T3+ align vertically */}
+        <span class="trade-result-row__tiers">
+          <Show when={(props.result.tier_t1_count ?? 0) > 0} fallback={<span></span>}>
+            <span class="tier-number-badge tier-number-badge--t1">
+              T1: {props.result.tier_t1_count}
+            </span>
+          </Show>
+          <Show when={(props.result.tier_t2_count ?? 0) > 0} fallback={<span></span>}>
+            <span class="tier-number-badge tier-number-badge--t2">
+              T2: {props.result.tier_t2_count}
+            </span>
+          </Show>
+          <Show when={(props.result.tier_t3plus_count ?? 0) > 0} fallback={<span></span>}>
+            <span class="tier-number-badge tier-number-badge--t3plus">
+              T3+: {props.result.tier_t3plus_count}
+            </span>
+          </Show>
+        </span>
 
-        {/* Influence/status chips */}
-        <TradeInfluenceChips item={props.result} />
+        {/* Influence/status badges */}
+        <span class="trade-result-row__badges">
+          <TradeInfluenceChips item={props.result} />
+        </span>
 
         {/* Price */}
         <span class="trade-result-row__price">
@@ -96,19 +119,6 @@ export function TradeResultRow(props: TradeResultRowProps) {
             </span>
           </Show>
         </span>
-
-        {/* Listed time */}
-        <span class="trade-result-row__listed-time">
-          {formatListedTime(props.result.listed_time)}
-        </span>
-
-        {/* Expand chevron */}
-        <button
-          class="trade-result-row__expand-btn"
-          title={props.isExpanded ? 'Collapse details' : 'Expand details'}
-        >
-          {props.isExpanded ? '\u25B2' : '\u25BC'}
-        </button>
 
         {/* Purchase button */}
         <Show when={props.onPurchaseClick}>
