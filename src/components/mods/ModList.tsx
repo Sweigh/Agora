@@ -127,13 +127,28 @@ export function ModList(props: ModListProps) {
             Modifiers ({enabledCount()}/{totalCount()})
           </span>
           <Show when={props.onToggleSearchByTier}>
-            <button
-              class={`mod-list__search-mode${props.searchByTier ? ' mod-list__search-mode--active' : ''}`}
+            <div
+              class="search-mode-toggle"
               onClick={() => props.onToggleSearchByTier?.()}
-              title={props.searchByTier ? "Search by tier (click for value mode)" : "Search by value (click for tier mode)"}
+              title={props.searchByTier ? "Searching by tier (click for value mode)" : "Searching by value (click for tier mode)"}
             >
-              {props.searchByTier ? 'Tier' : 'Value'}
-            </button>
+              <span
+                class="search-mode-toggle__option"
+                classList={{ 'search-mode-toggle__option--active': !props.searchByTier }}
+              >
+                Value
+              </span>
+              <span
+                class="search-mode-toggle__option"
+                classList={{ 'search-mode-toggle__option--active': props.searchByTier === true }}
+              >
+                Tier
+              </span>
+              <span
+                class="search-mode-toggle__indicator"
+                classList={{ 'search-mode-toggle__indicator--right': props.searchByTier === true }}
+              />
+            </div>
           </Show>
           <button
             class="mod-list__toggle-all"

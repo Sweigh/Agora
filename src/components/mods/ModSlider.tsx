@@ -13,7 +13,7 @@
  *   Selected tier's min → sent as search minimum (finds items with this tier or better).
  */
 
-import { createSignal, createEffect, onMount } from "solid-js";
+import { createSignal, createEffect, onMount, Show, For } from "solid-js";
 import type { TierRangeInfo } from "../../types";
 
 interface ModSliderProps {
@@ -57,12 +57,28 @@ export function ModSlider(props: ModSliderProps) {
   };
   const tierCount = () => sortedTiers().length;
 
-  // Find which tier index the item's current tier corresponds to
-  const currentTierIndex = () => {
-    if (!props.currentTier || !hasTierMode()) return 0;
+  // Find the tier index whose range contains the given value, or the closest match
+  const tierIndexForValue = (val: number): number => {
     const tiers = sortedTiers();
-    const idx = tiers.findIndex(t => t.tier === props.currentTier);
-    return idx >= 0 ? idx : 0;
+    if (tiers.length === 0) return 0;
+    // First: exact range match
+    for (let i = 0; i < tiers.length; i++) {
+      const tMin = tiers[i].min[0] ?? 0;
+      const tMax = tiers[i].max[0] ?? 0;
+      if (val >= tMin && val <= tMax) return i;
+    }
+    // Fallback: closest tier by min value
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < tiers.length; i++) {
+      const tMin = tiers[i].min[0] ?? 0;
+      const dist = Math.abs(val - tMin);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
   };
 
   // --- Value mode range ---
@@ -95,10 +111,19 @@ export function ModSlider(props: ModSliderProps) {
   // Sync with external value changes and mode switches
   createEffect(() => {
     if (hasTierMode()) {
-      setTierIndex(currentTierIndex());
+      // Map the current adjusted value to the matching tier for consistent switching
+      setTierIndex(tierIndexForValue(props.currentValue));
     } else {
       setValue(props.currentValue);
     }
+    // Force-sync native input value after SolidJS DOM updates settle.
+    // Without this, the browser may clamp the value if min/max attributes
+    // update in a different order than value during mode switches.
+    queueMicrotask(() => {
+      if (sliderRef) {
+        sliderRef.value = String(hasTierMode() ? tierIndex() : value());
+      }
+    });
   });
 
   // Get the selected tier (in tier mode)
@@ -168,7 +193,7 @@ export function ModSlider(props: ModSliderProps) {
     return fmtVal(value());
   };
 
-  // Calculate fill percentage for visual indicator
+  // Calculate fill fraction (0 to 1) for visual indicators
   const fillPercent = () => {
     const min = sliderMin();
     const max = sliderMax();
@@ -177,10 +202,29 @@ export function ModSlider(props: ModSliderProps) {
     return Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100));
   };
 
-  // Update CSS custom property for fill visualization
+  // Thumb-adjusted position: matches browser's native range thumb constraint.
+  // The browser positions the thumb center within [halfThumb, trackWidth - halfThumb],
+  // so we use calc() to match: halfThumb + fraction * (100% - thumbSize)
+  const thumbSize = () => props.condensed ? 10 : 14;
+
+  const thumbAdjustedLeft = () => {
+    const half = thumbSize() / 2;
+    const fraction = fillPercent() / 100;
+    return `calc(${half}px + ${fraction} * (100% - ${thumbSize()}px))`;
+  };
+
+  const tickAdjustedLeft = (i: number) => {
+    const half = thumbSize() / 2;
+    const fraction = tierCount() <= 1 ? 0 : i / (tierCount() - 1);
+    return `calc(${half}px + ${fraction} * (100% - ${thumbSize()}px))`;
+  };
+
+  // Update CSS custom property for gradient fill visualization
   const updateSliderVisual = () => {
     if (sliderRef) {
-      sliderRef.style.setProperty('--fill-percent', `${fillPercent()}%`);
+      const half = thumbSize() / 2;
+      const fraction = fillPercent() / 100;
+      sliderRef.style.setProperty('--fill-adjusted', `calc(${half}px + ${fraction} * (100% - ${thumbSize()}px))`);
     }
   };
 
@@ -274,10 +318,26 @@ export function ModSlider(props: ModSliderProps) {
         />
         <span
           class="mod-slider__thumb-value"
-          style={{ left: `${fillPercent()}%` }}
+          style={{ left: thumbAdjustedLeft() }}
         >
           {displayText()}
         </span>
+        <Show when={hasTierMode() && tierCount() > 1 && !props.condensed}>
+          <div class="mod-slider__ticks">
+            <For each={Array.from({ length: tierCount() }, (_, i) => i)}>
+              {(i) => (
+                <span
+                  class="mod-slider__tick"
+                  classList={{
+                    'mod-slider__tick--active': i <= tierIndex(),
+                    'mod-slider__tick--selected': i === tierIndex(),
+                  }}
+                  style={{ left: tickAdjustedLeft(i) }}
+                />
+              )}
+            </For>
+          </div>
+        </Show>
       </div>
       <span class="mod-slider__max">{maxLabel()}</span>
     </div>
