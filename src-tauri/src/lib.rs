@@ -752,7 +752,7 @@ fn try_augment_with_group(
                 let tmin = t.stat_min.get(pos).copied()?;
                 let tmax = t.stat_max.get(pos).copied()?;
                 Some(parser::item_modifier::TierRangeInfo {
-                    tier: t.tier,
+                    tier: t.tier - min_applicable_tier + 1,
                     name: t.name.clone(),
                     min: vec![round_val(scale_a * (tmin as f64) + scale_b)],
                     max: vec![round_val(scale_a * (tmax as f64) + scale_b)],
@@ -1010,7 +1010,8 @@ async fn load_filters() -> Result<String, String> {
 /// Returns SearchResult with trade URL and query info for fetching item details
 #[tauri::command]
 async fn search_trade(
-    item: ItemData,
+    item: Option<ItemData>,
+    is_poe2: bool,
     league: String,
     enabled_mod_indices: Option<Vec<usize>>,
     mod_adjustments: Option<Vec<trade_api::ModAdjustment>>,
@@ -1020,13 +1021,14 @@ async fn search_trade(
     fractured_as_explicit_indices: Option<Vec<usize>>,
 ) -> Result<trade_api::SearchResult, String> {
     // Ensure filters are loaded for the correct game version
-    if filter_service::get_cached_filter_data(item.is_poe2).is_none() {
-        filter_service::load_filter_data(item.is_poe2).await?;
+    if filter_service::get_cached_filter_data(is_poe2).is_none() {
+        filter_service::load_filter_data(is_poe2).await?;
     }
 
     // Search trade API with optional mod filtering, adjustments, additional filters, stat filters, and search toggles
     trade_api::search_trade(
-        &item,
+        item.as_ref(),
+        is_poe2,
         &league,
         enabled_mod_indices.as_deref(),
         mod_adjustments.as_deref(),

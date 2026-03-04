@@ -300,6 +300,15 @@ pub struct ItemData {
     /// Physical damage (min-max)
     pub physical_damage: Option<(u32, u32)>,
 
+    /// Fire damage (min-max)
+    pub fire_damage: Option<(u32, u32)>,
+
+    /// Cold damage (min-max)
+    pub cold_damage: Option<(u32, u32)>,
+
+    /// Lightning damage (min-max)
+    pub lightning_damage: Option<(u32, u32)>,
+
     /// Critical strike chance
     pub crit_chance: Option<f64>,
 
@@ -339,6 +348,15 @@ pub struct ItemData {
 
     /// Required level
     pub required_level: Option<u32>,
+
+    /// Required Strength
+    pub req_str: Option<u32>,
+
+    /// Required Dexterity
+    pub req_dex: Option<u32>,
+
+    /// Required Intelligence
+    pub req_int: Option<u32>,
 
     /// Gem level (for skill gems)
     pub gem_level: Option<u32>,
@@ -425,6 +443,9 @@ impl Default for ItemData {
             block: None,
             granted_skill: None,
             physical_damage: None,
+            fire_damage: None,
+            cold_damage: None,
+            lightning_damage: None,
             crit_chance: None,
             attack_speed: None,
             weapon_range: None,
@@ -438,6 +459,9 @@ impl Default for ItemData {
             item_quantity_bonus: None,
             waystone_drop_chance: None,
             required_level: None,
+            req_str: None,
+            req_dex: None,
+            req_int: None,
             gem_level: None,
             stack_size: None,
             talisman_tier: None,
@@ -706,6 +730,18 @@ impl ItemData {
 
         if section_lower.contains("physical damage:") {
             self.parse_physical_damage(section);
+        }
+
+        if section_lower.contains("fire damage:") {
+            self.parse_fire_damage(section);
+        }
+
+        if section_lower.contains("cold damage:") {
+            self.parse_cold_damage(section);
+        }
+
+        if section_lower.contains("lightning damage:") {
+            self.parse_lightning_damage(section);
         }
 
         if section_lower.contains("critical strike chance:") {
@@ -977,6 +1013,48 @@ impl ItemData {
         }
     }
 
+    fn parse_fire_damage(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Fire Damage:") {
+                if let Some(caps) = Regex::new(r"(\d+)-(\d+)").unwrap().captures(line) {
+                    let min: Option<u32> = caps.get(1).and_then(|m| m.as_str().parse().ok());
+                    let max: Option<u32> = caps.get(2).and_then(|m| m.as_str().parse().ok());
+                    if let (Some(min), Some(max)) = (min, max) {
+                        self.fire_damage = Some((min, max));
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_cold_damage(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Cold Damage:") {
+                if let Some(caps) = Regex::new(r"(\d+)-(\d+)").unwrap().captures(line) {
+                    let min: Option<u32> = caps.get(1).and_then(|m| m.as_str().parse().ok());
+                    let max: Option<u32> = caps.get(2).and_then(|m| m.as_str().parse().ok());
+                    if let (Some(min), Some(max)) = (min, max) {
+                        self.cold_damage = Some((min, max));
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_lightning_damage(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("Lightning Damage:") {
+                if let Some(caps) = Regex::new(r"(\d+)-(\d+)").unwrap().captures(line) {
+                    let min: Option<u32> = caps.get(1).and_then(|m| m.as_str().parse().ok());
+                    let max: Option<u32> = caps.get(2).and_then(|m| m.as_str().parse().ok());
+                    if let (Some(min), Some(max)) = (min, max) {
+                        self.lightning_damage = Some((min, max));
+                    }
+                }
+            }
+        }
+    }
+
     fn parse_crit_chance(&mut self, section: &str) {
         for line in section.lines() {
             if line.contains("Critical Strike Chance:") {
@@ -1161,10 +1239,31 @@ impl ItemData {
     }
 
     fn parse_requirements(&mut self, section: &str) {
+        // Regex for extracting a plain integer value after a colon (e.g., "Str: 120")
+        let attr_regex = Regex::new(r":\s*(\d+)").unwrap();
         for line in section.lines() {
-            if let Some(caps) = LEVEL_REQ_REGEX.captures(line) {
+            let trimmed = line.trim();
+            if let Some(caps) = LEVEL_REQ_REGEX.captures(trimmed) {
                 if let Some(val) = caps.get(1) {
                     self.required_level = val.as_str().parse().ok();
+                }
+            } else if trimmed.starts_with("Str:") {
+                if let Some(caps) = attr_regex.captures(trimmed) {
+                    if let Some(val) = caps.get(1) {
+                        self.req_str = val.as_str().parse().ok();
+                    }
+                }
+            } else if trimmed.starts_with("Dex:") {
+                if let Some(caps) = attr_regex.captures(trimmed) {
+                    if let Some(val) = caps.get(1) {
+                        self.req_dex = val.as_str().parse().ok();
+                    }
+                }
+            } else if trimmed.starts_with("Int:") {
+                if let Some(caps) = attr_regex.captures(trimmed) {
+                    if let Some(val) = caps.get(1) {
+                        self.req_int = val.as_str().parse().ok();
+                    }
                 }
             }
         }

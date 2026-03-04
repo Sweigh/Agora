@@ -1045,18 +1045,29 @@ input:checked + .toggle-slider::before {
 }
 
 .mod-slider--tier-mode .mod-slider__range::-webkit-slider-thumb {
-  background: transparent;
-  border: none;
-  box-shadow: none;
+  -webkit-appearance: none;
+  width: 8px;
+  height: 8px;
+  background: #6baed6;
+  border: 1px solid rgba(142, 200, 232, 0.8);
+  border-radius: 50%;
+  box-shadow: 0 0 4px rgba(107, 174, 214, 0.5);
+  cursor: pointer;
 }
 
 .mod-slider--tier-mode .mod-slider__range::-moz-range-thumb {
-  background: transparent;
-  border: none;
-  box-shadow: none;
+  width: 8px;
+  height: 8px;
+  background: #6baed6;
+  border: 1px solid rgba(142, 200, 232, 0.8);
+  border-radius: 50%;
+  box-shadow: 0 0 4px rgba(107, 174, 214, 0.5);
+  cursor: pointer;
 }
 
 .mod-slider--tier-mode .mod-slider__thumb-value {
+  top: 0;
+  transform: translateX(-50%);
   color: #8ec8e8;
   border-color: rgba(107, 174, 214, 0.6);
   white-space: nowrap;
@@ -1074,8 +1085,9 @@ input:checked + .toggle-slider::before {
   min-width: 16px;
 }
 
-/* Extra bottom padding for tier tick marks */
+/* Padding for tier label above track and tick marks below */
 .mod-slider--tier-mode .mod-slider__track-wrapper {
+  padding-top: 14px;
   padding-bottom: 10px;
 }
 

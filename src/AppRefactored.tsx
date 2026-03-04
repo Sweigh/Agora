@@ -78,6 +78,8 @@ function AppRefactored() {
   // Item state
   const [parsedItem, setParsedItem] = createSignal<ItemData | null>(null);
   const [mapCheckMode, setMapCheckMode] = createSignal(false);
+  // True once CTRL+D has been pressed (even on blank space) — keeps trade UI visible
+  const [tradeViewActivated, setTradeViewActivated] = createSignal(false);
 
   // Mod state
   const [enabledMods, setEnabledMods] = createSignal<Set<number>>(new Set());
@@ -111,9 +113,12 @@ function AppRefactored() {
     armour: createDefaultStatFilter(),
     energy_shield: createDefaultStatFilter(),
     evasion: createDefaultStatFilter(),
+    ward: createDefaultStatFilter(),
     spirit: createDefaultStatFilter(),
     block: createDefaultStatFilter(),
     physical_dps: createDefaultStatFilter(),
+    elemental_dps: createDefaultStatFilter(),
+    total_dps: createDefaultStatFilter(),
     crit_chance: createDefaultStatFilter(),
     attack_speed: createDefaultStatFilter(),
     map_tier: createDefaultStatFilter(),
@@ -128,6 +133,10 @@ function AppRefactored() {
     links: createDefaultStatFilter(),
     gem_level: createDefaultStatFilter(),
     memory_strands: createDefaultStatFilter(),
+    req_level: createDefaultStatFilter(),
+    req_str: createDefaultStatFilter(),
+    req_dex: createDefaultStatFilter(),
+    req_int: createDefaultStatFilter(),
   });
 
   const initStatFiltersFromItem = (item: ItemData): StatFilters => {
@@ -161,10 +170,29 @@ function AppRefactored() {
       filters.links.min = item.largest_link;
       if (item.largest_link >= 5) filters.links.enabled = true;
     }
+    // Ward
+    if (item.ward) filters.ward.min = item.ward;
     // Physical DPS needs calculation from physical_damage
     if (item.physical_damage && item.attack_speed) {
       const avgPhys = (item.physical_damage[0] + item.physical_damage[1]) / 2;
       filters.physical_dps.min = Math.round(avgPhys * item.attack_speed);
+    }
+    // Elemental DPS: (fire + cold + lightning avg) * attack_speed
+    if (item.attack_speed) {
+      let elemAvg = 0;
+      if (item.fire_damage) elemAvg += (item.fire_damage[0] + item.fire_damage[1]) / 2;
+      if (item.cold_damage) elemAvg += (item.cold_damage[0] + item.cold_damage[1]) / 2;
+      if (item.lightning_damage) elemAvg += (item.lightning_damage[0] + item.lightning_damage[1]) / 2;
+      if (elemAvg > 0) filters.elemental_dps.min = Math.round(elemAvg * item.attack_speed);
+    }
+    // Total DPS: (all damage types avg) * attack_speed
+    if (item.attack_speed) {
+      let totalAvg = 0;
+      if (item.physical_damage) totalAvg += (item.physical_damage[0] + item.physical_damage[1]) / 2;
+      if (item.fire_damage) totalAvg += (item.fire_damage[0] + item.fire_damage[1]) / 2;
+      if (item.cold_damage) totalAvg += (item.cold_damage[0] + item.cold_damage[1]) / 2;
+      if (item.lightning_damage) totalAvg += (item.lightning_damage[0] + item.lightning_damage[1]) / 2;
+      if (totalAvg > 0) filters.total_dps.min = Math.round(totalAvg * item.attack_speed);
     }
     // Gem level
     if (item.gem_level) filters.gem_level.min = item.gem_level;
@@ -173,6 +201,11 @@ function AppRefactored() {
       filters.memory_strands.min = item.memory_strands;
       filters.memory_strands.enabled = true;
     }
+    // Requirements
+    if (item.required_level) filters.req_level.min = item.required_level;
+    if (item.req_str) filters.req_str.min = item.req_str;
+    if (item.req_dex) filters.req_dex.min = item.req_dex;
+    if (item.req_int) filters.req_int.min = item.req_int;
     // Auto-enable gem-specific defaults
     if (item.flag.gem) {
       if (item.quality) filters.quality.enabled = true;
@@ -210,6 +243,13 @@ function AppRefactored() {
     tangled: string;
     scourged: string;
     built_in_support: string;  // "any" or support gem name
+    // Influence filters (PoE1)
+    shaper: string;
+    elder: string;
+    crusader: string;
+    redeemer: string;
+    hunter: string;
+    warlord: string;
   }
 
   const defaultTriStateToggles: SearchToggles = {
@@ -235,6 +275,12 @@ function AppRefactored() {
     tangled: "any",
     scourged: "any",
     built_in_support: "any",
+    shaper: "any",
+    elder: "any",
+    crusader: "any",
+    redeemer: "any",
+    hunter: "any",
+    warlord: "any",
   };
 
   const [searchToggles, setSearchToggles] = createSignal<SearchToggles>({ ...defaultTriStateToggles });
@@ -530,11 +576,14 @@ function AppRefactored() {
   // so that slider/toggle changes made after the initial search are reflected
   const handleOpenBrowser = async () => {
     const item = parsedItem();
-    if (!item) return;
+    const sf = statFilters();
+    const enabledAdditional = additionalFilters.filter(f => f.enabled);
+    if (!item && enabledAdditional.length === 0 && !Object.values(sf).some(f => f.enabled)) return;
 
     setIsSearching(true);
     try {
       const league = formatLeagueForApi();
+      const isPoe2 = item?.is_poe2 ?? currentGameIsPoe2();
       const enabledModIndices = Array.from(enabledMods()).sort((a, b) => a - b);
       const adjustmentsArray: ModAdjustment[] = [];
       modAdjustments().forEach((adj, modIndex) => {
@@ -542,14 +591,17 @@ function AppRefactored() {
           adjustmentsArray.push({ mod_index: modIndex, min: adj.min ?? null, max: adj.max ?? null });
         }
       });
-      const sf = statFilters();
       const hasStats = Object.values(sf).some(f => f.enabled);
-      const enabledAdditional = additionalFilters.filter(f => f.enabled).map(f => ({ id: f.id, min: f.min, max: f.max }));
+      const enabledAdditionalMapped = enabledAdditional.map(f => ({ id: f.id, min: f.min, max: f.max }));
 
       const fracturedOverrides = Array.from(fracturedAsExplicit()).sort((a, b) => a - b);
       const searchResult = await invoke<SearchResult>("search_trade", {
-        item, league, enabledModIndices, modAdjustments: adjustmentsArray,
-        additionalFilters: enabledAdditional.length > 0 ? enabledAdditional : null,
+        item: item ?? null,
+        isPoe2,
+        league,
+        enabledModIndices,
+        modAdjustments: adjustmentsArray,
+        additionalFilters: enabledAdditionalMapped.length > 0 ? enabledAdditionalMapped : null,
         statFilters: hasStats ? sf : null,
         searchToggles: searchToggles(),
         fracturedAsExplicitIndices: fracturedOverrides.length > 0 ? fracturedOverrides : null,
@@ -769,7 +821,10 @@ function AppRefactored() {
 
   // Handle tab change — cache results, only refresh on re-click of active tab
   const handleTradeTabChange = (tab: TradeTab) => {
-    const canSearch = parsedItem() && !mapCheckMode() && !isSearching() && !isRateLimited() && !isRateWaiting();
+    const item = parsedItem();
+    const sf = statFilters();
+    const hasFilters = item || additionalFilters.filter(f => f.enabled).length > 0 || Object.values(sf).some(f => f.enabled);
+    const canSearch = hasFilters && !mapCheckMode() && !isSearching() && !isRateLimited() && !isRateWaiting();
 
     if (tab === activeTradeTab()) {
       // Re-click on active tab → refresh
@@ -1139,6 +1194,9 @@ function AppRefactored() {
       await loadLeagues(isPoe2);
     }
 
+    // Activate trade view (even for blank hotkey press)
+    if (!isMapCheckMode) setTradeViewActivated(true);
+
     // Update state
     setParsedItem(item);
     setMapCheckMode(isMapCheckMode);
@@ -1252,6 +1310,13 @@ function AppRefactored() {
         if (!item.flag.identified) toggles.identified = "false";
         // Gems: always search by base type (gem name is the type)
         if (item.flag.gem) toggles.include_base_type = true;
+        // Influence flags (PoE1)
+        if (item.flag.shaper) toggles.shaper = "true";
+        if (item.flag.elder) toggles.elder = "true";
+        if (item.flag.crusader) toggles.crusader = "true";
+        if (item.flag.redeemer) toggles.redeemer = "true";
+        if (item.flag.hunter) toggles.hunter = "true";
+        if (item.flag.warlord) toggles.warlord = "true";
       }
 
       setSearchToggles(toggles);
@@ -1611,7 +1676,11 @@ function AppRefactored() {
   // Search trade (without opening browser)
   const handleSearch = async () => {
     const item = parsedItem();
-    if (!item) return;
+    const sf = statFilters();
+    const enabledAdditional = additionalFilters.filter(f => f.enabled);
+
+    // Allow search when: item is loaded, OR additional filters exist, OR stat filters are enabled
+    if (!item && enabledAdditional.length === 0 && !Object.values(sf).some(f => f.enabled)) return;
 
     setIsSearching(true);
     setSearchError(null);
@@ -1624,6 +1693,7 @@ function AppRefactored() {
 
     try {
       const league = formatLeagueForApi();
+      const isPoe2 = item?.is_poe2 ?? currentGameIsPoe2();
 
       const enabledModIndices = Array.from(enabledMods()).sort((a, b) => a - b);
 
@@ -1639,17 +1709,17 @@ function AppRefactored() {
       });
 
       // Check if any stat filters are enabled
-      const sf = statFilters();
       const hasStatFilters = Object.values(sf).some(f => f.enabled);
-      const enabledAdditional = additionalFilters.filter(f => f.enabled).map(f => ({ id: f.id, min: f.min, max: f.max }));
+      const enabledAdditionalMapped = enabledAdditional.map(f => ({ id: f.id, min: f.min, max: f.max }));
 
       const fracturedOverrides = Array.from(fracturedAsExplicit()).sort((a, b) => a - b);
       const searchResult = await invoke<SearchResult>("search_trade", {
-        item: item,
-        league: league,
-        enabledModIndices: enabledModIndices,
+        item: item ?? null,
+        isPoe2,
+        league,
+        enabledModIndices,
         modAdjustments: adjustmentsArray,
-        additionalFilters: enabledAdditional.length > 0 ? enabledAdditional : null,
+        additionalFilters: enabledAdditionalMapped.length > 0 ? enabledAdditionalMapped : null,
         statFilters: hasStatFilters ? sf : null,
         searchToggles: searchToggles(),
         fracturedAsExplicitIndices: fracturedOverrides.length > 0 ? fracturedOverrides : null,
@@ -1670,8 +1740,8 @@ function AppRefactored() {
         const results = await invoke<TradeResultItem[]>("fetch_results", {
           queryId: searchResult.query_id,
           resultIds: firstBatch,
-          league: league,
-          isPoe2: item.is_poe2,
+          league,
+          isPoe2,
         });
         setTradeResults(results);
         setLoadedCount(results.length);
@@ -1689,6 +1759,28 @@ function AppRefactored() {
     } finally {
       setIsSearching(false);
     }
+  };
+
+  // Clear all filter state for a fresh manual search
+  const handleClear = () => {
+    setParsedItem(null);
+    setTradeViewActivated(true);
+    setAdditionalFilters(reconcile([]));
+    setStatFilters(createDefaultStatFilters());
+    setSearchToggles({ ...defaultTriStateToggles });
+    setEnabledMods(new Set());
+    setModAdjustments(new Map());
+    setFracturedAsExplicit(new Set());
+    setTradeResults([]);
+    setTotalResults(0);
+    setAllResultIds([]);
+    setLoadedCount(0);
+    setHasSearched(false);
+    setHasSearchedResults(false);
+    setFiltersChanged(false);
+    setSearchInfo(null);
+    setTradeUrl(null);
+    setItemParseKey(k => k + 1);
   };
 
   // Fetch currency pricing from poe.ninja / Poe2Scout
@@ -1997,6 +2089,9 @@ function AppRefactored() {
               <Show when={currentView() === 'trade' && !mapCheckMode()}>
                 <TradeView
                   item={parsedItem()}
+                  tradeViewActivated={tradeViewActivated()}
+                  isPoe2={currentGameIsPoe2()}
+                  onClear={handleClear}
                   activeTab={activeTradeTab()}
                   onTabChange={handleTradeTabChange}
                   enabledMods={enabledMods()}

@@ -208,6 +208,23 @@
   cursor: not-allowed;
 }
 
+/* Clear button - right-aligned in tab bar */
+.trade-tabs__clear-btn {
+  margin-left: auto;
+  padding: 4px 10px;
+  background: transparent;
+  border: 1px solid var(--color-border-muted);
+  color: var(--color-text-muted);
+  border-radius: 3px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.trade-tabs__clear-btn:hover {
+  border-color: var(--color-text-secondary);
+  color: var(--color-text-secondary);
+}
+
 .trade-tabs__error {
   display: inline-flex;
   align-items: center;

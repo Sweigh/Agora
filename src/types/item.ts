@@ -103,6 +103,10 @@ export interface ItemFlag {
   waystones: boolean;
   shaper: boolean;
   elder: boolean;
+  crusader: boolean;
+  redeemer: boolean;
+  hunter: boolean;
+  warlord: boolean;
   searing_exarch: boolean;
   eater_of_worlds: boolean;
   item_class: string;
@@ -141,6 +145,9 @@ export interface ItemData {
   block: number | null;
   granted_skill: string | null;
   physical_damage: [number, number] | null;
+  fire_damage: [number, number] | null;
+  cold_damage: [number, number] | null;
+  lightning_damage: [number, number] | null;
   crit_chance: number | null;
   attack_speed: number | null;
   weapon_range: number | null;
@@ -155,6 +162,9 @@ export interface ItemData {
   item_quantity_bonus: number | null;
   waystone_drop_chance: number | null;
   required_level: number | null;
+  req_str: number | null;
+  req_dex: number | null;
+  req_int: number | null;
   gem_level: number | null;
   // Misc properties
   talisman_tier: number | null;

@@ -39,10 +39,13 @@ export interface StatFilters {
   armour: StatFilter;
   energy_shield: StatFilter;
   evasion: StatFilter;
+  ward: StatFilter;
   spirit: StatFilter;
   block: StatFilter;
   // equipment_filters - weapon
   physical_dps: StatFilter;
+  elemental_dps: StatFilter;
+  total_dps: StatFilter;    // PoE2 only
   crit_chance: StatFilter;
   attack_speed: StatFilter;
   // map/waystone filters
@@ -62,6 +65,11 @@ export interface StatFilters {
   gem_level: StatFilter;
   // memory filters (PoE1)
   memory_strands: StatFilter;
+  // requirement filters
+  req_level: StatFilter;
+  req_str: StatFilter;
+  req_dex: StatFilter;
+  req_int: StatFilter;
 }
 
 /** Search result from trade API (includes query info for fetching) */

@@ -544,6 +544,8 @@ pub struct TradeFilters {
     pub misc_filters: Option<MiscFilterGroup>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub socket_filters: Option<SocketFilterGroup>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub req_filters: Option<ReqFilterGroup>,
 }
 
 /// Socket filter group (PoE1: socket count & link count)
@@ -570,6 +572,26 @@ pub struct SocketFilterOptions {
     pub sockets: Option<MinMaxInt>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub links: Option<MinMaxInt>,
+}
+
+/// Requirement filter group (level, str, dex, int)
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct ReqFilterGroup {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disabled: Option<bool>,
+    pub filters: ReqFilterOptions,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct ReqFilterOptions {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lvl: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub str: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dex: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub int: Option<MinMax>,
 }
 
 /// Trade filters (indexed, price)
@@ -629,6 +651,8 @@ pub struct EquipmentFilterOptions {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ev: Option<MinMax>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub ward: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub dps: Option<MinMax>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pdps: Option<MinMax>,
@@ -656,6 +680,8 @@ pub struct ArmourFilterOptions {
     pub es: Option<MinMax>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ev: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ward: Option<MinMax>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub block: Option<MinMax>,
 }
@@ -787,6 +813,20 @@ pub struct MiscFilterOptions {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(rename = "builtInSupport")]
     pub built_in_support: Option<OptionTxt>,
+
+    // Influence filters (PoE1)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shaper_item: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elder_item: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub crusader_item: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warlord_item: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hunter_item: Option<OptionTxt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub redeemer_item: Option<OptionTxt>,
 }
 
 /// Simple option text wrapper
@@ -1211,6 +1251,20 @@ pub struct SearchToggles {
     #[serde(default = "default_any")]
     pub built_in_support: String,
 
+    // Influence filters (PoE1)
+    #[serde(default = "default_any")]
+    pub shaper: String,
+    #[serde(default = "default_any")]
+    pub elder: String,
+    #[serde(default = "default_any")]
+    pub crusader: String,
+    #[serde(default = "default_any")]
+    pub redeemer: String,
+    #[serde(default = "default_any")]
+    pub hunter: String,
+    #[serde(default = "default_any")]
+    pub warlord: String,
+
     // Backward compat: old boolean field, ignored if new tri-state field is set
     #[serde(default, skip_serializing)]
     pub include_synthesised: Option<bool>,
@@ -1241,6 +1295,12 @@ impl Default for SearchToggles {
             tangled: "any".to_string(),
             scourged: "any".to_string(),
             built_in_support: "any".to_string(),
+            shaper: "any".to_string(),
+            elder: "any".to_string(),
+            crusader: "any".to_string(),
+            redeemer: "any".to_string(),
+            hunter: "any".to_string(),
+            warlord: "any".to_string(),
             include_synthesised: None,
         }
     }
@@ -1257,10 +1317,13 @@ pub struct ItemStatFilters {
     pub armour: ItemStatFilter,
     pub energy_shield: ItemStatFilter,
     pub evasion: ItemStatFilter,
+    pub ward: ItemStatFilter,
     pub spirit: ItemStatFilter,
     pub block: ItemStatFilter,
     // equipment_filters - weapon
     pub physical_dps: ItemStatFilter,
+    pub elemental_dps: ItemStatFilter,
+    pub total_dps: ItemStatFilter,    // PoE2 only
     pub crit_chance: ItemStatFilter,
     pub attack_speed: ItemStatFilter,
     // map filters
@@ -1272,7 +1335,7 @@ pub struct ItemStatFilters {
     pub magic_monsters: ItemStatFilter,        // → map_magic_monsters
     pub rare_monsters: ItemStatFilter,         // → map_rare_monsters
     pub item_rarity_bonus: ItemStatFilter,     // → map_iir
-    pub item_quantity_bonus: ItemStatFilter,    // → map_iiq (PoE1 maps)
+    pub item_quantity_bonus: ItemStatFilter,   // → map_iiq (PoE1 maps)
     // socket_filters (PoE1)
     pub sockets: ItemStatFilter,
     pub links: ItemStatFilter,
@@ -1280,6 +1343,11 @@ pub struct ItemStatFilters {
     pub gem_level: ItemStatFilter,
     // memory filters (PoE1)
     pub memory_strands: ItemStatFilter,
+    // requirement filters
+    pub req_level: ItemStatFilter,
+    pub req_str: ItemStatFilter,
+    pub req_dex: ItemStatFilter,
+    pub req_int: ItemStatFilter,
 }
 
 // ============================================================================
@@ -1295,7 +1363,8 @@ pub struct ItemStatFilters {
 /// search_toggles: Optional toggles for category/base type/rarity filters
 /// fractured_as_explicit_indices: Optional list of fractured mod indices to search as Explicit
 pub fn build_trade_request(
-    item: &ItemData,
+    item: Option<&ItemData>,
+    is_poe2: bool,
     _league: &str,
     enabled_mod_indices: Option<&[usize]>,
     mod_adjustments: Option<&[ModAdjustment]>,
@@ -1317,91 +1386,98 @@ pub fn build_trade_request(
     // Get toggle settings (default to all enabled if not provided)
     let toggles = search_toggles.cloned().unwrap_or_default();
 
-    // Set name/type based on rarity and toggles
-    if item.flag.unique {
-        // Unique items always search by name (toggles don't apply)
-        request.query.name = Some(item.name.clone());
-        request.query.item_type = Some(TypeQuery::Simple(item.type_line.clone()));
-    } else if item.flag.gem && item.flag.transfigured && !item.type_line.is_empty() {
-        // Transfigured gems: look up discriminator for exact variant matching
-        // The trade API requires the base gem name + discriminator to identify specific variants
-        if let Some(info) = crate::services::gem_data_service::get_gem_disc_info(&item.type_line, item.is_poe2) {
-            request.query.item_type = Some(TypeQuery::WithDisc {
-                discriminator: info.discriminator,
-                option: info.base_type,
-            });
-        } else {
-            // Fallback: strip "of <Variant>" suffix to get base gem name
-            let base_name = item.type_line.rfind(" of ")
-                .map(|pos| item.type_line[..pos].to_string())
-                .unwrap_or_else(|| item.type_line.clone());
-            request.query.item_type = Some(TypeQuery::Simple(base_name));
+    // Set name/type based on item rarity and toggles (only when an item is loaded)
+    if let Some(item) = item {
+        if item.flag.unique {
+            // Unique items always search by name (toggles don't apply)
+            request.query.name = Some(item.name.clone());
+            request.query.item_type = Some(TypeQuery::Simple(item.type_line.clone()));
+        } else if item.flag.gem && item.flag.transfigured && !item.type_line.is_empty() {
+            // Transfigured gems: look up discriminator for exact variant matching
+            // The trade API requires the base gem name + discriminator to identify specific variants
+            if let Some(info) = crate::services::gem_data_service::get_gem_disc_info(&item.type_line, is_poe2) {
+                request.query.item_type = Some(TypeQuery::WithDisc {
+                    discriminator: info.discriminator,
+                    option: info.base_type,
+                });
+            } else {
+                // Fallback: strip "of <Variant>" suffix to get base gem name
+                let base_name = item.type_line.rfind(" of ")
+                    .map(|pos| item.type_line[..pos].to_string())
+                    .unwrap_or_else(|| item.type_line.clone());
+                request.query.item_type = Some(TypeQuery::Simple(base_name));
+            }
+        } else if item.flag.currency && !item.type_line.is_empty() {
+            // Currency items always search by type — category-only search is too broad
+            // (without type, searching "currency" returns ALL currency items)
+            request.query.item_type = Some(TypeQuery::Simple(item.type_line.clone()));
+        } else if toggles.include_base_type && !item.type_line.is_empty() && !item.flag.waystones {
+            // For waystones, don't set type - let map_tier filter handle it
+            // Only set type if toggle is enabled
+            request.query.item_type = Some(TypeQuery::Simple(item.type_line.clone()));
         }
-    } else if item.flag.currency && !item.type_line.is_empty() {
-        // Currency items always search by type — category-only search is too broad
-        // (without type, searching "currency" returns ALL currency items)
-        request.query.item_type = Some(TypeQuery::Simple(item.type_line.clone()));
-    } else if toggles.include_base_type && !item.type_line.is_empty() && !item.flag.waystones {
-        // For waystones, don't set type - let map_tier filter handle it
-        // Only set type if toggle is enabled
-        request.query.item_type = Some(TypeQuery::Simple(item.type_line.clone()));
     }
 
-    // Build stat filters from mods (only enabled mods)
-    if let Some(filter_data) = crate::services::filter_service::get_cached_filter_data(item.is_poe2) {
-        let mut stat_filters = build_stat_filters(item, &filter_data, enabled_mod_indices, mod_adjustments, fractured_as_explicit_indices);
-
-        // Append manually-added additional filters (ID already resolved, no text matching needed)
-        if let Some(additional) = additional_filters {
-            for af in additional {
-                log_to_file(&format!("[Additional] id='{}' min={:?} max={:?}", af.id, af.min, af.max));
-                stat_filters.push(StatFilter {
-                    id: af.id.clone(),
-                    value: if af.min.is_some() || af.max.is_some() {
-                        Some(MinMax { min: af.min, max: af.max, option: None })
-                    } else {
-                        None
-                    },
-                    disabled: None,
-                });
-            }
+    // Build stat filters from item mods (only when item is loaded)
+    let mut all_stat_filters: Vec<StatFilter> = Vec::new();
+    if let Some(item) = item {
+        if let Some(filter_data) = crate::services::filter_service::get_cached_filter_data(is_poe2) {
+            all_stat_filters = build_stat_filters(item, &filter_data, enabled_mod_indices, mod_adjustments, fractured_as_explicit_indices);
         }
+    }
 
-        if !stat_filters.is_empty() {
-            request.query.stats.push(StatGroup {
-                group_type: "and".to_string(),
-                filters: stat_filters,
-                value: None,
+    // Append manually-added additional filters (ID already resolved, no text matching needed)
+    if let Some(additional) = additional_filters {
+        for af in additional {
+            log_to_file(&format!("[Additional] id='{}' min={:?} max={:?}", af.id, af.min, af.max));
+            all_stat_filters.push(StatFilter {
+                id: af.id.clone(),
+                value: if af.min.is_some() || af.max.is_some() {
+                    Some(MinMax { min: af.min, max: af.max, option: None })
+                } else {
+                    None
+                },
+                disabled: None,
             });
         }
+    }
+
+    if !all_stat_filters.is_empty() {
+        request.query.stats.push(StatGroup {
+            group_type: "and".to_string(),
+            filters: all_stat_filters,
+            value: None,
+        });
     }
 
     // Type filters
     let mut type_filters = TypeFilterOptions::default();
     let mut has_type_filter = false;
 
-    // Category filter (item class) - only if toggle enabled and not unique
-    if toggles.include_category && !item.flag.unique && !item.item_class.is_empty() {
-        if let Some(category) = map_item_class_to_category(&item.item_class) {
-            type_filters.category = Some(OptionTxt::new(&category));
-            has_type_filter = true;
+    if let Some(item) = item {
+        // Category filter (item class) - only if toggle enabled and not unique
+        if toggles.include_category && !item.flag.unique && !item.item_class.is_empty() {
+            if let Some(category) = map_item_class_to_category(&item.item_class) {
+                type_filters.category = Some(OptionTxt::new(&category));
+                has_type_filter = true;
+            }
         }
-    }
 
-    // Rarity filter (skip for unique since we use name)
-    if toggles.include_rarity && !item.flag.unique {
-        let rarity = if item.flag.rare {
-            Some("rare")
-        } else if item.flag.magic {
-            Some("magic")
-        } else if item.flag.normal {
-            Some("normal")
-        } else {
-            None
-        };
-        if let Some(r) = rarity {
-            type_filters.rarity = Some(OptionTxt::new(r));
-            has_type_filter = true;
+        // Rarity filter (skip for unique since we use name)
+        if toggles.include_rarity && !item.flag.unique {
+            let rarity = if item.flag.rare {
+                Some("rare")
+            } else if item.flag.magic {
+                Some("magic")
+            } else if item.flag.normal {
+                Some("normal")
+            } else {
+                None
+            };
+            if let Some(r) = rarity {
+                type_filters.rarity = Some(OptionTxt::new(r));
+                has_type_filter = true;
+            }
         }
     }
 
@@ -1412,31 +1488,29 @@ pub fn build_trade_request(
 
     if let Some(sf) = stat_filters {
         if sf.item_level.enabled {
-            let min_val = sf.item_level.min.or(item.item_level.map(|v| v as f64));
-            let ilvl_filter = MinMax {
-                min: min_val,
-                max: sf.item_level.max,
-                option: None,
-            };
-            if item.is_poe2 {
-                type_filters.ilvl = Some(ilvl_filter);
-                has_type_filter = true;
-            } else {
-                misc_ilvl = Some(ilvl_filter);
+            let item_ilvl = item.and_then(|i| i.item_level).map(|v| v as f64);
+            let min_val = sf.item_level.min.or(item_ilvl);
+            if min_val.is_some() || sf.item_level.max.is_some() {
+                let ilvl_filter = MinMax { min: min_val, max: sf.item_level.max, option: None };
+                if is_poe2 {
+                    type_filters.ilvl = Some(ilvl_filter);
+                    has_type_filter = true;
+                } else {
+                    misc_ilvl = Some(ilvl_filter);
+                }
             }
         }
         if sf.quality.enabled {
-            let min_val = sf.quality.min.or(item.quality.map(|v| v as f64));
-            let quality_filter = MinMax {
-                min: min_val,
-                max: sf.quality.max,
-                option: None,
-            };
-            if item.is_poe2 {
-                type_filters.quality = Some(quality_filter);
-                has_type_filter = true;
-            } else {
-                misc_quality = Some(quality_filter);
+            let item_quality = item.and_then(|i| i.quality).map(|v| v as f64);
+            let min_val = sf.quality.min.or(item_quality);
+            if min_val.is_some() || sf.quality.max.is_some() {
+                let quality_filter = MinMax { min: min_val, max: sf.quality.max, option: None };
+                if is_poe2 {
+                    type_filters.quality = Some(quality_filter);
+                    has_type_filter = true;
+                } else {
+                    misc_quality = Some(quality_filter);
+                }
             }
         }
     }
@@ -1450,33 +1524,62 @@ pub fn build_trade_request(
 
     // Equipment/armour/weapon filters - only add if user explicitly enabled them
     if let Some(sf) = stat_filters {
-        if item.is_poe2 {
+        if is_poe2 {
             // PoE2: all equipment stats go in equipment_filters
             let mut equip_filters = EquipmentFilterOptions::default();
             let mut has_equip_filter = false;
 
             if sf.armour.enabled {
-                let min_val = sf.armour.min.or(item.armour.map(|v| v as f64));
+                let min_val = sf.armour.min.or(item.and_then(|i| i.armour).map(|v| v as f64));
                 equip_filters.ar = Some(MinMax { min: min_val, max: sf.armour.max, option: None });
                 has_equip_filter = true;
             }
             if sf.energy_shield.enabled {
-                let min_val = sf.energy_shield.min.or(item.energy_shield.map(|v| v as f64));
+                let min_val = sf.energy_shield.min.or(item.and_then(|i| i.energy_shield).map(|v| v as f64));
                 equip_filters.es = Some(MinMax { min: min_val, max: sf.energy_shield.max, option: None });
                 has_equip_filter = true;
             }
             if sf.evasion.enabled {
-                let min_val = sf.evasion.min.or(item.evasion.map(|v| v as f64));
+                let min_val = sf.evasion.min.or(item.and_then(|i| i.evasion).map(|v| v as f64));
                 equip_filters.ev = Some(MinMax { min: min_val, max: sf.evasion.max, option: None });
                 has_equip_filter = true;
             }
+            if sf.ward.enabled {
+                let min_val = sf.ward.min.or(item.and_then(|i| i.ward).map(|v| v as f64));
+                equip_filters.ward = Some(MinMax { min: min_val, max: sf.ward.max, option: None });
+                has_equip_filter = true;
+            }
             if sf.block.enabled {
-                let min_val = sf.block.min.or(item.block.map(|v| v as f64));
+                let min_val = sf.block.min.or(item.and_then(|i| i.block).map(|v| v as f64));
                 equip_filters.block = Some(MinMax { min: min_val, max: sf.block.max, option: None });
                 has_equip_filter = true;
             }
+            if sf.physical_dps.enabled {
+                let min_val = sf.physical_dps.min.or_else(|| {
+                    item.and_then(|i| match (i.physical_damage, i.attack_speed) {
+                        (Some((lo, hi)), Some(aps)) => Some(((lo as f64 + hi as f64) / 2.0) * aps),
+                        _ => None,
+                    })
+                });
+                if min_val.is_some() || sf.physical_dps.max.is_some() {
+                    equip_filters.pdps = Some(MinMax { min: min_val, max: sf.physical_dps.max, option: None });
+                    has_equip_filter = true;
+                }
+            }
+            if sf.elemental_dps.enabled {
+                if sf.elemental_dps.min.is_some() || sf.elemental_dps.max.is_some() {
+                    equip_filters.edps = Some(MinMax { min: sf.elemental_dps.min, max: sf.elemental_dps.max, option: None });
+                    has_equip_filter = true;
+                }
+            }
+            if sf.total_dps.enabled {
+                if sf.total_dps.min.is_some() || sf.total_dps.max.is_some() {
+                    equip_filters.dps = Some(MinMax { min: sf.total_dps.min, max: sf.total_dps.max, option: None });
+                    has_equip_filter = true;
+                }
+            }
             if sf.crit_chance.enabled {
-                let min_val = sf.crit_chance.min.or(item.crit_chance);
+                let min_val = sf.crit_chance.min.or(item.and_then(|i| i.crit_chance));
                 equip_filters.crit = Some(MinMax { min: min_val, max: sf.crit_chance.max, option: None });
                 has_equip_filter = true;
             }
@@ -1493,22 +1596,27 @@ pub fn build_trade_request(
             let mut has_armour_filter = false;
 
             if sf.armour.enabled {
-                let min_val = sf.armour.min.or(item.armour.map(|v| v as f64));
+                let min_val = sf.armour.min.or(item.and_then(|i| i.armour).map(|v| v as f64));
                 armour_opts.ar = Some(MinMax { min: min_val, max: sf.armour.max, option: None });
                 has_armour_filter = true;
             }
             if sf.energy_shield.enabled {
-                let min_val = sf.energy_shield.min.or(item.energy_shield.map(|v| v as f64));
+                let min_val = sf.energy_shield.min.or(item.and_then(|i| i.energy_shield).map(|v| v as f64));
                 armour_opts.es = Some(MinMax { min: min_val, max: sf.energy_shield.max, option: None });
                 has_armour_filter = true;
             }
             if sf.evasion.enabled {
-                let min_val = sf.evasion.min.or(item.evasion.map(|v| v as f64));
+                let min_val = sf.evasion.min.or(item.and_then(|i| i.evasion).map(|v| v as f64));
                 armour_opts.ev = Some(MinMax { min: min_val, max: sf.evasion.max, option: None });
                 has_armour_filter = true;
             }
+            if sf.ward.enabled {
+                let min_val = sf.ward.min.or(item.and_then(|i| i.ward).map(|v| v as f64));
+                armour_opts.ward = Some(MinMax { min: min_val, max: sf.ward.max, option: None });
+                has_armour_filter = true;
+            }
             if sf.block.enabled {
-                let min_val = sf.block.min.or(item.block.map(|v| v as f64));
+                let min_val = sf.block.min.or(item.and_then(|i| i.block).map(|v| v as f64));
                 armour_opts.block = Some(MinMax { min: min_val, max: sf.block.max, option: None });
                 has_armour_filter = true;
             }
@@ -1523,10 +1631,35 @@ pub fn build_trade_request(
             let mut weapon_opts = WeaponFilterOptions::default();
             let mut has_weapon_filter = false;
 
+            if sf.physical_dps.enabled {
+                let min_val = sf.physical_dps.min.or_else(|| {
+                    item.and_then(|i| match (i.physical_damage, i.attack_speed) {
+                        (Some((lo, hi)), Some(aps)) => Some(((lo as f64 + hi as f64) / 2.0) * aps),
+                        _ => None,
+                    })
+                });
+                if min_val.is_some() || sf.physical_dps.max.is_some() {
+                    weapon_opts.pdps = Some(MinMax { min: min_val, max: sf.physical_dps.max, option: None });
+                    has_weapon_filter = true;
+                }
+            }
+            if sf.elemental_dps.enabled {
+                if sf.elemental_dps.min.is_some() || sf.elemental_dps.max.is_some() {
+                    weapon_opts.edps = Some(MinMax { min: sf.elemental_dps.min, max: sf.elemental_dps.max, option: None });
+                    has_weapon_filter = true;
+                }
+            }
             if sf.crit_chance.enabled {
-                let min_val = sf.crit_chance.min.or(item.crit_chance);
+                let min_val = sf.crit_chance.min.or(item.and_then(|i| i.crit_chance));
                 weapon_opts.crit = Some(MinMax { min: min_val, max: sf.crit_chance.max, option: None });
                 has_weapon_filter = true;
+            }
+            if sf.attack_speed.enabled {
+                let min_val = sf.attack_speed.min.or(item.and_then(|i| i.attack_speed));
+                if min_val.is_some() || sf.attack_speed.max.is_some() {
+                    weapon_opts.aps = Some(MinMax { min: min_val, max: sf.attack_speed.max, option: None });
+                    has_weapon_filter = true;
+                }
             }
 
             if has_weapon_filter {
@@ -1543,85 +1676,72 @@ pub fn build_trade_request(
         let mut map_opts = MapFilterOptions::default();
         let mut has_map_filter = false;
 
-        // Map Tier
-        if sf.map_tier.enabled && item.map_tier.is_some() {
-            let min_val = sf.map_tier.min.or(item.map_tier.map(|v| v as f64));
-            map_opts.map_tier = Some(MinMax {
-                min: min_val,
-                max: sf.map_tier.max,
-                option: None,
-            });
-            has_map_filter = true;
+        // Map Tier - allow in blank mode if user sets a value
+        if sf.map_tier.enabled {
+            let item_tier = item.and_then(|i| i.map_tier).map(|v| v as f64);
+            let min_val = sf.map_tier.min.or(item_tier);
+            if min_val.is_some() || sf.map_tier.max.is_some() {
+                map_opts.map_tier = Some(MinMax { min: min_val, max: sf.map_tier.max, option: None });
+                has_map_filter = true;
+            }
         }
 
-        // Waystone/Map stats (for both PoE2 waystones and PoE1 maps)
-        if item.flag.waystones || item.flag.map {
+        // Waystone/Map stats - shown for map items, or in blank mode for all
+        let is_map_item = item.map(|i| i.flag.waystones || i.flag.map).unwrap_or(false);
+        if is_map_item || item.is_none() {
             // Pack Size → map_packsize
             if sf.monster_pack_size.enabled {
-                let min_val = sf.monster_pack_size.min.or(item.monster_pack_size.map(|v| v as f64));
-                map_opts.map_packsize = Some(MinMax {
-                    min: min_val,
-                    max: sf.monster_pack_size.max,
-                    option: None,
-                });
-                has_map_filter = true;
+                let min_val = sf.monster_pack_size.min.or(item.and_then(|i| i.monster_pack_size).map(|v| v as f64));
+                if min_val.is_some() || sf.monster_pack_size.max.is_some() {
+                    map_opts.map_packsize = Some(MinMax { min: min_val, max: sf.monster_pack_size.max, option: None });
+                    has_map_filter = true;
+                }
             }
 
             // Item Rarity → map_iir
             if sf.item_rarity_bonus.enabled {
-                let min_val = sf.item_rarity_bonus.min.or(item.item_rarity_bonus.map(|v| v as f64));
-                map_opts.map_iir = Some(MinMax {
-                    min: min_val,
-                    max: sf.item_rarity_bonus.max,
-                    option: None,
-                });
-                has_map_filter = true;
+                let min_val = sf.item_rarity_bonus.min.or(item.and_then(|i| i.item_rarity_bonus).map(|v| v as f64));
+                if min_val.is_some() || sf.item_rarity_bonus.max.is_some() {
+                    map_opts.map_iir = Some(MinMax { min: min_val, max: sf.item_rarity_bonus.max, option: None });
+                    has_map_filter = true;
+                }
             }
 
             // Item Quantity → map_iiq (PoE1 maps)
             if sf.item_quantity_bonus.enabled {
-                let min_val = sf.item_quantity_bonus.min.or(item.item_quantity_bonus.map(|v| v as f64));
-                map_opts.map_iiq = Some(MinMax {
-                    min: min_val,
-                    max: sf.item_quantity_bonus.max,
-                    option: None,
-                });
-                has_map_filter = true;
+                let min_val = sf.item_quantity_bonus.min.or(item.and_then(|i| i.item_quantity_bonus).map(|v| v as f64));
+                if min_val.is_some() || sf.item_quantity_bonus.max.is_some() {
+                    map_opts.map_iiq = Some(MinMax { min: min_val, max: sf.item_quantity_bonus.max, option: None });
+                    has_map_filter = true;
+                }
             }
 
-            // Drop Chance → map_bonus (PoE2 waystones only)
+            // Drop Chance → map_bonus (PoE2 waystones)
             if sf.waystone_drop_chance.enabled {
-                let min_val = sf.waystone_drop_chance.min.or(item.waystone_drop_chance.map(|v| v as f64));
-                map_opts.map_bonus = Some(MinMax {
-                    min: min_val,
-                    max: sf.waystone_drop_chance.max,
-                    option: None,
-                });
-                has_map_filter = true;
+                let min_val = sf.waystone_drop_chance.min.or(item.and_then(|i| i.waystone_drop_chance).map(|v| v as f64));
+                if min_val.is_some() || sf.waystone_drop_chance.max.is_some() {
+                    map_opts.map_bonus = Some(MinMax { min: min_val, max: sf.waystone_drop_chance.max, option: None });
+                    has_map_filter = true;
+                }
             }
 
             // Magic Monsters → map_magic_monsters
             if sf.magic_monsters.enabled {
-                let min_val = sf.magic_monsters.min.or(item.magic_monsters.map(|v| v as f64));
-                map_opts.map_magic_monsters = Some(MinMax {
-                    min: min_val,
-                    max: sf.magic_monsters.max,
-                    option: None,
-                });
-                has_map_filter = true;
+                let min_val = sf.magic_monsters.min.or(item.and_then(|i| i.magic_monsters).map(|v| v as f64));
+                if min_val.is_some() || sf.magic_monsters.max.is_some() {
+                    map_opts.map_magic_monsters = Some(MinMax { min: min_val, max: sf.magic_monsters.max, option: None });
+                    has_map_filter = true;
+                }
             }
 
             // Rare Monsters → map_rare_monsters
             if sf.rare_monsters.enabled {
-                let min_val = sf.rare_monsters.min.or(item.rare_monsters.map(|v| v as f64));
-                map_opts.map_rare_monsters = Some(MinMax {
-                    min: min_val,
-                    max: sf.rare_monsters.max,
-                    option: None,
-                });
-                has_map_filter = true;
+                let min_val = sf.rare_monsters.min.or(item.and_then(|i| i.rare_monsters).map(|v| v as f64));
+                if min_val.is_some() || sf.rare_monsters.max.is_some() {
+                    map_opts.map_rare_monsters = Some(MinMax { min: min_val, max: sf.rare_monsters.max, option: None });
+                    has_map_filter = true;
+                }
             }
-
         }
 
         if has_map_filter {
@@ -1661,34 +1781,32 @@ pub fn build_trade_request(
         }
 
         if let Some(sf) = stat_filters {
-            if sf.area_level.enabled && item.area_level.is_some() {
-                let min_val = sf.area_level.min.or(item.area_level.map(|v| v as f64));
-                misc_opts.area_level = Some(MinMax {
-                    min: min_val,
-                    max: sf.area_level.max,
-                    option: None,
-                });
-                has_misc_filter = true;
+            // Area level
+            if sf.area_level.enabled {
+                let item_area = item.and_then(|i| i.area_level).map(|v| v as f64);
+                let min_val = sf.area_level.min.or(item_area);
+                if min_val.is_some() || sf.area_level.max.is_some() {
+                    misc_opts.area_level = Some(MinMax { min: min_val, max: sf.area_level.max, option: None });
+                    has_misc_filter = true;
+                }
             }
             // Gem level filter
-            if sf.gem_level.enabled && item.gem_level.is_some() {
-                let min_val = sf.gem_level.min.or(item.gem_level.map(|v| v as f64));
-                misc_opts.gem_level = Some(MinMax {
-                    min: min_val,
-                    max: sf.gem_level.max,
-                    option: None,
-                });
-                has_misc_filter = true;
+            if sf.gem_level.enabled {
+                let item_gem = item.and_then(|i| i.gem_level).map(|v| v as f64);
+                let min_val = sf.gem_level.min.or(item_gem);
+                if min_val.is_some() || sf.gem_level.max.is_some() {
+                    misc_opts.gem_level = Some(MinMax { min: min_val, max: sf.gem_level.max, option: None });
+                    has_misc_filter = true;
+                }
             }
             // Memory strands filter (PoE1)
-            if sf.memory_strands.enabled && item.memory_strands.is_some() {
-                let min_val = sf.memory_strands.min.or(item.memory_strands.map(|v| v as f64));
-                misc_opts.memory_level = Some(MinMax {
-                    min: min_val,
-                    max: sf.memory_strands.max,
-                    option: None,
-                });
-                has_misc_filter = true;
+            if sf.memory_strands.enabled {
+                let item_mem = item.and_then(|i| i.memory_strands).map(|v| v as f64);
+                let min_val = sf.memory_strands.min.or(item_mem);
+                if min_val.is_some() || sf.memory_strands.max.is_some() {
+                    misc_opts.memory_level = Some(MinMax { min: min_val, max: sf.memory_strands.max, option: None });
+                    has_misc_filter = true;
+                }
             }
         }
 
@@ -1701,7 +1819,7 @@ pub fn build_trade_request(
         // Synthesised: use new tri-state field, fall back to old boolean for backward compat
         let synth_value = if toggles.synthesised != "any" {
             toggles.synthesised.as_str()
-        } else if toggles.include_synthesised == Some(true) && item.flag.synthesised {
+        } else if toggles.include_synthesised == Some(true) && item.map(|i| i.flag.synthesised).unwrap_or(false) {
             "true"
         } else {
             "any"
@@ -1709,7 +1827,7 @@ pub fn build_trade_request(
         apply_tristate(&mut misc_opts.synthesised_item, synth_value, &mut has_misc_filter);
 
         // PoE1-only tri-state filters
-        if !item.is_poe2 {
+        if !is_poe2 {
             apply_tristate(&mut misc_opts.fractured_item, &toggles.fractured, &mut has_misc_filter);
             apply_tristate(&mut misc_opts.split, &toggles.split, &mut has_misc_filter);
             apply_tristate(&mut misc_opts.crafted, &toggles.crafted, &mut has_misc_filter);
@@ -1719,7 +1837,8 @@ pub fn build_trade_request(
             apply_tristate(&mut misc_opts.foil, &toggles.foil, &mut has_misc_filter);
             // Skip transfigured filter for gems — the type discriminator handles variant identification.
             // The trade API does not support "transfigured" as a misc filter.
-            if !(item.flag.gem && item.flag.transfigured) {
+            let is_transfig_gem = item.map(|i| i.flag.gem && i.flag.transfigured).unwrap_or(false);
+            if !is_transfig_gem {
                 apply_tristate(&mut misc_opts.transfigured, &toggles.transfigured, &mut has_misc_filter);
             }
             apply_tristate(&mut misc_opts.gem_soulcore, &toggles.vaal_gem, &mut has_misc_filter);
@@ -1734,26 +1853,26 @@ pub fn build_trade_request(
             }
 
             // Scourge tier (MinMax, PoE1 only)
-            if item.flag.scourged {
-                if let Some(tier) = item.scourge_tier {
-                    misc_opts.scourge_tier = Some(MinMax {
-                        min: Some(tier as f64),
-                        max: None,
-                        option: None,
-                    });
+            if item.map(|i| i.flag.scourged).unwrap_or(false) {
+                if let Some(tier) = item.and_then(|i| i.scourge_tier) {
+                    misc_opts.scourge_tier = Some(MinMax { min: Some(tier as f64), max: None, option: None });
                     has_misc_filter = true;
                 }
             }
 
             // Talisman tier (MinMax, PoE1 only)
-            if let Some(tier) = item.talisman_tier {
-                misc_opts.talisman_tier = Some(MinMax {
-                    min: Some(tier as f64),
-                    max: None,
-                    option: None,
-                });
+            if let Some(tier) = item.and_then(|i| i.talisman_tier) {
+                misc_opts.talisman_tier = Some(MinMax { min: Some(tier as f64), max: None, option: None });
                 has_misc_filter = true;
             }
+
+            // Influence filters (PoE1 only)
+            apply_tristate(&mut misc_opts.shaper_item, &toggles.shaper, &mut has_misc_filter);
+            apply_tristate(&mut misc_opts.elder_item, &toggles.elder, &mut has_misc_filter);
+            apply_tristate(&mut misc_opts.crusader_item, &toggles.crusader, &mut has_misc_filter);
+            apply_tristate(&mut misc_opts.redeemer_item, &toggles.redeemer, &mut has_misc_filter);
+            apply_tristate(&mut misc_opts.hunter_item, &toggles.hunter, &mut has_misc_filter);
+            apply_tristate(&mut misc_opts.warlord_item, &toggles.warlord, &mut has_misc_filter);
         }
 
         if has_misc_filter {
@@ -1765,26 +1884,26 @@ pub fn build_trade_request(
     }
 
     // ===== Socket Filters (PoE1 only) =====
-    if !item.is_poe2 {
-        if let Some(ref stat_filters) = stat_filters {
+    if !is_poe2 {
+        if let Some(ref sf) = stat_filters {
             let mut has_socket_filter = false;
             let mut socket_opts = SocketFilterOptions::default();
 
-            if stat_filters.sockets.enabled {
-                if let Some(min) = stat_filters.sockets.min {
+            if sf.sockets.enabled {
+                if let Some(min) = sf.sockets.min {
                     socket_opts.sockets = Some(MinMaxInt {
                         min: Some(min as i32),
-                        max: stat_filters.sockets.max.map(|v| v as i32),
+                        max: sf.sockets.max.map(|v| v as i32),
                     });
                     has_socket_filter = true;
                 }
             }
 
-            if stat_filters.links.enabled {
-                if let Some(min) = stat_filters.links.min {
+            if sf.links.enabled {
+                if let Some(min) = sf.links.min {
                     socket_opts.links = Some(MinMaxInt {
                         min: Some(min as i32),
-                        max: stat_filters.links.max.map(|v| v as i32),
+                        max: sf.links.max.map(|v| v as i32),
                     });
                     has_socket_filter = true;
                 }
@@ -1796,6 +1915,52 @@ pub fn build_trade_request(
                     filters: socket_opts,
                 });
             }
+        }
+    }
+
+    // ===== Requirement Filters =====
+    if let Some(sf) = stat_filters {
+        let mut req_opts = ReqFilterOptions::default();
+        let mut has_req_filter = false;
+
+        if sf.req_level.enabled {
+            let item_req = item.and_then(|i| i.required_level).map(|v| v as f64);
+            let min_val = sf.req_level.min.or(item_req);
+            if min_val.is_some() || sf.req_level.max.is_some() {
+                req_opts.lvl = Some(MinMax { min: min_val, max: sf.req_level.max, option: None });
+                has_req_filter = true;
+            }
+        }
+        if sf.req_str.enabled {
+            let item_req = item.and_then(|i| i.req_str).map(|v| v as f64);
+            let min_val = sf.req_str.min.or(item_req);
+            if min_val.is_some() || sf.req_str.max.is_some() {
+                req_opts.str = Some(MinMax { min: min_val, max: sf.req_str.max, option: None });
+                has_req_filter = true;
+            }
+        }
+        if sf.req_dex.enabled {
+            let item_req = item.and_then(|i| i.req_dex).map(|v| v as f64);
+            let min_val = sf.req_dex.min.or(item_req);
+            if min_val.is_some() || sf.req_dex.max.is_some() {
+                req_opts.dex = Some(MinMax { min: min_val, max: sf.req_dex.max, option: None });
+                has_req_filter = true;
+            }
+        }
+        if sf.req_int.enabled {
+            let item_req = item.and_then(|i| i.req_int).map(|v| v as f64);
+            let min_val = sf.req_int.min.or(item_req);
+            if min_val.is_some() || sf.req_int.max.is_some() {
+                req_opts.int = Some(MinMax { min: min_val, max: sf.req_int.max, option: None });
+                has_req_filter = true;
+            }
+        }
+
+        if has_req_filter {
+            request.query.filters.req_filters = Some(ReqFilterGroup {
+                disabled: Some(false),
+                filters: req_opts,
+            });
         }
     }
 
@@ -3078,6 +3243,8 @@ fn switch_poe1_entry_id(id: &str, flag: &crate::parser::ItemFlag, item_name: &st
 }
 
 /// Send trade search request and return SearchResult with URL and query info
+/// item: Optional parsed item data (None = blank/manual search mode)
+/// is_poe2: Whether this is a PoE2 search (needed when item is None)
 /// enabled_mod_indices: Optional list of mod indices to include in search (None = all mods)
 /// mod_adjustments: Optional user-provided min/max overrides for specific mods
 /// additional_filters: Optional manually-added filters from the stat filter search UI
@@ -3085,7 +3252,8 @@ fn switch_poe1_entry_id(id: &str, flag: &crate::parser::ItemFlag, item_name: &st
 /// search_toggles: Optional toggles for category/base type/rarity filters
 /// fractured_as_explicit_indices: Optional list of fractured mod indices to search as Explicit
 pub async fn search_trade(
-    item: &ItemData,
+    item: Option<&ItemData>,
+    is_poe2: bool,
     league: &str,
     enabled_mod_indices: Option<&[usize]>,
     mod_adjustments: Option<&[ModAdjustment]>,
@@ -3097,10 +3265,15 @@ pub async fn search_trade(
     // Clear log at the start of each search
     clear_log();
     log_to_file("==================== NEW TRADE SEARCH ====================");
-    log_to_file(&format!("Item Name: {}", item.name));
-    log_to_file(&format!("Item Type: {}", item.type_line));
+    if let Some(item) = item {
+        log_to_file(&format!("Item Name: {}", item.name));
+        log_to_file(&format!("Item Type: {}", item.type_line));
+        log_to_file(&format!("Total Mods: {}", item.all_mods.len()));
+    } else {
+        log_to_file("Mode: Blank/Manual search (no item)");
+    }
     log_to_file(&format!("League: {}", league));
-    log_to_file(&format!("Total Mods: {}", item.all_mods.len()));
+    log_to_file(&format!("PoE2: {}", is_poe2));
 
     // Log additional filters if provided
     if let Some(additional) = additional_filters {
@@ -3113,25 +3286,27 @@ pub async fn search_trade(
         }
     }
 
-    // Log all mods
-    log_to_file("--- Item Mods ---");
-    for (i, m) in item.all_mods.iter().enumerate() {
-        let enabled = match enabled_mod_indices {
-            Some(indices) => if indices.contains(&i) { "ENABLED" } else { "DISABLED" },
-            None => "ENABLED",
-        };
-        log_to_file(&format!("  [{}] ({}) raw: '{}'", i, enabled, m.raw_text));
-        log_to_file(&format!("       parsed: '{}'", m.parsed_text));
-        log_to_file(&format!("       affix_type: {}", m.affix_flag.get_type_name()));
+    // Log all mods (only when item is loaded)
+    if let Some(item) = item {
+        log_to_file("--- Item Mods ---");
+        for (i, m) in item.all_mods.iter().enumerate() {
+            let enabled = match enabled_mod_indices {
+                Some(indices) => if indices.contains(&i) { "ENABLED" } else { "DISABLED" },
+                None => "ENABLED",
+            };
+            log_to_file(&format!("  [{}] ({}) raw: '{}'", i, enabled, m.raw_text));
+            log_to_file(&format!("       parsed: '{}'", m.parsed_text));
+            log_to_file(&format!("       affix_type: {}", m.affix_flag.get_type_name()));
+        }
+        log_to_file("--- End Item Mods ---");
     }
-    log_to_file("--- End Item Mods ---");
 
     // Build the request
-    let request = build_trade_request(item, league, enabled_mod_indices, mod_adjustments, additional_filters, stat_filters, search_toggles, fractured_as_explicit_indices);
+    let request = build_trade_request(item, is_poe2, league, enabled_mod_indices, mod_adjustments, additional_filters, stat_filters, search_toggles, fractured_as_explicit_indices);
 
     // Cache for purchase flow reuse (includes all filters, item name/type, stats)
     if let Ok(mut cache) = LAST_TRADE_REQUEST.lock() {
-        *cache = Some((request.clone(), item.is_poe2));
+        *cache = Some((request.clone(), is_poe2));
     }
 
     // Serialize for debugging
@@ -3143,7 +3318,7 @@ pub async fn search_trade(
     println!("[TradeAPI] Request JSON:\n{}", json);
 
     // Send to API (with rate limiting)
-    let api_base = if item.is_poe2 { "trade2" } else { "trade" };
+    let api_base = if is_poe2 { "trade2" } else { "trade" };
     let url = format!("https://www.pathofexile.com/api/{}/search/{}", api_base, league);
 
     // Acquire rate limit slot (may delay if approaching limits)
@@ -3193,7 +3368,7 @@ pub async fn search_trade(
         .map_err(|e| format!("Failed to parse response: {}", e))?;
 
     // Build trade URL
-    let trade_base = if item.is_poe2 { "trade2" } else { "trade" };
+    let trade_base = if is_poe2 { "trade2" } else { "trade" };
     let trade_url = format!(
         "https://www.pathofexile.com/{}/search/{}/{}",
         trade_base, league, result.id
