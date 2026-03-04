@@ -35,6 +35,7 @@ pub struct ItemFlag {
     pub scourged: bool,          // Scourge-modified item
     pub vaal_gem: bool,          // Vaal gem (set post-parse in item_data.rs)
     pub alternate_art: bool,     // Alternate art variant
+    pub imbued: bool,            // Imbued gem with built-in support (PoE1 3.28+)
 
     // Equipment category flags
     pub weapon: bool,
@@ -112,6 +113,7 @@ impl ItemFlag {
         flag.crucible = text.contains("\ncrucible\n") || text.ends_with("\ncrucible");
         flag.scourged = text.contains("\nscourged\n") || text.ends_with("\nscourged");
         flag.alternate_art = text.contains("\nfoil unique"); // Same detection as foil_variant per C#
+        flag.imbued = text.contains("\nimbued\n") || text.ends_with("\nimbued");
         // Note: vaal_gem and crafted_mod are set post-parse in item_data.rs
 
         // Equipment category detection

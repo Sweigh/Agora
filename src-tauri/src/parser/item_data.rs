@@ -396,6 +396,10 @@ pub struct ItemData {
     /// Each line is categorized as "effect", "detail", "usage", or "flavor".
     pub description: Vec<DescriptionLine>,
 
+    /// Built-in support gem name for imbued gems (PoE1 3.28+)
+    /// e.g., "Added Fire Damage Support"
+    pub built_in_support: Option<String>,
+
     /// Sections of the clipboard text
     sections: Vec<String>,
 }
@@ -451,6 +455,7 @@ impl Default for ItemData {
             all_mods: Vec::new(),
             pseudo_stats: None,
             description: Vec::new(),
+            built_in_support: None,
             sections: Vec::new(),
         }
     }
@@ -556,6 +561,27 @@ impl ItemData {
         if item.flag.foulborn {
             if let Some(stripped) = item.name.strip_prefix("Foulborn ") {
                 item.name = stripped.to_string();
+            }
+        }
+
+        // Extract built-in support name for imbued gems (PoE1 3.28+)
+        if item.flag.imbued && item.flag.gem {
+            for line in clipboard_text.lines() {
+                let trimmed = line.trim();
+                let lower = trimmed.to_lowercase();
+                if lower.starts_with("supported by level ") {
+                    // Extract support name after "Supported by Level N "
+                    // Format: "Supported by Level 1 Added Fire Damage Support"
+                    if let Some(after_level) = lower.find(|c: char| c.is_ascii_digit()).and_then(|start| {
+                        lower[start..].find(' ').map(|end| start + end + 1)
+                    }) {
+                        let support_name = trimmed[after_level..].trim().to_string();
+                        if !support_name.is_empty() {
+                            item.built_in_support = Some(support_name);
+                        }
+                    }
+                    break;
+                }
             }
         }
 

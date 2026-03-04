@@ -78,6 +78,7 @@ interface TradeViewProps {
   };
   onToggleSearchOption: (field: 'include_category' | 'include_base_type' | 'include_rarity') => void;
   onCycleFilterState: (field: string) => void;
+  onToggleImbuedSupport: () => void;
   // Pagination props (for results tab)
   hasSearched: boolean;
   loadedCount: number;
@@ -412,6 +413,9 @@ export function TradeView(props: TradeViewProps) {
                 </Show>
                 <Show when={item().flag.vaal_gem && !item().is_poe2 && item().flag.gem}>
                   <TriStateChip label="Vaal Gem" state={props.searchToggles.vaal_gem} onCycle={() => props.onCycleFilterState('vaal_gem')} />
+                </Show>
+                <Show when={item().flag.imbued && item().built_in_support && !item().is_poe2}>
+                  <TriStateChip label={"Imbued: " + item().built_in_support} state={props.searchToggles.built_in_support !== "any" ? "true" : "any"} onCycle={() => props.onToggleImbuedSupport()} />
                 </Show>
                 <Show when={item().flag.crucible && !item().is_poe2}>
                   <TriStateChip label="Crucible" state={props.searchToggles.crucible} onCycle={() => props.onCycleFilterState('crucible')} />

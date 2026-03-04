@@ -781,6 +781,12 @@ pub struct MiscFilterOptions {
     pub searing_item: Option<OptionTxt>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tangled_item: Option<OptionTxt>,
+
+    /// Built-in support for imbued gems (PoE1 3.28+)
+    /// Value is the support gem name, not "true"/"false"
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "builtInSupport")]
+    pub built_in_support: Option<OptionTxt>,
 }
 
 /// Simple option text wrapper
@@ -1222,6 +1228,11 @@ pub struct SearchToggles {
     #[serde(default = "default_any")]
     pub scourged: String,
 
+    /// Built-in support filter for imbued gems (PoE1 3.28+)
+    /// Value is "any" (don't filter) or the support gem name
+    #[serde(default = "default_any")]
+    pub built_in_support: String,
+
     // Backward compat: old boolean field, ignored if new tri-state field is set
     #[serde(default, skip_serializing)]
     pub include_synthesised: Option<bool>,
@@ -1251,6 +1262,7 @@ impl Default for SearchToggles {
             searing: "any".to_string(),
             tangled: "any".to_string(),
             scourged: "any".to_string(),
+            built_in_support: "any".to_string(),
             include_synthesised: None,
         }
     }
@@ -1726,6 +1738,12 @@ pub fn build_trade_request(
             apply_tristate(&mut misc_opts.crucible_item, &toggles.crucible, &mut has_misc_filter);
             apply_tristate(&mut misc_opts.searing_item, &toggles.searing, &mut has_misc_filter);
             apply_tristate(&mut misc_opts.tangled_item, &toggles.tangled, &mut has_misc_filter);
+
+            // Built-in support for imbued gems (PoE1 3.28+)
+            if toggles.built_in_support != "any" && !toggles.built_in_support.is_empty() {
+                misc_opts.built_in_support = Some(OptionTxt::new(&toggles.built_in_support));
+                has_misc_filter = true;
+            }
 
             // Scourge tier (MinMax, PoE1 only)
             if item.flag.scourged {

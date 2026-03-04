@@ -92,6 +92,7 @@ export interface ItemFlag {
   scourged: boolean;
   vaal_gem: boolean;
   alternate_art: boolean;
+  imbued: boolean;
   // Equipment/item type flags
   weapon: boolean;
   armour: boolean;
@@ -174,6 +175,7 @@ export interface ItemData {
   pseudo_stats: PseudoStats | null;
   // Description/flavor text lines (currency details, div card text, usage instructions)
   description: DescriptionLine[];
+  built_in_support: string | null;
 }
 
 /** Payload from Rust item-copied event */

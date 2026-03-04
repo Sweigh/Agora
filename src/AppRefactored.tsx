@@ -219,6 +219,7 @@ function AppRefactored() {
     searing: string;
     tangled: string;
     scourged: string;
+    built_in_support: string;  // "any" or support gem name
   }
 
   const defaultTriStateToggles: SearchToggles = {
@@ -243,6 +244,7 @@ function AppRefactored() {
     searing: "any",
     tangled: "any",
     scourged: "any",
+    built_in_support: "any",
   };
 
   const [searchToggles, setSearchToggles] = createSignal<SearchToggles>({ ...defaultTriStateToggles });
@@ -1237,6 +1239,7 @@ function AppRefactored() {
         if (item.flag.vaal_gem) toggles.vaal_gem = "true";
         if (item.flag.crucible) toggles.crucible = "true";
         if (item.flag.scourged) toggles.scourged = "true";
+        if (item.flag.imbued && item.built_in_support) toggles.built_in_support = item.built_in_support;
         if (item.flag.searing_exarch) toggles.searing = "true";
         if (item.flag.eater_of_worlds) toggles.tangled = "true";
         if (!item.flag.identified) toggles.identified = "false";
@@ -1521,6 +1524,17 @@ function AppRefactored() {
       const next = current === "any" ? "true" : current === "true" ? "false" : "any";
       return { ...prev, [field]: next };
     });
+    setFiltersChanged(true);
+  };
+
+  // Binary toggle for imbued gem built-in support: "any" ↔ support name
+  const toggleImbuedSupport = () => {
+    const item = parsedItem();
+    if (!item?.built_in_support) return;
+    setSearchToggles(prev => ({
+      ...prev,
+      built_in_support: prev.built_in_support === "any" ? item.built_in_support : "any",
+    }));
     setFiltersChanged(true);
   };
 
@@ -1938,6 +1952,7 @@ function AppRefactored() {
                   searchToggles={searchToggles()}
                   onToggleSearchOption={toggleSearchOption}
                   onCycleFilterState={cycleFilterState}
+                  onToggleImbuedSupport={toggleImbuedSupport}
                   hasSearched={hasSearched()}
                   loadedCount={loadedCount()}
                   searchInfo={searchInfo()}
