@@ -15,6 +15,43 @@
   border: 1px solid rgba(58, 58, 58, var(--opacity-background));
   border-radius: var(--radius-xl);
   overflow: hidden;
+  position: relative;
+}
+
+/* Top edge resize handle — overrides the -webkit-app-region: drag on window chrome */
+.resize-handle-n {
+  position: absolute;
+  top: 0;
+  left: 12px;
+  right: 12px;
+  height: 5px;
+  cursor: n-resize;
+  z-index: 100;
+  -webkit-app-region: no-drag;
+}
+
+.resize-handle-nw {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  cursor: nw-resize;
+  z-index: 101;
+  -webkit-app-region: no-drag;
+  border-radius: var(--radius-xl) 0 0 0;
+}
+
+.resize-handle-ne {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 12px;
+  height: 12px;
+  cursor: ne-resize;
+  z-index: 101;
+  -webkit-app-region: no-drag;
+  border-radius: 0 var(--radius-xl) 0 0;
 }
 
 .app-shell__main {

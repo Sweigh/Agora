@@ -114,6 +114,7 @@ fn is_flavor_section(section: &str) -> bool {
                 || line_lower.contains("searing exarch item")
                 || line_lower.contains("eater of worlds item")
                 || line_lower.contains("synthesised item")
+                || line_lower.contains("fractured item")
             {
                 has_influence_marker = true;
             }
@@ -782,6 +783,17 @@ impl ItemData {
         }
         if section_lower.contains("memory strands:") {
             self.parse_memory_strands(section);
+        }
+
+        // Skip standalone item state label sections — these are shown as header badges in the UI.
+        // The flags are already captured by ItemFlag::parse(), so no need to capture as description.
+        let trimmed_section = section.trim().to_lowercase();
+        static ITEM_STATE_LABELS: &[&str] = &[
+            "corrupted", "mirrored", "fractured", "fractured item", "scourged",
+            "split", "crucible", "foreseeing",
+        ];
+        if ITEM_STATE_LABELS.contains(&trimmed_section.as_str()) {
+            return;
         }
 
         // Parse mod lines - but skip flavor text sections entirely

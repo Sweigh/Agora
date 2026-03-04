@@ -70,6 +70,17 @@ function getTierNumberBadgeClass(tier: number | null | undefined): string {
   return '';
 }
 
+/** Map eldritch tier name to a visual tier level matching the T1/T2/T3+ colour scheme */
+function eldritchTierClass(name: string | null | undefined): 't1' | 't2' | 't3plus' {
+  switch (name) {
+    case 'Exquisite':
+    case 'Perfect':     return 't1';
+    case 'Grand':
+    case 'Exceptional': return 't2';
+    default:            return 't3plus'; // Lesser, Greater, or unknown
+  }
+}
+
 /** Check if a mod has a fixed value (no meaningful range to slide) */
 function isModFixedValue(mod: ItemModifier): boolean {
   if (mod.mod_kind === 'searingexarch' || mod.mod_kind === 'eaterofworlds') return true;
@@ -172,6 +183,16 @@ export function ModRow(props: ModRowProps) {
     >
       {/* Left section: badges (vertically centered) */}
       <div class="mod-row__badges">
+        {/* Eldritch tier name badge (Lesser, Greater, Grand, etc.) — leftmost for easy scanning */}
+        <Show when={(props.mod.mod_kind === 'searingexarch' || props.mod.mod_kind === 'eaterofworlds') && props.mod.eldritch_tier_name}>
+          <span
+            class={`tier-badge tier-badge--eldritch-tier tier-badge--eldritch-tier--${eldritchTierClass(props.mod.eldritch_tier_name)}`}
+            title={props.mod.eldritch_tier_name}
+          >
+            {props.mod.eldritch_tier_name}
+          </span>
+        </Show>
+
         {/* Tier highlight icon */}
         <Show when={props.showTierHighlight && tier() !== ModHighlightTier.None}>
           <span class={`tier-icon tier-icon--${tier()}`}>
@@ -219,26 +240,6 @@ export function ModRow(props: ModRowProps) {
             {props.descriptiveAffixLabels
               ? (props.mod.affix_flag.mutated ? 'Foulborn' : (DESCRIPTIVE_NAMES[effectiveModKind()] || props.mod.tier_label))
               : (props.mod.affix_flag.mutated ? 'F' : (DESCRIPTIVE_NAMES[effectiveModKind()]?.charAt(0) ?? props.mod.tier_label!.charAt(0)))}
-          </span>
-        </Show>
-
-        {/* Secondary Implicit badge for eldritch influence mods (Searing Exarch / Eater of Worlds) */}
-        <Show when={props.mod.mod_kind === 'searingexarch' || props.mod.mod_kind === 'eaterofworlds'}>
-          <span
-            class="tier-badge tier-badge--implicit"
-            title={!props.descriptiveAffixLabels ? 'Implicit' : undefined}
-          >
-            {props.descriptiveAffixLabels ? 'Implicit' : 'Imp'}
-          </span>
-        </Show>
-
-        {/* Eldritch tier name badge (Lesser, Greater, Grand, etc.) */}
-        <Show when={(props.mod.mod_kind === 'searingexarch' || props.mod.mod_kind === 'eaterofworlds') && props.mod.eldritch_tier_name}>
-          <span
-            class="tier-badge tier-badge--eldritch-tier"
-            title={props.mod.eldritch_tier_name}
-          >
-            {props.mod.eldritch_tier_name}
           </span>
         </Show>
 

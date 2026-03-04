@@ -7,7 +7,7 @@
  * Pseudo stats appear at the top of search results.
  */
 
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, createEffect, on, For, Show } from "solid-js";
 import type { FilterSearchResult, AdditionalModFilter } from "../../types";
 
 interface AdditionalModFiltersProps {
@@ -18,6 +18,7 @@ interface AdditionalModFiltersProps {
   onUpdateMin: (id: string, value: string) => void;
   onUpdateMax: (id: string, value: string) => void;
   onSearch: (query: string) => Promise<FilterSearchResult[]>;
+  resetKey?: number;
 }
 
 /** Map category label to a short badge text and CSS class */
@@ -36,22 +37,24 @@ function categoryBadge(category: string): { text: string; cssClass: string } {
 export function AdditionalModFilters(props: AdditionalModFiltersProps) {
   const [searchQuery, setSearchQuery] = createSignal('');
   const [searchResults, setSearchResults] = createSignal<FilterSearchResult[]>([]);
-  let debounceTimer: ReturnType<typeof setTimeout> | undefined;
   let inputRef: HTMLInputElement | undefined;
 
-  const handleInput = (query: string) => {
+  // Clear search state when a new item is looked up
+  createEffect(on(() => props.resetKey, () => {
+    setSearchQuery('');
+    setSearchResults([]);
+  }, { defer: true }));
+
+  const handleInput = async (query: string) => {
     setSearchQuery(query);
-    clearTimeout(debounceTimer);
 
     if (!query.trim()) {
       setSearchResults([]);
       return;
     }
 
-    debounceTimer = setTimeout(async () => {
-      const results = await props.onSearch(query);
-      setSearchResults(results);
-    }, 300);
+    const results = await props.onSearch(query);
+    setSearchResults(results);
   };
 
   const handleSelect = (result: FilterSearchResult) => {
@@ -141,13 +144,18 @@ export function AdditionalModFilters(props: AdditionalModFiltersProps) {
         </div>
       </Show>
 
+      {/* Search section header */}
+      <div class="mod-list__header">
+        <span class="mod-list__title">Add Stat Filters</span>
+      </div>
+
       {/* Always-visible search input */}
       <div class="stat-filter-search">
         <input
           ref={inputRef}
           class="stat-filter-search__input"
           type="text"
-          placeholder="Add a stat filter..."
+          placeholder="Search for a stat filter..."
           value={searchQuery()}
           onInput={(e) => handleInput(e.currentTarget.value)}
           onBlur={() => {

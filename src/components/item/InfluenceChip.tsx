@@ -30,6 +30,21 @@ export function InfluenceChip(props: InfluenceChipProps) {
       <Show when={props.flag.foulborn}>
         <span class="influence-chip influence-chip--foulborn">Foulborn</span>
       </Show>
+      <Show when={props.flag.fractured}>
+        <span class="influence-chip influence-chip--fractured">Fractured</span>
+      </Show>
+      <Show when={props.flag.scourged}>
+        <span class="influence-chip influence-chip--scourged">Scourged</span>
+      </Show>
+      <Show when={props.flag.split}>
+        <span class="influence-chip influence-chip--split">Split</span>
+      </Show>
+      <Show when={props.flag.crucible}>
+        <span class="influence-chip influence-chip--crucible">Crucible</span>
+      </Show>
+      <Show when={props.flag.foreseeing}>
+        <span class="influence-chip influence-chip--foreseeing">Foreseeing</span>
+      </Show>
     </>
   );
 }

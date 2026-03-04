@@ -29,6 +29,7 @@ interface TradeViewProps {
 
   // Additional (manually-added) stat filters
   additionalFilters: AdditionalModFilter[];
+  additionalFilterResetKey?: number;
   onAddAdditionalFilter: (result: FilterSearchResult) => void;
   onRemoveAdditionalFilter: (id: string) => void;
   onToggleAdditionalFilter: (id: string) => void;
@@ -706,6 +707,7 @@ export function TradeView(props: TradeViewProps) {
               {/* Additional stat filters (unified search + manually-added, replaces Pseudo Stats section) */}
               <AdditionalModFilters
                 filters={props.additionalFilters}
+                resetKey={props.additionalFilterResetKey}
                 onAdd={props.onAddAdditionalFilter}
                 onRemove={props.onRemoveAdditionalFilter}
                 onToggle={props.onToggleAdditionalFilter}

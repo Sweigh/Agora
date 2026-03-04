@@ -188,10 +188,26 @@ input:checked + .toggle-slider::before {
 }
 
 .tier-badge--eldritch-tier {
-  background: rgba(100, 80, 50, 0.6);
-  color: #d4b896;
-  border: 1px solid rgba(212, 184, 150, 0.3);
   font-style: italic;
+}
+
+.tier-badge--eldritch-tier--t3plus {
+  color: var(--poe-tier-t3plus);
+  background: rgba(60, 60, 60, 0.8);
+  border: 1px solid rgba(157, 157, 157, 0.4);
+}
+
+.tier-badge--eldritch-tier--t2 {
+  color: #e8d44d;
+  background: rgba(60, 54, 20, 0.8);
+  border: 1px solid rgba(232, 212, 77, 0.5);
+}
+
+.tier-badge--eldritch-tier--t1 {
+  color: #dd2222;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid #dd2222;
+  font-weight: 700;
 }
 
 .tier-badge--crafted {
@@ -1514,6 +1530,31 @@ input:checked + .toggle-slider::before {
   background: rgba(217, 70, 239, 0.15);
 }
 
+.influence-chip--fractured {
+  color: var(--poe-fractured);
+  background: rgba(162, 145, 98, 0.15);
+}
+
+.influence-chip--scourged {
+  color: var(--poe-tier-scourge);
+  background: rgba(255, 102, 102, 0.15);
+}
+
+.influence-chip--split {
+  color: #9090a0;
+  background: rgba(144, 144, 160, 0.15);
+}
+
+.influence-chip--crucible {
+  color: #e07030;
+  background: rgba(224, 112, 48, 0.15);
+}
+
+.influence-chip--foreseeing {
+  color: #70a0d0;
+  background: rgba(112, 160, 208, 0.15);
+}
+
 /* =========================================
    ITEM POPUP
    ========================================= */
@@ -2132,7 +2173,7 @@ input:checked + .toggle-slider::before {
   padding: var(--spacing-xs) var(--spacing-sm);
   font-size: var(--font-size-sm);
   background: var(--color-bg-dark);
-  border: 1px solid var(--color-border);
+  border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: var(--radius-sm);
   color: var(--color-text-primary);
   box-sizing: border-box;

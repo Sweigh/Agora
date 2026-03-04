@@ -106,7 +106,8 @@ impl ItemFlag {
         // Additional misc trade filter flags
         flag.foulborn = text.contains("foulborn");  // Appears in item name prefix, not on own line
         flag.foreseeing = text.contains("\nforeseeing\n") || text.ends_with("\nforeseeing");
-        flag.fractured = text.contains("\nfractured\n") || text.ends_with("\nfractured");
+        flag.fractured = text.contains("\nfractured\n") || text.ends_with("\nfractured")
+            || text.contains("\nfractured item\n") || text.ends_with("\nfractured item");
         flag.veiled = text.contains("\nveiled "); // "Veiled Prefix" or "Veiled Suffix"
         flag.foil_variant = text.contains("\nfoil unique");
         flag.transfigured = text.contains("\ntransfigured\n") || text.ends_with("\ntransfigured");

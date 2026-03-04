@@ -12,6 +12,7 @@ import { createSignal, createMemo, onMount, onCleanup, Show, createEffect, untra
 import { createStore, reconcile } from "solid-js/store";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 // New styles system - import each CSS file directly for proper Vite handling
 import "./styles/variables.css";
@@ -95,6 +96,7 @@ function AppRefactored() {
 
   // Additional (manually-added) stat filters from the filter search UI
   const [additionalFilters, setAdditionalFilters] = createStore<AdditionalModFilter[]>([]);
+  const [itemParseKey, setItemParseKey] = createSignal(0);
 
   // Stat filter state - helper functions
   const createDefaultStatFilter = (): StatFilter => ({
@@ -1182,8 +1184,9 @@ function AppRefactored() {
     setFiltersChanged(false);
     setSearchInfo(null);
 
-    // Reset additional stat filters on new item
+    // Reset additional stat filters and search field on new item
     setAdditionalFilters(reconcile([]));
+    setItemParseKey(k => k + 1);
 
     // Initialize stat filters from item values
     if (item) {
@@ -1313,6 +1316,25 @@ function AppRefactored() {
       }
       return newSet;
     });
+
+    // When an eldritch influence mod is disabled, reset the influence chip to "any"
+    // if all mods of that influence type are now disabled.
+    const item = parsedItem();
+    if (item && !enabledMods().has(index)) {
+      const mod = item.all_mods[index];
+      if (mod?.mod_kind === 'searingexarch') {
+        const allSearingDisabled = item.all_mods.every(
+          (m, i) => m.mod_kind !== 'searingexarch' || !enabledMods().has(i)
+        );
+        if (allSearingDisabled) setSearchToggles(prev => ({ ...prev, searing: "any" }));
+      } else if (mod?.mod_kind === 'eaterofworlds') {
+        const allEaterDisabled = item.all_mods.every(
+          (m, i) => m.mod_kind !== 'eaterofworlds' || !enabledMods().has(i)
+        );
+        if (allEaterDisabled) setSearchToggles(prev => ({ ...prev, tangled: "any" }));
+      }
+    }
+
     setFiltersChanged(true);
   };
 
@@ -1333,6 +1355,9 @@ function AppRefactored() {
     const allEnableableEnabled = enableableIndices.every(i => enabledMods().has(i));
     if (allEnableableEnabled) {
       setEnabledMods(new Set<number>());
+      // Reset influence chips when all mods are disabled
+      if (item.flag.searing_exarch) setSearchToggles(prev => ({ ...prev, searing: "any" }));
+      if (item.flag.eater_of_worlds) setSearchToggles(prev => ({ ...prev, tangled: "any" }));
     } else {
       setEnabledMods(new Set(enableableIndices));
     }
@@ -1870,6 +1895,11 @@ function AppRefactored() {
   // Render
   return (
     <div class="app-shell">
+      {/* Top-edge resize handles — override -webkit-app-region: drag on window chrome */}
+      <div class="resize-handle-nw" onMouseDown={() => getCurrentWindow().startResizeDragging('NorthWest')} />
+      <div class="resize-handle-n"  onMouseDown={() => getCurrentWindow().startResizeDragging('North')} />
+      <div class="resize-handle-ne" onMouseDown={() => getCurrentWindow().startResizeDragging('NorthEast')} />
+
       {/* Window Chrome */}
       <WindowChrome
         title="Agora"
@@ -1918,6 +1948,7 @@ function AppRefactored() {
                   modSearchability={modSearchability()}
                   uniqueKindMods={uniqueKindMods()}
                   additionalFilters={additionalFilters}
+                  additionalFilterResetKey={itemParseKey()}
                   onAddAdditionalFilter={addAdditionalFilter}
                   onRemoveAdditionalFilter={removeAdditionalFilter}
                   onToggleAdditionalFilter={toggleAdditionalFilter}
