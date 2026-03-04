@@ -55,6 +55,79 @@ fn get_agora_json_path() -> Result<PathBuf, String> {
     Err("Agora.Json.exe not found. Place it in the same directory as AgoraTauri.exe or in a tools/ subfolder.".to_string())
 }
 
+/// Returns true if the directory looks like a valid PoE installation
+fn is_valid_poe_install(path: &Path) -> bool {
+    path.join("Content.ggpk").exists()
+        || path.join("Bundles2").join("_.index.bin").exists()
+}
+
+/// Find the Steam installation directory from common locations
+fn find_steam_dir() -> Option<PathBuf> {
+    for candidate in [
+        r"C:\Program Files (x86)\Steam",
+        r"C:\Program Files\Steam",
+    ] {
+        let p = PathBuf::from(candidate);
+        if p.exists() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// Parse Steam's libraryfolders.vdf to find all Steam library paths.
+/// Always includes steam_dir itself; also includes any custom library locations.
+fn get_steam_library_paths(steam_dir: &Path) -> Vec<PathBuf> {
+    let mut paths = vec![steam_dir.to_path_buf()];
+    let vdf = steam_dir.join("steamapps").join("libraryfolders.vdf");
+    if let Ok(content) = std::fs::read_to_string(&vdf) {
+        for line in content.lines() {
+            let line = line.trim();
+            // VDF lines look like:  "path"    "D:\\SteamLibrary"
+            if line.starts_with("\"path\"") {
+                // Split on '"' and take the last non-empty token
+                if let Some(val) = line.split('"').filter(|s| !s.trim().is_empty()).last() {
+                    let p = PathBuf::from(val.replace("\\\\", "\\"));
+                    if p.exists() {
+                        paths.push(p);
+                    }
+                }
+            }
+        }
+    }
+    paths
+}
+
+/// Try to auto-detect a PoE installation directory by checking common locations.
+/// Checks Steam libraries (including non-default) and standalone/Epic paths.
+/// Returns the first valid path found, or None if PoE doesn't appear to be installed.
+pub fn auto_detect_poe_install_path(is_poe2: bool) -> Option<String> {
+    let game_dir = if is_poe2 { "Path of Exile 2" } else { "Path of Exile" };
+
+    // Check all Steam libraries (default location + any custom library paths)
+    if let Some(steam_dir) = find_steam_dir() {
+        for lib in get_steam_library_paths(&steam_dir) {
+            let candidate = lib.join("steamapps").join("common").join(game_dir);
+            if is_valid_poe_install(&candidate) {
+                return Some(candidate.to_string_lossy().into_owned());
+            }
+        }
+    }
+
+    // Check Grinding Gear Games standalone / Epic installs
+    for prefix in [
+        PathBuf::from(r"C:\Program Files (x86)\Grinding Gear Games"),
+        PathBuf::from(r"C:\Program Files\Grinding Gear Games"),
+    ] {
+        let candidate = prefix.join(game_dir);
+        if is_valid_poe_install(&candidate) {
+            return Some(candidate.to_string_lossy().into_owned());
+        }
+    }
+
+    None
+}
+
 /// Check if game client is running by comparing process path to install directory
 /// Uses path-based detection because PoE1 and PoE2 Steam versions share identical exe names
 pub fn is_game_running(is_poe2: bool, install_path: &str) -> bool {

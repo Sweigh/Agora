@@ -291,9 +291,15 @@ function BaseTypeSearch(chipProps: {
   const runSearch = (q: string) => {
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(async () => {
-      const r = await chipProps.onSearch(q, chipProps.categoryFilter);
-      setResults(r);
-      setOpen(r.length > 0);
+      try {
+        const r = await chipProps.onSearch(q, chipProps.categoryFilter);
+        setResults(r);
+        setOpen(r.length > 0);
+      } catch (e) {
+        console.error("[BaseTypeSearch] search failed:", e);
+        setResults([]);
+        setOpen(false);
+      }
     }, 180);
   };
 
@@ -324,7 +330,7 @@ function BaseTypeSearch(chipProps: {
           value={query()}
           placeholder="Any base type"
           onInput={(e) => { setQuery(e.currentTarget.value); setFocused(true); runSearch(e.currentTarget.value); }}
-          onFocus={() => { setFocused(true); if (query()) runSearch(query()); }}
+          onFocus={() => { setFocused(true); runSearch(query()); }}
           onBlur={() => { setTimeout(() => { setFocused(false); setOpen(false); }, 150); }}
         />
         <Show when={hasValue()}>
@@ -339,9 +345,6 @@ function BaseTypeSearch(chipProps: {
               onMouseDown={(e) => { e.preventDefault(); select(r.name); }}
             >
               {r.name}
-              <Show when={r.category}>
-                <span class="item-search-chip__cat-hint">{r.category}</span>
-              </Show>
             </li>
           )}</For>
         </ul>

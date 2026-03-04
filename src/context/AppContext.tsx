@@ -86,7 +86,6 @@ export function AppProvider(props: { children: JSX.Element }) {
   const loadLeagues = async (isPoe2: boolean) => {
     try {
       const leagueData = await invoke<LeagueResult[]>("get_leagues", { isPoe2 });
-      console.log("Leagues loaded from backend:", leagueData);
       setLeagues(leagueData);
       setCurrentGameIsPoe2(isPoe2);
 

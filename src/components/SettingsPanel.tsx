@@ -154,7 +154,6 @@ export function SettingsPanel(props: Props) {
     // Load hotkeys
     try {
       const hks = await invoke<HotkeyConfig[]>('get_hotkeys');
-      console.log('Loaded hotkeys:', hks);
       setHotkeys(hks);
     } catch (e) {
       console.error('Failed to load hotkeys:', e);
@@ -163,7 +162,6 @@ export function SettingsPanel(props: Props) {
     // Load background opacity
     try {
       const savedBgOpacity = await invoke<number>('get_background_opacity');
-      console.log('Loaded background opacity:', savedBgOpacity);
       setBackgroundOpacity(savedBgOpacity);
     } catch (e) {
       console.error('Failed to load background opacity:', e);
@@ -172,7 +170,6 @@ export function SettingsPanel(props: Props) {
     // Load text opacity
     try {
       const savedTextOpacity = await invoke<number>('get_text_opacity');
-      console.log('Loaded text opacity:', savedTextOpacity);
       setTextOpacity(savedTextOpacity);
     } catch (e) {
       console.error('Failed to load text opacity:', e);
@@ -225,7 +222,6 @@ export function SettingsPanel(props: Props) {
     // Load search defaults
     try {
       const defaults = await invoke<SearchDefaults>('get_search_defaults');
-      console.log('Loaded search defaults:', defaults);
       setSearchDefaults(defaults);
     } catch (e) {
       console.error('Failed to load search defaults:', e);
@@ -238,7 +234,6 @@ export function SettingsPanel(props: Props) {
     applyOpacityCSS(value, textOpacity());
     try {
       await invoke('set_background_opacity', { opacity: value });
-      console.log('Saved background opacity:', value);
     } catch (e) {
       console.error('Failed to save background opacity:', e);
     }
@@ -250,7 +245,6 @@ export function SettingsPanel(props: Props) {
     applyOpacityCSS(backgroundOpacity(), value);
     try {
       await invoke('set_text_opacity', { opacity: value });
-      console.log('Saved text opacity:', value);
     } catch (e) {
       console.error('Failed to save text opacity:', e);
     }
@@ -318,11 +312,9 @@ export function SettingsPanel(props: Props) {
         modifier: updated.modifier,
         keycode: updated.keycode,
       });
-      console.log('Saved hotkey:', updated);
 
       // Apply hotkeys immediately (re-register all hotkeys)
       await invoke('apply_hotkeys');
-      console.log('Applied hotkeys');
     } catch (e) {
       console.error('Failed to save/apply hotkey:', e);
       // Revert on error
@@ -387,7 +379,6 @@ export function SettingsPanel(props: Props) {
 
       // Save regardless of validation (user might be mid-setup)
       await invoke('set_poe1_install_path', { path });
-      console.log('Saved PoE1 install path:', path, 'valid:', valid);
     } catch (e) {
       console.error('Failed to save PoE1 install path:', e);
       setPoe1PathValid(false);
@@ -412,7 +403,6 @@ export function SettingsPanel(props: Props) {
 
       // Save regardless of validation (user might be mid-setup)
       await invoke('set_poe2_install_path', { path });
-      console.log('Saved PoE2 install path:', path, 'valid:', valid);
     } catch (e) {
       console.error('Failed to save PoE2 install path:', e);
       setPoe2PathValid(false);
@@ -434,7 +424,6 @@ export function SettingsPanel(props: Props) {
     setSearchDefaults(newDefaults);
     try {
       await invoke('set_search_defaults', { defaults: newDefaults });
-      console.log('Saved search defaults:', newDefaults);
     } catch (e) {
       console.error('Failed to save search defaults:', e);
     }

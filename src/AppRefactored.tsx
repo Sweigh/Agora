@@ -582,7 +582,7 @@ function AppRefactored() {
     const item = parsedItem();
     const sf = statFilters();
     const enabledAdditional = additionalFilters.filter(f => f.enabled);
-    if (!item && enabledAdditional.length === 0 && !Object.values(sf).some(f => f.enabled)) return;
+    if (!item && !tradeViewActivated() && enabledAdditional.length === 0 && !Object.values(sf).some(f => f.enabled)) return;
 
     setIsSearching(true);
     try {
@@ -827,7 +827,7 @@ function AppRefactored() {
   const handleTradeTabChange = (tab: TradeTab) => {
     const item = parsedItem();
     const sf = statFilters();
-    const hasFilters = item || additionalFilters.filter(f => f.enabled).length > 0 || Object.values(sf).some(f => f.enabled);
+    const hasFilters = item || tradeViewActivated() || additionalFilters.filter(f => f.enabled).length > 0 || Object.values(sf).some(f => f.enabled);
     const canSearch = hasFilters && !mapCheckMode() && !isSearching() && !isRateLimited() && !isRateWaiting();
 
     if (tab === activeTradeTab()) {
@@ -1676,11 +1676,17 @@ function AppRefactored() {
     setFiltersChanged(true);
   };
   const handleSearchBases = async (query: string, categoryFilter: string): Promise<BaseSearchResult[]> => {
-    return invoke<BaseSearchResult[]>("search_bases", {
-      query,
-      categoryFilter,
-      isPoe2: currentGameIsPoe2(),
-    });
+    try {
+      const results = await invoke<BaseSearchResult[]>("search_bases", {
+        query,
+        categoryFilter,
+        isPoe2: currentGameIsPoe2(),
+      });
+      return results;
+    } catch (e) {
+      console.error("[handleSearchBases] invoke failed:", e);
+      return [];
+    }
   };
 
   // Tri-state cycle for misc filters: "any" → "true" → "false" → "any"
@@ -1710,8 +1716,8 @@ function AppRefactored() {
     const sf = statFilters();
     const enabledAdditional = additionalFilters.filter(f => f.enabled);
 
-    // Allow search when: item is loaded, OR additional filters exist, OR stat filters are enabled
-    if (!item && enabledAdditional.length === 0 && !Object.values(sf).some(f => f.enabled)) return;
+    // Allow search when: item is loaded, tradeView activated, OR additional filters exist, OR stat filters are enabled
+    if (!item && !tradeViewActivated() && enabledAdditional.length === 0 && !Object.values(sf).some(f => f.enabled)) return;
 
     setIsSearching(true);
     setSearchError(null);

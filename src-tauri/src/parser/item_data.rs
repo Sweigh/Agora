@@ -529,7 +529,6 @@ impl ItemData {
         // Note: identified = true means item IS identified (not unidentified)
         if item.flag.magic && !item.flag.map && !item.flag.waystones && item.flag.identified {
             if let Some(base_type) = base_service::extract_base_type_from_magic_name(&item.type_line) {
-                println!("[ItemData] Extracted base type: '{}' from magic name: '{}'", base_type, item.type_line);
                 item.type_line = base_type;
             }
         }

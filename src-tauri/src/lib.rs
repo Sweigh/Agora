@@ -1068,14 +1068,16 @@ async fn search_filters(query: String, is_poe2: bool) -> Result<Vec<filter_servi
 }
 
 /// Tauri command: Search base types by name with optional category filter.
-/// Returns up to 20 results sorted by relevance.
+/// Uses a higher limit when a category filter is set (to show the full category list).
 #[tauri::command]
 async fn search_bases(
     query: String,
     category_filter: String,
     is_poe2: bool,
 ) -> Result<Vec<base_service::BaseSearchResult>, String> {
-    Ok(base_service::search_base_entries(&query, &category_filter, is_poe2, 20))
+    let limit = if category_filter.is_empty() { 50 } else { 500 };
+    let results = base_service::search_base_entries(&query, &category_filter, is_poe2, limit);
+    Ok(results)
 }
 
 /// Tauri command: Open URL in default browser
@@ -2797,6 +2799,20 @@ pub fn run() {
                     }
                 }
 
+                // Auto-detect PoE install paths if not yet configured by the user
+                if config_service::get_poe2_install_path().is_none() {
+                    if let Some(detected) = game_data_service::auto_detect_poe_install_path(true) {
+                        println!("[Startup] Auto-detected PoE2 install: {}", detected);
+                        let _ = config_service::set_poe2_install_path(Some(detected));
+                    }
+                }
+                if config_service::get_poe1_install_path().is_none() {
+                    if let Some(detected) = game_data_service::auto_detect_poe_install_path(false) {
+                        println!("[Startup] Auto-detected PoE1 install: {}", detected);
+                        let _ = config_service::set_poe1_install_path(Some(detected));
+                    }
+                }
+
                 // Check/update game data (via Agora.Json.exe)
                 // Only if install paths are configured
                 let config = config_service::get_config();
@@ -2853,12 +2869,8 @@ pub fn run() {
                 // This must happen after game data is updated (BasesTwo.json may have been regenerated)
                 emit_splash_status(&app_handle, "Loading base types...");
                 match base_service::load_base_data() {
-                    Ok(_) => {
-                        let (_, names) = base_service::get_base_stats();
-                        println!("[Startup] Base type data loaded: {} base names", names);
-                    }
-                    Err(e) => {
-                        println!("[Startup] Base type data load failed: {}", e);
+                    Ok(_) => {}
+                    Err(_e) => {
                         // Non-fatal: magic item searches may fail but other items work
                     }
                 }

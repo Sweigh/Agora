@@ -62,30 +62,31 @@ pub fn load_base_data() -> Result<(), String> {
         }
     }
 
-    // Try loading from AppData
+    // Try loading from AppData — PoE2 file first, fall back to PoE1 file
     if let Some(appdata_path) = get_appdata_path() {
-        let base_path = appdata_path.join("BasesTwo.json");
-        if base_path.exists() {
+        for filename in &["BasesTwo.json", "Bases.json"] {
+            let base_path = appdata_path.join(filename);
+            if !base_path.exists() { continue; }
             if let Ok(contents) = std::fs::read_to_string(&base_path) {
-                // Handle BOM if present
                 let contents = contents.trim_start_matches('\u{feff}');
                 if let Ok(data) = serde_json::from_str::<BaseData>(contents) {
                     cache_base_data(data)?;
-                    println!("[BaseService] Loaded base data from {:?}", base_path);
                     return Ok(());
                 }
             }
         }
     }
 
-    Err("Could not load BasesTwo.json".to_string())
+    Err("Could not load BasesTwo.json or Bases.json".to_string())
 }
 
 /// Derive an API category string from a base entry's inherits_from path.
 /// Matches patterns in the PoE game data metadata paths.
 /// Returns empty string if the path cannot be mapped to a known category.
 fn derive_category_from_path(inherits_from: &str) -> String {
-    let path = inherits_from.to_lowercase();
+    // Prepend "/" so top-level paths like "Amulets/AbstractAmulet" match "/amulets/" patterns
+    // (Bases.json uses short paths without "Metadata/Items/" prefix)
+    let path = format!("/{}", inherits_from.to_lowercase());
 
     // Accessories
     if path.contains("/rings/")      { return "accessory.ring".to_string(); }
@@ -188,15 +189,12 @@ fn cache_base_data(data: BaseData) -> Result<(), String> {
         .result
         .iter()
         .flat_map(|r| r.data.iter())
-        .filter(|entry| !entry.name.is_empty())
+        .filter(|entry| !entry.name.is_empty() && entry.name.chars().any(|c| c.is_alphanumeric()))
         .map(|entry| {
             let category = derive_category_from_path(&entry.inherits_from);
             (entry.name.clone(), category)
         })
         .collect();
-
-    let name_count = names.len();
-    let search_count = search_data.len();
 
     // Store all caches
     {
@@ -211,11 +209,6 @@ fn cache_base_data(data: BaseData) -> Result<(), String> {
         let mut guard = BASE_SEARCH_DATA.write().map_err(|e| e.to_string())?;
         *guard = search_data;
     }
-
-    println!(
-        "[BaseService] Cached {} base names for matching, {} entries for search",
-        name_count, search_count
-    );
 
     Ok(())
 }
@@ -343,15 +336,6 @@ pub fn clear_cache() {
     }
 }
 
-/// Get base data statistics (for diagnostics)
-pub fn get_base_stats() -> (usize, usize) {
-    let results = BASE_DATA
-        .read()
-        .map(|g| g.as_ref().map(|d| d.result.len()).unwrap_or(0))
-        .unwrap_or(0);
-    let names = BASE_NAMES.read().map(|g| g.len()).unwrap_or(0);
-    (results, names)
-}
 
 #[cfg(test)]
 mod tests {
