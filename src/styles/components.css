@@ -1651,10 +1651,6 @@ input:checked + .toggle-slider::before {
   opacity: 0.5;
 }
 
-.search-toggle:has(input[type="checkbox"]:not(:checked)) .search-toggle__value,
-.search-toggle:has(input[type="checkbox"]:not(:checked)) .search-toggle__stat-input {
-  text-decoration: line-through;
-}
 
 /* Stat filter inline number input within search toggle chip */
 .search-toggle__stat-input {
