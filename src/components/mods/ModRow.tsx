@@ -264,6 +264,16 @@ export function ModRow(props: ModRowProps) {
         <Show when={!props.mod.tier_label && !props.mod.affix_flag.fractured}>
           <TierBadge mod={props.mod} descriptive={props.descriptiveAffixLabels} />
         </Show>
+
+        {/* Tier data validation failed indicator */}
+        <Show when={props.mod.tier_data_failed && !props.mod.all_tier_min && (props.mod.mod_kind === 'prefix' || props.mod.mod_kind === 'suffix')}>
+          <span
+            class="tier-badge tier-badge--data-issue"
+            title="Tier data could not be verified for this mod. Data may need regeneration."
+          >
+            ?
+          </span>
+        </Show>
       </div>
 
       {/* Center section: stat lines stacked vertically */}

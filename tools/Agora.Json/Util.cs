@@ -324,9 +324,12 @@ namespace Agora.Json
                 // END OF PARSING
 
                 // Generate tier range data file alongside ModsTwo.json
+                ModTierData tierData = null;
+                EldritchTierData eldritchData = null;
+
                 if (isMods && tierRawEntries.Count > 0)
                 {
-                    var tierData = BuildModTierData(tierRawEntries);
+                    tierData = BuildModTierData(tierRawEntries);
                     string tierFileName = game.Names[game.Mods].Replace("Mods", "ModTiers");
                     string tierPath = jsonPath + tierFileName;
                     using (StreamWriter writer = new(tierPath, false, Encoding.UTF8))
@@ -338,13 +341,29 @@ namespace Agora.Json
                 // Generate eldritch tier data file
                 if (isMods && eldritchEntries.Count > 0)
                 {
-                    var eldritchData = BuildEldritchTierData(eldritchEntries);
+                    eldritchData = BuildEldritchTierData(eldritchEntries);
                     string eldritchFileName = game.Names[game.Mods].Replace("Mods", "EldritchTiers");
                     string eldritchPath = jsonPath + eldritchFileName;
                     using (StreamWriter writer = new(eldritchPath, false, Encoding.UTF8))
                     {
                         writer.Write(Json.Serialize<EldritchTierData>(eldritchData));
                     }
+                }
+
+                // Validate tier data and write validation report
+                if (isMods && (tierData != null || eldritchData != null))
+                {
+                    var validationReport = TierValidation.Validate(
+                        tierData, eldritchData, GameExeVersion, GeneratedAt);
+
+                    string reportFileName = game.Names[game.Mods].Replace("Mods", "ModTierValidation");
+                    string reportPath = jsonPath + reportFileName;
+                    using (StreamWriter writer = new(reportPath, false, Encoding.UTF8))
+                    {
+                        writer.Write(Json.Serialize<TierValidationReport>(validationReport));
+                    }
+
+                    TierValidation.PrintSummary(validationReport);
                 }
 
                 if (listWordResultData.Count > 0)

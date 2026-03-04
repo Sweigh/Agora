@@ -19,7 +19,7 @@ use overlay::MouseTracker;
 use parser::ItemData;
 use services::game_detection::detect_games;
 use services::input_service::{send_ctrl_alt_c, send_alt_release, send_key_release, send_chat_command, wait_for_modifiers_released};
-use services::{filter_service, trade_api, league_service, config_service, game_data_service, base_service, rate_limit_service, currency_service, ninja_pricing_service, price_history_service, area_mod_service, gem_data_service, mod_tier_service};
+use services::{filter_service, trade_api, league_service, config_service, game_data_service, base_service, rate_limit_service, currency_service, ninja_pricing_service, price_history_service, area_mod_service, gem_data_service, mod_tier_service, tier_validation_service};
 
 /// Wrapper for GlobalHotKeyManager that implements Sync
 /// SAFETY: The GlobalHotKeyManager is only accessed from the main thread during setup
@@ -603,6 +603,234 @@ fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
 }
 
+/// Result of attempting tier data augmentation for a single group.
+#[derive(PartialEq)]
+enum AugmentResult {
+    /// Augmentation succeeded, tier data is valid
+    Success,
+    /// Failed validation but plausibly the right mod group
+    ValidationFail,
+    /// Value wildly outside range — different mod family shares the affix name
+    WrongFamily,
+}
+
+/// Try to augment a modifier with tier data from a specific group.
+/// Returns the augmentation result indicating success, plausible failure, or wrong family.
+fn try_augment_with_group(
+    m: &mut parser::item_modifier::ItemModifier,
+    group: &mod_tier_service::ModTierGroup,
+    name: &str,
+    pos: usize,
+) -> AugmentResult {
+    // Find the tier entry matching this mod's affix name
+    let matched_entry = group.tiers.iter()
+        .find(|t| t.name.eq_ignore_ascii_case(name));
+
+    // Check for stat position mismatch
+    if let Some(entry) = &matched_entry {
+        if pos >= entry.stat_min.len() || pos >= entry.stat_max.len() {
+            tier_validation_service::inc_stat_position_mismatch();
+            tier_validation_service::log_event(
+                tier_validation_service::ValidationSeverity::Warning,
+                name,
+                &format!("Stat position {} exceeds tier data length (min:{}, max:{})",
+                    pos, entry.stat_min.len(), entry.stat_max.len()),
+            );
+            m.tier_data_failed = true;
+            return AugmentResult::ValidationFail;
+        }
+    }
+
+    // Determine which tiers apply to this item type.
+    // AMD uses relative tier numbers (T1 = best for this item type),
+    // our data uses absolute tiers (T1 = globally best).
+    // Compute the best available absolute tier from the offset:
+    //   best_absolute = matched_absolute - relative + 1
+    // e.g., relative=3 at absolute=7 → best available = T5 (tiers 5-10)
+    let min_applicable_tier = match (m.tier, &matched_entry) {
+        (Some(rel), Some(entry)) if rel > 0 => {
+            let best = entry.tier as i32 - rel as i32 + 1;
+            best.max(1) as u32
+        },
+        _ => 1,
+    };
+
+    // --- Detect scaling transform ---
+    // PoE stores many stats as raw integers with hidden conversions.
+    // Most mods use multiplicative scaling: display = raw / divisor
+    // Some mods (e.g., leech) use affine scaling: display = slope * raw + offset
+    //
+    // Unified model: display = scale_a * raw + scale_b
+    //   Multiplicative: scale_a = 1/divisor, scale_b = 0
+    //   Affine fallback: scale_a = slope, scale_b = offset
+    let mut scale_a = 1.0_f64;
+    let mut scale_b = 0.0_f64;
+    if let (Some(clip_min), Some(clip_max)) = (m.tier_min, m.tier_max) {
+        if clip_min.abs() > 0.01 && clip_max.abs() > 0.01 {
+            if let Some(entry) = &matched_entry {
+                if let (Some(&raw_min), Some(&raw_max)) = (entry.stat_min.get(pos), entry.stat_max.get(pos)) {
+                    // Use absolute values to handle negative mods correctly
+                    let factor_min = (raw_min as f64).abs() / clip_min.abs();
+                    let factor_max = (raw_max as f64).abs() / clip_max.abs();
+                    let avg = (factor_min + factor_max) / 2.0;
+                    if avg.abs() > 0.01 {
+                        let diff = (factor_min - factor_max).abs() / avg.abs();
+                        if diff < 0.25 {
+                            // Multiplicative scaling: factors agree
+                            let raw_negative = raw_min < 0 || (raw_min == 0 && raw_max < 0);
+                            let clip_negative = clip_min < 0.0 || (clip_min == 0.0 && clip_max < 0.0);
+                            let divisor = if raw_negative != clip_negative { -avg } else { avg };
+                            scale_a = 1.0 / divisor;
+                            // scale_b stays 0.0
+                        } else if raw_max != raw_min {
+                            // Affine fallback: factors diverge, use linear interpolation
+                            // display = slope * raw + offset
+                            scale_a = (clip_max - clip_min) / (raw_max as f64 - raw_min as f64);
+                            scale_b = clip_min - scale_a * (raw_min as f64);
+                            tier_validation_service::log_event(
+                                tier_validation_service::ValidationSeverity::Info,
+                                name,
+                                &format!("Affine fallback: display = {:.4} * raw + {:.2} (divisor factors {:.2}/{:.2} differed by {:.1}%)",
+                                    scale_a, scale_b, factor_min, factor_max, diff * 100.0),
+                            );
+                        } else {
+                            // raw_min == raw_max: can't compute affine transform
+                            tier_validation_service::inc_divisor_rejected();
+                            tier_validation_service::log_event(
+                                tier_validation_service::ValidationSeverity::Warning,
+                                name,
+                                &format!("Divisor rejected and affine impossible (raw_min == raw_max): factors {:.2}/{:.2} differ by {:.1}%",
+                                    factor_min, factor_max, diff * 100.0),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // --- Filter to applicable tiers and compute range ---
+    let applicable_tiers: Vec<_> = group.tiers.iter()
+        .filter(|t| t.tier >= min_applicable_tier)
+        .collect();
+
+    if !applicable_tiers.is_empty() {
+        let amin = applicable_tiers.iter()
+            .filter_map(|t| t.stat_min.get(pos).copied())
+            .min().unwrap_or(0);
+        let amax = applicable_tiers.iter()
+            .filter_map(|t| t.stat_max.get(pos).copied())
+            .max().unwrap_or(0);
+
+        let scaled_min = scale_a * (amin as f64) + scale_b;
+        let scaled_max = scale_a * (amax as f64) + scale_b;
+
+        // Detect display precision from the mod's primary value
+        // e.g., 56.0 → 0 decimals, 1.6 → 1, 0.14 → 2
+        let primary_val = m.values.first().copied().unwrap_or(0.0);
+        let display_decimals = {
+            let s = format!("{}", primary_val);
+            match s.find('.') {
+                Some(dot) => s.trim_end_matches('0').len() - dot - 1,
+                None => 0,
+            }
+        };
+        let is_int_display = display_decimals == 0;
+        let round_val = |v: f64| -> f64 {
+            let factor = 10f64.powi(display_decimals as i32);
+            (v * factor).round() / factor
+        };
+
+        // Set rounded all-tier min/max
+        m.all_tier_min = Some(round_val(scaled_min));
+        m.all_tier_max = Some(round_val(scaled_max));
+
+        // Build tier entries with scaled values (applicable tiers only)
+        m.all_tiers = Some(
+            applicable_tiers.iter().filter_map(|t| {
+                let tmin = t.stat_min.get(pos).copied()?;
+                let tmax = t.stat_max.get(pos).copied()?;
+                Some(parser::item_modifier::TierRangeInfo {
+                    tier: t.tier,
+                    name: t.name.clone(),
+                    min: vec![round_val(scale_a * (tmin as f64) + scale_b)],
+                    max: vec![round_val(scale_a * (tmax as f64) + scale_b)],
+                })
+            }).collect()
+        );
+
+        // Validate: mod's actual value should be in scaled range
+        if let Some(&primary_val) = m.values.first() {
+            let range = (scaled_max - scaled_min).abs();
+            let tolerance = range * 0.30 + 2.0;
+            if primary_val < scaled_min - tolerance || primary_val > scaled_max + tolerance {
+                let nearest = if primary_val < scaled_min { scaled_min } else { scaled_max };
+                let distance = (primary_val - nearest).abs();
+                let range_size = range.max(1.0);
+
+                if distance > range_size {
+                    // Value is more than one full range-width beyond the boundary.
+                    // This strongly indicates a different mod family sharing the affix name.
+                    tier_validation_service::log_event(
+                        tier_validation_service::ValidationSeverity::Info,
+                        name,
+                        &format!("Wrong mod family: value {:.1} is {:.1} away from [{:.1}, {:.1}] (range={:.1})",
+                            primary_val, distance, scaled_min, scaled_max, range_size),
+                    );
+                    m.all_tier_min = None;
+                    m.all_tier_max = None;
+                    m.all_tiers = None;
+                    return AugmentResult::WrongFamily;
+                }
+
+                tier_validation_service::inc_value_out_of_range();
+                tier_validation_service::log_event(
+                    tier_validation_service::ValidationSeverity::Warning,
+                    name,
+                    &format!("Value out of range: {:.1} not in [{:.1}, {:.1}] (tol={:.1})",
+                        primary_val, scaled_min, scaled_max, tolerance),
+                );
+                m.all_tier_min = None;
+                m.all_tier_max = None;
+                m.all_tiers = None;
+                m.tier_data_failed = true;
+            }
+        }
+
+        // Validate: all-tier range must encompass current tier range
+        // Tolerance scales with range to account for divisor averaging error
+        if let (Some(tier_min), Some(tier_max)) = (m.tier_min, m.tier_max) {
+            if m.all_tier_min.is_some() {
+                let range = (scaled_max - scaled_min).abs().max(1.0);
+                let tol = if is_int_display {
+                    range * 0.02 + 1.0
+                } else {
+                    range * 0.02 + 0.15
+                };
+                if tier_min < scaled_min - tol || tier_max > scaled_max + tol {
+                    tier_validation_service::inc_tier_range_not_encompassed();
+                    tier_validation_service::log_event(
+                        tier_validation_service::ValidationSeverity::Warning,
+                        name,
+                        &format!("Tier range not encompassed: [{:.1}, {:.1}] not in [{:.1}, {:.1}]",
+                            tier_min, tier_max, scaled_min, scaled_max),
+                    );
+                    m.all_tier_min = None;
+                    m.all_tier_max = None;
+                    m.all_tiers = None;
+                    m.tier_data_failed = true;
+                }
+            }
+        }
+    }
+
+    if m.tier_data_failed {
+        AugmentResult::ValidationFail
+    } else {
+        AugmentResult::Success
+    }
+}
+
 /// Post-process a parsed item: currency fallback detection and tier data augmentation.
 /// Called from both the parse_item command and the hotkey handler.
 fn augment_parsed_item(item: &mut ItemData, is_poe2: bool) {
@@ -644,137 +872,82 @@ fn augment_parsed_item(item: &mut ItemData, is_poe2: bool) {
         if m.is_essence {
             continue;
         }
+        // Crafted mods have their own tier pools — don't match against regular tier data
+        if m.affix_flag.crafted {
+            continue;
+        }
+        // Unique items have their own mod ranges — regular tier data doesn't apply
+        if item.flag.unique {
+            continue;
+        }
+        // Jewels have their own mod pools with different value ranges
+        if item.flag.jewel {
+            continue;
+        }
 
-        if let Some(ref name) = m.descriptor_name {
-            if let Some(group) = mod_tier_service::get_tier_group(name, is_poe2) {
+        tier_validation_service::inc_total_processed();
+
+        if let Some(name) = m.descriptor_name.clone() {
+            if let Some(group) = mod_tier_service::get_tier_group(&name, is_poe2) {
+                tier_validation_service::inc_with_tier_data();
                 let pos = stat_positions[i];
 
-                // Find the tier entry matching this mod's affix name
-                let matched_entry = group.tiers.iter()
-                    .find(|t| t.name.eq_ignore_ascii_case(name));
+                // Try primary group first
+                let result = try_augment_with_group(m, &group, &name, pos);
 
-                // Determine which tiers apply to this item type.
-                // AMD uses relative tier numbers (T1 = best for this item type),
-                // our data uses absolute tiers (T1 = globally best).
-                // Compute the best available absolute tier from the offset:
-                //   best_absolute = matched_absolute - relative + 1
-                // e.g., relative=3 at absolute=7 → best available = T5 (tiers 5-10)
-                let min_applicable_tier = match (m.tier, &matched_entry) {
-                    (Some(rel), Some(entry)) if rel > 0 => {
-                        let best = entry.tier as i32 - rel as i32 + 1;
-                        best.max(1) as u32
-                    },
-                    _ => 1,
-                };
-
-                // --- Detect scaling divisor ---
-                // PoE stores many stats as raw integers with hidden per-stat divisors
-                // (e.g., mana leech raw 60 → displayed 2.6%). The clipboard's tier range
-                // is ground truth; compare it against the matching raw tier entry to
-                // derive the divisor, then apply it to all tier data.
-                let mut divisor = 1.0_f64;
-                if let (Some(clip_min), Some(clip_max)) = (m.tier_min, m.tier_max) {
-                    if clip_min.abs() > 0.01 && clip_max.abs() > 0.01 {
-                        if let Some(entry) = &matched_entry {
-                            if let (Some(&raw_min), Some(&raw_max)) = (entry.stat_min.get(pos), entry.stat_max.get(pos)) {
-                                // Use absolute values to handle negative mods correctly
-                                let factor_min = (raw_min as f64).abs() / clip_min.abs();
-                                let factor_max = (raw_max as f64).abs() / clip_max.abs();
-                                let avg = (factor_min + factor_max) / 2.0;
-                                if avg.abs() > 0.01 {
-                                    let diff = (factor_min - factor_max).abs() / avg.abs();
-                                    if diff < 0.15 {
-                                        // Preserve sign: if raw and displayed have opposite signs, negate
-                                        let raw_negative = raw_min < 0 || (raw_min == 0 && raw_max < 0);
-                                        let clip_negative = clip_min < 0.0 || (clip_min == 0.0 && clip_max < 0.0);
-                                        divisor = if raw_negative != clip_negative { -avg } else { avg };
-                                    } else {
-                                        println!("[TierAugment] Divisor rejected for '{}': factors {:.2}/{:.2} differ by {:.1}%",
-                                            name, factor_min, factor_max, diff * 100.0);
-                                    }
-                                }
-                            }
+                // If primary failed, search for alternative groups (name collision fallback)
+                if result != AugmentResult::Success {
+                    let mut any_plausible_fail = result == AugmentResult::ValidationFail;
+                    let alternatives = mod_tier_service::find_groups_with_tier_name(&name, is_poe2);
+                    for alt_group in &alternatives {
+                        // Skip if same as primary (dedup by first tier name + count)
+                        if alt_group.tiers.len() == group.tiers.len()
+                            && alt_group.tiers.first().map(|t| &t.name)
+                                == group.tiers.first().map(|t| &t.name)
+                        {
+                            continue;
                         }
+                        // Reset state for retry
+                        m.tier_data_failed = false;
+                        m.all_tier_min = None;
+                        m.all_tier_max = None;
+                        m.all_tiers = None;
+                        let alt_result = try_augment_with_group(m, alt_group, &name, pos);
+                        if alt_result == AugmentResult::Success {
+                            tier_validation_service::log_event(
+                                tier_validation_service::ValidationSeverity::Info,
+                                &name,
+                                "Resolved via alternative tier group (name collision fallback)",
+                            );
+                            break;
+                        }
+                        if alt_result == AugmentResult::ValidationFail {
+                            any_plausible_fail = true;
+                        }
+                    }
+
+                    // If ALL attempts returned WrongFamily (none plausible), suppress ? badge
+                    if m.tier_data_failed && !any_plausible_fail {
+                        m.tier_data_failed = false;
+                        tier_validation_service::log_event(
+                            tier_validation_service::ValidationSeverity::Info,
+                            &name,
+                            "Suppressed ? badge: all tier groups are wrong mod family (affix name collision)",
+                        );
                     }
                 }
 
-                // --- Filter to applicable tiers and compute range ---
-                let applicable_tiers: Vec<_> = group.tiers.iter()
-                    .filter(|t| t.tier >= min_applicable_tier)
-                    .collect();
-
-                if !applicable_tiers.is_empty() {
-                    let amin = applicable_tiers.iter()
-                        .filter_map(|t| t.stat_min.get(pos).copied())
-                        .min().unwrap_or(0);
-                    let amax = applicable_tiers.iter()
-                        .filter_map(|t| t.stat_max.get(pos).copied())
-                        .max().unwrap_or(0);
-
-                    let scaled_min = (amin as f64) / divisor;
-                    let scaled_max = (amax as f64) / divisor;
-
-                    // Detect display precision from the mod's primary value
-                    // e.g., 56.0 → 0 decimals, 1.6 → 1, 0.14 → 2
-                    let primary_val = m.values.first().copied().unwrap_or(0.0);
-                    let display_decimals = {
-                        let s = format!("{}", primary_val);
-                        match s.find('.') {
-                            Some(dot) => s.trim_end_matches('0').len() - dot - 1,
-                            None => 0,
-                        }
-                    };
-                    let is_int_display = display_decimals == 0;
-                    let round_val = |v: f64| -> f64 {
-                        let factor = 10f64.powi(display_decimals as i32);
-                        (v * factor).round() / factor
-                    };
-
-                    // Set rounded all-tier min/max
-                    m.all_tier_min = Some(round_val(scaled_min));
-                    m.all_tier_max = Some(round_val(scaled_max));
-
-                    // Build tier entries with scaled values (applicable tiers only)
-                    m.all_tiers = Some(
-                        applicable_tiers.iter().filter_map(|t| {
-                            let tmin = t.stat_min.get(pos).copied()?;
-                            let tmax = t.stat_max.get(pos).copied()?;
-                            Some(parser::item_modifier::TierRangeInfo {
-                                tier: t.tier,
-                                name: t.name.clone(),
-                                min: vec![round_val(tmin as f64 / divisor)],
-                                max: vec![round_val(tmax as f64 / divisor)],
-                            })
-                        }).collect()
-                    );
-
-                    // Validate: mod's actual value should be in scaled range
-                    if let Some(&primary_val) = m.values.first() {
-                        let range = (scaled_max - scaled_min).abs();
-                        let tolerance = range * 0.15 + 1.0;
-                        if primary_val < scaled_min - tolerance || primary_val > scaled_max + tolerance {
-                            println!("[TierAugment] Value out of range for '{}': {:.1} not in [{:.1}, {:.1}] (tol={:.1})",
-                                name, primary_val, scaled_min, scaled_max, tolerance);
-                            m.all_tier_min = None;
-                            m.all_tier_max = None;
-                            m.all_tiers = None;
-                        }
-                    }
-
-                    // Validate: all-tier range must encompass current tier range (with tolerance)
-                    if let (Some(tier_min), Some(tier_max)) = (m.tier_min, m.tier_max) {
-                        if m.all_tier_min.is_some() {
-                            let tol = if is_int_display { 0.6 } else { 0.15 };
-                            if tier_min < scaled_min - tol || tier_max > scaled_max + tol {
-                                println!("[TierAugment] Tier range not encompassed for '{}': [{:.1}, {:.1}] not in [{:.1}, {:.1}]",
-                                    name, tier_min, tier_max, scaled_min, scaled_max);
-                                m.all_tier_min = None;
-                                m.all_tier_max = None;
-                                m.all_tiers = None;
-                            }
-                        }
-                    }
+                if !m.tier_data_failed {
+                    tier_validation_service::inc_successful();
                 }
+            } else {
+                // Descriptor name found but no tier group in ModTiers data
+                tier_validation_service::inc_missing_tier_data();
+                tier_validation_service::log_event(
+                    tier_validation_service::ValidationSeverity::Info,
+                    &name,
+                    "No tier data found in ModTiers JSON (mod may be new or use a different naming convention)",
+                );
             }
         }
     }
@@ -792,6 +965,12 @@ fn parse_item(text: &str, is_poe2: bool) -> Option<ItemData> {
     } else {
         None
     }
+}
+
+/// Tauri command: Get tier validation summary for the current session
+#[tauri::command]
+fn get_tier_validation_summary() -> tier_validation_service::TierValidationSummary {
+    tier_validation_service::get_summary()
 }
 
 /// Tauri command: Load filter database (call on startup or when refreshing)
@@ -2646,6 +2825,10 @@ pub fn run() {
                     Err(e) => println!("[Startup] PoE1 mod tier data not available: {}", e),
                 }
 
+                // Initialize tier validation service (truncate old log, reset counters)
+                tier_validation_service::truncate_if_large();
+                tier_validation_service::reset_summary();
+
                 // Refresh currency data from API (or fall back to disk cache)
                 emit_splash_status(&app_handle, "Loading currency data...");
                 match currency_service::refresh_currency_data(true).await {
@@ -2872,7 +3055,8 @@ pub fn run() {
             create_pinned_popup,
             move_popup,
             close_popup,
-            show_desktop_toast
+            show_desktop_toast,
+            get_tier_validation_summary
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

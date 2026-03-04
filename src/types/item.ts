@@ -59,6 +59,8 @@ export interface ItemModifier {
   all_tier_max?: number;
   /** All tiers for this mod family */
   all_tiers?: TierRangeInfo[];
+  /** Whether tier data lookup was attempted but validation failed */
+  tier_data_failed?: boolean;
 }
 
 /** Item type/state flags */

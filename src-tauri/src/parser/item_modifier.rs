@@ -219,6 +219,16 @@ pub struct ItemModifier {
     /// All tiers for this mod family, serialized to frontend
     #[serde(skip_serializing_if = "Option::is_none")]
     pub all_tiers: Option<Vec<TierRangeInfo>>,
+
+    /// Whether tier data lookup was attempted but validation failed.
+    /// Tells the frontend "tier data was expected but couldn't be verified."
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tier_data_failed: bool,
+}
+
+/// Helper for serde skip_serializing_if on bool fields
+fn is_false(v: &bool) -> bool {
+    !v
 }
 
 /// Tier range info passed to the frontend for the tier toggle feature
@@ -268,6 +278,7 @@ impl ItemModifier {
             all_tier_min: None,
             all_tier_max: None,
             all_tiers: None,
+            tier_data_failed: false,
         };
 
         // First, parse affix flags (crafted, implicit, etc.)

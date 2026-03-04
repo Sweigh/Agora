@@ -384,6 +384,8 @@ static TEXT_ALIASES: &[(&str, &str)] = &[
     ("all damage inflicts poison against enemies affected by at least # grasping vines", "all damage inflicts poison against enemies affected by at least # grasping vine"),
     // Lightpoacher — Abyssal Socket (singular→plural, # not adjacent to socket)
     ("has # abyssal socket", "has # abyssal sockets"),
+    // Cluster Jewel — Jewel Socket (singular→plural when count=1)
+    ("# added passive skill is a jewel socket", "# added passive skills are jewel sockets"),
     // The Eternal Apple — prefix + wording difference (on losing → when you lose)
     ("trigger a socketed warcry skill on losing endurance charges, with a # second cooldown",
      "#% chance to trigger a socketed warcry skill when you lose endurance charges, with a # second cooldown"),

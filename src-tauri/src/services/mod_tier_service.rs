@@ -3,7 +3,7 @@
 
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::RwLock;
 
@@ -125,4 +125,30 @@ pub fn get_tier_group(mod_name: &str, is_poe2: bool) -> Option<ModTierGroup> {
     let cache = get_cache(is_poe2);
     let guard = cache.read().ok()?;
     guard.get(&mod_name.to_lowercase()).cloned()
+}
+
+/// Find all unique tier groups that contain a tier with the given name.
+/// Used as fallback when the primary HashMap lookup returns the wrong group
+/// due to name collisions (multiple mod families sharing the same affix name).
+pub fn find_groups_with_tier_name(tier_name: &str, is_poe2: bool) -> Vec<ModTierGroup> {
+    let cache = get_cache(is_poe2);
+    if let Ok(guard) = cache.read() {
+        let mut seen = HashSet::new();
+        let mut results = Vec::new();
+        for group in guard.values() {
+            if group.tiers.iter().any(|t| t.name.eq_ignore_ascii_case(tier_name)) {
+                // Dedup: same group appears under multiple keys in the HashMap
+                let id = (
+                    group.tiers.first().map(|t| t.name.clone()).unwrap_or_default(),
+                    group.tiers.len(),
+                );
+                if seen.insert(id) {
+                    results.push(group.clone());
+                }
+            }
+        }
+        results
+    } else {
+        vec![]
+    }
 }

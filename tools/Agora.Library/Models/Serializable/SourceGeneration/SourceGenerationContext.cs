@@ -123,6 +123,9 @@ namespace Agora.Library.Models.Serializable.SourceGeneration;
 [JsonSerializable(typeof(EldritchModGroup))]
 [JsonSerializable(typeof(EldritchTierEntry))]
 [JsonSerializable(typeof(Dictionary<string, EldritchModGroup>))]
+[JsonSerializable(typeof(TierValidationReport))]
+[JsonSerializable(typeof(ValidationFinding))]
+[JsonSerializable(typeof(List<ValidationFinding>))]
 public partial class SourceGenerationContext : JsonSerializerContext
 {
     public static SourceGenerationContext ContextWithOptions { get; } = new(new JsonSerializerOptions

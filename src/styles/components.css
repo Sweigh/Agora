@@ -206,6 +206,14 @@ input:checked + .toggle-slider::before {
   border: 1px solid rgba(160, 120, 200, 0.4);
 }
 
+.tier-badge--data-issue {
+  color: #d4a017;
+  background: rgba(212, 160, 23, 0.15);
+  border: 1px solid rgba(212, 160, 23, 0.4);
+  cursor: help;
+  font-weight: 700;
+}
+
 .tier-badge--enchant {
   background: var(--poe-tier-enchant-bg);
   color: var(--poe-tier-enchant);
@@ -590,6 +598,11 @@ input:checked + .toggle-slider::before {
 
 .tier-count--t3plus {
   color: var(--poe-tier-t3plus); /* Grey (common) */
+}
+
+.tier-count--data-issue {
+  color: #d4a017;
+  cursor: help;
 }
 
 /* =========================================

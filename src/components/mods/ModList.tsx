@@ -83,6 +83,18 @@ export function ModList(props: ModListProps) {
     return b.t1 > 0 || b.t2 > 0 || b.t3plus > 0;
   };
 
+  // Count mods where tier data validation failed
+  const dataIssueCount = () => {
+    let count = 0;
+    for (const mod of props.mods) {
+      if (mod.is_continuation) continue;
+      if (mod.tier_data_failed && !mod.all_tier_min && (mod.mod_kind === 'prefix' || mod.mod_kind === 'suffix')) {
+        count++;
+      }
+    }
+    return count;
+  };
+
   return (
     <div class="mod-list">
       <div class="mod-list__header">
@@ -97,6 +109,14 @@ export function ModList(props: ModListProps) {
               </Show>
               <Show when={tierBuckets().t3plus > 0}>
                 <span class="tier-count tier-count--t3plus">T3+: {tierBuckets().t3plus}</span>
+              </Show>
+              <Show when={dataIssueCount() > 0}>
+                <span
+                  class="tier-count tier-count--data-issue"
+                  title={`${dataIssueCount()} mod(s) had tier data discarded due to validation failure. Check tier_validation_log.txt for details.`}
+                >
+                  ?: {dataIssueCount()}
+                </span>
               </Show>
             </div>
           </Show>
