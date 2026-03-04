@@ -457,6 +457,18 @@ pub fn init(app_handle: tauri::AppHandle) {
         rl.app_handle = Some(app_handle);
         println!("[RateLimit] Initialized with app handle");
     });
+
+    // Background polling task: emit status every 2s so natural sliding window
+    // decay (old requests expiring) is always reflected in the UI without
+    // needing to wait for the next trade search to trigger an update.
+    let limiter = RATE_LIMITER.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(tokio::time::Duration::from_secs(2)).await;
+            let mut rl = limiter.lock().await;
+            rl.emit_status();
+        }
+    });
 }
 
 /// Get the shared HTTP client for making API requests.
@@ -561,14 +573,6 @@ pub async fn acquire_slot(endpoint: EndpointType) -> Result<(), String> {
 
 /// Record a phantom request — one made outside our HTTP client (e.g., webview page load)
 /// that still counts against the PoE API rate limit bucket.
-/// Unlike acquire_slot(), this does NOT wait/block — just records and updates the UI.
-pub async fn record_phantom_request() {
-    let limiter = RATE_LIMITER.clone();
-    let mut rl = limiter.lock().await;
-    rl.record_request_all();
-    rl.emit_status();
-}
-
 /// Record a completed response and update adaptive limits from API headers.
 /// Call this after receiving a response (before consuming the body).
 /// Parses ALL comma-separated rules and updates each corresponding window.

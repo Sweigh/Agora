@@ -1132,8 +1132,12 @@ async fn show_trade_webview(
     let position = tauri::LogicalPosition::new(x, y);
     let size = tauri::LogicalSize::new(width, height);
 
-    // Record this as a phantom request — the browser will hit the PoE API
-    services::rate_limit_service::record_phantom_request().await;
+    // Acquire a rate limit slot before navigating the webview.
+    // The PoE trade site will make a fetch API call on load; blocking here
+    // prevents a 429 when the budget is near-full from Results tab usage.
+    services::rate_limit_service::acquire_slot(
+        services::rate_limit_service::EndpointType::TradeFetch,
+    ).await?;
 
     // Try to create the webview (returns false if it already exists)
     let created = ensure_trade_webview(&app, url.clone(), position, size)?;

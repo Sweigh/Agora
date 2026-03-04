@@ -246,18 +246,16 @@ export function ModRow(props: ModRowProps) {
         {/* Fractured badge */}
         <Show when={props.mod.affix_flag.fractured}>
           <span
-            class={`tier-badge tier-badge--clickable ${props.isFracturedAsExplicit ? 'tier-badge--explicit' : 'tier-badge--fractured'}`}
+            class={`tier-badge tier-badge--clickable ${props.isFracturedAsExplicit ? 'tier-badge--fractured-disabled' : 'tier-badge--fractured'}`}
             onClick={(e) => {
               e.stopPropagation();
               props.onToggleFracturedAsExplicit?.();
             }}
             title={props.isFracturedAsExplicit
-              ? "Searching as Explicit (click for Fractured)"
-              : "Searching as Fractured (click for Explicit)"}
+              ? "Fractured filter disabled — click to enable"
+              : "Filtering as Fractured — click to disable"}
           >
-            {props.isFracturedAsExplicit
-              ? (props.descriptiveAffixLabels ? 'Explicit' : 'Exp')
-              : (props.descriptiveAffixLabels ? 'Fractured' : 'Frac')}
+            {props.descriptiveAffixLabels ? 'Fractured' : 'Frac'}
           </span>
         </Show>
 

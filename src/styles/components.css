@@ -251,6 +251,13 @@ input:checked + .toggle-slider::before {
   border: 1px solid rgba(162, 145, 98, 0.4);
 }
 
+.tier-badge--fractured-disabled {
+  background: transparent;
+  color: var(--color-text-muted);
+  border: 1px solid var(--color-border);
+  text-decoration: line-through;
+}
+
 .tier-badge--clickable {
   cursor: pointer;
   transition: all 0.15s ease;
@@ -666,9 +673,10 @@ input:checked + .toggle-slider::before {
 }
 
 .tier-count--t1 {
-  color: #ff9090;
-  background: rgba(180, 30, 30, 0.3);
-  border: 1px solid rgba(180, 30, 30, 0.5);
+  color: #dd2222;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid #dd2222;
+  font-weight: 700;
 }
 
 .tier-count--t2 {

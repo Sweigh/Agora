@@ -31,6 +31,7 @@ function categoryBadge(category: string): { text: string; cssClass: string } {
   if (cat === 'enchant') return { text: 'Ench', cssClass: 'tier-badge--enchant' };
   if (cat === 'monster') return { text: 'Mon', cssClass: 'tier-badge--implicit' };
   if (cat === 'delve') return { text: 'Delve', cssClass: 'tier-badge--implicit' };
+  if (cat === 'scourge') return { text: 'Scourge', cssClass: 'tier-badge--scourge' };
   return { text: 'Exp', cssClass: 'tier-badge--explicit' };
 }
 
