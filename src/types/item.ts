@@ -61,6 +61,8 @@ export interface ItemModifier {
   all_tiers?: TierRangeInfo[];
   /** Whether tier data lookup was attempted but validation failed */
   tier_data_failed?: boolean;
+  /** Whether value exceeds normal range due to Kalandra mirroring */
+  mirrored_beyond_range?: boolean;
 }
 
 /** Item type/state flags */

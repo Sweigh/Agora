@@ -621,6 +621,7 @@ fn try_augment_with_group(
     group: &mod_tier_service::ModTierGroup,
     name: &str,
     pos: usize,
+    is_mirrored: bool,
 ) -> AugmentResult {
     // Find the tier entry matching this mod's affix name
     let matched_entry = group.tiers.iter()
@@ -761,39 +762,54 @@ fn try_augment_with_group(
 
         // Validate: mod's actual value should be in scaled range
         if let Some(&primary_val) = m.values.first() {
+            // For mirrored items (Kalandra), mod values can be sign-inverted.
+            // If the value has opposite sign from the tier range, use absolute value.
+            let check_val = if is_mirrored
+                && ((primary_val < 0.0 && scaled_min > 0.0) || (primary_val > 0.0 && scaled_max < 0.0))
+            {
+                primary_val.abs()
+            } else {
+                primary_val
+            };
             let range = (scaled_max - scaled_min).abs();
             let tolerance = range * 0.30 + 2.0;
-            if primary_val < scaled_min - tolerance || primary_val > scaled_max + tolerance {
-                let nearest = if primary_val < scaled_min { scaled_min } else { scaled_max };
-                let distance = (primary_val - nearest).abs();
-                let range_size = range.max(1.0);
+            if check_val < scaled_min - tolerance || check_val > scaled_max + tolerance {
+                if is_mirrored {
+                    // Kalandra mirroring can amplify/invert values beyond normal range.
+                    // Keep tier data for comparison, flag for distinct UI badge.
+                    m.mirrored_beyond_range = true;
+                } else {
+                    let nearest = if primary_val < scaled_min { scaled_min } else { scaled_max };
+                    let distance = (primary_val - nearest).abs();
+                    let range_size = range.max(1.0);
 
-                if distance > range_size {
-                    // Value is more than one full range-width beyond the boundary.
-                    // This strongly indicates a different mod family sharing the affix name.
+                    if distance > range_size {
+                        // Value is more than one full range-width beyond the boundary.
+                        // This strongly indicates a different mod family sharing the affix name.
+                        tier_validation_service::log_event(
+                            tier_validation_service::ValidationSeverity::Info,
+                            name,
+                            &format!("Wrong mod family: value {:.1} is {:.1} away from [{:.1}, {:.1}] (range={:.1})",
+                                primary_val, distance, scaled_min, scaled_max, range_size),
+                        );
+                        m.all_tier_min = None;
+                        m.all_tier_max = None;
+                        m.all_tiers = None;
+                        return AugmentResult::WrongFamily;
+                    }
+
+                    tier_validation_service::inc_value_out_of_range();
                     tier_validation_service::log_event(
-                        tier_validation_service::ValidationSeverity::Info,
+                        tier_validation_service::ValidationSeverity::Warning,
                         name,
-                        &format!("Wrong mod family: value {:.1} is {:.1} away from [{:.1}, {:.1}] (range={:.1})",
-                            primary_val, distance, scaled_min, scaled_max, range_size),
+                        &format!("Value out of range: {:.1} not in [{:.1}, {:.1}] (tol={:.1})",
+                            primary_val, scaled_min, scaled_max, tolerance),
                     );
                     m.all_tier_min = None;
                     m.all_tier_max = None;
                     m.all_tiers = None;
-                    return AugmentResult::WrongFamily;
+                    m.tier_data_failed = true;
                 }
-
-                tier_validation_service::inc_value_out_of_range();
-                tier_validation_service::log_event(
-                    tier_validation_service::ValidationSeverity::Warning,
-                    name,
-                    &format!("Value out of range: {:.1} not in [{:.1}, {:.1}] (tol={:.1})",
-                        primary_val, scaled_min, scaled_max, tolerance),
-                );
-                m.all_tier_min = None;
-                m.all_tier_max = None;
-                m.all_tiers = None;
-                m.tier_data_failed = true;
             }
         }
 
@@ -803,9 +819,9 @@ fn try_augment_with_group(
             if m.all_tier_min.is_some() {
                 let range = (scaled_max - scaled_min).abs().max(1.0);
                 let tol = if is_int_display {
-                    range * 0.02 + 1.0
+                    range * 0.04 + 2.0
                 } else {
-                    range * 0.02 + 0.15
+                    range * 0.04 + 0.3
                 };
                 if tier_min < scaled_min - tol || tier_max > scaled_max + tol {
                     tier_validation_service::inc_tier_range_not_encompassed();
@@ -893,7 +909,7 @@ fn augment_parsed_item(item: &mut ItemData, is_poe2: bool) {
                 let pos = stat_positions[i];
 
                 // Try primary group first
-                let result = try_augment_with_group(m, &group, &name, pos);
+                let result = try_augment_with_group(m, &group, &name, pos, item.flag.mirrored);
 
                 // If primary failed, search for alternative groups (name collision fallback)
                 if result != AugmentResult::Success {
@@ -912,7 +928,7 @@ fn augment_parsed_item(item: &mut ItemData, is_poe2: bool) {
                         m.all_tier_min = None;
                         m.all_tier_max = None;
                         m.all_tiers = None;
-                        let alt_result = try_augment_with_group(m, alt_group, &name, pos);
+                        let alt_result = try_augment_with_group(m, alt_group, &name, pos, item.flag.mirrored);
                         if alt_result == AugmentResult::Success {
                             tier_validation_service::log_event(
                                 tier_validation_service::ValidationSeverity::Info,

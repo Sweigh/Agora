@@ -224,6 +224,10 @@ pub struct ItemModifier {
     /// Tells the frontend "tier data was expected but couldn't be verified."
     #[serde(default, skip_serializing_if = "is_false")]
     pub tier_data_failed: bool,
+
+    /// Whether this mod's value exceeds normal tier range due to mirrored (Kalandra) amplification.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mirrored_beyond_range: bool,
 }
 
 /// Helper for serde skip_serializing_if on bool fields
@@ -279,6 +283,7 @@ impl ItemModifier {
             all_tier_max: None,
             all_tiers: None,
             tier_data_failed: false,
+            mirrored_beyond_range: false,
         };
 
         // First, parse affix flags (crafted, implicit, etc.)

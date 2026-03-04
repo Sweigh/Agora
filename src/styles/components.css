@@ -214,6 +214,15 @@ input:checked + .toggle-slider::before {
   font-weight: 700;
 }
 
+.tier-badge--kalandra {
+  color: #dd2222;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid #dd2222;
+  text-shadow: none;
+  cursor: help;
+  font-weight: 700;
+}
+
 .tier-badge--enchant {
   background: var(--poe-tier-enchant-bg);
   color: var(--poe-tier-enchant);

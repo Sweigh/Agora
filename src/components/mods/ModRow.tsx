@@ -274,6 +274,16 @@ export function ModRow(props: ModRowProps) {
             ?
           </span>
         </Show>
+
+        {/* Kalandra mirrored beyond normal range indicator */}
+        <Show when={props.mod.mirrored_beyond_range && (props.mod.mod_kind === 'prefix' || props.mod.mod_kind === 'suffix')}>
+          <span
+            class="tier-badge tier-badge--kalandra"
+            title="Value exceeds normal tier range due to Kalandra mirroring."
+          >
+            K
+          </span>
+        </Show>
       </div>
 
       {/* Center section: stat lines stacked vertically */}
