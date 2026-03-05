@@ -59,7 +59,7 @@ import { useThemeInit } from "./hooks";
 import { WindowChrome, Navigation } from "./components/layout";
 import { TradeView, ModsView, CurrencyView, HistoryView } from "./components/views";
 import { SettingsPanel } from "./components/SettingsPanel";
-import { ToastContainer, showToast } from "./components/Toast";
+import { ToastContainer } from "./components/Toast";
 
 function AppRefactored() {
   // Window state
@@ -1704,7 +1704,7 @@ function AppRefactored() {
     if (!item?.built_in_support) return;
     setSearchToggles(prev => ({
       ...prev,
-      built_in_support: prev.built_in_support === "any" ? item.built_in_support : "any",
+      built_in_support: prev.built_in_support === "any" ? item.built_in_support ?? "any" : "any",
     }));
     setFiltersChanged(true);
   };
@@ -1807,9 +1807,9 @@ function AppRefactored() {
     setAdditionalFilters(reconcile([]));
     setStatFilters(createDefaultStatFilters());
     setSearchToggles({ ...defaultTriStateToggles });
-    setEnabledMods(new Set());
+    setEnabledMods(new Set<number>());
     setModAdjustments(new Map());
-    setFracturedAsExplicit(new Set());
+    setFracturedAsExplicit(new Set<number>());
     setTradeResults([]);
     setTotalResults(0);
     setAllResultIds([]);

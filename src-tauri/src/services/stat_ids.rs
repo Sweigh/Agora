@@ -106,7 +106,6 @@ pub mod poe1 {
     pub const PURITY_LIGHTNING2: &str = "explicit.stat_3822878124";
     pub const CURSE_VULNERABILITY: &str = "explicit.stat_3967845372";
     pub const CURSE_VULNERABILITY_CHANCE: &str = "explicit.stat_2213584313";
-    pub const RAMPAGE: &str = "explicit.stat_2397408229";
     pub const THE_BLUE_DREAM: &str = "explicit.stat_926444104";
     pub const THE_BLUE_NIGHTMARE: &str = "explicit.stat_1224928411";
 
