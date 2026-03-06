@@ -520,6 +520,12 @@ function AppRefactored() {
       console.error("Failed to load hourly price history for new league:", e);
       setHourlyPriceHistory(new Map());
     }
+    // Clear stash cache from the previous league (each league has its own stash tabs)
+    try {
+      await invoke("clear_stash_cache");
+    } catch (e) {
+      console.error("Failed to clear stash cache:", e);
+    }
     // Clear stale data so loading indicators appear immediately
     setPricingStore('items', []);
     // Fetch fresh pricing for the newly selected league
