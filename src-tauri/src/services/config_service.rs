@@ -215,6 +215,30 @@ pub struct AgoraTauriConfig {
     /// Default history timeframe for currency chart ("today", "7d", "14d", "30d", "all")
     #[serde(default = "default_history_timeframe")]
     pub currency_history_timeframe: String,
+
+    /// POESESSID cookie value for stash tab API access
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub poe_session_id: Option<String>,
+
+    /// PoE account name (needed for character-window API)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub poe_account_name: Option<String>,
+
+    /// Stash tab IDs selected for monitoring
+    #[serde(default)]
+    pub stash_monitored_tabs: Vec<String>,
+
+    /// Stash minimum tier score filter
+    #[serde(default)]
+    pub stash_min_score: Option<u32>,
+
+    /// Stash view mode ("all" or "by-tab")
+    #[serde(default)]
+    pub stash_view_mode: Option<String>,
+
+    /// Stash auto-poll toggle
+    #[serde(default)]
+    pub stash_auto_poll: Option<bool>,
 }
 
 impl Default for AgoraTauriConfig {
@@ -241,6 +265,12 @@ impl Default for AgoraTauriConfig {
             currency_favorites_poe1: Vec::new(),
             currency_favorites_poe2: Vec::new(),
             currency_history_timeframe: default_history_timeframe(),
+            poe_session_id: None,
+            poe_account_name: None,
+            stash_monitored_tabs: Vec::new(),
+            stash_min_score: None,
+            stash_view_mode: None,
+            stash_auto_poll: None,
         }
     }
 }
@@ -707,6 +737,67 @@ pub fn set_currency_history_timeframe(timeframe: &str) -> Result<(), String> {
     save_config(&config)
 }
 
+// ============================================
+// PoE Session (POESESSID) Configuration Functions
+// ============================================
+
+/// Get the saved PoE session ID
+pub fn get_poe_session_id() -> Option<String> {
+    get_config().poe_session_id
+}
+
+/// Get the saved PoE account name
+pub fn get_poe_account_name() -> Option<String> {
+    get_config().poe_account_name
+}
+
+/// Set the PoE session ID and account name
+pub fn set_poe_session(session_id: &str, account_name: &str) -> Result<(), String> {
+    let mut config = get_config();
+    config.poe_session_id = Some(session_id.to_string());
+    config.poe_account_name = Some(account_name.to_string());
+    save_config(&config)
+}
+
+/// Clear the PoE session (logout)
+pub fn clear_poe_session() -> Result<(), String> {
+    let mut config = get_config();
+    config.poe_session_id = None;
+    config.poe_account_name = None;
+    save_config(&config)
+}
+
+// ============================================
+// Stash Preferences
+// ============================================
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct StashPreferences {
+    pub monitored_tabs: Vec<String>,
+    pub min_score: Option<u32>,
+    pub view_mode: Option<String>,
+    pub auto_poll: Option<bool>,
+}
+
+pub fn get_stash_preferences() -> StashPreferences {
+    let config = get_config();
+    StashPreferences {
+        monitored_tabs: config.stash_monitored_tabs,
+        min_score: config.stash_min_score,
+        view_mode: config.stash_view_mode,
+        auto_poll: config.stash_auto_poll,
+    }
+}
+
+pub fn save_stash_preferences(prefs: &StashPreferences) -> Result<(), String> {
+    let mut config = get_config();
+    config.stash_monitored_tabs = prefs.monitored_tabs.clone();
+    config.stash_min_score = prefs.min_score;
+    config.stash_view_mode = prefs.view_mode.clone();
+    config.stash_auto_poll = prefs.auto_poll;
+    save_config(&config)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -742,6 +833,8 @@ mod tests {
             currency_favorites_poe1: vec!["Divine Orb".to_string()],
             currency_favorites_poe2: vec![],
             currency_history_timeframe: "1w".to_string(),
+            poe_session_id: None,
+            poe_account_name: None,
         };
 
         let json = serde_json::to_string(&config).unwrap();

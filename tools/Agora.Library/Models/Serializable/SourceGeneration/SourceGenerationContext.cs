@@ -126,6 +126,11 @@ namespace Agora.Library.Models.Serializable.SourceGeneration;
 [JsonSerializable(typeof(TierValidationReport))]
 [JsonSerializable(typeof(ValidationFinding))]
 [JsonSerializable(typeof(List<ValidationFinding>))]
+[JsonSerializable(typeof(StatTierData))]
+[JsonSerializable(typeof(StatTierFamily))]
+[JsonSerializable(typeof(StatTierFamily[]))]
+[JsonSerializable(typeof(StatTierEntry))]
+[JsonSerializable(typeof(Dictionary<string, StatTierFamily[]>))]
 public partial class SourceGenerationContext : JsonSerializerContext
 {
     public static SourceGenerationContext ContextWithOptions { get; } = new(new JsonSerializerOptions

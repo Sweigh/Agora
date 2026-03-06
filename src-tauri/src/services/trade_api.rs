@@ -110,7 +110,7 @@ static OPTION_TEXT_DIGITS: Lazy<Regex> = Lazy::new(|| {
 /// Generate an alternate lookup key by swapping antonym pairs.
 /// PoE uses the same stat ID for both directions (increased/reduced, more/less).
 /// The filter DB may store either form. Returns None if no swap applies.
-fn swap_mod_antonyms(text: &str) -> Option<String> {
+pub(crate) fn swap_mod_antonyms(text: &str) -> Option<String> {
     let pairs: &[(&str, &str)] = &[
         ("increased", "reduced"),
         ("reduced", "increased"),

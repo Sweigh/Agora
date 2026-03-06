@@ -1,0 +1,785 @@
+// Stat tier service for stash tab analyzer.
+// Determines mod tiers using a three-strategy approach:
+//
+// Strategy 1 (Primary): Exact filter bridge
+//   - Uses filter_service to get stat ID from mod text (exact O(1) lookup)
+//   - Bridges stat numbers to StatTiers.json families (built once at startup)
+//   - Most accurate: same pipeline used for trade search
+//
+// Strategy 2 (Fallback): Fuzzy text matching via StatTiers.json
+//   - Tokenizes mod text and fuzzy-matches against internal stat ID keys
+//   - Used when bridge lookup fails (mod not in filter DB)
+//
+// Strategy 3 (Last resort): Value-only matching via ModTiers.json
+//   - Matches purely on numeric values and stat count
+//   - Used when both text-based strategies fail
+
+use once_cell::sync::Lazy;
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::RwLock;
+
+use super::{filter_service, mod_tier_service, trade_api};
+
+// ============================================================
+// StatTiers.json types
+// ============================================================
+
+#[derive(Debug, Clone, Deserialize)]
+struct StatTierData {
+    #[allow(dead_code)]
+    game_version: Option<String>,
+    #[allow(dead_code)]
+    generated_at: Option<String>,
+    stat_tiers: HashMap<String, Vec<StatTierFamily>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct StatTierFamily {
+    mod_group: String,
+    stat_position: usize,
+    tiers: Vec<StatTierEntry>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct StatTierEntry {
+    tier: i32,
+    level: i32,
+    min: i32,
+    max: i32,
+    #[serde(default)]
+    available_on: Vec<String>,
+}
+
+// ============================================================
+// Output type
+// ============================================================
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TierMatch {
+    pub tier: i32,
+    pub mod_group: String,
+    pub level: i32,
+    pub min: i32,
+    pub max: i32,
+    pub total_tiers: i32,
+}
+
+// ============================================================
+// Static caches
+// ============================================================
+
+/// Bridge: stat_number (from filter ID) -> tier families (from StatTiers.json)
+static BRIDGE_POE1: Lazy<RwLock<HashMap<u64, Vec<StatTierFamily>>>> =
+    Lazy::new(|| RwLock::new(HashMap::new()));
+static BRIDGE_POE2: Lazy<RwLock<HashMap<u64, Vec<StatTierFamily>>>> =
+    Lazy::new(|| RwLock::new(HashMap::new()));
+
+/// Fuzzy index: internal stat ID tokens for fallback matching
+struct StatTierIndex {
+    families: HashMap<String, Vec<StatTierFamily>>,
+    key_tokens: HashMap<String, Vec<String>>,
+    word_index: HashMap<String, Vec<String>>,
+}
+
+static STAT_TIER_INDEX_POE1: Lazy<RwLock<Option<StatTierIndex>>> =
+    Lazy::new(|| RwLock::new(None));
+static STAT_TIER_INDEX_POE2: Lazy<RwLock<Option<StatTierIndex>>> =
+    Lazy::new(|| RwLock::new(None));
+
+lazy_static::lazy_static! {
+    static ref NUMBER_REGEX: Regex = Regex::new(r"-?\d+\.?\d*").unwrap();
+    static ref WORD_REGEX: Regex = Regex::new(r"[a-z]+").unwrap();
+}
+
+const STAT_ID_STOP_WORDS: &[&str] = &[
+    "base", "additional", "local", "global", "skill", "display",
+    "virtual", "old", "new", "keystone", "unique",
+];
+
+const MOD_TEXT_STOP_WORDS: &[&str] = &[
+    "to", "of", "the", "a", "and", "per", "with", "while", "for",
+    "by", "as", "or", "on", "in", "is", "from", "you", "your",
+    "have", "has", "are", "if", "each", "every", "nearby",
+];
+
+// ============================================================
+// Loading & Bridge Building
+// ============================================================
+
+fn get_appdata_path() -> Option<PathBuf> {
+    dirs::config_dir().map(|p| p.join("Agora").join("Data"))
+}
+
+/// Extract stat number from a filter ID like "explicit.stat_3299347043" -> Some(3299347043)
+fn extract_stat_number(filter_id: &str) -> Option<u64> {
+    let pos = filter_id.find("stat_")?;
+    filter_id[pos + 5..].parse::<u64>().ok()
+}
+
+/// Load StatTiers.json and build the fuzzy matching index.
+fn load_stat_tier_data(is_poe2: bool) -> Result<usize, String> {
+    let cache = if is_poe2 { &STAT_TIER_INDEX_POE2 } else { &STAT_TIER_INDEX_POE1 };
+    let game_label = if is_poe2 { "PoE2" } else { "PoE1" };
+
+    // Check if already loaded
+    {
+        let guard = cache.read().map_err(|e| format!("Lock error: {}", e))?;
+        if guard.is_some() {
+            return Ok(0);
+        }
+    }
+
+    let filename = if is_poe2 { "StatTiersTwo.json" } else { "StatTiers.json" };
+    let appdata_path = get_appdata_path()
+        .ok_or_else(|| "[StatTierService] Cannot find AppData path".to_string())?;
+
+    let file_path = appdata_path.join(filename);
+    if !file_path.exists() {
+        return Err(format!("[StatTierService] {} not found at {:?}", filename, file_path));
+    }
+
+    let contents = std::fs::read_to_string(&file_path)
+        .map_err(|e| format!("[StatTierService] Failed to read {:?}: {}", file_path, e))?;
+    let contents = contents.trim_start_matches('\u{feff}');
+
+    let data: StatTierData = serde_json::from_str(contents)
+        .map_err(|e| format!("[StatTierService] Failed to parse {}: {}", filename, e))?;
+
+    let count = data.stat_tiers.len();
+
+    // Build fuzzy index
+    let mut key_tokens: HashMap<String, Vec<String>> = HashMap::new();
+    let mut word_index: HashMap<String, Vec<String>> = HashMap::new();
+
+    for key in data.stat_tiers.keys() {
+        let tokens = tokenize_stat_id(key);
+        for token in &tokens {
+            word_index.entry(token.clone()).or_default().push(key.clone());
+        }
+        key_tokens.insert(key.clone(), tokens);
+    }
+
+    let index = StatTierIndex {
+        families: data.stat_tiers,
+        key_tokens,
+        word_index,
+    };
+
+    let mut guard = cache.write().map_err(|e| format!("Lock error: {}", e))?;
+    *guard = Some(index);
+
+    println!("[StatTierService] Loaded {} {} stat tier patterns from {:?}", count, game_label, file_path);
+    Ok(count)
+}
+
+/// Build the bridge mapping stat numbers (from Filters.json) to tier families (from StatTiers.json).
+/// This is a one-time fuzzy match done at startup.
+fn build_bridge(is_poe2: bool) -> Result<usize, String> {
+    let game_label = if is_poe2 { "PoE2" } else { "PoE1" };
+
+    // Get StatTiers index
+    let index_cache = if is_poe2 { &STAT_TIER_INDEX_POE2 } else { &STAT_TIER_INDEX_POE1 };
+    let index_guard = index_cache.read().map_err(|e| format!("Lock error: {}", e))?;
+    let index = index_guard.as_ref()
+        .ok_or_else(|| "[StatTierService] StatTiers not loaded".to_string())?;
+
+    // Get filter data
+    let filter_data = filter_service::get_cached_filter_data(is_poe2)
+        .ok_or_else(|| format!("[StatTierService] {} filter data not loaded", game_label))?;
+
+    let mut bridge: HashMap<u64, Vec<StatTierFamily>> = HashMap::new();
+    let mut total_filter_stats = 0u32;
+    let mut bridged = 0u32;
+
+    for category in &filter_data.result {
+        for entry in &category.entries {
+            let stat_number = match extract_stat_number(&entry.id) {
+                Some(n) => n,
+                None => continue,
+            };
+            total_filter_stats += 1;
+
+            // Skip if already bridged (same stat number across categories)
+            if bridge.contains_key(&stat_number) {
+                continue;
+            }
+
+            // Tokenize the filter display text (strip #, +, %, numbers, lowercase)
+            let filter_tokens = tokenize_filter_text(&entry.text);
+            if filter_tokens.is_empty() {
+                continue;
+            }
+
+            let is_filter_pct = entry.text.contains("% increased")
+                || entry.text.contains("% reduced")
+                || entry.text.contains("% more")
+                || entry.text.contains("% less")
+                || entry.text.contains("% chance")
+                || entry.text.contains("% to ");
+
+            // Find best matching StatTiers key
+            let mut best_key: Option<&str> = None;
+            let mut best_score: f64 = 0.0;
+
+            for (stat_key, stat_tokens) in &index.key_tokens {
+                if stat_tokens.is_empty() {
+                    continue;
+                }
+
+                // Enforce percentage/flat type match
+                let is_stat_pct = is_percentage_stat(stat_key);
+                if is_filter_pct != is_stat_pct {
+                    continue;
+                }
+
+                // Count shared tokens
+                let shared: usize = filter_tokens.iter()
+                    .filter(|ft| stat_tokens.contains(ft))
+                    .count();
+                if shared == 0 {
+                    continue;
+                }
+
+                let total = std::cmp::max(filter_tokens.len(), stat_tokens.len());
+                let score = shared as f64 / total as f64;
+
+                if score > best_score {
+                    best_score = score;
+                    best_key = Some(stat_key.as_str());
+                }
+            }
+
+            // Require high confidence for the bridge
+            if best_score >= 0.5 {
+                if let Some(key) = best_key {
+                    if let Some(families) = index.families.get(key) {
+                        bridge.insert(stat_number, families.clone());
+                        bridged += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    // Store bridge
+    let bridge_cache = if is_poe2 { &BRIDGE_POE2 } else { &BRIDGE_POE1 };
+    let mut guard = bridge_cache.write().map_err(|e| format!("Lock error: {}", e))?;
+    *guard = bridge;
+
+    println!(
+        "[StatTierService] {} bridge: {}/{} filter stats mapped ({:.1}%)",
+        game_label, bridged, total_filter_stats,
+        if total_filter_stats > 0 { bridged as f64 / total_filter_stats as f64 * 100.0 } else { 0.0 }
+    );
+
+    Ok(bridged as usize)
+}
+
+// ============================================================
+// Tokenization
+// ============================================================
+
+fn tokenize_stat_id(s: &str) -> Vec<String> {
+    let lower = s.to_lowercase();
+    WORD_REGEX
+        .find_iter(&lower)
+        .map(|m| m.as_str().to_string())
+        .filter(|w| !STAT_ID_STOP_WORDS.contains(&w.as_str()))
+        .collect()
+}
+
+/// Tokenize a filter display text like "+# to maximum Life" -> ["maximum", "life"]
+fn tokenize_filter_text(s: &str) -> Vec<String> {
+    let lower = s.to_lowercase();
+    WORD_REGEX
+        .find_iter(&lower)
+        .map(|m| m.as_str().to_string())
+        .filter(|w| !MOD_TEXT_STOP_WORDS.contains(&w.as_str()))
+        .collect()
+}
+
+fn tokenize_mod_text(s: &str) -> Vec<String> {
+    let no_nums = NUMBER_REGEX.replace_all(s, "");
+    let lower = no_nums.to_lowercase();
+    WORD_REGEX
+        .find_iter(&lower)
+        .map(|m| m.as_str().to_string())
+        .filter(|w| !MOD_TEXT_STOP_WORDS.contains(&w.as_str()))
+        .collect()
+}
+
+fn is_percentage_mod(mod_text: &str) -> bool {
+    mod_text.contains("% increased")
+        || mod_text.contains("% reduced")
+        || mod_text.contains("% more")
+        || mod_text.contains("% less")
+        || mod_text.contains("% chance")
+        || mod_text.contains("% to ")
+}
+
+fn is_percentage_stat(stat_id: &str) -> bool {
+    stat_id.contains("+%") || stat_id.contains("-%") || stat_id.contains("_%")
+}
+
+// ============================================================
+// Item class detection from base type
+// ============================================================
+
+/// Maps a PoE item base type name to its item class tag for spawn weight filtering.
+/// Returns None for unknown/unrecognized base types (falls back to unfiltered matching).
+fn base_type_to_item_tag(base_type: &str) -> Option<&'static str> {
+    let bt = base_type.to_lowercase();
+    // Body armour MUST be checked before "ring" to avoid Ringmail → "ring" misclassification
+    if bt.contains("ringmail") || bt.contains("brigandine") || bt.contains("doublet")
+        || bt.contains("tunic") || bt.contains("lamellar") || bt.contains("wyrmscale")
+        || bt.contains("dragonscale") || bt.contains("silken") || bt.contains("hauberk")
+        || bt.contains("chestplate") || bt.contains("full plate") || bt.contains("body")
+        || bt.contains("vest") || bt.contains("robe") || bt.contains("coat")
+        || bt.contains("regalia") || bt.contains("garb") || bt.contains("chainmail")
+        || bt.contains("necromancer silks") || bt.contains("sadist garb")
+        || bt.contains("occultist") || bt.contains("widowsilk") || bt.contains("vaal regalia")
+        || bt.contains("astral plate") || bt.contains("gladiator plate")
+        || bt.contains("glorious plate") || bt.contains("golden mantle")
+        { return Some("body_armour"); }
+    // Accessories — now safe to check "ring" since Ringmail is handled above
+    if bt.contains("ring") { return Some("ring"); }
+    if bt.contains("amulet") || bt.contains("talisman") { return Some("amulet"); }
+    if bt.contains("belt") || bt.contains("sash") || bt.contains("stygian") { return Some("belt"); }
+    if bt.contains("quiver") { return Some("quiver"); }
+    // Armour — remaining types
+    if bt.contains("shield") || bt.contains("buckler") || bt.contains("spirit shield") { return Some("shield"); }
+    if bt.contains("gloves") || bt.contains("gauntlets") || bt.contains("mitts") { return Some("gloves"); }
+    if bt.contains("boots") || bt.contains("greaves") || bt.contains("slippers") || bt.contains("shoes") { return Some("boots"); }
+    if bt.contains("helmet") || bt.contains("circlet") || bt.contains("crown") || bt.contains("mask")
+        || bt.contains("hood") || bt.contains("cap") || bt.contains("helm") || bt.contains("cage")
+        || bt.contains("tricorne") || bt.contains("bascinet") || bt.contains("burgonet")
+        || bt.contains("sallet") || bt.contains("coif") { return Some("helmet"); }
+    // Catch-all for body armour keywords that don't conflict with other types
+    if bt.contains("plate") || bt.contains("armour") { return Some("body_armour"); }
+    // Jewels
+    if bt.contains("jewel") { return Some("jewel"); }
+    // PoE2 item types
+    if bt.contains("focus") || bt.contains("focii") { return Some("focus"); }
+    if bt.contains("charm") { return Some("charm"); }
+    if bt.contains("tincture") { return Some("tincture"); }
+    if bt.contains("crossbow") { return Some("crossbow"); }
+    // Weapons — check compound types before simple ones
+    if bt.contains("bow") && !bt.contains("elbow") { return Some("bow"); }
+    if bt.contains("claw") { return Some("claw"); }
+    if bt.contains("dagger") { return Some("dagger"); }
+    if bt.contains("staff") || bt.contains("stave") || bt.contains("warstaff") || bt.contains("quarterstaff") { return Some("staff"); }
+    if bt.contains("wand") { return Some("wand"); }
+    if bt.contains("sceptre") { return Some("sceptre"); }
+    if bt.contains("sword") || bt.contains("rapier") || bt.contains("sabre") || bt.contains("falchion")
+        || bt.contains("cutlass") || bt.contains("baselard") { return Some("sword"); }
+    if bt.contains("axe") || bt.contains("chopper") || bt.contains("hatchet") || bt.contains("cleaver")
+        || bt.contains("tomahawk") || bt.contains("labrys") || bt.contains("poleaxe") { return Some("axe"); }
+    if bt.contains("mace") || bt.contains("hammer") || bt.contains("flail") || bt.contains("morning star")
+        || bt.contains("pernach") || bt.contains("gavel") || bt.contains("tenderizer") { return Some("mace"); }
+    None
+}
+
+// ============================================================
+// Tier matching logic (shared by all strategies)
+// ============================================================
+
+/// Given tier families and mod values, find the best tier match.
+/// When item_tag is provided, filters tiers to only those available on that item class
+/// and re-numbers them accordingly. This gives item-class-specific tier numbers
+/// matching PoE's in-game Advanced Mod Descriptions.
+fn find_best_tier_in_families(
+    families: &[StatTierFamily],
+    values: &[f64],
+    item_level: i32,
+    item_tag: Option<&str>,
+) -> Option<TierMatch> {
+    if values.is_empty() {
+        return None;
+    }
+
+    let mut best: Option<TierMatch> = None;
+    let mut best_has_class_data = false;
+
+    for family in families {
+        // Use stat_position to pick the correct value from multi-value mods
+        let value_index = family.stat_position.min(values.len().saturating_sub(1));
+        let check_value = values[value_index].abs() as i32;
+
+        // Determine if this family has available_on data
+        let has_class_data = family.tiers.iter().any(|t| !t.available_on.is_empty());
+
+        // Filter tiers by item class if we have both item_tag and available_on data
+        let filtered_tiers: Vec<&StatTierEntry> = if let (Some(tag), true) = (item_tag, has_class_data) {
+            family.tiers.iter()
+                .filter(|t| {
+                    // Include if available_on is empty (legacy) OR contains the item tag
+                    t.available_on.is_empty() || t.available_on.iter().any(|a| a == tag)
+                })
+                .collect()
+        } else {
+            // No filtering: use all tiers
+            family.tiers.iter().collect()
+        };
+
+        if filtered_tiers.is_empty() {
+            continue;
+        }
+
+        // Quick range check against filtered family bounds
+        let mut family_min = i32::MAX;
+        let mut family_max = i32::MIN;
+        for t in &filtered_tiers {
+            family_min = family_min.min(t.min);
+            family_max = family_max.max(t.max);
+        }
+        if check_value < family_min || check_value > family_max {
+            continue;
+        }
+
+        // Re-number tiers based on filtered set (T1 = highest level, already sorted)
+        let total_tiers = filtered_tiers.len() as i32;
+
+        for (idx, entry) in filtered_tiers.iter().enumerate() {
+            if item_level < entry.level {
+                continue;
+            }
+            if check_value < entry.min || check_value > entry.max {
+                continue;
+            }
+
+            let renumbered_tier = (idx as i32) + 1;
+
+            // Selection priority:
+            // 1. Prefer families WITH class data over those without (when item_tag is available)
+            // 2. Among same class-data status, prefer more tiers (better specificity)
+            // 3. Among same tier count, prefer higher level requirement
+            let is_better = best.as_ref().map_or(true, |b| {
+                if item_tag.is_some() && has_class_data && !best_has_class_data {
+                    true // Prefer family with class data
+                } else if item_tag.is_some() && !has_class_data && best_has_class_data {
+                    false // Don't replace class-aware match with non-class-aware
+                } else if total_tiers > b.total_tiers {
+                    true
+                } else if total_tiers == b.total_tiers && entry.level > b.level {
+                    true
+                } else {
+                    false
+                }
+            });
+
+            if is_better {
+                best = Some(TierMatch {
+                    tier: renumbered_tier,
+                    mod_group: family.mod_group.clone(),
+                    level: entry.level,
+                    min: entry.min,
+                    max: entry.max,
+                    total_tiers,
+                });
+                best_has_class_data = has_class_data;
+            }
+        }
+    }
+
+    best
+}
+
+// ============================================================
+// Strategy 1: Exact filter bridge
+// ============================================================
+
+fn determine_tier_via_bridge(
+    mod_text: &str,
+    values: &[f64],
+    item_level: i32,
+    is_poe2: bool,
+    base_type: &str,
+) -> Option<TierMatch> {
+    if values.is_empty() {
+        return None;
+    }
+
+    // Normalize mod text to lookup key (same as trade search)
+    let lookup_key = trade_api::normalize_mod_to_lookup_key(mod_text);
+
+    // Exact lookup in filter service
+    let mut candidates = filter_service::lookup_by_normalized_text(&lookup_key, is_poe2);
+
+    // Try antonym swap if no match
+    if candidates.is_empty() {
+        if let Some(swapped) = trade_api::swap_mod_antonyms(&lookup_key) {
+            candidates = filter_service::lookup_by_normalized_text(&swapped, is_poe2);
+        }
+    }
+
+    if candidates.is_empty() {
+        return None;
+    }
+
+    // Get bridge cache
+    let bridge_cache = if is_poe2 { &BRIDGE_POE2 } else { &BRIDGE_POE1 };
+    let guard = bridge_cache.read().ok()?;
+
+    // Try each filter candidate (prefer Explicit, then any)
+    // Sort: Explicit first, then others
+    let mut sorted_candidates = candidates;
+    sorted_candidates.sort_by(|a, b| {
+        let a_explicit = a.category_label.eq_ignore_ascii_case("Explicit");
+        let b_explicit = b.category_label.eq_ignore_ascii_case("Explicit");
+        b_explicit.cmp(&a_explicit)
+    });
+
+    let item_tag = base_type_to_item_tag(base_type);
+
+    for candidate in &sorted_candidates {
+        if let Some(stat_number) = extract_stat_number(&candidate.entry.id) {
+            if let Some(families) = guard.get(&stat_number) {
+                if let Some(result) = find_best_tier_in_families(families, values, item_level, item_tag) {
+                    return Some(result);
+                }
+            }
+        }
+    }
+
+    None
+}
+
+// ============================================================
+// Strategy 2: Fuzzy text matching via StatTiers.json
+// ============================================================
+
+fn determine_tier_from_stat_tiers(
+    mod_text: &str,
+    values: &[f64],
+    item_level: i32,
+    is_poe2: bool,
+    base_type: &str,
+) -> Option<TierMatch> {
+    if values.is_empty() {
+        return None;
+    }
+
+    let cache = if is_poe2 { &STAT_TIER_INDEX_POE2 } else { &STAT_TIER_INDEX_POE1 };
+    let guard = cache.read().ok()?;
+    let index = guard.as_ref()?;
+
+    let mod_tokens = tokenize_mod_text(mod_text);
+    if mod_tokens.is_empty() {
+        return None;
+    }
+
+    let is_pct = is_percentage_mod(mod_text);
+
+    // Collect candidate stat keys from word index
+    let mut key_scores: HashMap<&str, usize> = HashMap::new();
+    for token in &mod_tokens {
+        if let Some(keys) = index.word_index.get(token) {
+            for key in keys {
+                *key_scores.entry(key.as_str()).or_insert(0) += 1;
+            }
+        }
+    }
+
+    struct Candidate {
+        text_score: f64,
+        tier_match: TierMatch,
+    }
+
+    let mut candidates: Vec<Candidate> = Vec::new();
+
+    for (&key, &shared_count) in &key_scores {
+        if shared_count == 0 {
+            continue;
+        }
+
+        let key_toks = match index.key_tokens.get(key) {
+            Some(t) => t,
+            None => continue,
+        };
+
+        let total = std::cmp::max(key_toks.len(), mod_tokens.len());
+        if total == 0 {
+            continue;
+        }
+        let text_score = shared_count as f64 / total as f64;
+
+        if text_score < 0.3 {
+            continue;
+        }
+
+        // Enforce percentage/flat type match
+        let is_stat_pct = is_percentage_stat(key);
+        if is_pct != is_stat_pct {
+            continue;
+        }
+
+        let families = match index.families.get(key) {
+            Some(f) => f,
+            None => continue,
+        };
+
+        let item_tag = base_type_to_item_tag(base_type);
+        if let Some(tier_match) = find_best_tier_in_families(families, values, item_level, item_tag) {
+            candidates.push(Candidate { text_score, tier_match });
+        }
+    }
+
+    if candidates.is_empty() {
+        return None;
+    }
+
+    candidates.sort_by(|a, b| {
+        b.text_score
+            .partial_cmp(&a.text_score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(b.tier_match.total_tiers.cmp(&a.tier_match.total_tiers))
+            .then(b.tier_match.tier.cmp(&a.tier_match.tier))
+    });
+
+    Some(candidates.into_iter().next().unwrap().tier_match)
+}
+
+// ============================================================
+// Strategy 3: Value-only matching via ModTiers.json
+// ============================================================
+
+fn determine_tier_from_values_only(
+    values: &[f64],
+    item_level: i32,
+    is_poe2: bool,
+    _base_type: &str,
+) -> Option<TierMatch> {
+    if values.is_empty() {
+        return None;
+    }
+
+    let primary_value = values[0].abs() as i32;
+    let stat_count = values.len();
+
+    let cache = if is_poe2 {
+        &mod_tier_service::TIER_DATA_POE2
+    } else {
+        &mod_tier_service::TIER_DATA_POE1
+    };
+
+    let guard = cache.read().ok()?;
+    let mut candidates: Vec<TierMatch> = Vec::new();
+
+    for (group_key, group) in guard.iter() {
+        let group_stat_count = group.tiers.first()
+            .map(|t| t.stat_min.len())
+            .unwrap_or(0);
+
+        if group_stat_count == 0 || group_stat_count != stat_count {
+            continue;
+        }
+        if group.absolute_stat_min.is_empty() || group.absolute_stat_max.is_empty() {
+            continue;
+        }
+        if primary_value < group.absolute_stat_min[0] || primary_value > group.absolute_stat_max[0] {
+            continue;
+        }
+
+        let total_tiers = group.tiers.len() as i32;
+        let mut best_in_group: Option<TierMatch> = None;
+
+        for entry in &group.tiers {
+            if item_level < entry.level {
+                continue;
+            }
+            let tier_min = entry.stat_min.first().copied().unwrap_or(0);
+            let tier_max = entry.stat_max.first().copied().unwrap_or(0);
+
+            if primary_value >= tier_min && primary_value <= tier_max {
+                let is_better = best_in_group.as_ref().map_or(true, |b| entry.level > b.level);
+                if is_better {
+                    best_in_group = Some(TierMatch {
+                        tier: entry.tier as i32,
+                        mod_group: group_key.clone(),
+                        level: entry.level,
+                        min: tier_min,
+                        max: tier_max,
+                        total_tiers,
+                    });
+                }
+            }
+        }
+
+        if let Some(candidate) = best_in_group {
+            candidates.push(candidate);
+        }
+    }
+
+    if candidates.is_empty() {
+        return None;
+    }
+
+    candidates.sort_by(|a, b| {
+        b.total_tiers.cmp(&a.total_tiers).then(b.tier.cmp(&a.tier))
+    });
+
+    Some(candidates.into_iter().next().unwrap())
+}
+
+// ============================================================
+// Public API
+// ============================================================
+
+/// Initialize the stat tier service.
+/// Loads StatTiers.json, builds the filter bridge, and ensures ModTiers.json is loaded.
+pub fn init(is_poe2: bool) -> Result<usize, String> {
+    // Ensure ModTiers.json is loaded for fallback
+    let _ = mod_tier_service::load_tier_data(is_poe2);
+
+    // Load StatTiers.json
+    let count = load_stat_tier_data(is_poe2)?;
+
+    // Build bridge from filter stat numbers to StatTiers families
+    match build_bridge(is_poe2) {
+        Ok(bridged) => println!(
+            "[StatTierService] Bridge ready: {} stat numbers mapped",
+            bridged
+        ),
+        Err(e) => println!(
+            "[StatTierService] Bridge build failed (will use fuzzy fallback): {}",
+            e
+        ),
+    }
+
+    Ok(count)
+}
+
+/// Determine the tier for a mod given its display text, extracted values, and item level.
+///
+/// Strategy chain:
+/// 1. Exact filter bridge (normalize text -> filter lookup -> stat number -> tier families)
+/// 2. Fuzzy text matching (tokenized StatTiers.json keys)
+/// 3. Value-only matching (ModTiers.json)
+pub fn determine_tier(
+    mod_text: &str,
+    values: &[f64],
+    item_level: i32,
+    is_poe2: bool,
+    base_type: &str,
+) -> Option<TierMatch> {
+    if base_type.is_empty() {
+        println!("[StatTierService] Warning: empty base_type for mod '{}' — using unfiltered tiers", mod_text);
+    }
+
+    // Strategy 1: Exact filter bridge
+    if let Some(result) = determine_tier_via_bridge(mod_text, values, item_level, is_poe2, base_type) {
+        return Some(result);
+    }
+
+    // Strategy 2: Fuzzy text matching via StatTiers.json
+    if let Some(result) = determine_tier_from_stat_tiers(mod_text, values, item_level, is_poe2, base_type) {
+        return Some(result);
+    }
+
+    // Strategy 3: Value-only fallback via ModTiers.json (no item class filtering available)
+    println!("[StatTierService] Strategy 3 fallback for: '{}' (base_type={})", mod_text, base_type);
+    determine_tier_from_values_only(values, item_level, is_poe2, base_type)
+}

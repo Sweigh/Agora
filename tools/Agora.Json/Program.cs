@@ -263,6 +263,72 @@ try
     // English-only: filter to just English
     var englishLang = langs.First(l => l.Key == "english");
 
+    // Pre-process Stats.datc64 to build stat text lookup table for tier data generation.
+    // This must happen before Mods processing so StatsKey foreign keys can be resolved.
+    // Uses raw binary parsing to avoid DatDefinitions schema dependency issues.
+    {
+        string statsDat = "stats" + game.GetDatExtension();
+        string statsDir = "data/" + statsDat;
+        var statsFileRecord = lFiles.Where(x => x.Path.Contains(statsDir)).FirstOrDefault();
+        if (statsFileRecord == null)
+        {
+            // Try case-insensitive search as fallback
+            statsFileRecord = lFiles.Where(x => x.Path.Contains(statsDir, StringComparison.OrdinalIgnoreCase)).FirstOrDefault();
+        }
+        if (statsFileRecord != null)
+        {
+            FileLib statsFile = new(statsFileRecord, statsDat);
+            if (statsFile is LibBundle3.Nodes.IFileNode sfn)
+            {
+                try
+                {
+                    var statsData = sfn.Record.Read().ToArray();
+                    Util.ParseStatsTableRaw(statsData, isPoe2, silent);
+                }
+                catch (Exception e)
+                {
+                    if (!silent) Console.WriteLine($"Warning: Failed to load Stats table: {e.Message}");
+                }
+            }
+        }
+        else
+        {
+            if (!silent) Console.WriteLine("Warning: Stats.datc64 not found - stat tier data will not be generated");
+        }
+    }
+
+    // Pre-process Tags.datc64 to build tag name lookup for spawn weight resolution.
+    // This must happen before Mods processing so SpawnWeight_TagsKeys foreign keys can be resolved.
+    {
+        string tagsDat = "tags" + game.GetDatExtension();
+        string tagsDir = "data/" + tagsDat;
+        var tagsFileRecord = lFiles.Where(x => x.Path.Contains(tagsDir)).FirstOrDefault();
+        if (tagsFileRecord == null)
+        {
+            tagsFileRecord = lFiles.Where(x => x.Path.Contains(tagsDir, StringComparison.OrdinalIgnoreCase)).FirstOrDefault();
+        }
+        if (tagsFileRecord != null)
+        {
+            FileLib tagsFile = new(tagsFileRecord, tagsDat);
+            if (tagsFile is LibBundle3.Nodes.IFileNode tfn)
+            {
+                try
+                {
+                    var tagsData = tfn.Record.Read().ToArray();
+                    Util.ParseTagsTableRaw(tagsData, isPoe2, silent);
+                }
+                catch (Exception e)
+                {
+                    if (!silent) Console.WriteLine($"Warning: Failed to load Tags table: {e.Message}");
+                }
+            }
+        }
+        else
+        {
+            if (!silent) Console.WriteLine("Warning: Tags.datc64 not found - spawn weight item class data will not be available");
+        }
+    }
+
     if (!silent) Console.WriteLine("Exporting files . . .");
     foreach (var lang in new[] { englishLang })
     {

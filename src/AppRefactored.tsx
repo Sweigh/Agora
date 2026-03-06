@@ -57,7 +57,7 @@ import { useThemeInit } from "./hooks";
 
 // Components
 import { WindowChrome, Navigation } from "./components/layout";
-import { TradeView, ModsView, CurrencyView, HistoryView } from "./components/views";
+import { TradeView, ModsView, CurrencyView, HistoryView, StashView } from "./components/views";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { ToastContainer } from "./components/Toast";
 
@@ -2135,6 +2135,11 @@ function AppRefactored() {
               {/* History View (Placeholder) */}
               <Show when={currentView() === 'history'}>
                 <HistoryView />
+              </Show>
+
+              {/* Stash View */}
+              <Show when={currentView() === 'stash'}>
+                <StashView league={selectedLeague()} isPoe2={false} />
               </Show>
             </div>
           </div>

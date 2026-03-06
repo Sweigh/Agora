@@ -35,6 +35,7 @@ const BURST_PROTECTION_MS: u64 = 100; // Minimum gap between requests
 pub enum EndpointType {
     TradeSearch,
     TradeFetch,
+    StashFetch,
 }
 
 impl EndpointType {
@@ -42,6 +43,7 @@ impl EndpointType {
         match self {
             EndpointType::TradeSearch => "trade_search",
             EndpointType::TradeFetch => "trade_fetch",
+            EndpointType::StashFetch => "stash_fetch",
         }
     }
 }

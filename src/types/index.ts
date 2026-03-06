@@ -61,5 +61,13 @@ export type {
   ThemeEntry,
 } from './theme';
 
+// Stash types
+export type {
+  StashTab,
+  StashItem,
+  ModTierResult,
+  StashScanStatus,
+} from './stash';
+
 // View types for navigation
 export type ViewType = 'trade' | 'mods' | 'currency' | 'history' | 'stash' | 'settings';

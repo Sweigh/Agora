@@ -1347,6 +1347,449 @@
 }
 
 /* =========================================
+   STASH VIEW - Stash Tab Analyzer
+   ========================================= */
+
+.stash-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: var(--spacing-sm);
+}
+
+/* Config bar */
+.stash-config {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: rgba(20, 20, 20, var(--opacity-background));
+  border: 1px solid rgba(50, 50, 50, var(--opacity-background));
+  border-radius: var(--radius-md);
+  max-height: 140px;
+  flex-shrink: 0;
+}
+
+.stash-config__tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  flex-wrap: wrap;
+  overflow-y: auto;
+  max-height: 120px;
+  flex: 1;
+  min-width: 0;
+}
+
+.stash-config__label {
+  font-size: var(--font-size-sm);
+  color: rgba(160, 160, 160, var(--opacity-text));
+  margin-right: var(--spacing-xs);
+}
+
+.stash-config__tab-btn {
+  padding: 3px 10px;
+  font-size: var(--font-size-xs);
+  border: 1px solid rgba(60, 60, 60, var(--opacity-background));
+  border-radius: var(--radius-sm);
+  background: rgba(30, 30, 30, var(--opacity-background));
+  color: rgba(160, 160, 160, var(--opacity-text));
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.stash-config__tab-btn:hover {
+  border-color: rgba(100, 100, 100, var(--opacity-background));
+  color: rgba(200, 200, 200, var(--opacity-text));
+}
+
+.stash-config__tab-btn--active {
+  border-color: var(--color-accent);
+  background: rgba(175, 96, 37, 0.15);
+  color: rgba(220, 200, 170, var(--opacity-text));
+}
+
+.stash-config__controls {
+  display: flex;
+  gap: var(--spacing-sm);
+  flex-shrink: 0;
+  align-self: flex-start;
+}
+
+.stash-config__poll-btn {
+  padding: 4px 14px;
+  font-size: var(--font-size-sm);
+  border: 1px solid rgba(60, 60, 60, var(--opacity-background));
+  border-radius: var(--radius-sm);
+  background: rgba(40, 40, 40, var(--opacity-background));
+  color: rgba(200, 200, 200, var(--opacity-text));
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.stash-config__poll-btn:hover {
+  background: rgba(50, 50, 50, var(--opacity-background));
+}
+
+.stash-config__poll-btn--active {
+  border-color: rgba(239, 68, 68, 0.5);
+  background: rgba(239, 68, 68, 0.15);
+  color: rgba(255, 120, 120, var(--opacity-text));
+}
+
+/* Status bar */
+.stash-status {
+  padding: var(--spacing-xs) var(--spacing-md);
+  font-size: var(--font-size-xs);
+  color: rgba(120, 120, 120, var(--opacity-text));
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+}
+
+.stash-status__text {
+  flex: 1;
+}
+
+.stash-status__next {
+  color: rgba(175, 96, 37, var(--opacity-text));
+}
+
+/* Toolbar (view mode + filter) */
+.stash-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--spacing-xs) var(--spacing-md);
+}
+
+.stash-toolbar__modes {
+  display: flex;
+  gap: 2px;
+}
+
+.stash-toolbar__mode-btn {
+  padding: 3px 12px;
+  font-size: var(--font-size-xs);
+  border: 1px solid rgba(50, 50, 50, var(--opacity-background));
+  background: rgba(25, 25, 25, var(--opacity-background));
+  color: rgba(140, 140, 140, var(--opacity-text));
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.stash-toolbar__mode-btn:first-child {
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+.stash-toolbar__mode-btn:last-child {
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.stash-toolbar__mode-btn--active {
+  background: rgba(175, 96, 37, 0.2);
+  border-color: var(--color-accent);
+  color: rgba(220, 200, 170, var(--opacity-text));
+}
+
+.stash-toolbar__filter {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+}
+
+.stash-toolbar__label {
+  font-size: var(--font-size-xs);
+  color: rgba(140, 140, 140, var(--opacity-text));
+}
+
+.stash-toolbar__select {
+  padding: 2px 6px;
+  font-size: var(--font-size-xs);
+  background: rgba(25, 25, 25, var(--opacity-background));
+  border: 1px solid rgba(50, 50, 50, var(--opacity-background));
+  border-radius: var(--radius-sm);
+  color: rgba(200, 200, 200, var(--opacity-text));
+  cursor: pointer;
+}
+
+/* Item list container */
+.stash-items {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 var(--spacing-sm);
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+/* Tab group header (by-tab mode) */
+.stash-tab-group {
+  margin-bottom: var(--spacing-sm);
+}
+
+.stash-tab-group__header {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: rgba(175, 96, 37, var(--opacity-text));
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border-bottom: 1px solid rgba(50, 50, 50, var(--opacity-background));
+  margin-bottom: var(--spacing-xs);
+}
+
+/* Individual item row */
+.stash-item {
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: rgba(18, 18, 18, var(--opacity-background));
+  border: 1px solid rgba(40, 40, 40, var(--opacity-background));
+  border-radius: var(--radius-md);
+  transition: border-color 0.15s ease;
+}
+
+.stash-item:hover {
+  border-color: rgba(70, 70, 70, var(--opacity-background));
+}
+
+.stash-item--good {
+  border-left: 3px solid rgba(59, 130, 246, 0.6);
+}
+
+.stash-item--excellent {
+  border-left: 3px solid rgba(34, 197, 94, 0.7);
+  background: rgba(34, 197, 94, 0.03);
+}
+
+.stash-item__header {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  margin-bottom: var(--spacing-xs);
+  flex-wrap: wrap;
+}
+
+.stash-item__name {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: rgba(255, 255, 119, var(--opacity-text)); /* Rare item color */
+}
+
+.stash-item__base {
+  font-size: var(--font-size-xs);
+  color: rgba(140, 140, 140, var(--opacity-text));
+}
+
+.stash-item__ilvl {
+  font-size: var(--font-size-xs);
+  color: rgba(100, 100, 100, var(--opacity-text));
+}
+
+.stash-item__score {
+  margin-left: auto;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: rgba(34, 197, 94, var(--opacity-text));
+  background: rgba(34, 197, 94, 0.1);
+  padding: 1px 8px;
+  border-radius: var(--radius-sm);
+}
+
+.stash-item__mods {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stash-item__tab {
+  margin-top: var(--spacing-xs);
+  font-size: 10px;
+  color: rgba(90, 90, 90, var(--opacity-text));
+}
+
+/* Mod tier display */
+.stash-mod {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  font-size: var(--font-size-xs);
+}
+
+.stash-mod__badge {
+  display: inline-block;
+  width: 24px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 10px;
+  padding: 1px 0;
+  border-radius: 2px;
+}
+
+.stash-mod__text {
+  color: rgba(180, 180, 180, var(--opacity-text));
+}
+
+.stash-mod__range {
+  color: rgba(100, 100, 100, var(--opacity-text));
+  font-size: 10px;
+}
+
+/* Tier color classes */
+.tier-1 .stash-mod__badge {
+  background: rgba(34, 197, 94, 0.2);
+  color: rgba(34, 197, 94, var(--opacity-text));
+}
+
+.tier-1 .stash-mod__text {
+  color: rgba(34, 197, 94, var(--opacity-text));
+}
+
+.tier-2 .stash-mod__badge {
+  background: rgba(59, 130, 246, 0.2);
+  color: rgba(96, 165, 250, var(--opacity-text));
+}
+
+.tier-2 .stash-mod__text {
+  color: rgba(96, 165, 250, var(--opacity-text));
+}
+
+.tier-low .stash-mod__badge {
+  background: rgba(80, 80, 80, 0.3);
+  color: rgba(120, 120, 120, var(--opacity-text));
+}
+
+.tier-low .stash-mod__text {
+  color: rgba(120, 120, 120, var(--opacity-text));
+}
+
+.tier-unknown .stash-mod__badge {
+  background: rgba(60, 60, 60, 0.3);
+  color: rgba(90, 90, 90, var(--opacity-text));
+}
+
+/* Empty state */
+.stash-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--spacing-xl) var(--spacing-lg);
+  text-align: center;
+}
+
+.stash-empty__icon {
+  font-size: 36px;
+  margin-bottom: var(--spacing-md);
+}
+
+.stash-empty__text {
+  color: rgba(160, 160, 160, var(--opacity-text));
+  margin-bottom: var(--spacing-sm);
+}
+
+.stash-empty__hint {
+  font-size: var(--font-size-xs);
+  color: rgba(100, 100, 100, var(--opacity-text));
+}
+
+/* Session setup panel */
+.stash-session {
+  padding: var(--spacing-lg);
+  background: rgba(20, 20, 20, var(--opacity-background));
+  border: 1px solid rgba(50, 50, 50, var(--opacity-background));
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.stash-session__title {
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  color: rgba(220, 200, 170, var(--opacity-text));
+}
+
+.stash-session__hint {
+  font-size: var(--font-size-xs);
+  color: rgba(120, 120, 120, var(--opacity-text));
+  line-height: 1.5;
+}
+
+.stash-session__fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+.stash-session__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stash-session__label {
+  font-size: var(--font-size-xs);
+  color: rgba(160, 160, 160, var(--opacity-text));
+}
+
+.stash-session__input {
+  padding: 6px 10px;
+  font-size: var(--font-size-sm);
+  background: rgba(10, 10, 10, var(--opacity-background));
+  border: 1px solid rgba(60, 60, 60, var(--opacity-background));
+  border-radius: var(--radius-sm);
+  color: rgba(200, 200, 200, var(--opacity-text));
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.stash-session__input:focus {
+  border-color: var(--color-accent);
+}
+
+.stash-session__input::placeholder {
+  color: rgba(80, 80, 80, var(--opacity-text));
+}
+
+.stash-session__btn {
+  align-self: flex-start;
+  padding: 6px 20px;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  background: rgba(175, 96, 37, 0.2);
+  color: rgba(220, 200, 170, var(--opacity-text));
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.stash-session__btn:hover {
+  background: rgba(175, 96, 37, 0.35);
+}
+
+.stash-session__error {
+  font-size: var(--font-size-xs);
+  color: rgba(239, 68, 68, 0.9);
+}
+
+/* Disconnect button */
+.stash-config__disconnect-btn {
+  padding: 4px 10px;
+  font-size: var(--font-size-xs);
+  border: 1px solid rgba(100, 50, 50, 0.4);
+  border-radius: var(--radius-sm);
+  background: rgba(60, 20, 20, var(--opacity-background));
+  color: rgba(200, 120, 120, var(--opacity-text));
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.stash-config__disconnect-btn:hover {
+  background: rgba(80, 30, 30, var(--opacity-background));
+  border-color: rgba(150, 60, 60, 0.5);
+}
+
+/* =========================================
    ITEM DESCRIPTION (Currency details, div card text, unsearchable mods)
    ========================================= */
 

@@ -19,7 +19,7 @@ use overlay::MouseTracker;
 use parser::ItemData;
 use services::game_detection::detect_games;
 use services::input_service::{send_ctrl_alt_c, send_alt_release, send_key_release, send_chat_command, wait_for_modifiers_released};
-use services::{filter_service, trade_api, league_service, config_service, game_data_service, base_service, rate_limit_service, currency_service, ninja_pricing_service, price_history_service, area_mod_service, gem_data_service, mod_tier_service, tier_validation_service};
+use services::{filter_service, trade_api, league_service, config_service, game_data_service, base_service, rate_limit_service, currency_service, ninja_pricing_service, price_history_service, area_mod_service, gem_data_service, mod_tier_service, stash_service, stat_tier_service, tier_validation_service};
 
 /// Wrapper for GlobalHotKeyManager that implements Sync
 /// SAFETY: The GlobalHotKeyManager is only accessed from the main thread during setup
@@ -210,6 +210,10 @@ fn show_without_focus(app: tauri::AppHandle, window: Window) -> Result<(), Strin
     {
         let _ = window.set_focus();
     }
+
+    // Focus the WebView so tauri://blur fires when user clicks away
+    // (Win32 force_foreground activates the native window but not the WebView)
+    let _ = window.set_focus();
 
     // Register close hotkey on main thread (where GlobalHotKeyManager was created)
     let app_for_register = app.clone();
@@ -987,6 +991,96 @@ fn parse_item(text: &str, is_poe2: bool) -> Option<ItemData> {
 #[tauri::command]
 fn get_tier_validation_summary() -> tier_validation_service::TierValidationSummary {
     tier_validation_service::get_summary()
+}
+
+// ============================================================
+// Stash Tab Analyzer Commands
+// ============================================================
+
+/// Tauri command: Fetch stash tab list using POESESSID cookie auth
+#[tauri::command]
+async fn fetch_stash_tabs(league: String) -> Result<Vec<stash_service::StashTab>, String> {
+    stash_service::fetch_tabs(&league).await
+}
+
+/// Tauri command: Fetch items from a specific stash tab by index
+#[tauri::command]
+async fn fetch_stash_tab_items(
+    league: String,
+    tab_index: u32,
+    tab_id: String,
+    tab_name: String,
+    is_poe2: bool,
+) -> Result<Vec<stash_service::StashItem>, String> {
+    stash_service::fetch_tab_items(&league, tab_index, &tab_id, &tab_name, is_poe2).await
+}
+
+/// Tauri command: Get all cached stash items above a minimum tier score
+#[tauri::command]
+async fn get_stash_cached_items(min_score: u32) -> Result<Vec<stash_service::StashItem>, String> {
+    Ok(stash_service::get_cached_items(min_score).await)
+}
+
+/// Tauri command: Get current scan status
+#[tauri::command]
+async fn get_stash_scan_status() -> Result<stash_service::StashScanStatus, String> {
+    Ok(stash_service::get_scan_status().await)
+}
+
+/// Tauri command: Clear the stash item cache (e.g., on league change)
+#[tauri::command]
+async fn clear_stash_cache() -> Result<(), String> {
+    stash_service::clear_cache().await;
+    Ok(())
+}
+
+/// Tauri command: Load stash cache from disk (if in-memory is empty)
+#[tauri::command]
+async fn load_stash_cache(league: String) -> Result<Vec<stash_service::StashItem>, String> {
+    Ok(stash_service::load_cache_from_disk(&league).await)
+}
+
+/// Tauri command: Save stash UI preferences
+#[tauri::command]
+async fn save_stash_preferences(
+    monitored_tabs: Vec<String>,
+    min_score: Option<u32>,
+    view_mode: Option<String>,
+    auto_poll: Option<bool>,
+) -> Result<(), String> {
+    let prefs = config_service::StashPreferences {
+        monitored_tabs,
+        min_score,
+        view_mode,
+        auto_poll,
+    };
+    config_service::save_stash_preferences(&prefs)
+}
+
+/// Tauri command: Get stash UI preferences
+#[tauri::command]
+async fn get_stash_preferences() -> Result<config_service::StashPreferences, String> {
+    Ok(config_service::get_stash_preferences())
+}
+
+/// Tauri command: Save PoE session credentials
+#[tauri::command]
+async fn set_poe_session(session_id: String, account_name: String) -> Result<(), String> {
+    config_service::set_poe_session(&session_id, &account_name)
+}
+
+/// Tauri command: Get PoE session status (returns whether session exists + account name)
+#[tauri::command]
+async fn get_poe_session() -> Result<(bool, Option<String>), String> {
+    let has_session = config_service::get_poe_session_id().is_some();
+    let account = config_service::get_poe_account_name();
+    Ok((has_session, account))
+}
+
+/// Tauri command: Clear PoE session credentials
+#[tauri::command]
+async fn clear_poe_session() -> Result<(), String> {
+    config_service::clear_poe_session()
 }
 
 /// Tauri command: Load filter database (call on startup or when refreshing)
@@ -2893,6 +2987,16 @@ pub fn run() {
                     Err(e) => println!("[Startup] PoE1 mod tier data not available: {}", e),
                 }
 
+                // Stat tier service for stash analyzer piggybacks on mod_tier_service (already loaded above)
+                match stat_tier_service::init(true) {
+                    Ok(count) => println!("[Startup] Loaded {} PoE2 stat tier patterns", count),
+                    Err(e) => println!("[Startup] PoE2 stat tier data not available: {}", e),
+                }
+                match stat_tier_service::init(false) {
+                    Ok(count) => println!("[Startup] Loaded {} PoE1 stat tier patterns", count),
+                    Err(e) => println!("[Startup] PoE1 stat tier data not available: {}", e),
+                }
+
                 // Initialize tier validation service (truncate old log, reset counters)
                 tier_validation_service::truncate_if_large();
                 tier_validation_service::reset_summary();
@@ -3126,7 +3230,18 @@ pub fn run() {
             move_popup,
             close_popup,
             show_desktop_toast,
-            get_tier_validation_summary
+            get_tier_validation_summary,
+            fetch_stash_tabs,
+            fetch_stash_tab_items,
+            get_stash_cached_items,
+            get_stash_scan_status,
+            clear_stash_cache,
+            load_stash_cache,
+            save_stash_preferences,
+            get_stash_preferences,
+            set_poe_session,
+            get_poe_session,
+            clear_poe_session
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

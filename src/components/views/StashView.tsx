@@ -1,0 +1,561 @@
+/**
+ * StashView - Stash Tab Analyzer
+ * Monitors stash tabs for identified rare items and flags those with high-tier mods.
+ * Uses POESESSID cookie authentication with the character-window API.
+ */
+
+import { createSignal, createEffect, onCleanup, For, Show } from "solid-js";
+import { invoke } from "@tauri-apps/api/core";
+import type { StashItem, StashTab, StashScanStatus, StashPreferences, ModTierResult } from "../../types/stash";
+
+interface StashViewProps {
+  league: string;
+  isPoe2: boolean;
+}
+
+function getTierClass(tier: number | null): string {
+  if (tier === null) return "tier-unknown";
+  if (tier === 1) return "tier-1";
+  if (tier === 2) return "tier-2";
+  return "tier-low";
+}
+
+function getTierLabel(tier: number | null): string {
+  if (tier === null) return "T?";
+  return `T${tier}`;
+}
+
+function ModTierBadge(props: { result: ModTierResult }) {
+  return (
+    <div class={`stash-mod ${getTierClass(props.result.tier)}`}>
+      <span class="stash-mod__badge">{getTierLabel(props.result.tier)}</span>
+      <span class="stash-mod__text">{props.result.mod_text}</span>
+      <Show when={props.result.min !== null && props.result.max !== null}>
+        <span class="stash-mod__range">({props.result.min}–{props.result.max})</span>
+      </Show>
+    </div>
+  );
+}
+
+export function StashView(props: StashViewProps) {
+  // Session state
+  const [hasSession, setHasSession] = createSignal(false);
+  const [accountName, setAccountName] = createSignal("");
+  const [sessionInput, setSessionInput] = createSignal("");
+  const [accountInput, setAccountInput] = createSignal("");
+  const [sessionError, setSessionError] = createSignal<string | null>(null);
+
+  // UI state
+  const [tabs, setTabs] = createSignal<StashTab[]>([]);
+  const [monitoredTabs, setMonitoredTabs] = createSignal<Set<string>>(new Set());
+  const [isPolling, setIsPolling] = createSignal(false);
+  const [isScanning, setIsScanning] = createSignal(false);
+  const [minScore, setMinScore] = createSignal(2);
+  const [viewMode, setViewMode] = createSignal<"all" | "by-tab">("all");
+  const [items, setItems] = createSignal<StashItem[]>([]);
+  const [scanStatus, setScanStatus] = createSignal<StashScanStatus>({
+    last_scan_time: null,
+    items_analyzed: 0,
+    items_flagged: 0,
+    is_scanning: false,
+    next_scan_secs: 0,
+  });
+  const [error, setError] = createSignal<string | null>(null);
+  const [tabsLoading, setTabsLoading] = createSignal(false);
+
+  // Polling timer
+  let pollIntervalId: ReturnType<typeof setInterval> | null = null;
+  const POLL_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
+
+  // Debounced preference save
+  let prefsSaveTimeout: ReturnType<typeof setTimeout> | null = null;
+  const savePrefsDebounced = () => {
+    if (prefsSaveTimeout) clearTimeout(prefsSaveTimeout);
+    prefsSaveTimeout = setTimeout(async () => {
+      try {
+        await invoke("save_stash_preferences", {
+          monitoredTabs: Array.from(monitoredTabs()),
+          minScore: minScore(),
+          viewMode: viewMode(),
+          autoPoll: isPolling(),
+        });
+      } catch (e) {
+        console.error("[Stash] Failed to save preferences:", e);
+      }
+    }, 500);
+  };
+
+  // Start auto-polling (extracted for reuse on restore)
+  const startPolling = () => {
+    if (pollIntervalId) clearInterval(pollIntervalId);
+    setIsPolling(true);
+    scanTabs();
+    pollIntervalId = setInterval(() => {
+      if (!isScanning()) {
+        scanTabs();
+      }
+    }, POLL_INTERVAL_MS);
+  };
+
+  // Check session on mount
+  createEffect(async () => {
+    try {
+      const [exists, account] = await invoke<[boolean, string | null]>("get_poe_session");
+      setHasSession(exists);
+      if (account) setAccountName(account);
+    } catch (e) {
+      console.error("[Stash] Failed to check session:", e);
+    }
+  });
+
+  // Restore cached items and preferences on mount
+  createEffect(async () => {
+    if (!hasSession()) return;
+    try {
+      // Restore preferences
+      const prefs = await invoke<StashPreferences>("get_stash_preferences");
+      if (prefs.monitored_tabs.length > 0) setMonitoredTabs(new Set(prefs.monitored_tabs));
+      if (prefs.min_score !== null) setMinScore(prefs.min_score);
+      if (prefs.view_mode === "all" || prefs.view_mode === "by-tab") setViewMode(prefs.view_mode);
+
+      // Restore cached items from backend (in-memory or disk)
+      const cached = await invoke<StashItem[]>("load_stash_cache", { league: props.league });
+      if (cached.length > 0) {
+        setItems(cached);
+        const score = prefs.min_score ?? 2;
+        setScanStatus((prev) => ({
+          ...prev,
+          items_analyzed: cached.length,
+          items_flagged: cached.filter((i) => i.tier_score >= score).length,
+          last_scan_time: "restored",
+        }));
+      }
+
+      // Reload tab list if we had monitored tabs
+      if (prefs.monitored_tabs.length > 0) {
+        await loadTabs();
+      }
+
+      // Restart auto-polling if it was enabled
+      if (prefs.auto_poll) {
+        startPolling();
+      }
+    } catch (e) {
+      console.error("[Stash] Failed to restore state:", e);
+    }
+  });
+
+  onCleanup(() => {
+    if (pollIntervalId) clearInterval(pollIntervalId);
+    if (prefsSaveTimeout) clearTimeout(prefsSaveTimeout);
+  });
+
+  // Save session credentials
+  const saveSession = async () => {
+    const sid = sessionInput().trim();
+    const acct = accountInput().trim();
+    if (!sid || !acct) {
+      setSessionError("Both POESESSID and account name are required.");
+      return;
+    }
+    try {
+      await invoke("set_poe_session", { sessionId: sid, accountName: acct });
+      setHasSession(true);
+      setAccountName(acct);
+      setSessionInput("");
+      setSessionError(null);
+    } catch (e) {
+      setSessionError(`Failed to save session: ${e}`);
+    }
+  };
+
+  // Disconnect session
+  const disconnectSession = async () => {
+    try {
+      await invoke("clear_poe_session");
+      setHasSession(false);
+      setAccountName("");
+      setTabs([]);
+      setItems([]);
+      setMonitoredTabs(new Set<string>());
+      if (pollIntervalId) {
+        clearInterval(pollIntervalId);
+        pollIntervalId = null;
+      }
+      setIsPolling(false);
+    } catch (e) {
+      console.error("[Stash] Failed to clear session:", e);
+    }
+  };
+
+  // Load stash tab list
+  const loadTabs = async () => {
+    setTabsLoading(true);
+    setError(null);
+    try {
+      const tabList = await invoke<StashTab[]>("fetch_stash_tabs", { league: props.league });
+      setTabs(tabList);
+      console.log(`[Stash] Loaded ${tabList.length} stash tabs`);
+    } catch (e) {
+      setError(`${e}`);
+    }
+    setTabsLoading(false);
+  };
+
+  // Scan all monitored tabs
+  const scanTabs = async () => {
+    const selectedIds = Array.from(monitoredTabs());
+    if (selectedIds.length === 0) {
+      setError("No tabs selected for monitoring");
+      return;
+    }
+
+    setIsScanning(true);
+    setError(null);
+    setScanStatus((prev) => ({
+      ...prev,
+      is_scanning: true,
+      items_analyzed: 0,
+    }));
+
+    let totalNew = 0;
+
+    for (const tabId of selectedIds) {
+      const tab = tabs().find((t) => t.id === tabId);
+      if (!tab) continue;
+
+      try {
+        const newItems = await invoke<StashItem[]>("fetch_stash_tab_items", {
+          league: props.league,
+          tabIndex: tab.index,
+          tabId: tab.id,
+          tabName: tab.name,
+          isPoe2: props.isPoe2,
+        });
+        totalNew += newItems.length;
+        if (newItems.length > 0) {
+          console.log(`[Stash] ${newItems.length} new items in "${tab.name}"`);
+        }
+      } catch (e) {
+        console.error(`[Stash] Error scanning "${tab.name}":`, e);
+        setError(`Error scanning "${tab.name}": ${e}`);
+      }
+
+      // Rate limit: 500ms between requests
+      await new Promise((r) => setTimeout(r, 500));
+    }
+
+    // Refresh all cached items
+    try {
+      const allItems = await invoke<StashItem[]>("get_stash_cached_items", { minScore: 0 });
+      setItems(allItems);
+
+      const flagged = allItems.filter((i) => i.tier_score >= minScore()).length;
+      setScanStatus({
+        last_scan_time: new Date().toLocaleTimeString(),
+        items_analyzed: allItems.length,
+        items_flagged: flagged,
+        is_scanning: false,
+        next_scan_secs: 0,
+      });
+    } catch (e) {
+      console.error("[Stash] Failed to refresh cache:", e);
+    }
+
+    setIsScanning(false);
+  };
+
+  // Toggle auto-polling
+  const togglePolling = () => {
+    if (isPolling()) {
+      if (pollIntervalId) {
+        clearInterval(pollIntervalId);
+        pollIntervalId = null;
+      }
+      setIsPolling(false);
+    } else {
+      startPolling();
+    }
+    savePrefsDebounced();
+  };
+
+  const toggleTab = (tabId: string) => {
+    const current = new Set(monitoredTabs());
+    if (current.has(tabId)) {
+      current.delete(tabId);
+    } else {
+      current.add(tabId);
+    }
+    setMonitoredTabs(current);
+    savePrefsDebounced();
+  };
+
+  const updateMinScore = (score: number) => {
+    setMinScore(score);
+    savePrefsDebounced();
+  };
+
+  const updateViewMode = (mode: "all" | "by-tab") => {
+    setViewMode(mode);
+    savePrefsDebounced();
+  };
+
+  const flaggedItems = () =>
+    items()
+      .filter((item) => item.tier_score >= minScore())
+      .sort((a, b) => b.tier_score - a.tier_score);
+
+  const itemsByTab = () => {
+    const grouped: Record<string, StashItem[]> = {};
+    for (const item of items()) {
+      if (item.tier_score >= minScore()) {
+        if (!grouped[item.tab_id]) grouped[item.tab_id] = [];
+        grouped[item.tab_id].push(item);
+      }
+    }
+    for (const key in grouped) {
+      grouped[key].sort((a, b) => b.tier_score - a.tier_score);
+    }
+    return grouped;
+  };
+
+  return (
+    <div class="stash-view">
+      {/* Session Setup (shown when not connected) */}
+      <Show when={!hasSession()}>
+        <div class="stash-session">
+          <div class="stash-session__title">Connect to PoE Account</div>
+          <div class="stash-session__hint">
+            Enter your POESESSID cookie and account name to access stash tabs.
+            Find POESESSID in your browser's cookies for pathofexile.com.
+          </div>
+          <div class="stash-session__fields">
+            <div class="stash-session__field">
+              <label class="stash-session__label">Account Name</label>
+              <input
+                class="stash-session__input"
+                type="text"
+                placeholder="Your PoE account name"
+                value={accountInput()}
+                onInput={(e) => setAccountInput(e.currentTarget.value)}
+              />
+            </div>
+            <div class="stash-session__field">
+              <label class="stash-session__label">POESESSID</label>
+              <input
+                class="stash-session__input"
+                type="password"
+                placeholder="Paste your POESESSID cookie value"
+                value={sessionInput()}
+                onInput={(e) => setSessionInput(e.currentTarget.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") saveSession(); }}
+              />
+            </div>
+            <button class="stash-session__btn" onClick={saveSession}>
+              Connect
+            </button>
+          </div>
+          <Show when={sessionError()}>
+            <div class="stash-session__error">{sessionError()}</div>
+          </Show>
+        </div>
+      </Show>
+
+      {/* Main UI (shown when connected) */}
+      <Show when={hasSession()}>
+        {/* Config Bar */}
+        <div class="stash-config">
+          <div class="stash-config__tabs">
+            <span class="stash-config__label">Monitor:</span>
+            <Show when={tabs().length > 0} fallback={
+              <button
+                class="stash-config__tab-btn"
+                onClick={loadTabs}
+                disabled={tabsLoading()}
+              >
+                {tabsLoading() ? "Loading..." : "Load Tabs"}
+              </button>
+            }>
+              <For each={tabs()}>
+                {(tab) => (
+                  <button
+                    class="stash-config__tab-btn"
+                    classList={{ "stash-config__tab-btn--active": monitoredTabs().has(tab.id) }}
+                    onClick={() => toggleTab(tab.id)}
+                    title={tab.tab_type}
+                  >
+                    {tab.name}
+                  </button>
+                )}
+              </For>
+              <button
+                class="stash-config__tab-btn"
+                onClick={loadTabs}
+                disabled={tabsLoading()}
+                title="Refresh tab list"
+                style={{ "font-size": "10px", opacity: 0.6 }}
+              >
+                ↻
+              </button>
+            </Show>
+          </div>
+          <div class="stash-config__controls">
+            <Show when={!isPolling()}>
+              <button
+                class="stash-config__poll-btn"
+                onClick={scanTabs}
+                disabled={isScanning() || monitoredTabs().size === 0}
+              >
+                {isScanning() ? "Scanning..." : "Scan Once"}
+              </button>
+            </Show>
+            <button
+              class="stash-config__poll-btn"
+              classList={{ "stash-config__poll-btn--active": isPolling() }}
+              onClick={togglePolling}
+              disabled={monitoredTabs().size === 0}
+            >
+              {isPolling() ? "Stop Auto" : "Auto Scan"}
+            </button>
+            <button
+              class="stash-config__disconnect-btn"
+              onClick={disconnectSession}
+              title={`Connected as ${accountName()}`}
+            >
+              Disconnect
+            </button>
+          </div>
+        </div>
+
+        {/* Error Display */}
+        <Show when={error()}>
+          <div class="stash-status" style={{ color: "rgba(239, 68, 68, 0.9)" }}>
+            {error()}
+          </div>
+        </Show>
+
+        {/* Status Bar */}
+        <div class="stash-status">
+          <Show when={scanStatus().last_scan_time} fallback={
+            <span class="stash-status__text">
+              {tabs().length > 0
+                ? `${tabs().length} tabs loaded — select tabs and scan`
+                : `Connected as ${accountName()} — load tabs to begin`}
+            </span>
+          }>
+            <span class="stash-status__text">
+              Last scan: {scanStatus().last_scan_time} |{" "}
+              {items().length} items |{" "}
+              {flaggedItems().length} flagged
+            </span>
+            <Show when={isPolling()}>
+              <span class="stash-status__next">Auto-scanning every 5m</span>
+            </Show>
+          </Show>
+        </div>
+
+        {/* View Mode Toggle + Score Filter */}
+        <div class="stash-toolbar">
+          <div class="stash-toolbar__modes">
+            <button
+              class="stash-toolbar__mode-btn"
+              classList={{ "stash-toolbar__mode-btn--active": viewMode() === "all" }}
+              onClick={() => updateViewMode("all")}
+            >
+              All Flagged
+            </button>
+            <button
+              class="stash-toolbar__mode-btn"
+              classList={{ "stash-toolbar__mode-btn--active": viewMode() === "by-tab" }}
+              onClick={() => updateViewMode("by-tab")}
+            >
+              By Tab
+            </button>
+          </div>
+          <div class="stash-toolbar__filter">
+            <label class="stash-toolbar__label">Min T1/T2:</label>
+            <select
+              class="stash-toolbar__select"
+              value={minScore()}
+              onChange={(e) => updateMinScore(parseInt(e.currentTarget.value))}
+            >
+              <option value="1">1+</option>
+              <option value="2">2+</option>
+              <option value="3">3+</option>
+              <option value="4">4+</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Item List */}
+        <div class="stash-items">
+          <Show when={viewMode() === "all"} fallback={
+            <For each={Object.entries(itemsByTab())}>
+              {([tabId, tabItems]) => {
+                const tabName = tabs().find((t) => t.id === tabId)?.name ?? tabId;
+                return (
+                  <div class="stash-tab-group">
+                    <div class="stash-tab-group__header">{tabName}</div>
+                    <For each={tabItems}>
+                      {(item) => <StashItemRow item={item} />}
+                    </For>
+                  </div>
+                );
+              }}
+            </For>
+          }>
+            <Show when={flaggedItems().length > 0} fallback={
+              <div class="stash-empty">
+                <p class="stash-empty__text">
+                  {items().length > 0
+                    ? "No items match the current filter."
+                    : "No items scanned yet."}
+                </p>
+                <p class="stash-empty__hint">
+                  {items().length > 0
+                    ? "Try lowering the minimum tier score."
+                    : "Select stash tabs and click Scan to begin."}
+                </p>
+              </div>
+            }>
+              <For each={flaggedItems()}>
+                {(item) => <StashItemRow item={item} />}
+              </For>
+            </Show>
+          </Show>
+        </div>
+      </Show>
+    </div>
+  );
+}
+
+function StashItemRow(props: { item: StashItem }) {
+  const scoreClass = () => {
+    if (props.item.tier_score >= 3) return "stash-item--excellent";
+    if (props.item.tier_score >= 2) return "stash-item--good";
+    return "";
+  };
+
+  return (
+    <div class={`stash-item ${scoreClass()}`}>
+      <div class="stash-item__header">
+        <span class="stash-item__name">{props.item.name}</span>
+        <span class="stash-item__base">{props.item.type_line}</span>
+        <span class="stash-item__ilvl">ilvl {props.item.ilvl}</span>
+        <Show when={props.item.tier_score > 0}>
+          <span class="stash-item__score" title="Number of T1/T2 mods">
+            {props.item.tier_score} T1/T2
+          </span>
+        </Show>
+      </div>
+      <div class="stash-item__mods">
+        <For each={props.item.mod_tiers}>
+          {(mod) => <ModTierBadge result={mod} />}
+        </For>
+      </div>
+      <Show when={props.item.tab_name}>
+        <div class="stash-item__tab">{props.item.tab_name}</div>
+      </Show>
+    </div>
+  );
+}

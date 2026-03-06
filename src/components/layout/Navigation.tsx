@@ -50,7 +50,7 @@ const navItems: NavItem[] = [
   { id: 'mods', label: 'Mods', icon: '🗺️', shortcut: '2' },
   { id: 'currency', label: 'Currency', icon: '💰', shortcut: '3' },
   { id: 'history', label: 'History', icon: '📜', shortcut: '4', disabled: true },
-  { id: 'stash', label: 'Stash', icon: StashIcon, shortcut: '5', disabled: true },
+  { id: 'stash', label: 'Stash', icon: StashIcon, shortcut: '5' },
 ];
 
 // Settings item (separate, at bottom)

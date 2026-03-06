@@ -43,10 +43,10 @@ pub struct ModTierEntry {
     pub stat_max: Vec<i32>,
 }
 
-// Separate caches for PoE1 and PoE2
-static TIER_DATA_POE1: Lazy<RwLock<HashMap<String, ModTierGroup>>> =
+// Separate caches for PoE1 and PoE2 (pub for stat_tier_service access)
+pub static TIER_DATA_POE1: Lazy<RwLock<HashMap<String, ModTierGroup>>> =
     Lazy::new(|| RwLock::new(HashMap::new()));
-static TIER_DATA_POE2: Lazy<RwLock<HashMap<String, ModTierGroup>>> =
+pub static TIER_DATA_POE2: Lazy<RwLock<HashMap<String, ModTierGroup>>> =
     Lazy::new(|| RwLock::new(HashMap::new()));
 
 fn get_cache(is_poe2: bool) -> &'static RwLock<HashMap<String, ModTierGroup>> {
