@@ -400,15 +400,13 @@ export function StashView(props: StashViewProps) {
             </Show>
           </div>
           <div class="stash-config__controls">
-            <Show when={!isPolling()}>
-              <button
-                class="stash-config__poll-btn"
-                onClick={scanTabs}
-                disabled={isScanning() || monitoredTabs().size === 0}
-              >
-                {isScanning() ? "Scanning..." : "Scan Once"}
-              </button>
-            </Show>
+            <button
+              class="stash-config__poll-btn"
+              onClick={scanTabs}
+              disabled={isScanning() || monitoredTabs().size === 0}
+            >
+              {isScanning() ? "Scanning..." : "Scan Once"}
+            </button>
             <button
               class="stash-config__poll-btn"
               classList={{ "stash-config__poll-btn--active": isPolling() }}
