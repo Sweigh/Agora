@@ -1635,12 +1635,13 @@
 
 /* Tier color classes */
 .tier-1 .stash-mod__badge {
-  background: rgba(34, 197, 94, 0.2);
-  color: rgba(34, 197, 94, var(--opacity-text));
+  background: rgba(255, 255, 255, 0.95);
+  color: #dd2222;
+  border: 1px solid #dd2222;
 }
 
 .tier-1 .stash-mod__text {
-  color: rgba(34, 197, 94, var(--opacity-text));
+  color: #dd2222;
 }
 
 .tier-2 .stash-mod__badge {
