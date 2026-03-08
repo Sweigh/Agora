@@ -1960,7 +1960,7 @@ input:checked + .toggle-slider::before {
 .filter-section {
   border: 1px solid rgba(58, 48, 20, var(--opacity-background));
   border-radius: 4px;
-  overflow: hidden;
+  overflow: visible;
   background: rgba(12, 10, 6, calc(var(--opacity-background) * 0.5));
 }
 
@@ -2043,6 +2043,10 @@ input:checked + .toggle-slider::before {
 .filter-section__inner {
   min-height: 0;
   overflow: hidden;
+}
+
+.filter-section__content--visible .filter-section__inner {
+  overflow: visible;
 }
 
 .filter-section__chips {

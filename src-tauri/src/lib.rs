@@ -194,15 +194,12 @@ fn show_without_focus(app: tauri::AppHandle, window: Window) -> Result<(), Strin
     // Show via Tauri to update internal window state (required for close hotkey to work)
     window.show().map_err(|e| e.to_string())?;
 
-    // Ensure window is topmost and force foreground focus
+    // Show as topmost overlay without stealing focus from PoE
+    // This allows successive Ctrl+D lookups to work (PoE keeps focus for copy_item_from_game)
     #[cfg(windows)]
     {
         let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
         win32::show_without_focus(hwnd)?;
-        // Force foreground focus so ESC (keydown handler) and global close hotkey work
-        if let Err(e) = win32::force_foreground(hwnd) {
-            eprintln!("Warning: Failed to force foreground: {}", e);
-        }
     }
 
     // Fallback for non-Windows platforms
@@ -210,10 +207,6 @@ fn show_without_focus(app: tauri::AppHandle, window: Window) -> Result<(), Strin
     {
         let _ = window.set_focus();
     }
-
-    // Focus the WebView so tauri://blur fires when user clicks away
-    // (Win32 force_foreground activates the native window but not the WebView)
-    let _ = window.set_focus();
 
     // Register close hotkey on main thread (where GlobalHotKeyManager was created)
     let app_for_register = app.clone();
@@ -255,7 +248,10 @@ fn get_close_hotkey() -> Option<HotKey> {
 fn register_close_hotkey_internal(_app: &tauri::AppHandle) {
     let hotkey = match get_close_hotkey() {
         Some(h) => h,
-        None => return, // No close hotkey configured
+        None => {
+            eprintln!("Close hotkey: no hotkey configured or disabled");
+            return;
+        }
     };
 
     // Get global hotkey state
@@ -277,6 +273,7 @@ fn register_close_hotkey_internal(_app: &tauri::AppHandle) {
         // Register the hotkey
         match manager.register(hotkey) {
             Ok(_) => {
+                println!("Close hotkey registered successfully: {:?}", hotkey);
                 guard.insert("close".to_string(), hotkey);
             }
             Err(e) => {
@@ -2597,6 +2594,20 @@ fn handle_item_lookup(app: tauri::AppHandle, hotkey: &'static str) {
         "mapcheck" => 0x58, // X key
         _ => 0,
     };
+
+    // If Agora window is visible (e.g., user clicked on it, giving it focus),
+    // hide it first so PoE regains focus for the copy command
+    if let Some(window) = app.get_webview_window("main") {
+        if window.is_visible().unwrap_or(false) {
+            let _ = window.hide();
+            // Unregister close hotkey since window is hiding
+            let app_for_unregister = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                unregister_close_hotkey_internal(&app_for_unregister);
+            });
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
 
     let game_version = match copy_item_from_game(hotkey_vk) {
         Some(v) => v,
