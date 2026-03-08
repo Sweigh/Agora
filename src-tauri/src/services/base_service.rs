@@ -4,6 +4,7 @@
 
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::RwLock;
 
@@ -44,6 +45,9 @@ static BASE_NAMES: Lazy<RwLock<Vec<String>>> = Lazy::new(|| RwLock::new(Vec::new
 
 /// Flattened (name, category) pairs for search - includes all entries with derived categories
 static BASE_SEARCH_DATA: Lazy<RwLock<Vec<(String, String)>>> = Lazy::new(|| RwLock::new(Vec::new()));
+
+/// Map: lowercase base name → StatTiers available_on tag (e.g., "royal skean" → "dagger")
+static BASE_TAG_MAP: Lazy<RwLock<HashMap<String, String>>> = Lazy::new(|| RwLock::new(HashMap::new()));
 
 /// Get the AppData path for Agora data files
 fn get_appdata_path() -> Option<PathBuf> {
@@ -171,6 +175,38 @@ fn derive_category_from_path(inherits_from: &str) -> String {
     String::new()
 }
 
+/// Maps a derive_category_from_path() result to a StatTiers available_on tag.
+/// Returns None for categories that don't have tier data (flasks, currency, gems, etc.).
+fn category_to_item_tag(category: &str) -> Option<&'static str> {
+    match category {
+        // Weapons — both rune daggers and base daggers use "dagger" in StatTiers
+        c if c.starts_with("weapon.basedagger") || c.starts_with("weapon.runedagger") => Some("dagger"),
+        c if c.starts_with("weapon.claw") => Some("claw"),
+        c if c.starts_with("weapon.wand") => Some("wand"),
+        c if c.starts_with("weapon.sceptre") => Some("sceptre"),
+        c if c.starts_with("weapon.bow") => Some("bow"),
+        c if c.starts_with("weapon.staff") || c.starts_with("weapon.warstaff") => Some("staff"),
+        c if c.starts_with("weapon.onesword") || c.starts_with("weapon.twosword") || c.starts_with("weapon.rapier") => Some("sword"),
+        c if c.starts_with("weapon.oneaxe") || c.starts_with("weapon.twoaxe") => Some("axe"),
+        c if c.starts_with("weapon.onemace") || c.starts_with("weapon.twomace") => Some("mace"),
+        // Armour
+        "armour.chest" => Some("body_armour"),
+        "armour.helmet" => Some("helmet"),
+        "armour.gloves" => Some("gloves"),
+        "armour.boots" => Some("boots"),
+        "armour.shield" | "armour.buckler" => Some("shield"),
+        "armour.quiver" => Some("quiver"),
+        "armour.focus" => Some("focus"),
+        // Accessories
+        "accessory.ring" => Some("ring"),
+        "accessory.amulet" => Some("amulet"),
+        "accessory.belt" => Some("belt"),
+        // Jewels
+        c if c.starts_with("jewel") => Some("jewel"),
+        _ => None,
+    }
+}
+
 /// Cache base data in memory and create flattened names list for matching
 fn cache_base_data(data: BaseData) -> Result<(), String> {
     // Create flattened list of base names for magic item extraction
@@ -196,6 +232,19 @@ fn cache_base_data(data: BaseData) -> Result<(), String> {
         })
         .collect();
 
+    // Build base name → item tag map for tier detection
+    let mut tag_map: HashMap<String, String> = HashMap::new();
+    for result in &data.result {
+        for entry in &result.data {
+            if entry.name.is_empty() { continue; }
+            let category = derive_category_from_path(&entry.inherits_from);
+            if let Some(tag) = category_to_item_tag(&category) {
+                tag_map.insert(entry.name.to_lowercase(), tag.to_string());
+            }
+        }
+    }
+    println!("[BaseService] Built item tag map: {} entries", tag_map.len());
+
     // Store all caches
     {
         let mut guard = BASE_DATA.write().map_err(|e| e.to_string())?;
@@ -208,6 +257,10 @@ fn cache_base_data(data: BaseData) -> Result<(), String> {
     {
         let mut guard = BASE_SEARCH_DATA.write().map_err(|e| e.to_string())?;
         *guard = search_data;
+    }
+    {
+        let mut guard = BASE_TAG_MAP.write().map_err(|e| e.to_string())?;
+        *guard = tag_map;
     }
 
     Ok(())
@@ -279,6 +332,14 @@ pub fn search_base_entries(
         .collect()
 }
 
+/// Look up the StatTiers item tag for a base type name.
+/// Uses Bases.json data for accurate item class detection.
+/// Example: "Royal Skean" → Some("dagger")
+pub fn get_item_tag(base_name: &str) -> Option<String> {
+    let guard = BASE_TAG_MAP.read().ok()?;
+    guard.get(&base_name.to_lowercase()).cloned()
+}
+
 /// Get all base names for matching magic items
 pub fn get_all_base_names() -> Option<Vec<String>> {
     BASE_NAMES.read().ok().map(|g| g.clone())
@@ -332,6 +393,9 @@ pub fn clear_cache() {
         guard.clear();
     }
     if let Ok(mut guard) = BASE_SEARCH_DATA.write() {
+        guard.clear();
+    }
+    if let Ok(mut guard) = BASE_TAG_MAP.write() {
         guard.clear();
     }
 }

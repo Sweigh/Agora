@@ -243,6 +243,16 @@ export function ModRow(props: ModRowProps) {
           </span>
         </Show>
 
+        {/* Implicit badge — shown alongside UNIQUE badge when an implicit mod is on a unique item */}
+        <Show when={props.isUniqueKind && props.mod.mod_kind === 'implicit'}>
+          <span
+            class="tier-badge tier-badge--implicit"
+            title={!props.descriptiveAffixLabels ? 'Implicit' : undefined}
+          >
+            {props.descriptiveAffixLabels ? 'Implicit' : 'Imp'}
+          </span>
+        </Show>
+
         {/* Fractured badge */}
         <Show when={props.mod.affix_flag.fractured}>
           <span

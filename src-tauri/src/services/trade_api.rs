@@ -134,7 +134,7 @@ pub(crate) fn swap_mod_antonyms(text: &str) -> Option<String> {
 /// PoE uses the same stat ID for both singular and plural forms. When the
 /// item value is > 1 the game shows plural text, but the filter DB may
 /// store either form. Returns None if no swap applies.
-fn swap_plural_singular(text: &str) -> Option<String> {
+pub(crate) fn swap_plural_singular(text: &str) -> Option<String> {
     // Pairs: (plural, singular) — all lowercase since lookup keys are lowercased.
     // Only match words immediately following # to avoid false positives.
     static PLURAL_PAIRS: &[(&str, &str)] = &[
@@ -2273,6 +2273,8 @@ fn build_stat_filters(
             }
         } else if item_mod.mod_kind == ModKind::Unique {
             "Unique" // Maps to "" in get_affix_label → category-agnostic matching
+        } else if item_mod.mod_kind == ModKind::Implicit {
+            "Implicit" // Descriptor-identified implicits may not have affix_flag.implicit set
         } else {
             item_mod.affix_flag.get_type_name()
         };
@@ -2327,7 +2329,7 @@ fn build_stat_filters(
 ///
 /// When multiple candidates match the same normalized text (e.g., a "(Local)" variant
 /// and a global variant), uses the item's equipment flags to prefer the correct one.
-fn select_best_candidate<'a>(
+pub(crate) fn select_best_candidate<'a>(
     candidates: &'a [crate::services::filter_service::FilterLookupEntry],
     label: &str,
     flag: &crate::parser::ItemFlag,

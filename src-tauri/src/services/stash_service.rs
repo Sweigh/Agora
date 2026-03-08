@@ -6,9 +6,22 @@ use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::io::Write;
+use std::fs::OpenOptions;
 use tokio::sync::RwLock;
 
 use super::config_service;
+use super::{filter_service, trade_api, stat_tier_service, base_service};
+use crate::parser::ItemFlag;
+
+fn stash_log(message: &str) {
+    let appdata = std::env::var("APPDATA").unwrap_or_default();
+    let path = std::path::PathBuf::from(&appdata).join("Agora").join("stash_tier_log.txt");
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
+        let ts = chrono::Local::now().format("%H:%M:%S%.3f");
+        let _ = writeln!(file, "[{}] {}", ts, message);
+    }
+}
 
 // ============================================================
 // API Response Types (from character-window/get-stash-items)
@@ -539,17 +552,96 @@ fn extract_mod_values(mod_text: &str) -> Vec<f64> {
     values
 }
 
-/// Analyze all explicit mods on an item and populate mod_tiers + tier_score
+/// Analyze all explicit mods on an item and populate mod_tiers + tier_score.
+/// Uses the trade_api matching pipeline (normalize → filter lookup → fallback chain →
+/// select_best_candidate → bridge tier lookup) for accurate tier detection,
+/// falling back to stat_tier_service::determine_tier() if the pipeline fails.
 fn analyze_item_tiers(item: &mut StashItem, is_poe2: bool) {
+    // Derive weapon/armour flags from base_service for candidate selection
+    let item_tag = base_service::get_item_tag(&item.base_type);
+    let is_weapon = matches!(
+        item_tag.as_deref(),
+        Some("dagger" | "claw" | "sword" | "axe" | "mace" | "bow" | "staff" | "wand" | "sceptre")
+    );
+    let is_armour = matches!(
+        item_tag.as_deref(),
+        Some("body_armour" | "helmet" | "gloves" | "boots" | "shield")
+    );
+    let flag = ItemFlag {
+        weapon: is_weapon,
+        armour: is_armour,
+        rare: true,
+        identified: true,
+        ..Default::default()
+    };
+
+    stash_log(&format!("=== Analyzing: {} (base_type={}, tag={:?}, weapon={}, armour={}, ilvl={}) ===",
+        item.name, item.base_type, item_tag, is_weapon, is_armour, item.ilvl));
+
     let mut tier_results = Vec::new();
     let mut t1_t2_count = 0u32;
 
     for mod_text in &item.explicit_mods {
         let values = extract_mod_values(mod_text);
 
-        let tier_match = super::stat_tier_service::determine_tier(
-            mod_text, &values, item.ilvl, is_poe2, &item.base_type
-        );
+        // Step 1: Use trade_api matching pipeline to find filter entry
+        let lookup_key = trade_api::normalize_mod_to_lookup_key(mod_text);
+        let mut candidates = filter_service::lookup_by_normalized_text(&lookup_key, is_poe2);
+
+        stash_log(&format!("  Mod: '{}' | values={:?} | key='{}' | initial candidates={}",
+            mod_text, values, lookup_key, candidates.len()));
+
+        // Fallback: antonym swap (increased <-> reduced, more <-> less)
+        if candidates.is_empty() {
+            if let Some(swapped) = trade_api::swap_mod_antonyms(&lookup_key) {
+                candidates = filter_service::lookup_by_normalized_text(&swapped, is_poe2);
+                stash_log(&format!("    antonym swap '{}' -> candidates={}", swapped, candidates.len()));
+            }
+        }
+        // Fallback: plural/singular swap
+        if candidates.is_empty() {
+            if let Some(swapped) = trade_api::swap_plural_singular(&lookup_key) {
+                candidates = filter_service::lookup_by_normalized_text(&swapped, is_poe2);
+                stash_log(&format!("    plural swap '{}' -> candidates={}", swapped, candidates.len()));
+            }
+        }
+
+        // Log all candidates
+        for (i, c) in candidates.iter().enumerate() {
+            stash_log(&format!("    candidate[{}]: id='{}' type='{}' text='{}'",
+                i, c.entry.id, c.entry.entry_type, c.entry.text));
+        }
+
+        // Step 2: Select best candidate and look up tier via bridge
+        let tier_match = if !candidates.is_empty() {
+            let best = trade_api::select_best_candidate(
+                &candidates, "Explicit", &flag, "", &lookup_key
+            );
+            if let Some(entry) = best {
+                stash_log(&format!("    selected: id='{}' text='{}'", entry.entry.id, entry.entry.text));
+                // Step 3: Bridge lookup using the filter's stat ID
+                let tm = stat_tier_service::determine_tier_from_stat_id(
+                    &entry.entry.id, &values, item.ilvl, is_poe2, &item.base_type
+                );
+                stash_log(&format!("    bridge result: {:?}", tm.as_ref().map(|t| (t.tier, &t.mod_group))));
+                tm
+            } else {
+                stash_log("    select_best_candidate returned None");
+                None
+            }
+        } else {
+            stash_log("    NO candidates found");
+            None
+        };
+
+        // Step 4: Fall back to old determine_tier if pipeline failed
+        let tier_match = tier_match.or_else(|| {
+            let fallback = stat_tier_service::determine_tier(
+                mod_text, &values, item.ilvl, is_poe2, &item.base_type
+            );
+            stash_log(&format!("    FALLBACK result: {:?}", fallback.as_ref().map(|t| (t.tier, &t.mod_group))));
+            fallback
+        });
 
         let result = ModTierResult {
             mod_text: mod_text.clone(),

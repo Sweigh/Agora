@@ -331,6 +331,34 @@ fn is_percentage_stat(stat_id: &str) -> bool {
 /// Maps a PoE item base type name to its item class tag for spawn weight filtering.
 /// Returns None for unknown/unrecognized base types (falls back to unfiltered matching).
 fn base_type_to_item_tag(base_type: &str) -> Option<&'static str> {
+    // Primary: lookup from Bases.json data (covers all known base types accurately)
+    if let Some(tag) = super::base_service::get_item_tag(base_type) {
+        return match tag.as_str() {
+            "dagger" => Some("dagger"),
+            "claw" => Some("claw"),
+            "wand" => Some("wand"),
+            "sceptre" => Some("sceptre"),
+            "bow" => Some("bow"),
+            "staff" => Some("staff"),
+            "sword" => Some("sword"),
+            "axe" => Some("axe"),
+            "mace" => Some("mace"),
+            "body_armour" => Some("body_armour"),
+            "helmet" => Some("helmet"),
+            "gloves" => Some("gloves"),
+            "boots" => Some("boots"),
+            "shield" => Some("shield"),
+            "quiver" => Some("quiver"),
+            "ring" => Some("ring"),
+            "amulet" => Some("amulet"),
+            "belt" => Some("belt"),
+            "jewel" => Some("jewel"),
+            "focus" => Some("focus"),
+            _ => None,
+        };
+    }
+
+    // Fallback: substring matching for base types not in Bases.json
     let bt = base_type.to_lowercase();
     // Body armour MUST be checked before "ring" to avoid Ringmail → "ring" misclassification
     if bt.contains("ringmail") || bt.contains("brigandine") || bt.contains("doublet")
@@ -754,6 +782,26 @@ pub fn init(is_poe2: bool) -> Result<usize, String> {
 
 /// Determine the tier for a mod given its display text, extracted values, and item level.
 ///
+/// Determine tier directly from a filter stat ID (e.g., "explicit.stat_3299347043").
+/// Used by stash service when the stat ID is already known from the trade_api matching pipeline.
+pub fn determine_tier_from_stat_id(
+    stat_id: &str,
+    values: &[f64],
+    item_level: i32,
+    is_poe2: bool,
+    base_type: &str,
+) -> Option<TierMatch> {
+    if values.is_empty() {
+        return None;
+    }
+    let bridge_cache = if is_poe2 { &BRIDGE_POE2 } else { &BRIDGE_POE1 };
+    let guard = bridge_cache.read().ok()?;
+    let item_tag = base_type_to_item_tag(base_type);
+    let stat_number = extract_stat_number(stat_id)?;
+    let families = guard.get(&stat_number)?;
+    find_best_tier_in_families(families, values, item_level, item_tag)
+}
+
 /// Strategy chain:
 /// 1. Exact filter bridge (normalize text -> filter lookup -> stat number -> tier families)
 /// 2. Fuzzy text matching (tokenized StatTiers.json keys)
