@@ -597,7 +597,9 @@ export function StashView(props: StashViewProps) {
 }
 
 function StashItemRow(props: { item: StashItem }) {
+  const isJewel = () => isJewelItem(props.item);
   const scoreClass = () => {
+    if (isJewel()) return "";
     if (props.item.tier_score >= 3) return "stash-item--excellent";
     if (props.item.tier_score >= 2) return "stash-item--good";
     return "";
@@ -609,16 +611,22 @@ function StashItemRow(props: { item: StashItem }) {
         <span class="stash-item__name">{props.item.name}</span>
         <span class="stash-item__base">{props.item.type_line}</span>
         <span class="stash-item__ilvl">ilvl {props.item.ilvl}</span>
-        <Show when={props.item.tier_score > 0}>
+        <Show when={!isJewel() && props.item.tier_score > 0}>
           <span class="stash-item__score" title="Number of T1/T2 mods">
             {props.item.tier_score} T1/T2
           </span>
         </Show>
       </div>
       <div class="stash-item__mods">
-        <For each={props.item.mod_tiers}>
-          {(mod) => <ModTierBadge result={mod} />}
-        </For>
+        <Show when={!isJewel()} fallback={
+          <For each={props.item.explicit_mods}>
+            {(mod) => <div class="stash-mod stash-mod--plain"><span class="stash-mod__text">{mod}</span></div>}
+          </For>
+        }>
+          <For each={props.item.mod_tiers}>
+            {(mod) => <ModTierBadge result={mod} />}
+          </For>
+        </Show>
       </div>
       <Show when={props.item.tab_name}>
         <div class="stash-item__tab">{props.item.tab_name}</div>

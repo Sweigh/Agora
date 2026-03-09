@@ -1697,6 +1697,12 @@
   color: rgba(90, 90, 90, var(--opacity-text));
 }
 
+.stash-mod--plain {
+  padding: 1px 0;
+  font-size: var(--font-size-xs);
+  color: rgba(200, 200, 200, var(--opacity-text));
+}
+
 /* Empty state */
 .stash-empty {
   display: flex;
