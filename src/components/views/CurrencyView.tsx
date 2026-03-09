@@ -771,6 +771,15 @@ export function CurrencyView(props: CurrencyViewProps) {
     const favs = props.currencyFavorites;
 
     const sortFn = (a: PricingItem, b: PricingItem) => {
+      // For non-name sorts, push unpriced items (chaos_value === 0) to the bottom
+      if (col !== 'name') {
+        const aPriced = a.chaos_value > 0;
+        const bPriced = b.chaos_value > 0;
+        if (aPriced && !bPriced) return -1;
+        if (!aPriced && bPriced) return 1;
+        if (!aPriced && !bPriced) return a.name.localeCompare(b.name);
+      }
+
       let cmp = 0;
       switch (col) {
         case 'name':
@@ -1101,16 +1110,20 @@ export function CurrencyView(props: CurrencyViewProps) {
               {props.highlightedCurrency}
             </span>
             <Show when={selectedPricing()}>
-              <div class="currency-view__detail-values">
-                <span class="currency-view__detail-value">
-                  {formatValue(selectedPricing()!.chaos_value)}
-                  <span class="currency-view__detail-value-label"> Chaos</span>
-                </span>
-                <span class="currency-view__detail-value">
-                  {formatValue(selectedPricing()!.high_tier_value)}
-                  <span class="currency-view__detail-value-label"> {props.highTierName.split(' ')[0]}</span>
-                </span>
-              </div>
+              <Show when={selectedPricing()!.chaos_value > 0} fallback={
+                <span class="currency-view__detail-value-label" style="opacity: 0.5; margin-left: 8px;">No pricing data available</span>
+              }>
+                <div class="currency-view__detail-values">
+                  <span class="currency-view__detail-value">
+                    {formatValue(selectedPricing()!.chaos_value)}
+                    <span class="currency-view__detail-value-label"> Chaos</span>
+                  </span>
+                  <span class="currency-view__detail-value">
+                    {formatValue(selectedPricing()!.high_tier_value)}
+                    <span class="currency-view__detail-value-label"> {props.highTierName.split(' ')[0]}</span>
+                  </span>
+                </div>
+              </Show>
             </Show>
           </div>
 
@@ -1413,8 +1426,8 @@ export function CurrencyView(props: CurrencyViewProps) {
                       </Show>
                     </span>
                     <span class="currency-view__pcol--name">{item.name}</span>
-                    <span class="currency-view__pcol--value">{formatValue(item.chaos_value)}</span>
-                    <span class="currency-view__pcol--value">{formatValue(item.high_tier_value)}</span>
+                    <span class="currency-view__pcol--value">{item.chaos_value > 0 ? formatValue(item.chaos_value) : '\u2014'}</span>
+                    <span class="currency-view__pcol--value">{item.high_tier_value > 0 ? formatValue(item.high_tier_value) : '\u2014'}</span>
                     <span class="currency-view__pcol--volume" title={volumeTooltip(item)}>
                       {item.volume != null
                         ? sortColumn() === 'volume'

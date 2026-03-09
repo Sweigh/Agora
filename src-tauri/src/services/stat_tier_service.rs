@@ -16,8 +16,8 @@
 
 use once_cell::sync::Lazy;
 use regex::Regex;
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use serde::{Deserialize, Deserializer, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::RwLock;
 
@@ -49,8 +49,16 @@ struct StatTierEntry {
     level: i32,
     min: i32,
     max: i32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_as_empty_vec")]
     available_on: Vec<String>,
+}
+
+/// Deserialize a Vec<String> that may be null in JSON (treats null as empty vec).
+fn deserialize_null_as_empty_vec<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Option::<Vec<String>>::deserialize(deserializer).map(|opt| opt.unwrap_or_default())
 }
 
 // ============================================================
@@ -220,14 +228,48 @@ fn build_bridge(is_poe2: bool) -> Result<usize, String> {
                 || entry.text.contains("% chance")
                 || entry.text.contains("% to ");
 
-            // Find best matching StatTiers key
+            // Expand filter tokens with synonyms for better matching
+            let mut expanded_tokens: Vec<String> = filter_tokens.clone();
+            for token in &filter_tokens {
+                for &(display_word, internal_words) in DISPLAY_TO_INTERNAL_SYNONYMS {
+                    if token == display_word {
+                        for &iw in internal_words {
+                            if !expanded_tokens.contains(&iw.to_string()) {
+                                expanded_tokens.push(iw.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Use word index to narrow candidates instead of O(N×M) iteration
+            let mut candidate_keys: HashSet<&str> = HashSet::new();
+            for token in &expanded_tokens {
+                // Exact token match via word index
+                if let Some(keys) = index.word_index.get(token) {
+                    for key in keys {
+                        candidate_keys.insert(key.as_str());
+                    }
+                }
+                // Also check stem matches against all word index keys
+                for (word_key, stat_keys) in &index.word_index {
+                    if tokens_stem_match(token, word_key) && token != word_key {
+                        for key in stat_keys {
+                            candidate_keys.insert(key.as_str());
+                        }
+                    }
+                }
+            }
+
+            // Find best matching StatTiers key from narrowed candidates
             let mut best_key: Option<&str> = None;
             let mut best_score: f64 = 0.0;
 
-            for (stat_key, stat_tokens) in &index.key_tokens {
-                if stat_tokens.is_empty() {
-                    continue;
-                }
+            for stat_key in &candidate_keys {
+                let stat_tokens = match index.key_tokens.get(*stat_key) {
+                    Some(t) if !t.is_empty() => t,
+                    _ => continue,
+                };
 
                 // Enforce percentage/flat type match
                 let is_stat_pct = is_percentage_stat(stat_key);
@@ -235,25 +277,23 @@ fn build_bridge(is_poe2: bool) -> Result<usize, String> {
                     continue;
                 }
 
-                // Count shared tokens
-                let shared: usize = filter_tokens.iter()
-                    .filter(|ft| stat_tokens.contains(ft))
-                    .count();
+                // Count shared tokens using stem matching + synonym-expanded tokens
+                let shared = count_shared_tokens_stem(&expanded_tokens, stat_tokens);
                 if shared == 0 {
                     continue;
                 }
 
-                let total = std::cmp::max(filter_tokens.len(), stat_tokens.len());
+                let total = std::cmp::max(expanded_tokens.len(), stat_tokens.len());
                 let score = shared as f64 / total as f64;
 
                 if score > best_score {
                     best_score = score;
-                    best_key = Some(stat_key.as_str());
+                    best_key = Some(stat_key);
                 }
             }
 
-            // Require high confidence for the bridge
-            if best_score >= 0.5 {
+            // Require reasonable confidence for the bridge
+            if best_score >= 0.4 {
                 if let Some(key) = best_key {
                     if let Some(families) = index.families.get(key) {
                         bridge.insert(stat_number, families.clone());
@@ -323,6 +363,36 @@ fn is_percentage_mod(mod_text: &str) -> bool {
 fn is_percentage_stat(stat_id: &str) -> bool {
     stat_id.contains("+%") || stat_id.contains("-%") || stat_id.contains("_%")
 }
+
+/// Check if two tokens match via common prefix (stem matching).
+/// Returns true if tokens share a prefix of at least 5 chars that covers
+/// most of the shorter token. Catches: regenerate/regeneration, resist/resistance,
+/// element/elemental/elements, etc.
+fn tokens_stem_match(a: &str, b: &str) -> bool {
+    if a == b { return true; }
+    let common: usize = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
+    let min_len = a.len().min(b.len());
+    // Common prefix must be at least 5 chars and cover the shorter word minus 3 chars
+    common >= 5 && min_len > 0 && common + 3 >= min_len
+}
+
+/// Count shared tokens between two token lists using stem matching.
+fn count_shared_tokens_stem(a: &[String], b: &[String]) -> usize {
+    a.iter()
+        .filter(|at| b.iter().any(|bt| tokens_stem_match(at, bt)))
+        .count()
+}
+
+/// Synonym dictionary: maps display text words → internal stat name words.
+/// Used to expand filter tokens to match StatTiers internal stat keys where
+/// the vocabulary is completely different.
+static DISPLAY_TO_INTERNAL_SYNONYMS: &[(&str, &[&str])] = &[
+    ("armour", &["physical", "damage", "reduction", "rating"]),
+    ("armor", &["physical", "damage", "reduction", "rating"]),
+    ("evasion", &["evasion"]),
+    ("regenerate", &["regeneration", "rate"]),
+    ("second", &["minute"]),  // PoE display uses "per second", internal uses "per minute"
+];
 
 // ============================================================
 // Item class detection from base type
@@ -414,10 +484,23 @@ fn base_type_to_item_tag(base_type: &str) -> Option<&'static str> {
 // Tier matching logic (shared by all strategies)
 // ============================================================
 
+/// Returns true if the mod group is a standard player-craftable mod family.
+/// Filters out monster archnemesis, torment, heist, sentinel, and other
+/// non-player families that share stat IDs but have different tier structures.
+fn is_player_mod_family(mod_group: &str) -> bool {
+    let mg = mod_group.to_lowercase();
+    !mg.starts_with("monster")
+        && !mg.starts_with("torment")
+        && !mg.starts_with("heist")
+        && !mg.starts_with("sentinel")
+        && !mg.starts_with("sanctumspecial")
+        && !mg.starts_with("animalcharm")
+        && !mg.starts_with("necropoliscrafting")
+}
+
 /// Given tier families and mod values, find the best tier match.
-/// When item_tag is provided, filters tiers to only those available on that item class
-/// and re-numbers them accordingly. This gives item-class-specific tier numbers
-/// matching PoE's in-game Advanced Mod Descriptions.
+/// When item_tag is provided, filters tiers to only those available on that item class.
+/// Uses the original tier number from the data (matching PoE's in-game Advanced Mod Descriptions).
 fn find_best_tier_in_families(
     families: &[StatTierFamily],
     values: &[f64],
@@ -432,6 +515,11 @@ fn find_best_tier_in_families(
     let mut best_has_class_data = false;
 
     for family in families {
+        // Skip monster/special families — they share stat IDs but have
+        // different tier structures that don't apply to player items
+        if !is_player_mod_family(&family.mod_group) {
+            continue;
+        }
         // Use stat_position to pick the correct value from multi-value mods
         let value_index = family.stat_position.min(values.len().saturating_sub(1));
         let check_value = values[value_index].abs() as i32;
@@ -470,7 +558,7 @@ fn find_best_tier_in_families(
         // Re-number tiers based on filtered set (T1 = highest level, already sorted)
         let total_tiers = filtered_tiers.len() as i32;
 
-        for (idx, entry) in filtered_tiers.iter().enumerate() {
+        for entry in &filtered_tiers {
             if item_level < entry.level {
                 continue;
             }
@@ -478,7 +566,7 @@ fn find_best_tier_in_families(
                 continue;
             }
 
-            let renumbered_tier = (idx as i32) + 1;
+            let renumbered_tier = entry.tier;
 
             // Selection priority:
             // 1. Prefer families WITH class data over those without (when item_tag is available)
@@ -601,12 +689,34 @@ fn determine_tier_from_stat_tiers(
 
     let is_pct = is_percentage_mod(mod_text);
 
-    // Collect candidate stat keys from word index
-    let mut key_scores: HashMap<&str, usize> = HashMap::new();
+    // Expand mod tokens with synonyms
+    let mut expanded_tokens: Vec<String> = mod_tokens.clone();
     for token in &mod_tokens {
+        for &(display_word, internal_words) in DISPLAY_TO_INTERNAL_SYNONYMS {
+            if token == display_word {
+                for &iw in internal_words {
+                    if !expanded_tokens.contains(&iw.to_string()) {
+                        expanded_tokens.push(iw.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    // Collect candidate stat keys from word index (exact + stem matches)
+    let mut candidate_keys: HashSet<&str> = HashSet::new();
+    for token in &expanded_tokens {
         if let Some(keys) = index.word_index.get(token) {
             for key in keys {
-                *key_scores.entry(key.as_str()).or_insert(0) += 1;
+                candidate_keys.insert(key.as_str());
+            }
+        }
+        // Stem matches
+        for (word_key, stat_keys) in &index.word_index {
+            if tokens_stem_match(token, word_key) && token != word_key {
+                for key in stat_keys {
+                    candidate_keys.insert(key.as_str());
+                }
             }
         }
     }
@@ -618,25 +728,11 @@ fn determine_tier_from_stat_tiers(
 
     let mut candidates: Vec<Candidate> = Vec::new();
 
-    for (&key, &shared_count) in &key_scores {
-        if shared_count == 0 {
-            continue;
-        }
-
-        let key_toks = match index.key_tokens.get(key) {
-            Some(t) => t,
-            None => continue,
+    for key in &candidate_keys {
+        let key_toks = match index.key_tokens.get(*key) {
+            Some(t) if !t.is_empty() => t,
+            _ => continue,
         };
-
-        let total = std::cmp::max(key_toks.len(), mod_tokens.len());
-        if total == 0 {
-            continue;
-        }
-        let text_score = shared_count as f64 / total as f64;
-
-        if text_score < 0.3 {
-            continue;
-        }
 
         // Enforce percentage/flat type match
         let is_stat_pct = is_percentage_stat(key);
@@ -644,7 +740,23 @@ fn determine_tier_from_stat_tiers(
             continue;
         }
 
-        let families = match index.families.get(key) {
+        // Count shared tokens using stem matching
+        let shared = count_shared_tokens_stem(&expanded_tokens, key_toks);
+        if shared == 0 {
+            continue;
+        }
+
+        let total = std::cmp::max(expanded_tokens.len(), key_toks.len());
+        if total == 0 {
+            continue;
+        }
+        let text_score = shared as f64 / total as f64;
+
+        if text_score < 0.35 {
+            continue;
+        }
+
+        let families = match index.families.get(*key) {
             Some(f) => f,
             None => continue,
         };

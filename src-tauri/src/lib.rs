@@ -2989,6 +2989,7 @@ pub fn run() {
 
                 // Load mod tier range data (for expanded slider ranges and tier toggle)
                 // Must happen after game data is updated (ModTiersTwo.json produced alongside ModsTwo.json)
+                emit_splash_status(&app_handle, "Loading mod tier data...");
                 match mod_tier_service::load_tier_data(true) {
                     Ok(count) => println!("[Startup] Loaded {} PoE2 mod tier entries", count),
                     Err(e) => println!("[Startup] PoE2 mod tier data not available: {}", e),
@@ -2999,6 +3000,7 @@ pub fn run() {
                 }
 
                 // Stat tier service for stash analyzer piggybacks on mod_tier_service (already loaded above)
+                emit_splash_status(&app_handle, "Building stat tier bridge...");
                 match stat_tier_service::init(true) {
                     Ok(count) => println!("[Startup] Loaded {} PoE2 stat tier patterns", count),
                     Err(e) => println!("[Startup] PoE2 stat tier data not available: {}", e),

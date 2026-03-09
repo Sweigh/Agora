@@ -16,6 +16,63 @@ use super::currency_service;
 /// Callback for reporting progress during pricing fetch (e.g., "Fetching Currency prices...")
 pub type ProgressFn = Arc<dyn Fn(&str) + Send + Sync>;
 
+/// Merge all currencies from CurrencyTwo/Currency.json into the pricing items list.
+/// Currencies already present (by name) are skipped; new ones get chaos_value=0.0.
+fn merge_unpriced_currencies(items: &mut Vec<PricingItem>, is_poe2: bool) {
+    let all_entries = currency_service::get_all_currency_entries(is_poe2);
+    if all_entries.is_empty() { return; }
+
+    let existing: std::collections::HashSet<String> = items.iter()
+        .map(|i| i.name.to_lowercase())
+        .collect();
+
+    let mut added = 0usize;
+    for entry in &all_entries {
+        if existing.contains(&entry.text.to_lowercase()) { continue; }
+
+        let icon = if !entry.image.is_empty() {
+            Some(format!("https://web.poecdn.com{}", entry.image))
+        } else {
+            currency_service::get_icon_url(&entry.text, is_poe2)
+        };
+
+        items.push(PricingItem {
+            id: entry.id.clone(),
+            name: entry.text.clone(),
+            icon,
+            category: entry.category.clone(),
+            chaos_value: 0.0,
+            high_tier_value: 0.0,
+            change_7d: None,
+            ninja_api_type: None,
+            details_id: None,
+            volume: None,
+            max_volume_currency: None,
+            max_volume_rate: None,
+            sparkline_data: None,
+        });
+        added += 1;
+    }
+
+    if added > 0 {
+        println!("[NinjaPricing] Merged {} unpriced currencies from trade API static data", added);
+    }
+}
+
+/// Sort pricing items: priced items first (by chaos_value desc), unpriced items last (alphabetical)
+fn sort_pricing_items(items: &mut Vec<PricingItem>) {
+    items.sort_by(|a, b| {
+        let a_priced = a.chaos_value > 0.0;
+        let b_priced = b.chaos_value > 0.0;
+        match (a_priced, b_priced) {
+            (true, false) => std::cmp::Ordering::Less,
+            (false, true) => std::cmp::Ordering::Greater,
+            (true, true) => b.chaos_value.partial_cmp(&a.chaos_value).unwrap_or(std::cmp::Ordering::Equal),
+            (false, false) => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+        }
+    });
+}
+
 // ============================================================================
 // Public types
 // ============================================================================
@@ -611,8 +668,20 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
         });
     }
 
-    // Sort by chaos value descending
-    all_items.sort_by(|a, b| b.chaos_value.partial_cmp(&a.chaos_value).unwrap_or(std::cmp::Ordering::Equal));
+    // Merge unpriced currencies from trade API static data
+    merge_unpriced_currencies(&mut all_items, false);
+
+    // Rebuild categories from all items (including newly merged unpriced ones)
+    let mut seen_cats = std::collections::HashSet::new();
+    categories = vec!["All".to_string()];
+    for item in &all_items {
+        if seen_cats.insert(item.category.clone()) {
+            categories.push(item.category.clone());
+        }
+    }
+
+    // Sort: priced items first (descending), unpriced last (alphabetical)
+    sort_pricing_items(&mut all_items);
 
     Ok(PricingSnapshot {
         items: all_items,
@@ -930,8 +999,11 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
         }
     }
 
-    // Sort by chaos value descending
-    items.sort_by(|a, b| b.chaos_value.partial_cmp(&a.chaos_value).unwrap_or(std::cmp::Ordering::Equal));
+    // Merge unpriced currencies from trade API static data
+    merge_unpriced_currencies(&mut items, true);
+
+    // Sort: priced items first (descending), unpriced last (alphabetical)
+    sort_pricing_items(&mut items);
 
     // Build categories dynamically from items that have data
     let mut seen = std::collections::HashSet::new();
@@ -1017,12 +1089,20 @@ async fn fetch_poe2_scout(league: &str) -> Result<PricingSnapshot, String> {
         }
     }
 
-    // Sort by chaos value descending
-    all_items.sort_by(|a, b| b.chaos_value.partial_cmp(&a.chaos_value).unwrap_or(std::cmp::Ordering::Equal));
+    // Merge unpriced currencies from trade API static data
+    merge_unpriced_currencies(&mut all_items, true);
 
-    // Build categories: "All" + only categories that returned items
+    // Sort: priced items first (descending), unpriced last (alphabetical)
+    sort_pricing_items(&mut all_items);
+
+    // Rebuild categories from all items (including newly merged unpriced ones)
+    let mut seen_cats = std::collections::HashSet::new();
     let mut categories: Vec<String> = vec!["All".to_string()];
-    categories.extend(populated_categories);
+    for item in &all_items {
+        if seen_cats.insert(item.category.clone()) {
+            categories.push(item.category.clone());
+        }
+    }
 
     if all_items.is_empty() {
         return Ok(PricingSnapshot {

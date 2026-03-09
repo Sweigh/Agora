@@ -1297,7 +1297,7 @@ namespace Agora.Json
                             Level = e.Level,
                             Min = e.StatMin[statPos],
                             Max = e.StatMax[statPos],
-                            AvailableOn = e.AvailableOn?.Count > 0 ? e.AvailableOn.OrderBy(t => t).ToArray() : null
+                            AvailableOn = e.AvailableOn?.Count > 0 ? e.AvailableOn.OrderBy(t => t).ToArray() : Array.Empty<string>()
                         };
                         tierEntryList.Add(tierEntry);
                     }
