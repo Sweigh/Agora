@@ -16,19 +16,67 @@ use super::currency_service;
 /// Callback for reporting progress during pricing fetch (e.g., "Fetching Currency prices...")
 pub type ProgressFn = Arc<dyn Fn(&str) + Send + Sync>;
 
+/// Normalize a Currency.json/CurrencyTwo.json category label to match poe.ninja display names.
+/// The trade API uses labels like "Cards", "Fragments & Scarabs" but poe.ninja uses
+/// "Divination Cards", "Fragments", "Scarabs" etc. This maps them to avoid duplicate categories.
+fn normalize_category_for_merge(category: &str, item_name: &str, existing_categories: &std::collections::HashSet<String>) -> String {
+    // If the category already exists in priced items, use it as-is (no mismatch)
+    if existing_categories.contains(category) {
+        return category.to_string();
+    }
+
+    // PoE1 mappings: Currency.json label → poe.ninja display name
+    // Derived from KNOWN_POE_API_TO_NINJA
+    match category {
+        "Cards" => "Divination Cards".to_string(),
+        "Fragments & Scarabs" => {
+            if item_name.to_lowercase().contains("scarab") {
+                "Scarabs".to_string()
+            } else {
+                "Fragments".to_string()
+            }
+        }
+        "Fossils & Resonators" => {
+            if item_name.to_lowercase().contains("resonator") {
+                "Resonators".to_string()
+            } else {
+                "Fossils".to_string()
+            }
+        }
+        "Tattoos & Omens" => {
+            if item_name.to_lowercase().contains("omen") {
+                "Omens".to_string()
+            } else {
+                "Tattoos".to_string()
+            }
+        }
+        "Oils & Extractor" => "Oils".to_string(),
+        // PoE2 scout fallback mappings
+        "Ritual" if existing_categories.contains("Omens") => "Omens".to_string(),
+        "Ultimatum" if existing_categories.contains("Soul Cores") => "Soul Cores".to_string(),
+        // No match — keep original (genuinely new category like "Djinn Coins")
+        _ => category.to_string(),
+    }
+}
+
 /// Merge all currencies from CurrencyTwo/Currency.json into the pricing items list.
 /// Currencies already present (by name) are skipped; new ones get chaos_value=0.0.
+/// Category names are normalized to match poe.ninja display names to avoid duplicates.
 fn merge_unpriced_currencies(items: &mut Vec<PricingItem>, is_poe2: bool) {
     let all_entries = currency_service::get_all_currency_entries(is_poe2);
     if all_entries.is_empty() { return; }
 
-    let existing: std::collections::HashSet<String> = items.iter()
+    let existing_names: std::collections::HashSet<String> = items.iter()
         .map(|i| i.name.to_lowercase())
+        .collect();
+
+    let existing_categories: std::collections::HashSet<String> = items.iter()
+        .map(|i| i.category.clone())
         .collect();
 
     let mut added = 0usize;
     for entry in &all_entries {
-        if existing.contains(&entry.text.to_lowercase()) { continue; }
+        if existing_names.contains(&entry.text.to_lowercase()) { continue; }
 
         let icon = if !entry.image.is_empty() {
             Some(format!("https://web.poecdn.com{}", entry.image))
@@ -40,7 +88,7 @@ fn merge_unpriced_currencies(items: &mut Vec<PricingItem>, is_poe2: bool) {
             id: entry.id.clone(),
             name: entry.text.clone(),
             icon,
-            category: entry.category.clone(),
+            category: normalize_category_for_merge(&entry.category, &entry.text, &existing_categories),
             chaos_value: 0.0,
             high_tier_value: 0.0,
             change_7d: None,

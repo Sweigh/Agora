@@ -36,14 +36,14 @@ struct StatTierData {
     stat_tiers: HashMap<String, Vec<StatTierFamily>>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct StatTierFamily {
     mod_group: String,
     stat_position: usize,
     tiers: Vec<StatTierEntry>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct StatTierEntry {
     tier: i32,
     level: i32,
@@ -96,6 +96,67 @@ static STAT_TIER_INDEX_POE1: Lazy<RwLock<Option<StatTierIndex>>> =
     Lazy::new(|| RwLock::new(None));
 static STAT_TIER_INDEX_POE2: Lazy<RwLock<Option<StatTierIndex>>> =
     Lazy::new(|| RwLock::new(None));
+
+// ============================================================
+// Bridge disk cache
+// ============================================================
+
+/// Bump this whenever the bridge-building algorithm changes (synonyms, thresholds, etc.)
+const BRIDGE_VERSION: u32 = 1;
+
+#[derive(Serialize, Deserialize)]
+struct BridgeCache {
+    fingerprint: String,
+    bridge: HashMap<u64, Vec<StatTierFamily>>,
+}
+
+fn bridge_cache_filename(is_poe2: bool) -> &'static str {
+    if is_poe2 { "BridgeCacheTwo.json" } else { "BridgeCache.json" }
+}
+
+fn compute_bridge_fingerprint(is_poe2: bool) -> Option<String> {
+    let appdata = get_appdata_path()?;
+    let filter_file = appdata.join("Data").join(if is_poe2 { "FiltersTwo.json" } else { "Filters.json" });
+    let stat_file = appdata.join("Data").join(if is_poe2 { "StatTiersTwo.json" } else { "StatTiers.json" });
+
+    // Use a deterministic string fingerprint (DefaultHasher is randomized per process)
+    let mut parts = format!("v{}", BRIDGE_VERSION);
+    for path in &[filter_file, stat_file] {
+        if let Ok(meta) = std::fs::metadata(path) {
+            parts.push_str(&format!(";{}:{}", meta.len(),
+                meta.modified().ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs().to_string())
+                    .unwrap_or_default()
+            ));
+        }
+    }
+    Some(parts)
+}
+
+fn load_bridge_cache(is_poe2: bool, expected_fingerprint: &str) -> Option<HashMap<u64, Vec<StatTierFamily>>> {
+    let appdata = get_appdata_path()?;
+    let cache_path = appdata.join("Data").join(bridge_cache_filename(is_poe2));
+    let contents = std::fs::read_to_string(&cache_path).ok()?;
+    let cached: BridgeCache = serde_json::from_str(&contents).ok()?;
+    if cached.fingerprint == expected_fingerprint {
+        Some(cached.bridge)
+    } else {
+        None
+    }
+}
+
+fn save_bridge_cache(is_poe2: bool, fingerprint: &str, bridge: &HashMap<u64, Vec<StatTierFamily>>) {
+    let Some(appdata) = get_appdata_path() else { return };
+    let cache_path = appdata.join("Data").join(bridge_cache_filename(is_poe2));
+    let cache = BridgeCache {
+        fingerprint: fingerprint.to_string(),
+        bridge: bridge.clone(),
+    };
+    if let Ok(json) = serde_json::to_string(&cache) {
+        let _ = std::fs::write(&cache_path, json);
+    }
+}
 
 lazy_static::lazy_static! {
     static ref NUMBER_REGEX: Regex = Regex::new(r"-?\d+\.?\d*").unwrap();
@@ -187,6 +248,25 @@ fn load_stat_tier_data(is_poe2: bool) -> Result<usize, String> {
 /// This is a one-time fuzzy match done at startup.
 fn build_bridge(is_poe2: bool) -> Result<usize, String> {
     let game_label = if is_poe2 { "PoE2" } else { "PoE1" };
+
+    // Try loading from disk cache
+    let fingerprint = compute_bridge_fingerprint(is_poe2);
+    if let Some(ref fp) = fingerprint {
+        if let Some(cached) = load_bridge_cache(is_poe2, fp) {
+            let count = cached.len();
+            let bridge_cache = if is_poe2 { &BRIDGE_POE2 } else { &BRIDGE_POE1 };
+            let mut guard = bridge_cache.write().map_err(|e| format!("Lock error: {}", e))?;
+            *guard = cached;
+            println!(
+                "[StatTierService] {} bridge loaded from cache ({} mappings)",
+                game_label, count
+            );
+            return Ok(count);
+        }
+    }
+
+    // Cache miss — build from scratch
+    println!("[StatTierService] {} bridge cache miss, building from scratch...", game_label);
 
     // Get StatTiers index
     let index_cache = if is_poe2 { &STAT_TIER_INDEX_POE2 } else { &STAT_TIER_INDEX_POE1 };
@@ -304,18 +384,25 @@ fn build_bridge(is_poe2: bool) -> Result<usize, String> {
         }
     }
 
-    // Store bridge
+    // Save to disk cache for next launch
+    if let Some(ref fp) = fingerprint {
+        save_bridge_cache(is_poe2, fp, &bridge);
+        println!("[StatTierService] {} bridge cache saved", game_label);
+    }
+
+    // Store bridge in memory
     let bridge_cache = if is_poe2 { &BRIDGE_POE2 } else { &BRIDGE_POE1 };
     let mut guard = bridge_cache.write().map_err(|e| format!("Lock error: {}", e))?;
+    let count = bridge.len();
     *guard = bridge;
 
     println!(
-        "[StatTierService] {} bridge: {}/{} filter stats mapped ({:.1}%)",
+        "[StatTierService] {} bridge built: {}/{} filter stats mapped ({:.1}%)",
         game_label, bridged, total_filter_stats,
         if total_filter_stats > 0 { bridged as f64 / total_filter_stats as f64 * 100.0 } else { 0.0 }
     );
 
-    Ok(bridged as usize)
+    Ok(count)
 }
 
 // ============================================================
