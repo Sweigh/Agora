@@ -313,22 +313,33 @@ export function StashView(props: StashViewProps) {
     savePrefsDebounced();
   };
 
-  const countKeywordMatches = (item: StashItem, search: string): number => {
-    if (!search) return 0;
-    return item.explicit_mods.filter((mod) => mod.toLowerCase().includes(search)).length;
+  const parseSearchTerms = (search: string): string[] =>
+    search.split(/\s+/).filter((t) => t.length > 0);
+
+  const itemMatchesAllTerms = (item: StashItem, terms: string[]): boolean => {
+    const allMods = item.explicit_mods.map((m) => m.toLowerCase()).join("\n");
+    return terms.every((term) => allMods.includes(term));
+  };
+
+  const countTermHits = (item: StashItem, terms: string[]): number => {
+    if (terms.length === 0) return 0;
+    return item.explicit_mods.filter((mod) => {
+      const lower = mod.toLowerCase();
+      return terms.some((term) => lower.includes(term));
+    }).length;
   };
 
   const flaggedItems = () => {
     if (itemFilter() === "jewels") {
-      const search = jewelSearch().toLowerCase().trim();
+      const terms = parseSearchTerms(jewelSearch().toLowerCase().trim());
       return items()
         .filter((item) => isJewelItem(item))
         .filter((item) => {
-          if (!search) return true;
-          return item.explicit_mods.some((mod) => mod.toLowerCase().includes(search));
+          if (terms.length === 0) return true;
+          return itemMatchesAllTerms(item, terms);
         })
         .sort((a, b) => {
-          const diff = countKeywordMatches(b, search) - countKeywordMatches(a, search);
+          const diff = countTermHits(b, terms) - countTermHits(a, terms);
           return diff !== 0 ? diff : b.ilvl - a.ilvl;
         });
     }
@@ -340,11 +351,11 @@ export function StashView(props: StashViewProps) {
   const itemsByTab = () => {
     const grouped: Record<string, StashItem[]> = {};
     const isJewels = itemFilter() === "jewels";
-    const search = jewelSearch().toLowerCase().trim();
+    const terms = parseSearchTerms(jewelSearch().toLowerCase().trim());
     for (const item of items()) {
       if (isJewels) {
         if (!isJewelItem(item)) continue;
-        if (search && !item.explicit_mods.some((mod) => mod.toLowerCase().includes(search))) continue;
+        if (terms.length > 0 && !itemMatchesAllTerms(item, terms)) continue;
       } else {
         if (isJewelItem(item)) continue;
         if (item.tier_score < minScore()) continue;
@@ -355,7 +366,7 @@ export function StashView(props: StashViewProps) {
     for (const key in grouped) {
       if (isJewels) {
         grouped[key].sort((a, b) => {
-          const diff = countKeywordMatches(b, search) - countKeywordMatches(a, search);
+          const diff = countTermHits(b, terms) - countTermHits(a, terms);
           return diff !== 0 ? diff : b.ilvl - a.ilvl;
         });
       } else {
@@ -632,7 +643,11 @@ function StashItemRow(props: { item: StashItem; search?: string }) {
         <Show when={!isJewel()} fallback={
           <For each={props.item.explicit_mods}>
             {(mod) => {
-              const matches = () => !!props.search && mod.toLowerCase().includes(props.search!.toLowerCase());
+              const matches = () => {
+                if (!props.search) return false;
+                const lower = mod.toLowerCase();
+                return props.search.toLowerCase().split(/\s+/).filter((t) => t.length > 0).some((term) => lower.includes(term));
+              };
               return (
                 <div class={`stash-mod stash-mod--plain ${matches() ? "stash-mod--highlight" : ""}`}>
                   <span class="stash-mod__text">{mod}</span>
