@@ -239,6 +239,10 @@ pub struct AgoraTauriConfig {
     /// Stash auto-poll toggle
     #[serde(default)]
     pub stash_auto_poll: Option<bool>,
+
+    /// Stash item filter ("equipment" or "jewels")
+    #[serde(default)]
+    pub stash_item_filter: Option<String>,
 }
 
 impl Default for AgoraTauriConfig {
@@ -271,6 +275,7 @@ impl Default for AgoraTauriConfig {
             stash_min_score: None,
             stash_view_mode: None,
             stash_auto_poll: None,
+            stash_item_filter: None,
         }
     }
 }
@@ -777,6 +782,8 @@ pub struct StashPreferences {
     pub min_score: Option<u32>,
     pub view_mode: Option<String>,
     pub auto_poll: Option<bool>,
+    #[serde(default)]
+    pub item_filter: Option<String>,
 }
 
 pub fn get_stash_preferences() -> StashPreferences {
@@ -786,6 +793,7 @@ pub fn get_stash_preferences() -> StashPreferences {
         min_score: config.stash_min_score,
         view_mode: config.stash_view_mode,
         auto_poll: config.stash_auto_poll,
+        item_filter: config.stash_item_filter,
     }
 }
 
@@ -795,6 +803,7 @@ pub fn save_stash_preferences(prefs: &StashPreferences) -> Result<(), String> {
     config.stash_min_score = prefs.min_score;
     config.stash_view_mode = prefs.view_mode.clone();
     config.stash_auto_poll = prefs.auto_poll;
+    config.stash_item_filter = prefs.item_filter.clone();
     save_config(&config)
 }
 

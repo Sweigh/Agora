@@ -1464,6 +1464,17 @@
   padding: var(--spacing-xs) var(--spacing-md);
 }
 
+.stash-toolbar__left {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.stash-toolbar__category {
+  display: flex;
+  gap: 2px;
+}
+
 .stash-toolbar__modes {
   display: flex;
   gap: 2px;
@@ -1512,6 +1523,25 @@
   border-radius: var(--radius-sm);
   color: rgba(200, 200, 200, var(--opacity-text));
   cursor: pointer;
+}
+
+.stash-toolbar__search {
+  padding: 3px 8px;
+  font-size: var(--font-size-xs);
+  background: rgba(25, 25, 25, var(--opacity-background));
+  border: 1px solid rgba(50, 50, 50, var(--opacity-background));
+  border-radius: var(--radius-sm);
+  color: rgba(200, 200, 200, var(--opacity-text));
+  width: 160px;
+  outline: none;
+}
+
+.stash-toolbar__search:focus {
+  border-color: var(--color-accent);
+}
+
+.stash-toolbar__search::placeholder {
+  color: rgba(100, 100, 100, var(--opacity-text));
 }
 
 /* Item list container */

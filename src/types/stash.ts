@@ -55,4 +55,5 @@ export interface StashPreferences {
   min_score: number | null;
   view_mode: string | null;
   auto_poll: boolean | null;
+  item_filter: string | null;
 }

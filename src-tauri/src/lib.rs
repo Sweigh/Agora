@@ -1044,12 +1044,14 @@ async fn save_stash_preferences(
     min_score: Option<u32>,
     view_mode: Option<String>,
     auto_poll: Option<bool>,
+    item_filter: Option<String>,
 ) -> Result<(), String> {
     let prefs = config_service::StashPreferences {
         monitored_tabs,
         min_score,
         view_mode,
         auto_poll,
+        item_filter,
     };
     config_service::save_stash_preferences(&prefs)
 }

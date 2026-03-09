@@ -37,6 +37,10 @@ function ModTierBadge(props: { result: ModTierResult }) {
   );
 }
 
+function isJewelItem(item: StashItem): boolean {
+  return item.base_type.toLowerCase().includes("jewel");
+}
+
 export function StashView(props: StashViewProps) {
   // Session state
   const [hasSession, setHasSession] = createSignal(false);
@@ -52,6 +56,8 @@ export function StashView(props: StashViewProps) {
   const [isScanning, setIsScanning] = createSignal(false);
   const [minScore, setMinScore] = createSignal(2);
   const [viewMode, setViewMode] = createSignal<"all" | "by-tab">("all");
+  const [itemFilter, setItemFilter] = createSignal<"equipment" | "jewels">("equipment");
+  const [jewelSearch, setJewelSearch] = createSignal("");
   const [items, setItems] = createSignal<StashItem[]>([]);
   const [scanStatus, setScanStatus] = createSignal<StashScanStatus>({
     last_scan_time: null,
@@ -78,6 +84,7 @@ export function StashView(props: StashViewProps) {
           minScore: minScore(),
           viewMode: viewMode(),
           autoPoll: isPolling(),
+          itemFilter: itemFilter(),
         });
       } catch (e) {
         console.error("[Stash] Failed to save preferences:", e);
@@ -117,6 +124,7 @@ export function StashView(props: StashViewProps) {
       if (prefs.monitored_tabs.length > 0) setMonitoredTabs(new Set(prefs.monitored_tabs));
       if (prefs.min_score !== null) setMinScore(prefs.min_score);
       if (prefs.view_mode === "all" || prefs.view_mode === "by-tab") setViewMode(prefs.view_mode);
+      if (prefs.item_filter === "equipment" || prefs.item_filter === "jewels") setItemFilter(prefs.item_filter);
 
       // Restore cached items from backend (in-memory or disk)
       const cached = await invoke<StashItem[]>("load_stash_cache", { league: props.league });
@@ -300,21 +308,48 @@ export function StashView(props: StashViewProps) {
     savePrefsDebounced();
   };
 
-  const flaggedItems = () =>
-    items()
-      .filter((item) => item.tier_score >= minScore())
+  const updateItemFilter = (filter: "equipment" | "jewels") => {
+    setItemFilter(filter);
+    savePrefsDebounced();
+  };
+
+  const flaggedItems = () => {
+    if (itemFilter() === "jewels") {
+      const search = jewelSearch().toLowerCase().trim();
+      return items()
+        .filter((item) => isJewelItem(item))
+        .filter((item) => {
+          if (!search) return true;
+          return item.explicit_mods.some((mod) => mod.toLowerCase().includes(search));
+        })
+        .sort((a, b) => b.ilvl - a.ilvl);
+    }
+    return items()
+      .filter((item) => !isJewelItem(item) && item.tier_score >= minScore())
       .sort((a, b) => b.tier_score - a.tier_score);
+  };
 
   const itemsByTab = () => {
     const grouped: Record<string, StashItem[]> = {};
+    const isJewels = itemFilter() === "jewels";
+    const search = jewelSearch().toLowerCase().trim();
     for (const item of items()) {
-      if (item.tier_score >= minScore()) {
-        if (!grouped[item.tab_id]) grouped[item.tab_id] = [];
-        grouped[item.tab_id].push(item);
+      if (isJewels) {
+        if (!isJewelItem(item)) continue;
+        if (search && !item.explicit_mods.some((mod) => mod.toLowerCase().includes(search))) continue;
+      } else {
+        if (isJewelItem(item)) continue;
+        if (item.tier_score < minScore()) continue;
       }
+      if (!grouped[item.tab_id]) grouped[item.tab_id] = [];
+      grouped[item.tab_id].push(item);
     }
     for (const key in grouped) {
-      grouped[key].sort((a, b) => b.tier_score - a.tier_score);
+      if (isJewels) {
+        grouped[key].sort((a, b) => b.ilvl - a.ilvl);
+      } else {
+        grouped[key].sort((a, b) => b.tier_score - a.tier_score);
+      }
     }
     return grouped;
   };
@@ -444,7 +479,9 @@ export function StashView(props: StashViewProps) {
             <span class="stash-status__text">
               Last scan: {scanStatus().last_scan_time} |{" "}
               {items().length} items |{" "}
-              {flaggedItems().length} flagged
+              {itemFilter() === "jewels"
+                ? `${flaggedItems().length} jewels${jewelSearch() ? " matching" : ""}`
+                : `${flaggedItems().length} flagged`}
             </span>
             <Show when={isPolling()}>
               <span class="stash-status__next">Auto-scanning every 5m</span>
@@ -452,36 +489,64 @@ export function StashView(props: StashViewProps) {
           </Show>
         </div>
 
-        {/* View Mode Toggle + Score Filter */}
+        {/* Category Filter + View Mode Toggle + Context Filter */}
         <div class="stash-toolbar">
-          <div class="stash-toolbar__modes">
-            <button
-              class="stash-toolbar__mode-btn"
-              classList={{ "stash-toolbar__mode-btn--active": viewMode() === "all" }}
-              onClick={() => updateViewMode("all")}
-            >
-              All Flagged
-            </button>
-            <button
-              class="stash-toolbar__mode-btn"
-              classList={{ "stash-toolbar__mode-btn--active": viewMode() === "by-tab" }}
-              onClick={() => updateViewMode("by-tab")}
-            >
-              By Tab
-            </button>
+          <div class="stash-toolbar__left">
+            <div class="stash-toolbar__category">
+              <button
+                class="stash-toolbar__mode-btn"
+                classList={{ "stash-toolbar__mode-btn--active": itemFilter() === "equipment" }}
+                onClick={() => updateItemFilter("equipment")}
+              >
+                Equipment
+              </button>
+              <button
+                class="stash-toolbar__mode-btn"
+                classList={{ "stash-toolbar__mode-btn--active": itemFilter() === "jewels" }}
+                onClick={() => updateItemFilter("jewels")}
+              >
+                Jewels
+              </button>
+            </div>
+            <div class="stash-toolbar__modes">
+              <button
+                class="stash-toolbar__mode-btn"
+                classList={{ "stash-toolbar__mode-btn--active": viewMode() === "all" }}
+                onClick={() => updateViewMode("all")}
+              >
+                All
+              </button>
+              <button
+                class="stash-toolbar__mode-btn"
+                classList={{ "stash-toolbar__mode-btn--active": viewMode() === "by-tab" }}
+                onClick={() => updateViewMode("by-tab")}
+              >
+                By Tab
+              </button>
+            </div>
           </div>
           <div class="stash-toolbar__filter">
-            <label class="stash-toolbar__label">Min T1/T2:</label>
-            <select
-              class="stash-toolbar__select"
-              value={minScore()}
-              onChange={(e) => updateMinScore(parseInt(e.currentTarget.value))}
-            >
-              <option value="1">1+</option>
-              <option value="2">2+</option>
-              <option value="3">3+</option>
-              <option value="4">4+</option>
-            </select>
+            <Show when={itemFilter() === "equipment"} fallback={
+              <input
+                class="stash-toolbar__search"
+                type="text"
+                placeholder="Search jewel mods..."
+                value={jewelSearch()}
+                onInput={(e) => setJewelSearch(e.currentTarget.value)}
+              />
+            }>
+              <label class="stash-toolbar__label">Min T1/T2:</label>
+              <select
+                class="stash-toolbar__select"
+                value={minScore()}
+                onChange={(e) => updateMinScore(parseInt(e.currentTarget.value))}
+              >
+                <option value="1">1+</option>
+                <option value="2">2+</option>
+                <option value="3">3+</option>
+                <option value="4">4+</option>
+              </select>
+            </Show>
           </div>
         </div>
 
@@ -506,12 +571,16 @@ export function StashView(props: StashViewProps) {
               <div class="stash-empty">
                 <p class="stash-empty__text">
                   {items().length > 0
-                    ? "No items match the current filter."
+                    ? itemFilter() === "jewels"
+                      ? jewelSearch() ? "No jewels match your search." : "No jewels found."
+                      : "No items match the current filter."
                     : "No items scanned yet."}
                 </p>
                 <p class="stash-empty__hint">
                   {items().length > 0
-                    ? "Try lowering the minimum tier score."
+                    ? itemFilter() === "jewels"
+                      ? jewelSearch() ? "Try a different keyword." : "Scan tabs that contain jewels."
+                      : "Try lowering the minimum tier score."
                     : "Select stash tabs and click Scan to begin."}
                 </p>
               </div>
