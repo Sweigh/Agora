@@ -710,6 +710,7 @@ export function CurrencyView(props: CurrencyViewProps) {
   const [showConverter, setShowConverter] = createSignal(false);
   const [pricingLoaded, setPricingLoaded] = createSignal(false);
   const [refreshCooldown, setRefreshCooldown] = createSignal(0);
+  const [currencySearch, setCurrencySearch] = createSignal("");
 
   // Column sorting state
   const [sortColumn, setSortColumn] = createSignal<SortColumn>('chaos');
@@ -763,7 +764,14 @@ export function CurrencyView(props: CurrencyViewProps) {
   );
 
   const sortedPricingItems = createMemo(() => {
-    const items = [...props.pricingItems];
+    const searchText = currencySearch().toLowerCase().trim();
+    const searchTerms = searchText ? searchText.split(/\s+/).filter(t => t.length > 0) : [];
+    const baseItems = searchTerms.length > 0
+      ? props.pricingItems.filter(item =>
+          searchTerms.every(term => item.name.toLowerCase().includes(term))
+        )
+      : props.pricingItems;
+    const items = [...baseItems];
     const col = sortColumn();
     const dir = sortDirection();
     const signals = signalMap();
@@ -1306,6 +1314,13 @@ export function CurrencyView(props: CurrencyViewProps) {
       {/* Section B: Pricing Table */}
       <div class="currency-view__pricing">
         <div class="currency-view__pricing-header">
+          <input
+            class="currency-view__search-input"
+            type="text"
+            placeholder="Search..."
+            value={currencySearch()}
+            onInput={(e) => setCurrencySearch(e.currentTarget.value)}
+          />
           <select
             class="currency-view__category-select"
             value={props.selectedCategory}
@@ -1315,10 +1330,10 @@ export function CurrencyView(props: CurrencyViewProps) {
               {(cat) => <option value={cat}>{cat}</option>}
             </For>
           </select>
-          <Show when={props.pricingDataSource}>
-            <span class="currency-view__data-source">{props.pricingDataSource}</span>
-          </Show>
           <span class="currency-view__data-info">
+            <Show when={props.pricingDataSource}>
+              <span class="currency-view__data-source">{props.pricingDataSource}</span>
+            </Show>
             <Show when={props.pricingFetchTime}>
               Last updated: {formatLocalTime(props.pricingFetchTime!.replace(' ', 'T'))}
             </Show>

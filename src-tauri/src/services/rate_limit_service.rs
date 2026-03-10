@@ -9,7 +9,7 @@
 //! - Real-time UI updates via Tauri events (including wait countdown)
 //! - Shared reqwest::Client for connection reuse
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use once_cell::sync::Lazy;
@@ -30,7 +30,8 @@ const BURST_PROTECTION_MS: u64 = 100; // Minimum gap between requests
 // ============================================================
 
 /// Endpoint types tracked by the rate limiter.
-/// All endpoints share the same rate limit windows (PoE API uses one bucket per IP).
+/// Each endpoint has its own set of sliding windows since the PoE API
+/// uses different rate limit rules per endpoint type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EndpointType {
     TradeSearch,
@@ -320,11 +321,13 @@ impl SlidingWindow {
 // Rate Limiter
 // ============================================================
 
-/// Unified rate limiter with multiple sliding windows. The PoE API sends
-/// multiple overlapping rules per header (e.g., "12:4:10,16:12:300"),
-/// each tracked by its own SlidingWindow. All endpoints share these windows.
+/// Rate limiter with per-endpoint sliding windows. Each endpoint type
+/// (search, fetch, stash) has its own set of windows since the PoE API
+/// uses different rate limit rules per endpoint.
 struct RateLimiter {
-    windows: Vec<SlidingWindow>,
+    /// Per-endpoint sliding windows. Each endpoint gets its own vec of windows
+    /// matching the API's rate limit rules for that endpoint type.
+    endpoint_windows: HashMap<EndpointType, Vec<SlidingWindow>>,
     emergency_stop: bool,
     emergency_stop_until: Option<DateTime<Utc>>,
     app_handle: Option<tauri::AppHandle>,
@@ -337,13 +340,20 @@ struct RateLimiter {
 impl RateLimiter {
     fn new() -> Self {
         Self {
-            windows: vec![SlidingWindow::new(DEFAULT_MAX_REQUESTS, DEFAULT_WINDOW_SIZE_MS)],
+            endpoint_windows: HashMap::new(),
             emergency_stop: false,
             emergency_stop_until: None,
             app_handle: None,
             is_waiting: false,
             wait_secs: 0.0,
         }
+    }
+
+    /// Get or create windows for an endpoint
+    fn get_windows(&mut self, endpoint: EndpointType) -> &mut Vec<SlidingWindow> {
+        self.endpoint_windows
+            .entry(endpoint)
+            .or_insert_with(|| vec![SlidingWindow::new(DEFAULT_MAX_REQUESTS, DEFAULT_WINDOW_SIZE_MS)])
     }
 
     /// Check if emergency stop is currently active
@@ -368,29 +378,29 @@ impl RateLimiter {
         }
     }
 
-    /// Get the maximum wait time across ALL windows.
-    /// This ensures we don't exceed ANY rule.
-    fn get_max_wait_ms(&mut self) -> u64 {
-        self.windows
+    /// Get the maximum wait time across the specified endpoint's windows.
+    fn get_max_wait_ms(&mut self, endpoint: EndpointType) -> u64 {
+        self.get_windows(endpoint)
             .iter_mut()
             .map(|w| w.get_wait_time_ms())
             .max()
             .unwrap_or(0)
     }
 
-    /// Record a request in ALL windows (one request counts against all rules).
-    fn record_request_all(&mut self) {
-        for w in &mut self.windows {
+    /// Record a request in the specified endpoint's windows.
+    fn record_request(&mut self, endpoint: EndpointType) {
+        for w in self.get_windows(endpoint) {
             w.record_request();
         }
     }
 
-    /// Build current status for UI — reports the most restrictive window
+    /// Build current status for UI — reports the most restrictive window across ALL endpoints
     fn build_status(&mut self) -> RateLimitStatus {
-        // Find the window with highest usage percentage (most restrictive)
+        // Find the window with highest usage percentage across all endpoints
         let (pct, used, max) = self
-            .windows
-            .iter_mut()
+            .endpoint_windows
+            .values_mut()
+            .flat_map(|windows| windows.iter_mut())
             .map(|w| {
                 let pct = w.get_usage_percentage();
                 let used = w.current_count();
@@ -516,7 +526,7 @@ pub async fn acquire_slot(endpoint: EndpointType) -> Result<(), String> {
     for attempt in 0..5u32 {
         let wait_ms = {
             let mut rl = limiter.lock().await;
-            rl.get_max_wait_ms()
+            rl.get_max_wait_ms(endpoint)
         };
 
         if wait_ms > 0 {
@@ -572,10 +582,10 @@ pub async fn acquire_slot(endpoint: EndpointType) -> Result<(), String> {
         rl.emit_status();
     }
 
-    // Record the request in ALL windows and emit status
+    // Record the request in this endpoint's windows and emit status
     {
         let mut rl = limiter.lock().await;
-        rl.record_request_all();
+        rl.record_request(endpoint);
         rl.emit_status();
     }
 
@@ -595,17 +605,22 @@ pub async fn record_response(endpoint: EndpointType, response: &reqwest::Respons
 
     let mut rl = RATE_LIMITER.lock().await;
 
-    // Resize windows vec to match number of rules (first time or if rules changed)
-    while rl.windows.len() < rules.len() {
-        rl.windows.push(SlidingWindow::new(DEFAULT_MAX_REQUESTS, DEFAULT_WINDOW_SIZE_MS));
+    // Get or create this endpoint's windows, resize to match number of rules
+    {
+        let windows = rl.get_windows(endpoint);
+        while windows.len() < rules.len() {
+            windows.push(SlidingWindow::new(DEFAULT_MAX_REQUESTS, DEFAULT_WINDOW_SIZE_MS));
+        }
+        windows.truncate(rules.len());
+
+        // Update each window with its corresponding rule
+        for (i, rule) in rules.iter().enumerate() {
+            windows[i].update_from_api(rule.max_hits, rule.window_seconds, rule.current_usage);
+        }
     }
-    rl.windows.truncate(rules.len());
 
-    // Update each window with its corresponding rule
+    // Check for active penalties (separate scope to avoid borrow conflict)
     for (i, rule) in rules.iter().enumerate() {
-        rl.windows[i].update_from_api(rule.max_hits, rule.window_seconds, rule.current_usage);
-
-        // If API state reports an active penalty on any rule, trigger emergency stop
         if rule.penalty_seconds > 0 {
             let penalty_secs = rule.penalty_seconds as u64;
             println!(
@@ -905,20 +920,20 @@ mod tests {
     }
 
     #[test]
-    fn test_effective_usage_count_respects_api() {
+    fn test_effective_usage_count_with_api_reconciliation() {
         let mut window = SlidingWindow::new(10, 10_000);
         window.record_request();
         window.record_request();
 
-        // API says 7 used - should be higher than local (2)
-        window.api_reported_usage = Some(7);
+        // API says 7 used - update_from_api adds synthetic entries to match
+        window.update_from_api(10, 10, 7);
         assert_eq!(window.get_effective_usage_count(), 7);
 
-        // Local is higher - should use local
-        for _ in 0..8 {
+        // After more local requests, local count should be higher
+        for _ in 0..5 {
             window.record_request();
         }
-        assert_eq!(window.get_effective_usage_count(), 10); // 2 + 8 = 10 > 7
+        assert_eq!(window.get_effective_usage_count(), 12); // 7 + 5 = 12
     }
 
     #[test]
@@ -997,45 +1012,63 @@ mod tests {
     }
 
     #[test]
-    fn test_rate_limiter_multi_window_record() {
-        // Test that record_request_all records in ALL windows
+    fn test_rate_limiter_per_endpoint_record() {
+        // Test that record_request only records in the specified endpoint's windows
         let mut rl = RateLimiter::new();
-        rl.windows = vec![
+        rl.endpoint_windows.insert(EndpointType::TradeSearch, vec![
             SlidingWindow::new(10, 4_000),
             SlidingWindow::new(20, 12_000),
-        ];
+        ]);
+        rl.endpoint_windows.insert(EndpointType::TradeFetch, vec![
+            SlidingWindow::new(15, 4_000),
+        ]);
 
-        rl.record_request_all();
+        rl.record_request(EndpointType::TradeSearch);
 
-        assert_eq!(rl.windows[0].current_count(), 1);
-        assert_eq!(rl.windows[1].current_count(), 1);
+        // Search windows should have 1 request each
+        let search_windows = rl.endpoint_windows.get_mut(&EndpointType::TradeSearch).unwrap();
+        assert_eq!(search_windows[0].current_count(), 1);
+        assert_eq!(search_windows[1].current_count(), 1);
 
-        rl.record_request_all();
-        rl.record_request_all();
+        // Fetch windows should be untouched
+        let fetch_windows = rl.endpoint_windows.get_mut(&EndpointType::TradeFetch).unwrap();
+        assert_eq!(fetch_windows[0].current_count(), 0);
 
-        assert_eq!(rl.windows[0].current_count(), 3);
-        assert_eq!(rl.windows[1].current_count(), 3);
+        // Now record a fetch request
+        rl.record_request(EndpointType::TradeFetch);
+        let fetch_windows = rl.endpoint_windows.get_mut(&EndpointType::TradeFetch).unwrap();
+        assert_eq!(fetch_windows[0].current_count(), 1);
+
+        // Search windows should still be at 1
+        let search_windows = rl.endpoint_windows.get_mut(&EndpointType::TradeSearch).unwrap();
+        assert_eq!(search_windows[0].current_count(), 1);
     }
 
     #[test]
-    fn test_rate_limiter_status_most_restrictive() {
-        // Test that build_status reports the most restrictive window
+    fn test_rate_limiter_status_most_restrictive_across_endpoints() {
+        // Test that build_status reports the most restrictive window across all endpoints
         let mut rl = RateLimiter::new();
-        rl.windows = vec![
+        rl.endpoint_windows.insert(EndpointType::TradeSearch, vec![
             SlidingWindow::new(10, 4_000),
+        ]);
+        rl.endpoint_windows.insert(EndpointType::TradeFetch, vec![
             SlidingWindow::new(20, 12_000),
-        ];
+        ]);
 
-        // Fill first window to 50% (5/10) and second to 90% (18/20)
+        // Fill search window to 50% (5/10)
+        let search_windows = rl.endpoint_windows.get_mut(&EndpointType::TradeSearch).unwrap();
         for _ in 0..5 {
-            rl.windows[0].record_request();
+            search_windows[0].record_request();
         }
+
+        // Fill fetch window to 90% (18/20)
+        let fetch_windows = rl.endpoint_windows.get_mut(&EndpointType::TradeFetch).unwrap();
         for _ in 0..18 {
-            rl.windows[1].record_request();
+            fetch_windows[0].record_request();
         }
 
         let status = rl.build_status();
-        // Second window is more restrictive (90% vs 50%)
+        // Fetch window is more restrictive (90% vs 50%)
         assert!(
             status.usage_percent >= 85.0,
             "Should report most restrictive window: {}%",

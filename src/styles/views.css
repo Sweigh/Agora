@@ -710,6 +710,25 @@
   position: relative;
 }
 
+.currency-view__search-input {
+  padding: 3px 8px;
+  font-size: var(--font-size-xs);
+  background: var(--color-bg-dark);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  width: 140px;
+}
+
+.currency-view__search-input:focus {
+  outline: none;
+  border-color: var(--color-accent);
+}
+
+.currency-view__search-input::placeholder {
+  color: var(--color-text-muted);
+}
+
 .currency-view__category-select {
   padding: 3px 8px;
   font-size: var(--font-size-xs);
@@ -726,14 +745,11 @@
 }
 
 .currency-view__data-source {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
   font-size: var(--font-size-xs);
   color: var(--color-text-muted);
   opacity: 0.7;
-  pointer-events: none;
   white-space: nowrap;
+  margin-right: var(--spacing-sm);
 }
 
 .currency-view__data-info {
