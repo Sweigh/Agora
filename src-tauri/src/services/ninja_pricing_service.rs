@@ -51,6 +51,7 @@ fn normalize_category_for_merge(category: &str, item_name: &str, existing_catego
             }
         }
         "Oils & Extractor" => "Oils".to_string(),
+        "Expedition Currency" => "Expedition".to_string(),
         // PoE2 scout fallback mappings
         "Ritual" if existing_categories.contains("Omens") => "Omens".to_string(),
         "Ultimatum" if existing_categories.contains("Soul Cores") => "Soul Cores".to_string(),
@@ -255,7 +256,7 @@ const POE1_EXCHANGE_TYPES_FALLBACK: &[(&str, &str)] = &[
     ("Resonator", "Resonators"),
     ("Essence", "Essences"),
     ("DivinationCard", "Divination Cards"),
-    ("Artifact", "Artifacts"),
+    ("Artifact", "Expedition"),
     ("Omen", "Omens"),
     ("DeliriumOrb", "Delirium Orbs"),
     ("Tattoo", "Tattoos"),
@@ -279,7 +280,7 @@ const KNOWN_POE_API_TO_NINJA: &[(&str, &[(&str, &str)])] = &[
     ("Ancestor",       &[("Tattoo", "Tattoos"), ("Omen", "Omens")]),
     ("DeliriumOrbs",   &[("DeliriumOrb", "Delirium Orbs")]),
     ("AllflameEmbers", &[("AllflameEmber", "Allflame Embers")]),
-    ("Expedition",     &[("Artifact", "Artifacts")]),
+    ("Expedition",     &[("Artifact", "Expedition")]),
     ("Runegrafts",     &[("Runegraft", "Runegrafts")]),
 ];
 

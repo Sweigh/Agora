@@ -584,22 +584,23 @@
 
 .currency-view__detail-values {
   display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
+  align-items: baseline;
+  gap: var(--spacing-lg);
   flex-shrink: 0;
 }
 
 .currency-view__detail-value {
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-  color: var(--color-text-primary);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--color-accent-bright);
   font-variant-numeric: tabular-nums;
 }
 
 .currency-view__detail-value-label {
-  font-size: 10px;
-  font-weight: 400;
-  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  margin-left: 3px;
 }
 
 .currency-view__detail-subheader {

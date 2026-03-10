@@ -116,19 +116,14 @@ fn bridge_cache_filename(is_poe2: bool) -> &'static str {
 
 fn compute_bridge_fingerprint(is_poe2: bool) -> Option<String> {
     let appdata = get_appdata_path()?;
-    let filter_file = appdata.join("Data").join(if is_poe2 { "FiltersTwo.json" } else { "Filters.json" });
-    let stat_file = appdata.join("Data").join(if is_poe2 { "StatTiersTwo.json" } else { "StatTiers.json" });
+    let filter_file = appdata.join(if is_poe2 { "FiltersTwo.json" } else { "Filters.json" });
+    let stat_file = appdata.join(if is_poe2 { "StatTiersTwo.json" } else { "StatTiers.json" });
 
-    // Use a deterministic string fingerprint (DefaultHasher is randomized per process)
+    // Use file sizes only — not mtime, since Filters.json is re-downloaded on every startup
     let mut parts = format!("v{}", BRIDGE_VERSION);
     for path in &[filter_file, stat_file] {
         if let Ok(meta) = std::fs::metadata(path) {
-            parts.push_str(&format!(";{}:{}", meta.len(),
-                meta.modified().ok()
-                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|d| d.as_secs().to_string())
-                    .unwrap_or_default()
-            ));
+            parts.push_str(&format!(";{}", meta.len()));
         }
     }
     Some(parts)
@@ -136,7 +131,7 @@ fn compute_bridge_fingerprint(is_poe2: bool) -> Option<String> {
 
 fn load_bridge_cache(is_poe2: bool, expected_fingerprint: &str) -> Option<HashMap<u64, Vec<StatTierFamily>>> {
     let appdata = get_appdata_path()?;
-    let cache_path = appdata.join("Data").join(bridge_cache_filename(is_poe2));
+    let cache_path = appdata.join(bridge_cache_filename(is_poe2));
     let contents = std::fs::read_to_string(&cache_path).ok()?;
     let cached: BridgeCache = serde_json::from_str(&contents).ok()?;
     if cached.fingerprint == expected_fingerprint {
@@ -148,13 +143,19 @@ fn load_bridge_cache(is_poe2: bool, expected_fingerprint: &str) -> Option<HashMa
 
 fn save_bridge_cache(is_poe2: bool, fingerprint: &str, bridge: &HashMap<u64, Vec<StatTierFamily>>) {
     let Some(appdata) = get_appdata_path() else { return };
-    let cache_path = appdata.join("Data").join(bridge_cache_filename(is_poe2));
+    let cache_path = appdata.join(bridge_cache_filename(is_poe2));
     let cache = BridgeCache {
         fingerprint: fingerprint.to_string(),
         bridge: bridge.clone(),
     };
-    if let Ok(json) = serde_json::to_string(&cache) {
-        let _ = std::fs::write(&cache_path, json);
+    match serde_json::to_string(&cache) {
+        Ok(json) => {
+            match std::fs::write(&cache_path, &json) {
+                Ok(_) => println!("[StatTierService] Cache written to {:?} ({} bytes)", cache_path, json.len()),
+                Err(e) => println!("[StatTierService] Failed to write cache to {:?}: {}", cache_path, e),
+            }
+        }
+        Err(e) => println!("[StatTierService] Failed to serialize cache: {}", e),
     }
 }
 
@@ -251,6 +252,7 @@ fn build_bridge(is_poe2: bool) -> Result<usize, String> {
 
     // Try loading from disk cache
     let fingerprint = compute_bridge_fingerprint(is_poe2);
+    println!("[StatTierService] {} bridge fingerprint: {:?}", game_label, fingerprint);
     if let Some(ref fp) = fingerprint {
         if let Some(cached) = load_bridge_cache(is_poe2, fp) {
             let count = cached.len();

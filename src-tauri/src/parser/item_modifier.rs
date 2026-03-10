@@ -109,8 +109,9 @@ static TIER_REGEX: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// Regex to parse mod descriptor lines: { Prefix Modifier "Name" (Tier: 6) — Tags }
+/// Also captures optional "Fractured" qualifier: { Fractured Suffix Modifier ... }
 static MOD_DESCRIPTOR_REGEX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^\{\s*(Prefix|Suffix|Implicit|Rune|Unique|Crafted|Enchant)\s+Modifier").unwrap()
+    Regex::new(r"^\{\s*(?:(Fractured)\s+)?(Prefix|Suffix|Implicit|Rune|Unique|Crafted|Enchant)\s+Modifier").unwrap()
 });
 
 /// Regex to extract tier number from descriptor line
@@ -254,10 +255,10 @@ impl ItemModifier {
     /// Parse a mod line with optional descriptor info (for tier labels)
     pub fn parse_with_descriptor(line: &str, descriptor: Option<&str>) -> Self {
         // Parse tier info from descriptor if provided
-        let (mod_kind, tier, is_essence, descriptor_name, eldritch_tier_name) = if let Some(desc) = descriptor {
+        let (mod_kind, tier, is_essence, descriptor_name, eldritch_tier_name, is_fractured_descriptor) = if let Some(desc) = descriptor {
             parse_descriptor_info(desc)
         } else {
-            (ModKind::Unknown, None, false, None, None)
+            (ModKind::Unknown, None, false, None, None, false)
         };
 
         // Build tier label from kind and tier number
@@ -288,6 +289,34 @@ impl ItemModifier {
 
         // First, parse affix flags (crafted, implicit, etc.)
         modifier.affix_flag = AffixFlag::parse(line);
+
+        // If descriptor indicated "Fractured", propagate to affix_flag and mod_kind.
+        // With Advanced Mod Descriptions, (fractured) doesn't appear on the value line —
+        // it's only in the descriptor line (e.g., "{ Fractured Suffix Modifier ... }").
+        if is_fractured_descriptor {
+            modifier.affix_flag.fractured = true;
+            modifier.mod_kind = ModKind::Fractured;
+            modifier.tier_label = make_tier_label(ModKind::Fractured, modifier.tier);
+        }
+
+        // Sync descriptor-derived mod_kind to affix_flag.
+        // With Advanced Mod Descriptions, the descriptor line is the source of truth,
+        // but the mod text may lack inline markers like (implicit).
+        match modifier.mod_kind {
+            ModKind::Implicit | ModKind::SearingExarch | ModKind::EaterOfWorlds
+            | ModKind::Shaper | ModKind::Elder | ModKind::Crusader
+            | ModKind::Redeemer | ModKind::Hunter | ModKind::Warlord => {
+                modifier.affix_flag.implicit = true;
+            }
+            ModKind::Enchant => {
+                modifier.affix_flag.enchant = true;
+            }
+            ModKind::Rune => {
+                modifier.affix_flag.rune = true;
+            }
+            _ => {}
+        }
+
         let mut text = modifier.affix_flag.parsed_data.clone();
 
         // If mod_kind is still Unknown, try to infer from affix_flag
@@ -426,19 +455,25 @@ impl ItemModifier {
 /// Output: (ModKind::Prefix, Some(6), false, Some("Cruel"), None)
 /// Input: "{ Eater of Worlds Implicit Modifier (Grand) }"
 /// Output: (ModKind::EaterOfWorlds, None, false, None, Some("Grand"))
-fn parse_descriptor_info(descriptor: &str) -> (ModKind, Option<u32>, bool, Option<String>, Option<String>) {
+fn parse_descriptor_info(descriptor: &str) -> (ModKind, Option<u32>, bool, Option<String>, Option<String>, bool) {
     // Extract mod kind from descriptor
     // Standard descriptors match regex: { Prefix Modifier "Name" (Tier: 6) — Tags }
+    // Fractured descriptors: { Fractured Suffix Modifier "Name" (Tier: 3) — Tags }
     // Influence descriptors don't match: { Searing Exarch Implicit Modifier (Grand) }
     // Fallback to full-text matching for influence descriptors
-    let mod_kind = if let Some(caps) = MOD_DESCRIPTOR_REGEX.captures(descriptor) {
-        if let Some(kind_match) = caps.get(1) {
-            ModKind::from_descriptor(kind_match.as_str())
-        } else {
-            ModKind::Unknown
-        }
+    let (mod_kind, is_fractured) = if let Some(caps) = MOD_DESCRIPTOR_REGEX.captures(descriptor) {
+        // Group 1 = optional "Fractured" qualifier, Group 2 = mod type (Prefix/Suffix/etc.)
+        let fractured = caps.get(1).is_some();
+        let kind = caps.get(2)
+            .map(|m| ModKind::from_descriptor(m.as_str()))
+            .unwrap_or(ModKind::Unknown);
+        (kind, fractured)
     } else {
-        ModKind::from_descriptor(descriptor)
+        let kind = ModKind::from_descriptor(descriptor);
+        // Also detect "fractured" in fallback path for robustness
+        let fractured = descriptor.to_lowercase().contains("fractured")
+            && (kind == ModKind::Prefix || kind == ModKind::Suffix);
+        (kind, fractured)
     };
 
     // Extract tier number from "(Tier: X)"
@@ -465,7 +500,7 @@ fn parse_descriptor_info(descriptor: &str) -> (ModKind, Option<u32>, bool, Optio
         .map(|n| n.contains("Essence"))
         .unwrap_or(false);
 
-    (mod_kind, tier, is_essence, descriptor_name, eldritch_tier_name)
+    (mod_kind, tier, is_essence, descriptor_name, eldritch_tier_name, is_fractured)
 }
 
 /// Build tier label from kind and tier number
@@ -1207,5 +1242,64 @@ Adds 10 to 20 Cold Damage to Attacks
         let modifier = ItemModifier::parse("+40 to maximum Life");
         assert_eq!(modifier.mod_kind, ModKind::Unknown);
         assert_eq!(modifier.tier_label, None);
+    }
+
+    // ========================================
+    // Fractured Descriptor Tests
+    // ========================================
+
+    #[test]
+    fn test_fractured_suffix_advanced_descriptor() {
+        let modifier = ItemModifier::parse_with_descriptor(
+            "Regenerate 102.9 Life per second",
+            Some(r#"{ Fractured Suffix Modifier "of Recuperation" (Tier: 3) — Life }"#),
+        );
+        assert_eq!(modifier.mod_kind, ModKind::Fractured);
+        assert!(modifier.affix_flag.fractured);
+        assert_eq!(modifier.tier, Some(3));
+        assert_eq!(modifier.tier_label, Some("F3".to_string()));
+    }
+
+    #[test]
+    fn test_fractured_prefix_advanced_descriptor() {
+        let modifier = ItemModifier::parse_with_descriptor(
+            "Adds 5 to 10 Fire Damage",
+            Some(r#"{ Fractured Prefix Modifier "Heated" (Tier: 5) — Elemental, Damage, Fire }"#),
+        );
+        assert_eq!(modifier.mod_kind, ModKind::Fractured);
+        assert!(modifier.affix_flag.fractured);
+        assert_eq!(modifier.tier, Some(5));
+        assert_eq!(modifier.tier_label, Some("F5".to_string()));
+    }
+
+    #[test]
+    fn test_normal_suffix_not_fractured() {
+        let modifier = ItemModifier::parse_with_descriptor(
+            "+40 to maximum Life",
+            Some(r#"{ Suffix Modifier "of the Brute" (Tier: 3) — Life }"#),
+        );
+        assert_eq!(modifier.mod_kind, ModKind::Suffix);
+        assert!(!modifier.affix_flag.fractured);
+    }
+
+    #[test]
+    fn test_non_advanced_fractured_still_works() {
+        // Without advanced descriptions, (fractured) appears on the value line
+        let modifier = ItemModifier::parse("Regenerate 18 Life per second (fractured)");
+        assert_eq!(modifier.mod_kind, ModKind::Fractured);
+        assert!(modifier.affix_flag.fractured);
+    }
+
+    #[test]
+    fn test_fractured_mod_section() {
+        let section = r#"{ Fractured Suffix Modifier "of Recuperation" (Tier: 3) — Life }
+Regenerate 102.9(96.1-128) Life per second"#;
+
+        let mods = parse_mod_section(section);
+        assert_eq!(mods.len(), 1);
+        assert_eq!(mods[0].mod_kind, ModKind::Fractured);
+        assert!(mods[0].affix_flag.fractured);
+        assert_eq!(mods[0].tier, Some(3));
+        assert_eq!(mods[0].tier_label, Some("F3".to_string()));
     }
 }

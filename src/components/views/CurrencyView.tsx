@@ -1111,7 +1111,7 @@ export function CurrencyView(props: CurrencyViewProps) {
             </span>
             <Show when={selectedPricing()}>
               <Show when={selectedPricing()!.chaos_value > 0} fallback={
-                <span class="currency-view__detail-value-label" style="opacity: 0.5; margin-left: 8px;">No pricing data available</span>
+                <span class="currency-view__detail-value-label" style="opacity: 0.5;">No pricing data available</span>
               }>
                 <div class="currency-view__detail-values">
                   <span class="currency-view__detail-value">
