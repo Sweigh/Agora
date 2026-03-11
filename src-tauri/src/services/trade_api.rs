@@ -814,19 +814,6 @@ pub struct MiscFilterOptions {
     #[serde(rename = "builtInSupport")]
     pub built_in_support: Option<OptionTxt>,
 
-    // Influence filters (PoE1)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub shaper_item: Option<OptionTxt>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub elder_item: Option<OptionTxt>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub crusader_item: Option<OptionTxt>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub warlord_item: Option<OptionTxt>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub hunter_item: Option<OptionTxt>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub redeemer_item: Option<OptionTxt>,
 }
 
 /// Simple option text wrapper
@@ -1458,6 +1445,27 @@ pub fn build_trade_request(
         }
     }
 
+    // Influence pseudo stat filters (PoE1 only)
+    if !is_poe2 {
+        let influence_map = [
+            (&toggles.shaper, "pseudo.pseudo_has_shaper_influence"),
+            (&toggles.elder, "pseudo.pseudo_has_elder_influence"),
+            (&toggles.crusader, "pseudo.pseudo_has_crusader_influence"),
+            (&toggles.redeemer, "pseudo.pseudo_has_redeemer_influence"),
+            (&toggles.hunter, "pseudo.pseudo_has_hunter_influence"),
+            (&toggles.warlord, "pseudo.pseudo_has_warlord_influence"),
+        ];
+        for (toggle_val, pseudo_id) in &influence_map {
+            if *toggle_val == "true" {
+                all_stat_filters.push(StatFilter {
+                    id: pseudo_id.to_string(),
+                    value: None,
+                    disabled: None,
+                });
+            }
+        }
+    }
+
     if !all_stat_filters.is_empty() {
         request.query.stats.push(StatGroup {
             group_type: "and".to_string(),
@@ -1867,13 +1875,6 @@ pub fn build_trade_request(
                 has_misc_filter = true;
             }
 
-            // Influence filters (PoE1 only)
-            apply_tristate(&mut misc_opts.shaper_item, &toggles.shaper, &mut has_misc_filter);
-            apply_tristate(&mut misc_opts.elder_item, &toggles.elder, &mut has_misc_filter);
-            apply_tristate(&mut misc_opts.crusader_item, &toggles.crusader, &mut has_misc_filter);
-            apply_tristate(&mut misc_opts.redeemer_item, &toggles.redeemer, &mut has_misc_filter);
-            apply_tristate(&mut misc_opts.hunter_item, &toggles.hunter, &mut has_misc_filter);
-            apply_tristate(&mut misc_opts.warlord_item, &toggles.warlord, &mut has_misc_filter);
         }
 
         if has_misc_filter {

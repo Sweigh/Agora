@@ -1327,13 +1327,13 @@ function AppRefactored() {
           : item.flag.magic   ? "magic"
           : item.flag.normal  ? "normal"
           : "any";
-        // Influence flags (PoE1) — only set if at least one mod of that type is enabled
-        if (item.flag.shaper && hasEnabledModOfKind(item, 'shaper')) toggles.shaper = "true";
-        if (item.flag.elder && hasEnabledModOfKind(item, 'elder')) toggles.elder = "true";
-        if (item.flag.crusader && hasEnabledModOfKind(item, 'crusader')) toggles.crusader = "true";
-        if (item.flag.redeemer && hasEnabledModOfKind(item, 'redeemer')) toggles.redeemer = "true";
-        if (item.flag.hunter && hasEnabledModOfKind(item, 'hunter')) toggles.hunter = "true";
-        if (item.flag.warlord && hasEnabledModOfKind(item, 'warlord')) toggles.warlord = "true";
+        // Influence flags (PoE1) — set from item flag directly
+        if (item.flag.shaper) toggles.shaper = "true";
+        if (item.flag.elder) toggles.elder = "true";
+        if (item.flag.crusader) toggles.crusader = "true";
+        if (item.flag.redeemer) toggles.redeemer = "true";
+        if (item.flag.hunter) toggles.hunter = "true";
+        if (item.flag.warlord) toggles.warlord = "true";
       }
 
       setSearchToggles(toggles);
