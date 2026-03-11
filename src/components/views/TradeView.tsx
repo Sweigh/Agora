@@ -511,6 +511,7 @@ export function TradeView(props: TradeViewProps) {
     let n = 0;
     if (props.statFilters.item_level.enabled) n++;
     if (props.statFilters.quality.enabled) n++;
+    if (props.statFilters.memory_strands.enabled) n++;
     const tristates: (keyof typeof props.searchToggles)[] = [
       'corrupted', 'mirrored', 'identified', 'synthesised', 'fractured', 'split',
       'veiled', 'crucible', 'searing', 'tangled', 'scourged', 'foulborn',
@@ -561,7 +562,6 @@ export function TradeView(props: TradeViewProps) {
   const gemFiltersActive = () => {
     let n = 0;
     if (props.statFilters.gem_level.enabled) n++;
-    if (props.statFilters.memory_strands.enabled) n++;
     return n;
   };
 
@@ -716,6 +716,16 @@ export function TradeView(props: TradeViewProps) {
                   onToggle={() => props.onToggleStatFilter('quality')}
                   onValueChange={(v) => props.onUpdateStatMin('quality', v)}
                 />
+                <Show when={props.item?.memory_strands || !props.item}>
+                  <StatFilterChip
+                    label="Strands"
+                    value={props.item?.memory_strands ?? null}
+                    enabled={props.statFilters.memory_strands.enabled}
+                    filterMin={props.statFilters.memory_strands.min}
+                    onToggle={() => props.onToggleStatFilter('memory_strands')}
+                    onValueChange={(v) => props.onUpdateStatMin('memory_strands', v)}
+                  />
+                </Show>
                 <TriStateChip label="Corrupted" state={props.searchToggles.corrupted} onCycle={() => props.onCycleFilterState('corrupted')} />
                 <TriStateChip label="Mirrored" state={props.searchToggles.mirrored} onCycle={() => props.onCycleFilterState('mirrored')} />
                 <TriStateChip label="Identified" state={props.searchToggles.identified} onCycle={() => props.onCycleFilterState('identified')} />
@@ -981,16 +991,6 @@ export function TradeView(props: TradeViewProps) {
                     onToggle={() => props.onToggleStatFilter('gem_level')}
                     onValueChange={(v) => props.onUpdateStatMin('gem_level', v)}
                   />
-                  <Show when={props.item?.memory_strands || !props.item}>
-                    <StatFilterChip
-                      label="Strands"
-                      value={props.item?.memory_strands ?? null}
-                      enabled={props.statFilters.memory_strands.enabled}
-                      filterMin={props.statFilters.memory_strands.min}
-                      onToggle={() => props.onToggleStatFilter('memory_strands')}
-                      onValueChange={(v) => props.onUpdateStatMin('memory_strands', v)}
-                    />
-                  </Show>
                 </FilterSection>
               </Show>
 
