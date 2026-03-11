@@ -134,6 +134,8 @@ function AppRefactored() {
     rare_monsters: createDefaultStatFilter(),
     item_rarity_bonus: createDefaultStatFilter(),
     item_quantity_bonus: createDefaultStatFilter(),
+    more_maps: createDefaultStatFilter(),
+    more_scarabs: createDefaultStatFilter(),
     sockets: createDefaultStatFilter(),
     links: createDefaultStatFilter(),
     gem_level: createDefaultStatFilter(),
@@ -167,6 +169,8 @@ function AppRefactored() {
     if (item.rare_monsters) filters.rare_monsters.min = item.rare_monsters;
     if (item.item_rarity_bonus) filters.item_rarity_bonus.min = item.item_rarity_bonus;
     if (item.item_quantity_bonus) filters.item_quantity_bonus.min = item.item_quantity_bonus;
+    if (item.more_maps) filters.more_maps.min = item.more_maps;
+    if (item.more_scarabs) filters.more_scarabs.min = item.more_scarabs;
     if (item.socket_count) {
       filters.sockets.min = item.socket_count;
       if (item.socket_count >= 5) filters.sockets.enabled = true;
@@ -1317,7 +1321,8 @@ function AppRefactored() {
           toggles.category_value = mapItemClassToCategory(item.item_class);
         }
         // Base type: omit for rares/jewels where mods define price, not the specific base
-        if (item.flag.rare || item.flag.jewel) {
+        // Exception: maps/waystones always include base type (e.g., "Nightmare Map")
+        if ((item.flag.rare || item.flag.jewel) && !item.flag.map && !item.flag.waystones) {
           toggles.base_type_value = "";
         } else {
           toggles.base_type_value = item.type_line ?? "";

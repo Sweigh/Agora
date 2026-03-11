@@ -553,6 +553,8 @@ export function TradeView(props: TradeViewProps) {
     if (props.statFilters.waystone_drop_chance.enabled) n++;
     if (props.statFilters.magic_monsters.enabled) n++;
     if (props.statFilters.rare_monsters.enabled) n++;
+    if (props.statFilters.more_maps.enabled) n++;
+    if (props.statFilters.more_scarabs.enabled) n++;
     return n;
   };
 
@@ -915,6 +917,25 @@ export function TradeView(props: TradeViewProps) {
                     onToggle={() => props.onToggleStatFilter('item_quantity_bonus')}
                     onValueChange={(v) => props.onUpdateStatMin('item_quantity_bonus', v)}
                   />
+                  {/* Nightmare Map stats */}
+                  <Show when={props.item?.more_maps != null || props.item?.more_scarabs != null || !props.item}>
+                    <StatFilterChip
+                      label="Maps+"
+                      value={props.item?.more_maps ?? null}
+                      enabled={props.statFilters.more_maps.enabled}
+                      filterMin={props.statFilters.more_maps.min}
+                      onToggle={() => props.onToggleStatFilter('more_maps')}
+                      onValueChange={(v) => props.onUpdateStatMin('more_maps', v)}
+                    />
+                    <StatFilterChip
+                      label="Scarabs+"
+                      value={props.item?.more_scarabs ?? null}
+                      enabled={props.statFilters.more_scarabs.enabled}
+                      filterMin={props.statFilters.more_scarabs.min}
+                      onToggle={() => props.onToggleStatFilter('more_scarabs')}
+                      onValueChange={(v) => props.onUpdateStatMin('more_scarabs', v)}
+                    />
+                  </Show>
                   {/* Waystone-specific stats */}
                   <Show when={isPoe2() || props.item?.flag.waystones || !props.item}>
                     <StatFilterChip

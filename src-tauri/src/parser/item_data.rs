@@ -343,6 +343,12 @@ pub struct ItemData {
     /// Item quantity bonus (%) - PoE1 maps only
     pub item_quantity_bonus: Option<i32>,
 
+    /// More Maps bonus (%) - Nightmare Maps
+    pub more_maps: Option<i32>,
+
+    /// More Scarabs bonus (%) - Nightmare Maps
+    pub more_scarabs: Option<i32>,
+
     /// Waystone drop chance bonus (%) - C# General162_WaystoneDropChance
     pub waystone_drop_chance: Option<i32>,
 
@@ -457,6 +463,8 @@ impl Default for ItemData {
             rare_monsters: None,
             item_rarity_bonus: None,
             item_quantity_bonus: None,
+            more_maps: None,
+            more_scarabs: None,
             waystone_drop_chance: None,
             required_level: None,
             req_str: None,
@@ -778,6 +786,12 @@ impl ItemData {
         }
         if section_lower.contains("item quantity:") {
             self.parse_item_quantity_bonus(section);
+        }
+        if section_lower.contains("more maps:") {
+            self.parse_more_maps(section);
+        }
+        if section_lower.contains("more scarabs:") {
+            self.parse_more_scarabs(section);
         }
         if section_lower.contains("waystone drop chance:") {
             self.parse_waystone_drop_chance(section);
@@ -1208,6 +1222,30 @@ impl ItemData {
                 if let Some(caps) = Regex::new(r"([+-]?\d+)%").unwrap().captures(line) {
                     if let Some(val) = caps.get(1) {
                         self.item_quantity_bonus = val.as_str().parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_more_maps(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("More Maps:") {
+                if let Some(caps) = Regex::new(r"([+-]?\d+)%").unwrap().captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.more_maps = val.as_str().parse().ok();
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_more_scarabs(&mut self, section: &str) {
+        for line in section.lines() {
+            if line.contains("More Scarabs:") {
+                if let Some(caps) = Regex::new(r"([+-]?\d+)%").unwrap().captures(line) {
+                    if let Some(val) = caps.get(1) {
+                        self.more_scarabs = val.as_str().parse().ok();
                     }
                 }
             }

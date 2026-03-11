@@ -64,6 +64,8 @@ export interface StatFilters {
   rare_monsters: StatFilter;
   item_rarity_bonus: StatFilter;
   item_quantity_bonus: StatFilter;  // → map_iiq (PoE1 maps)
+  more_maps: StatFilter;            // → map_more_maps (Nightmare Maps)
+  more_scarabs: StatFilter;         // → map_more_scarabs (Nightmare Maps)
   // socket_filters (PoE1)
   sockets: StatFilter;
   links: StatFilter;

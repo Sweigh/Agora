@@ -732,6 +732,10 @@ pub struct MapFilterOptions {
     pub map_rare_monsters: Option<MinMax>,   // Rare Monsters
     #[serde(skip_serializing_if = "Option::is_none")]
     pub map_iiq: Option<MinMax>,             // Item Quantity (PoE1 maps)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub map_more_maps: Option<MinMax>,       // More Maps (Nightmare Maps)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub map_more_scarabs: Option<MinMax>,    // More Scarabs (Nightmare Maps)
 }
 
 /// Misc filters
@@ -1338,6 +1342,8 @@ pub struct ItemStatFilters {
     pub rare_monsters: ItemStatFilter,         // → map_rare_monsters
     pub item_rarity_bonus: ItemStatFilter,     // → map_iir
     pub item_quantity_bonus: ItemStatFilter,   // → map_iiq (PoE1 maps)
+    pub more_maps: ItemStatFilter,            // → map_more_maps (Nightmare Maps)
+    pub more_scarabs: ItemStatFilter,         // → map_more_scarabs (Nightmare Maps)
     // socket_filters (PoE1)
     pub sockets: ItemStatFilter,
     pub links: ItemStatFilter,
@@ -1748,6 +1754,24 @@ pub fn build_trade_request(
                 let min_val = sf.rare_monsters.min.or(item.and_then(|i| i.rare_monsters).map(|v| v as f64));
                 if min_val.is_some() || sf.rare_monsters.max.is_some() {
                     map_opts.map_rare_monsters = Some(MinMax { min: min_val, max: sf.rare_monsters.max, option: None });
+                    has_map_filter = true;
+                }
+            }
+
+            // More Maps → map_more_maps (Nightmare Maps)
+            if sf.more_maps.enabled {
+                let min_val = sf.more_maps.min.or(item.and_then(|i| i.more_maps).map(|v| v as f64));
+                if min_val.is_some() || sf.more_maps.max.is_some() {
+                    map_opts.map_more_maps = Some(MinMax { min: min_val, max: sf.more_maps.max, option: None });
+                    has_map_filter = true;
+                }
+            }
+
+            // More Scarabs → map_more_scarabs (Nightmare Maps)
+            if sf.more_scarabs.enabled {
+                let min_val = sf.more_scarabs.min.or(item.and_then(|i| i.more_scarabs).map(|v| v as f64));
+                if min_val.is_some() || sf.more_scarabs.max.is_some() {
+                    map_opts.map_more_scarabs = Some(MinMax { min: min_val, max: sf.more_scarabs.max, option: None });
                     has_map_filter = true;
                 }
             }
