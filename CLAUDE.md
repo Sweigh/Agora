@@ -676,6 +676,33 @@ The correct query format for a specific transfigured variant is:
 - Transfigured gems (and potentially other variant items) require a `{ discriminator, option }` object in the `type` field
 - Always check the items data endpoint (`/api/trade/data/items`) to verify valid type values
 
+### Concurrent Requests Bypass Rate Limit (429 Penalty) (Fixed)
+
+**Issue:** Two rapid CTRL+D presses fired two searches concurrently. Both `acquire_slot()` calls ran before either response came back, so neither saw a `wait_until`. The second search hit 31/30 on the strictest rule, triggering a 1800s (30-minute) penalty from the PoE API.
+
+**Root Cause:** The reactive rate limiter only sets `wait_until` in `record_response()` after getting API headers. With concurrent requests, both `acquire_slot()` calls see no `wait_until` and proceed simultaneously, causing the second request to exceed the limit.
+
+**Fix Applied:** Added per-endpoint in-flight serialization to `rate_limit_service.rs`:
+- `in_flight: HashMap<EndpointType, bool>` tracks whether a request is currently in-flight
+- `flight_notify: Arc<tokio::sync::Notify>` wakes waiting callers when in-flight completes
+- `acquire_slot()` loops waiting on `flight_notify` while `in_flight[endpoint]` is true, then checks `wait_until`, then sets `in_flight = true`
+- `record_response()` sets `in_flight = false` and calls `notify_waiters()`
+- `clear_in_flight()` handles the error path (network failure before response)
+
+**Flow with fix:**
+```
+Search 1: acquire_slot → in_flight=false → set true → HTTP → record_response → sets wait_until, in_flight=false, notify
+Search 2: acquire_slot → in_flight=true → WAIT → woken → checks wait_until → waits Nms → set in_flight=true → HTTP
+```
+
+**Key Files:**
+- `src-tauri/src/services/rate_limit_service.rs` — in-flight tracking and `clear_in_flight()`
+- `src-tauri/src/services/trade_api.rs` — error-path calls to `clear_in_flight()`
+
+**Prevention:**
+- Any reactive rate limiter must serialize concurrent requests per-endpoint so the second request always sees the first one's response data
+- Always clear in-flight on ALL exit paths (success via `record_response`, failure via `clear_in_flight`)
+
 ---
 
 ## Development Commands

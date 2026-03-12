@@ -3275,13 +3275,19 @@ pub async fn search_trade(
         .map_err(|e| format!("Rate limited: {}", e))?;
 
     let client = rate_limit_service::get_http_client();
-    let response = client
+    let response = match client
         .post(&url)
         .header("Content-Type", "application/json")
         .json(&request)
         .send()
         .await
-        .map_err(|e| format!("Failed to send request: {}", e))?;
+    {
+        Ok(resp) => resp,
+        Err(e) => {
+            rate_limit_service::clear_in_flight(rate_limit_service::EndpointType::TradeSearch).await;
+            return Err(format!("Failed to send request: {}", e));
+        }
+    };
 
     // Record response and update adaptive limits from API headers
     rate_limit_service::record_response(
@@ -3400,13 +3406,19 @@ pub async fn search_for_purchase(
         .map_err(|e| format!("Rate limited: {}", e))?;
 
     let client = rate_limit_service::get_http_client();
-    let response = client
+    let response = match client
         .post(&url)
         .header("Content-Type", "application/json")
         .json(&request)
         .send()
         .await
-        .map_err(|e| format!("Purchase search failed: {}", e))?;
+    {
+        Ok(resp) => resp,
+        Err(e) => {
+            rate_limit_service::clear_in_flight(rate_limit_service::EndpointType::TradeSearch).await;
+            return Err(format!("Purchase search failed: {}", e));
+        }
+    };
 
     rate_limit_service::record_response(
         rate_limit_service::EndpointType::TradeSearch,
@@ -3599,11 +3611,17 @@ pub async fn fetch_trade_results(
         .map_err(|e| format!("Rate limited: {}", e))?;
 
     let client = rate_limit_service::get_http_client();
-    let response = client
+    let response = match client
         .get(&url)
         .send()
         .await
-        .map_err(|e| format!("Fetch failed: {}", e))?;
+    {
+        Ok(resp) => resp,
+        Err(e) => {
+            rate_limit_service::clear_in_flight(rate_limit_service::EndpointType::TradeFetch).await;
+            return Err(format!("Fetch failed: {}", e));
+        }
+    };
 
     // Record response and update adaptive limits from API headers
     rate_limit_service::record_response(

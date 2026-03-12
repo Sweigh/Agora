@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 use once_cell::sync::Lazy;
 use serde::Serialize;
 use chrono::{DateTime, Utc};
@@ -132,6 +132,11 @@ struct RateLimiter {
     /// Per-endpoint: earliest time the next request is allowed.
     /// Set by record_response() when a rule is at the limit.
     wait_until: HashMap<EndpointType, Instant>,
+    /// Per-endpoint: is a request currently in-flight?
+    /// Prevents concurrent requests from bypassing rate limit checks.
+    in_flight: HashMap<EndpointType, bool>,
+    /// Notifier to wake waiting acquire_slot calls when in-flight completes.
+    flight_notify: Arc<Notify>,
     emergency_stop: bool,
     emergency_stop_until: Option<DateTime<Utc>>,
     app_handle: Option<tauri::AppHandle>,
@@ -144,6 +149,8 @@ impl RateLimiter {
         Self {
             endpoint_rules: HashMap::new(),
             wait_until: HashMap::new(),
+            in_flight: HashMap::new(),
+            flight_notify: Arc::new(Notify::new()),
             emergency_stop: false,
             emergency_stop_until: None,
             app_handle: None,
@@ -280,22 +287,44 @@ pub fn get_http_client() -> &'static reqwest::Client {
 }
 
 /// Acquire a request slot for the given endpoint.
-/// If record_response() previously set a wait_until for this endpoint,
-/// sleeps until that time. Otherwise proceeds immediately.
+/// Serializes concurrent requests per-endpoint: if a request is already
+/// in-flight, waits for it to complete before proceeding.
+/// If record_response() previously set a wait_until, sleeps until that time.
 /// Returns Err if emergency stop (429) is active.
 pub async fn acquire_slot(endpoint: EndpointType) -> Result<(), String> {
     let limiter = RATE_LIMITER.clone();
 
-    // Check emergency stop
-    {
-        let rl = limiter.lock().await;
-        if rl.is_emergency_stop_active() {
-            let remaining = rl.emergency_stop_remaining_secs();
-            return Err(format!(
-                "Rate limited - please wait {:.0}s before searching again",
-                remaining.ceil()
-            ));
+    // Loop: wait for any in-flight request on this endpoint to finish first
+    loop {
+        let (is_in_flight, notify) = {
+            let rl = limiter.lock().await;
+
+            // Check emergency stop
+            if rl.is_emergency_stop_active() {
+                let remaining = rl.emergency_stop_remaining_secs();
+                return Err(format!(
+                    "Rate limited - please wait {:.0}s before searching again",
+                    remaining.ceil()
+                ));
+            }
+
+            let in_flight = *rl.in_flight.get(&endpoint).unwrap_or(&false);
+            (in_flight, rl.flight_notify.clone())
+        };
+
+        if is_in_flight {
+            println!(
+                "[RateLimit] {} - waiting for in-flight request to complete",
+                endpoint.as_str()
+            );
+            notify.notified().await;
+            // Re-check: the in-flight request has completed, loop back to
+            // re-evaluate wait_until (which record_response may have set)
+            continue;
         }
+
+        // No in-flight request — proceed to check wait_until
+        break;
     }
 
     // Check if we need to wait (set by a previous record_response)
@@ -342,6 +371,12 @@ pub async fn acquire_slot(endpoint: EndpointType) -> Result<(), String> {
             rl.wait_until.remove(&endpoint);
             rl.emit_status();
         }
+    }
+
+    // Mark this endpoint as in-flight
+    {
+        let mut rl = limiter.lock().await;
+        rl.in_flight.insert(endpoint, true);
     }
 
     Ok(())
@@ -424,7 +459,21 @@ pub async fn record_response(endpoint: EndpointType, response: &reqwest::Respons
     }
 
     rl.endpoint_rules.insert(endpoint, rules);
+
+    // Clear in-flight and wake any waiting acquire_slot calls
+    rl.in_flight.insert(endpoint, false);
+    rl.flight_notify.notify_waiters();
+
     rl.emit_status();
+}
+
+/// Clear the in-flight flag for an endpoint without recording a response.
+/// Call this when the HTTP request itself fails (network error, timeout, etc.)
+/// so the endpoint isn't permanently locked.
+pub async fn clear_in_flight(endpoint: EndpointType) {
+    let mut rl = RATE_LIMITER.lock().await;
+    rl.in_flight.insert(endpoint, false);
+    rl.flight_notify.notify_waiters();
 }
 
 /// Handle a 429 Too Many Requests response.
