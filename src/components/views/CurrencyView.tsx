@@ -960,11 +960,15 @@ export function CurrencyView(props: CurrencyViewProps) {
     if (hourlyPoints.length === 0) return [];
 
     const mode = chartMode();
-    return hourlyPoints.map(hp => ({
-      time: hp.timestamp,
-      value: mode === 'chaos' ? hp.chaosValue : hp.highTierValue,
-      volume: hp.volume,
-    }));
+    const cutoff = Math.floor(Date.now() / 1000) - 86400; // 24 hours ago
+
+    return hourlyPoints
+      .filter(hp => hp.timestamp >= cutoff)
+      .map(hp => ({
+        time: hp.timestamp,
+        value: mode === 'chaos' ? hp.chaosValue : hp.highTierValue,
+        volume: hp.volume,
+      }));
   };
 
   // Get hourly data points for a specific date (for drill-down view)

@@ -703,6 +703,51 @@ Search 2: acquire_slot → in_flight=true → WAIT → woken → checks wait_unt
 - Any reactive rate limiter must serialize concurrent requests per-endpoint so the second request always sees the first one's response data
 - Always clear in-flight on ALL exit paths (success via `record_response`, failure via `clear_in_flight`)
 
+### Webview Search Request Not Tracked by Rate Limiter (Fixed)
+
+**Issue:** After the concurrent-request fix, user still hit 1800s penalties. Log showed search count jumping from 29 to 31 with only one Agora search in between. The extra +1 came from the trade webview.
+
+**Root Cause:** `show_trade_webview()` in `lib.rs` pre-acquired 2 `TradeFetch` slots for the webview's expected API calls. But the PoE trade site makes **1 search + 1 fetch** when loading a URL. The webview's search request counted against the `TradeSearch` IP rate limit pool, but our code only charged it to `TradeFetch`. So `TradeSearch`'s `wait_until` never accounted for the webview's search, and the next Agora search fired too early.
+
+Secondary bug: `acquire_slot` sets `in_flight = true`, but these phantom webview slots never call `record_response`, so the second `acquire_slot` would block forever.
+
+**Fix Applied:**
+1. Added `reserve_slot()` to `rate_limit_service.rs` — waits for in-flight and respects `wait_until` like `acquire_slot`, but does NOT set `in_flight = true` (no HTTP response follows from our side)
+2. Changed `show_trade_webview()` to use `reserve_slot(TradeSearch)` + `reserve_slot(TradeFetch)` instead of `acquire_slot(TradeFetch)` twice
+
+**Key Files:**
+- `src-tauri/src/services/rate_limit_service.rs` — `reserve_slot()` function
+- `src-tauri/src/lib.rs` — `show_trade_webview()` corrected endpoint types and slot reservation
+
+**Prevention:**
+- When the embedded webview loads a trade URL, it makes its own API calls from the same IP — these must be accounted for in the rate limiter
+- Use `reserve_slot()` for phantom requests where no HTTP response will come back to our code
+- Use `acquire_slot()` only when `record_response()` or `clear_in_flight()` will be called afterward
+- The PoE trade site makes 1 search + 1 fetch when loading a search URL — track both endpoint types correctly
+
+### Rate Limiter TOCTOU Race, Deadlock, and Lost Wakeups (Fixed)
+
+**Issues:** Three correctness bugs in `rate_limit_service.rs`:
+
+1. **TOCTOU race:** `acquire_slot` read `in_flight` under one lock, then set it under a separate lock. Two concurrent tasks could both read `false` and both proceed, defeating serialization.
+
+2. **Permanent deadlock:** `record_response` returned early (without clearing `in_flight`) when the API response had no rate limit headers. All future requests on that endpoint would hang forever.
+
+3. **Lost wakeups:** `Notify::notify_waiters()` only wakes tasks already in `.notified().await`. Between releasing the lock and calling `.await`, a notification could fire and be lost, causing the waiting task to hang indefinitely.
+
+**Fix Applied:**
+1. **Atomic check-and-set:** Rewrote `acquire_slot` and `reserve_slot` to check `in_flight` and set `in_flight = true` in the SAME lock acquisition. Uses `Result` return from the locked scope: `Err(notify)` if in-flight, `Ok(wait_ms)` if claimed.
+2. **Early return fix:** `record_response` now clears `in_flight` and calls `notify_waiters()` before the early return when headers are empty.
+3. **Timeout polling:** `.notified().await` wrapped in `tokio::time::timeout(200ms)` so the loop re-checks even if a notification was missed. 200ms overhead is negligible.
+4. **Extracted `countdown_wait` helper:** Shared countdown logic between `acquire_slot` and `reserve_slot`.
+
+**Key File:** `src-tauri/src/services/rate_limit_service.rs`
+
+**Prevention:**
+- When using `tokio::sync::Notify` with `notify_waiters()`, always use a timeout on `.notified().await` to handle the inherent race between lock release and await registration
+- NEVER return early from a function that owns `in_flight = true` without clearing it first
+- Check-then-act patterns on shared state MUST happen in a single lock acquisition
+
 ---
 
 ## Development Commands

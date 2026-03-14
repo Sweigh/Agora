@@ -897,8 +897,9 @@ fn augment_parsed_item(item: &mut ItemData, is_poe2: bool) {
         if item.flag.unique {
             continue;
         }
-        // Jewels have their own mod pools with different value ranges
-        if item.flag.jewel {
+        // Regular jewels have their own mod pools (all T1) — skip tier augmentation
+        // Abyss jewels DO have meaningful tiers, so allow them through
+        if item.flag.jewel && !item.flag.item_class.to_lowercase().contains("abyss") {
             continue;
         }
 
@@ -1240,16 +1241,16 @@ async fn show_trade_webview(
     let position = tauri::LogicalPosition::new(x, y);
     let size = tauri::LogicalSize::new(width, height);
 
-    // Pre-acquire 2 slots for the webview's expected API calls.
+    // Reserve 2 slots for the webview's expected API calls.
     // When the PoE trade site loads a search URL it makes 2 API calls:
     //   1. Search request — re-fetches listing IDs from the stored query
     //   2. Fetch request — retrieves item details for those listings
-    // Pre-acquiring both slots keeps the tracker in sync with PoE's actual
-    // usage and prevents 429 lockouts when clicking the tab multiple times.
-    services::rate_limit_service::acquire_slot(
-        services::rate_limit_service::EndpointType::TradeFetch,
+    // Using reserve_slot (not acquire_slot) because no HTTP response follows
+    // from our side — the webview makes the requests independently.
+    services::rate_limit_service::reserve_slot(
+        services::rate_limit_service::EndpointType::TradeSearch,
     ).await?;
-    services::rate_limit_service::acquire_slot(
+    services::rate_limit_service::reserve_slot(
         services::rate_limit_service::EndpointType::TradeFetch,
     ).await?;
 

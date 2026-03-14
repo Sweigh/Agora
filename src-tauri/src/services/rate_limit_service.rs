@@ -286,18 +286,65 @@ pub fn get_http_client() -> &'static reqwest::Client {
     &HTTP_CLIENT
 }
 
+/// Sleep for `wait_ms` with 1-second UI countdown updates.
+async fn countdown_wait(endpoint: EndpointType, wait_ms: u64, label: &str) {
+    let limiter = RATE_LIMITER.clone();
+
+    println!(
+        "[RateLimit] {} - {} waiting {}ms before request",
+        endpoint.as_str(),
+        label,
+        wait_ms,
+    );
+
+    // Mark as waiting and emit status
+    {
+        let mut rl = limiter.lock().await;
+        rl.is_waiting = true;
+        rl.wait_secs = wait_ms as f64 / 1000.0;
+        rl.emit_status();
+    }
+
+    // Countdown with 1s UI updates
+    let mut remaining_ms = wait_ms;
+    while remaining_ms > 1000 {
+        tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
+        remaining_ms = remaining_ms.saturating_sub(1000);
+        {
+            let mut rl = limiter.lock().await;
+            rl.wait_secs = remaining_ms as f64 / 1000.0;
+            rl.emit_status();
+        }
+    }
+    if remaining_ms > 0 {
+        tokio::time::sleep(tokio::time::Duration::from_millis(remaining_ms)).await;
+    }
+
+    // Clear waiting state and the wait_until (we've waited)
+    {
+        let mut rl = limiter.lock().await;
+        rl.is_waiting = false;
+        rl.wait_secs = 0.0;
+        rl.wait_until.remove(&endpoint);
+        rl.emit_status();
+    }
+}
+
 /// Acquire a request slot for the given endpoint.
 /// Serializes concurrent requests per-endpoint: if a request is already
 /// in-flight, waits for it to complete before proceeding.
 /// If record_response() previously set a wait_until, sleeps until that time.
+/// Sets in_flight = true on success — caller MUST call record_response() or
+/// clear_in_flight() when done.
 /// Returns Err if emergency stop (429) is active.
 pub async fn acquire_slot(endpoint: EndpointType) -> Result<(), String> {
     let limiter = RATE_LIMITER.clone();
 
-    // Loop: wait for any in-flight request on this endpoint to finish first
-    loop {
-        let (is_in_flight, notify) = {
-            let rl = limiter.lock().await;
+    // Phase 1: Wait for in-flight to clear, then atomically claim the slot.
+    // The check and set happen in the SAME lock acquisition to prevent TOCTOU races.
+    let wait_ms = loop {
+        let result = {
+            let mut rl = limiter.lock().await;
 
             // Check emergency stop
             if rl.is_emergency_stop_active() {
@@ -309,74 +356,91 @@ pub async fn acquire_slot(endpoint: EndpointType) -> Result<(), String> {
             }
 
             let in_flight = *rl.in_flight.get(&endpoint).unwrap_or(&false);
-            (in_flight, rl.flight_notify.clone())
-        };
+            if in_flight {
+                // Can't proceed — grab notify handle
+                Err(rl.flight_notify.clone())
+            } else {
+                // Atomically: read wait_ms AND set in_flight = true
+                let wait_ms = rl.get_wait_ms(endpoint);
+                rl.in_flight.insert(endpoint, true);
+                Ok(wait_ms)
+            }
+        }; // lock released
 
-        if is_in_flight {
-            println!(
-                "[RateLimit] {} - waiting for in-flight request to complete",
-                endpoint.as_str()
-            );
-            notify.notified().await;
-            // Re-check: the in-flight request has completed, loop back to
-            // re-evaluate wait_until (which record_response may have set)
-            continue;
+        match result {
+            Ok(wait_ms) => break wait_ms,
+            Err(notify) => {
+                println!(
+                    "[RateLimit] {} - waiting for in-flight request to complete",
+                    endpoint.as_str()
+                );
+                // Timeout guards against lost wakeups: notify_waiters() only
+                // wakes tasks already in .notified().await. If the notification
+                // fires between lock release and here, it's lost. 200ms re-poll
+                // guarantees progress.
+                let _ = tokio::time::timeout(
+                    Duration::from_millis(200),
+                    notify.notified(),
+                ).await;
+                continue;
+            }
         }
+    };
 
-        // No in-flight request — proceed to check wait_until
-        break;
+    // Phase 2: We own in_flight. Sleep if wait_until was set.
+    if wait_ms > 0 {
+        countdown_wait(endpoint, wait_ms, "acquire_slot").await;
     }
 
-    // Check if we need to wait (set by a previous record_response)
-    let wait_ms = {
-        let rl = limiter.lock().await;
-        rl.get_wait_ms(endpoint)
+    Ok(())
+}
+
+/// Reserve a slot for a phantom request (e.g., webview loading a trade URL).
+/// Waits for any in-flight request on this endpoint and respects wait_until,
+/// but does NOT set in_flight = true. No record_response/clear_in_flight needed.
+pub async fn reserve_slot(endpoint: EndpointType) -> Result<(), String> {
+    let limiter = RATE_LIMITER.clone();
+
+    // Wait for in-flight to clear (same timeout pattern as acquire_slot)
+    let wait_ms = loop {
+        let result = {
+            let rl = limiter.lock().await;
+
+            if rl.is_emergency_stop_active() {
+                let remaining = rl.emergency_stop_remaining_secs();
+                return Err(format!(
+                    "Rate limited - please wait {:.0}s before searching again",
+                    remaining.ceil()
+                ));
+            }
+
+            let in_flight = *rl.in_flight.get(&endpoint).unwrap_or(&false);
+            if in_flight {
+                Err(rl.flight_notify.clone())
+            } else {
+                // Do NOT set in_flight — phantom request, no response will follow
+                Ok(rl.get_wait_ms(endpoint))
+            }
+        }; // lock released
+
+        match result {
+            Ok(wait_ms) => break wait_ms,
+            Err(notify) => {
+                println!(
+                    "[RateLimit] {} - reserve_slot waiting for in-flight request",
+                    endpoint.as_str()
+                );
+                let _ = tokio::time::timeout(
+                    Duration::from_millis(200),
+                    notify.notified(),
+                ).await;
+                continue;
+            }
+        }
     };
 
     if wait_ms > 0 {
-        println!(
-            "[RateLimit] {} - waiting {}ms before request",
-            endpoint.as_str(),
-            wait_ms,
-        );
-
-        // Mark as waiting and emit status
-        {
-            let mut rl = limiter.lock().await;
-            rl.is_waiting = true;
-            rl.wait_secs = wait_ms as f64 / 1000.0;
-            rl.emit_status();
-        }
-
-        // Countdown with 1s UI updates
-        let mut remaining_ms = wait_ms;
-        while remaining_ms > 1000 {
-            tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
-            remaining_ms = remaining_ms.saturating_sub(1000);
-            {
-                let mut rl = limiter.lock().await;
-                rl.wait_secs = remaining_ms as f64 / 1000.0;
-                rl.emit_status();
-            }
-        }
-        if remaining_ms > 0 {
-            tokio::time::sleep(tokio::time::Duration::from_millis(remaining_ms)).await;
-        }
-
-        // Clear waiting state and the wait_until (we've waited)
-        {
-            let mut rl = limiter.lock().await;
-            rl.is_waiting = false;
-            rl.wait_secs = 0.0;
-            rl.wait_until.remove(&endpoint);
-            rl.emit_status();
-        }
-    }
-
-    // Mark this endpoint as in-flight
-    {
-        let mut rl = limiter.lock().await;
-        rl.in_flight.insert(endpoint, true);
+        countdown_wait(endpoint, wait_ms, "reserve_slot").await;
     }
 
     Ok(())
@@ -387,6 +451,11 @@ pub async fn acquire_slot(endpoint: EndpointType) -> Result<(), String> {
 pub async fn record_response(endpoint: EndpointType, response: &reqwest::Response) {
     let parsed = parse_rate_limit_headers(response);
     if parsed.is_empty() {
+        // Still must clear in_flight even without headers, otherwise the
+        // endpoint is permanently locked.
+        let mut rl = RATE_LIMITER.lock().await;
+        rl.in_flight.insert(endpoint, false);
+        rl.flight_notify.notify_waiters();
         return;
     }
 
@@ -419,11 +488,13 @@ pub async fn record_response(endpoint: EndpointType, response: &reqwest::Respons
             }
         }
 
-        // If the next request would hit this rule's limit, compute wait time.
-        // Rolling window: on average, one slot frees up every (window / max_hits) seconds.
-        if p.max_hits > 0 && p.current_usage + 1 >= p.max_hits {
+        // If approaching this rule's limit, compute wait time.
+        // Headroom of 3 accounts for: next Agora request + webview search + safety.
+        // Wait for 2 slot intervals so the webview's invisible request doesn't
+        // consume the only slot that freed up during our wait.
+        if p.max_hits > 0 && p.current_usage + 3 >= p.max_hits {
             let slot_interval = Duration::from_millis(
-                (p.window_seconds as u64 * 1000) / p.max_hits as u64 + 100 // +100ms buffer
+                2 * (p.window_seconds as u64 * 1000) / p.max_hits as u64 + 200
             );
             if slot_interval > max_wait {
                 max_wait = slot_interval;

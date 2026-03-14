@@ -1082,7 +1082,7 @@ export function TradeView(props: TradeViewProps) {
                 modSearchability={props.modSearchability}
                 uniqueKindMods={props.uniqueKindMods}
                 descriptiveAffixLabels={props.descriptiveAffixLabels}
-                isJewel={props.item!.flag.jewel}
+                isJewel={props.item!.flag.jewel && !props.item!.flag.item_class.toLowerCase().includes("abyss")}
                 searchByTier={props.searchByTier}
                 onToggleMod={props.onToggleMod}
                 onToggleAllMods={props.onToggleAllMods}
