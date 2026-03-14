@@ -588,8 +588,8 @@ fn is_player_mod_family(mod_group: &str) -> bool {
 }
 
 /// Given tier families and mod values, find the best tier match.
-/// When item_tag is provided, filters tiers to only those available on that item class.
-/// Uses the original tier number from the data (matching PoE's in-game Advanced Mod Descriptions).
+/// When item_tag is provided, filters tiers to only those available on that item class,
+/// then renumbers tiers based on the filtered list (T1 = best available for that class).
 fn find_best_tier_in_families(
     families: &[StatTierFamily],
     values: &[f64],
@@ -647,7 +647,7 @@ fn find_best_tier_in_families(
         // Re-number tiers based on filtered set (T1 = highest level, already sorted)
         let total_tiers = filtered_tiers.len() as i32;
 
-        for entry in &filtered_tiers {
+        for (idx, entry) in filtered_tiers.iter().enumerate() {
             if item_level < entry.level {
                 continue;
             }
@@ -655,7 +655,7 @@ fn find_best_tier_in_families(
                 continue;
             }
 
-            let renumbered_tier = entry.tier;
+            let renumbered_tier = (idx as i32) + 1;
 
             // Selection priority:
             // 1. Prefer families WITH class data over those without (when item_tag is available)

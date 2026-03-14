@@ -552,6 +552,33 @@ fn extract_mod_values(mod_text: &str) -> Vec<f64> {
     values
 }
 
+/// Convert an item tag (from base_service) to a PoE item class name for qualifier matching.
+fn item_tag_to_item_class(tag: &str) -> &'static str {
+    match tag {
+        "dagger" => "Daggers",
+        "claw" => "Claws",
+        "wand" => "Wands",
+        "sceptre" => "Sceptres",
+        "bow" => "Bows",
+        "staff" => "Staves",
+        "sword" => "Swords",
+        "axe" => "Axes",
+        "mace" => "Maces",
+        "body_armour" => "Body Armours",
+        "helmet" => "Helmets",
+        "gloves" => "Gloves",
+        "boots" => "Boots",
+        "shield" => "Shields",
+        "quiver" => "Quivers",
+        "focus" => "Focii",
+        "ring" => "Rings",
+        "amulet" => "Amulets",
+        "belt" => "Belts",
+        "jewel" => "Jewels",
+        _ => "",
+    }
+}
+
 /// Analyze all explicit mods on an item and populate mod_tiers + tier_score.
 /// Uses the trade_api matching pipeline (normalize → filter lookup → fallback chain →
 /// select_best_candidate → bridge tier lookup) for accurate tier detection,
@@ -614,8 +641,11 @@ fn analyze_item_tiers(item: &mut StashItem, is_poe2: bool) {
 
         // Step 2: Select best candidate and look up tier via bridge
         let tier_match = if !candidates.is_empty() {
+            let item_class_str = item_tag.as_deref()
+                .map(|t| item_tag_to_item_class(t))
+                .unwrap_or("");
             let best = trade_api::select_best_candidate(
-                &candidates, "Explicit", &flag, "", &lookup_key
+                &candidates, "Explicit", &flag, item_class_str, &lookup_key
             );
             if let Some(entry) = best {
                 stash_log(&format!("    selected: id='{}' text='{}'", entry.entry.id, entry.entry.text));
