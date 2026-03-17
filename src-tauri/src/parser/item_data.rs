@@ -58,6 +58,10 @@ fn is_flavor_section(section: &str) -> bool {
                     }
                 }
             }
+            // Temple room listings — descriptive content, not mods
+            if line_lower.starts_with("open rooms:") || line_lower.starts_with("obstructed rooms:") {
+                return true;
+            }
             // Usage instructions
             if line_lower.starts_with("right click to")
                 || line_lower.starts_with("place into")
@@ -421,6 +425,10 @@ pub struct ItemData {
     /// Each line is categorized as "effect", "detail", "usage", or "flavor".
     pub description: Vec<DescriptionLine>,
 
+    /// Temple room names from Chronicle of Atzoatl "Open Rooms:" section
+    /// e.g., ["Hall of War (Tier 3)", "Cloister", "Apex of Atzoatl"]
+    pub temple_rooms: Vec<String>,
+
     /// Built-in support gem name for imbued gems (PoE1 3.28+)
     /// e.g., "Added Fire Damage Support"
     pub built_in_support: Option<String>,
@@ -488,6 +496,7 @@ impl Default for ItemData {
             all_mods: Vec::new(),
             pseudo_stats: None,
             description: Vec::new(),
+            temple_rooms: Vec::new(),
             built_in_support: None,
             sections: Vec::new(),
         }
@@ -842,6 +851,17 @@ impl ItemData {
             "split", "crucible", "foreseeing",
         ];
         if ITEM_STATE_LABELS.contains(&trimmed_section.as_str()) {
+            return;
+        }
+
+        // Temple room extraction — parse "Open Rooms:" section into temple_rooms
+        if self.flag.temple && section_lower.starts_with("open rooms:") {
+            for line in section.lines().skip(1) {
+                let trimmed = line.trim();
+                if !trimmed.is_empty() {
+                    self.temple_rooms.push(trimmed.to_string());
+                }
+            }
             return;
         }
 

@@ -2329,7 +2329,7 @@ input:checked + .toggle-slider::before {
   letter-spacing: normal;
   white-space: pre-line;
   min-width: 140px;
-  max-width: 260px;
+  max-width: 340px;
   width: max-content;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
   opacity: 0;

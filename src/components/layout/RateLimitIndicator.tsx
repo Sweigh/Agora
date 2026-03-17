@@ -14,6 +14,17 @@
 import { createSignal, onMount, onCleanup, Show } from "solid-js";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
+interface RuleSnapshot {
+  current_usage: number;
+  max_hits: number;
+  window_seconds: number;
+}
+
+interface EndpointDetail {
+  endpoint: string;
+  rules: RuleSnapshot[];
+}
+
 interface RateLimitStatus {
   usage_percent: number;
   usage_level: string;
@@ -24,6 +35,7 @@ interface RateLimitStatus {
   emergency_stop: boolean;
   is_waiting: boolean;
   wait_secs: number;
+  endpoints: EndpointDetail[];
 }
 
 const levelColor = (level: string): string => {
@@ -46,9 +58,27 @@ const levelDescription = (level: string): string => {
   }
 };
 
-const buildBarTooltip = (used: number, max: number, pct: number, level: string): string => {
-  const desc = levelDescription(level);
-  return `API usage: ${used}/${max} requests (${Math.round(pct)}%)\nStatus: ${desc}`;
+const formatWindow = (secs: number): string => {
+  if (secs >= 60) return `${Math.round(secs / 60)}m`;
+  return `${secs}s`;
+};
+
+const buildRuleLines = (endpoints: EndpointDetail[]): string => {
+  if (!endpoints || endpoints.length === 0) return "";
+  return endpoints.map(ep => {
+    const rules = ep.rules.map(r =>
+      `${r.current_usage}/${r.max_hits} (${formatWindow(r.window_seconds)})`
+    ).join("  ");
+    return `${ep.endpoint}: ${rules}`;
+  }).join("\n");
+};
+
+const buildBarTooltip = (s: RateLimitStatus): string => {
+  const desc = levelDescription(s.usage_level);
+  let tip = `API usage: ${s.requests_used}/${s.requests_max} requests (${Math.round(s.usage_percent)}%) - ${desc}`;
+  const rules = buildRuleLines(s.endpoints);
+  if (rules) tip += `\n${rules}`;
+  return tip;
 };
 
 export function RateLimitIndicator() {
@@ -78,7 +108,7 @@ export function RateLimitIndicator() {
                 <span class="rate-limit-indicator__prefix">API</span>
                 <div
                   class="rate-limit-indicator__bar"
-                  data-tooltip={buildBarTooltip(s().requests_used, s().requests_max, s().usage_percent, s().usage_level)}
+                  data-tooltip={buildBarTooltip(s())}
                 >
                   <div class="rate-limit-indicator__track">
                     <div
@@ -95,7 +125,7 @@ export function RateLimitIndicator() {
               {/* Waiting state - rate limiter is holding a request */}
               <div
                 class="rate-limit-indicator__waiting"
-                data-tooltip={`Rate limiter holding request - waiting ${Math.ceil(s().wait_secs)}s to avoid penalty`}
+                data-tooltip={`Rate limiter holding request - waiting ${Math.ceil(s().wait_secs)}s to avoid penalty${s().endpoints.length ? "\n" + buildRuleLines(s().endpoints) : ""}`}
               >
                 <span class="rate-limit-indicator__waiting-label">API</span>
                 <span class="rate-limit-indicator__countdown">
@@ -107,7 +137,7 @@ export function RateLimitIndicator() {
             {/* Emergency stop - blocked badge with countdown */}
             <div
               class="rate-limit-indicator__blocked"
-              data-tooltip={`API rate limit exceeded - all requests blocked for ${Math.ceil(s().blocked_until_secs)}s\nSearches and result fetches will resume automatically.`}
+              data-tooltip={`API rate limit exceeded - all requests blocked for ${Math.ceil(s().blocked_until_secs)}s\nSearches and result fetches will resume automatically.${s().endpoints.length ? "\n" + buildRuleLines(s().endpoints) : ""}`}
             >
               <span class="rate-limit-indicator__blocked-icon">!</span>
               <span class="rate-limit-indicator__blocked-label">API</span>

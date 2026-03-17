@@ -262,4 +262,5 @@ export interface AdditionalModFilter {
   enabled: boolean;
   min: number | null;
   max: number | null;
+  option?: string;  // e.g., "1" for Open Room (temple filters)
 }

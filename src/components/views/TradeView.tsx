@@ -43,6 +43,7 @@ interface TradeViewProps {
   onAddAdditionalFilter: (result: FilterSearchResult) => void;
   onRemoveAdditionalFilter: (id: string) => void;
   onToggleAdditionalFilter: (id: string) => void;
+  onToggleAllAdditionalFilters: () => void;
   onUpdateAdditionalMin: (id: string, value: string) => void;
   onUpdateAdditionalMax: (id: string, value: string) => void;
   onSearchFilters: (query: string) => Promise<FilterSearchResult[]>;
@@ -1117,6 +1118,7 @@ export function TradeView(props: TradeViewProps) {
               onAdd={props.onAddAdditionalFilter}
               onRemove={props.onRemoveAdditionalFilter}
               onToggle={props.onToggleAdditionalFilter}
+              onToggleAll={props.onToggleAllAdditionalFilters}
               onUpdateMin={props.onUpdateAdditionalMin}
               onUpdateMax={props.onUpdateAdditionalMax}
               onSearch={props.onSearchFilters}

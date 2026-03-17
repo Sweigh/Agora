@@ -1161,6 +1161,28 @@ async fn search_filters(query: String, is_poe2: bool) -> Result<Vec<filter_servi
     Ok(filter_service::search_filter_entries(&query, is_poe2, 20))
 }
 
+/// Tauri command: Resolve temple room names to trade API filter IDs.
+/// Takes room names from the clipboard "Open Rooms:" section and returns matching
+/// pseudo stat filter entries (e.g., "Hall of War (Tier 3)" → pseudo.pseudo_temple_breeding_room_3).
+#[tauri::command]
+async fn resolve_temple_rooms(rooms: Vec<String>, is_poe2: bool) -> Result<Vec<filter_service::FilterSearchResult>, String> {
+    if filter_service::get_cached_filter_data(is_poe2).is_none() {
+        filter_service::load_filter_data(is_poe2).await?;
+    }
+    let mut results = Vec::new();
+    for room in &rooms {
+        let query = format!("Has Room: {}", room);
+        let matches = filter_service::search_filter_entries(&query, is_poe2, 1);
+        if let Some(first) = matches.into_iter().next() {
+            // Verify it's an exact match (the search is fuzzy, so check the text matches)
+            if first.text.eq_ignore_ascii_case(&query) {
+                results.push(first);
+            }
+        }
+    }
+    Ok(results)
+}
+
 /// Tauri command: Search base types by name with optional category filter.
 /// Uses a higher limit when a category filter is set (to show the full category list).
 #[tauri::command]
@@ -3183,6 +3205,7 @@ pub fn run() {
             fetch_results,
             check_mod_searchability,
             search_filters,
+            resolve_temple_rooms,
             search_bases,
             open_url,
             show_trade_webview,

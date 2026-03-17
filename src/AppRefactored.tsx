@@ -581,13 +581,31 @@ function AppRefactored() {
     }
   };
 
-  // Open trade URL in browser - always re-searches with current filter values
-  // so that slider/toggle changes made after the initial search are reflected
+  // Open trade URL in browser - re-searches with current filter values
+  // so that slider/toggle changes made after the initial search are reflected.
+  // Skips the search if a valid trade URL already exists and filters are unchanged,
+  // saving 1 TradeSearch API call (the webview still makes its own search + fetch).
   const handleOpenBrowser = async () => {
     const item = parsedItem();
     const sf = statFilters();
     const enabledAdditional = additionalFilters.filter(f => f.enabled);
     if (!item && !tradeViewActivated() && enabledAdditional.length === 0 && !Object.values(sf).some(f => f.enabled)) return;
+
+    // Reuse existing trade URL if filters haven't changed (saves 1 search call)
+    const existingUrl = tradeUrl();
+    if (existingUrl && !filtersChanged()) {
+      setIsSearching(true);
+      try {
+        setActiveTradeTab('browser');
+        await showTradeWebview(existingUrl);
+      } catch (e) {
+        console.error("Trade search for browser failed:", e);
+        setSearchError(String(e));
+      } finally {
+        setIsSearching(false);
+      }
+      return;
+    }
 
     setIsSearching(true);
     try {
@@ -601,7 +619,7 @@ function AppRefactored() {
         }
       });
       const hasStats = Object.values(sf).some(f => f.enabled);
-      const enabledAdditionalMapped = enabledAdditional.map(f => ({ id: f.id, min: f.min, max: f.max }));
+      const enabledAdditionalMapped = enabledAdditional.map(f => ({ id: f.id, min: f.min, max: f.max, option: f.option ?? null }));
 
       const fracturedOverrides = Array.from(fracturedAsExplicit()).sort((a, b) => a - b);
       const searchResult = await invoke<SearchResult>("search_trade", {
@@ -1216,7 +1234,8 @@ function AppRefactored() {
     setMapCheckMode(isMapCheckMode);
 
     // Auto-route currency and divination card items to currency view
-    if (item && (item.flag.currency || item.flag.divination_card) && !isMapCheckMode) {
+    // Exception: temples (Chronicle of Atzoatl) go to trade view for individual pricing
+    if (item && (item.flag.currency || item.flag.divination_card) && !item.flag.temple && !isMapCheckMode) {
       setCurrentView('currency');
       setCurrencyItem(item);
       setHighlightedCurrency(item.type_line);
@@ -1282,6 +1301,22 @@ function AppRefactored() {
     // Reset additional stat filters and search field on new item
     setAdditionalFilters(reconcile([]));
     setItemParseKey(k => k + 1);
+
+    // Auto-populate temple room filters for Chronicle of Atzoatl
+    if (item && item.flag.temple && item.temple_rooms && item.temple_rooms.length > 0) {
+      try {
+        const resolved = await invoke<{ id: string; text: string; category: string }[]>(
+          "resolve_temple_rooms", { rooms: item.temple_rooms, isPoe2 }
+        );
+        if (resolved.length > 0) {
+          setAdditionalFilters(reconcile(
+            resolved.map(r => ({ id: r.id, text: r.text, category: r.category, enabled: true, min: null, max: null, option: "1" }))
+          ));
+        }
+      } catch (e) {
+        console.error("Failed to resolve temple rooms:", e);
+      }
+    }
 
     // Initialize stat filters from item values
     if (item) {
@@ -1612,6 +1647,14 @@ function AppRefactored() {
     setFiltersChanged(true);
   };
 
+  const toggleAllAdditionalFilters = () => {
+    const allEnabled = additionalFilters.every(f => f.enabled);
+    for (let i = 0; i < additionalFilters.length; i++) {
+      setAdditionalFilters(i, 'enabled', !allEnabled);
+    }
+    setFiltersChanged(true);
+  };
+
   const updateAdditionalFilterMin = (id: string, value: string) => {
     const num = value === '' ? null : Number(value);
     const idx = additionalFilters.findIndex(f => f.id === id);
@@ -1760,7 +1803,7 @@ function AppRefactored() {
 
       // Check if any stat filters are enabled
       const hasStatFilters = Object.values(sf).some(f => f.enabled);
-      const enabledAdditionalMapped = enabledAdditional.map(f => ({ id: f.id, min: f.min, max: f.max }));
+      const enabledAdditionalMapped = enabledAdditional.map(f => ({ id: f.id, min: f.min, max: f.max, option: f.option ?? null }));
 
       const fracturedOverrides = Array.from(fracturedAsExplicit()).sort((a, b) => a - b);
       const searchResult = await invoke<SearchResult>("search_trade", {
@@ -2046,6 +2089,7 @@ function AppRefactored() {
                   onAddAdditionalFilter={addAdditionalFilter}
                   onRemoveAdditionalFilter={removeAdditionalFilter}
                   onToggleAdditionalFilter={toggleAdditionalFilter}
+                  onToggleAllAdditionalFilters={toggleAllAdditionalFilters}
                   onUpdateAdditionalMin={updateAdditionalFilterMin}
                   onUpdateAdditionalMax={updateAdditionalFilterMax}
                   onSearchFilters={searchFilters}

@@ -102,7 +102,7 @@ static STAT_TIER_INDEX_POE2: Lazy<RwLock<Option<StatTierIndex>>> =
 // ============================================================
 
 /// Bump this whenever the bridge-building algorithm changes (synonyms, thresholds, etc.)
-const BRIDGE_VERSION: u32 = 1;
+const BRIDGE_VERSION: u32 = 2;
 
 #[derive(Serialize, Deserialize)]
 struct BridgeCache {
@@ -378,7 +378,25 @@ fn build_bridge(is_poe2: bool) -> Result<usize, String> {
             if best_score >= 0.4 {
                 if let Some(key) = best_key {
                     if let Some(families) = index.families.get(key) {
-                        bridge.insert(stat_number, families.clone());
+                        let mut merged = families.clone();
+
+                        // For multi-value stats (e.g., "Adds X to Y Damage"), the min and max
+                        // values are separate stat keys. Merge the counterpart's families so
+                        // find_best_tier_in_families can cross-reference both stat positions.
+                        let counterpart_key = if key.contains("minimum") {
+                            Some(key.replace("minimum", "maximum"))
+                        } else if key.contains("maximum") {
+                            Some(key.replace("maximum", "minimum"))
+                        } else {
+                            None
+                        };
+                        if let Some(ref ck) = counterpart_key {
+                            if let Some(cf) = index.families.get(ck.as_str()) {
+                                merged.extend(cf.clone());
+                            }
+                        }
+
+                        bridge.insert(stat_number, merged);
                         bridged += 1;
                     }
                 }
@@ -587,9 +605,21 @@ fn is_player_mod_family(mod_group: &str) -> bool {
         && !mg.starts_with("necropoliscrafting")
 }
 
+/// Strip trailing `\d+_*` from a mod_group name to get its base group.
+/// e.g., "ChanceToIgnite3_" → "ChanceToIgnite", "SpellAddedLightningDamageUber" unchanged.
+fn extract_base_group(mod_group: &str) -> &str {
+    let trimmed = mod_group.trim_end_matches('_');
+    let end = trimmed.len() - trimmed.chars().rev().take_while(|c| c.is_ascii_digit()).count();
+    if end == 0 { mod_group } else { &mod_group[..end] }
+}
+
 /// Given tier families and mod values, find the best tier match.
-/// When item_tag is provided, filters tiers to only those available on that item class,
-/// then renumbers tiers based on the filtered list (T1 = best available for that class).
+///
+/// Handles two complexities:
+/// 1. Multi-value mods (e.g., "Adds X to Y"): families with different stat_positions
+///    are cross-referenced — a tier matches only when ALL stat positions agree.
+/// 2. Split mod groups: multiple families for the same stat get their tiers merged
+///    into one level-sorted list. The AMD tier = position in this merged list.
 fn find_best_tier_in_families(
     families: &[StatTierFamily],
     values: &[f64],
@@ -600,96 +630,159 @@ fn find_best_tier_in_families(
         return None;
     }
 
-    let mut best: Option<TierMatch> = None;
-    let mut best_has_class_data = false;
+    // ── Step 1: Collect all applicable tiers across all player families ──
+    // Each entry: (level, mod_group, original_tier, stat_position, min, max, has_class_data)
+    struct TierInfo<'a> {
+        level: i32,
+        mod_group: &'a str,
+        original_tier: i32,
+        stat_position: usize,
+        min: i32,
+        max: i32,
+        has_class_data: bool,
+    }
+
+    let mut all_tiers: Vec<TierInfo> = Vec::new();
 
     for family in families {
-        // Skip monster/special families — they share stat IDs but have
-        // different tier structures that don't apply to player items
         if !is_player_mod_family(&family.mod_group) {
             continue;
         }
-        // Use stat_position to pick the correct value from multi-value mods
-        let value_index = family.stat_position.min(values.len().saturating_sub(1));
-        let check_value = values[value_index].abs() as i32;
 
-        // Determine if this family has available_on data
         let has_class_data = family.tiers.iter().any(|t| !t.available_on.is_empty());
 
-        // Filter tiers by item class if we have both item_tag and available_on data
-        let filtered_tiers: Vec<&StatTierEntry> = if let (Some(tag), true) = (item_tag, has_class_data) {
-            family.tiers.iter()
-                .filter(|t| {
-                    // Include if available_on is empty (legacy) OR contains the item tag
-                    t.available_on.is_empty() || t.available_on.iter().any(|a| a == tag)
-                })
-                .collect()
-        } else {
-            // No filtering: use all tiers
-            family.tiers.iter().collect()
-        };
-
-        if filtered_tiers.is_empty() {
-            continue;
-        }
-
-        // Quick range check against filtered family bounds
-        let mut family_min = i32::MAX;
-        let mut family_max = i32::MIN;
-        for t in &filtered_tiers {
-            family_min = family_min.min(t.min);
-            family_max = family_max.max(t.max);
-        }
-        if check_value < family_min || check_value > family_max {
-            continue;
-        }
-
-        // Re-number tiers based on filtered set (T1 = highest level, already sorted)
-        let total_tiers = filtered_tiers.len() as i32;
-
-        for (idx, entry) in filtered_tiers.iter().enumerate() {
-            if item_level < entry.level {
-                continue;
-            }
-            if check_value < entry.min || check_value > entry.max {
-                continue;
-            }
-
-            let renumbered_tier = (idx as i32) + 1;
-
-            // Selection priority:
-            // 1. Prefer families WITH class data over those without (when item_tag is available)
-            // 2. Among same class-data status, prefer more tiers (better specificity)
-            // 3. Among same tier count, prefer higher level requirement
-            let is_better = best.as_ref().map_or(true, |b| {
-                if item_tag.is_some() && has_class_data && !best_has_class_data {
-                    true // Prefer family with class data
-                } else if item_tag.is_some() && !has_class_data && best_has_class_data {
-                    false // Don't replace class-aware match with non-class-aware
-                } else if total_tiers > b.total_tiers {
-                    true
-                } else if total_tiers == b.total_tiers && entry.level > b.level {
-                    true
-                } else {
-                    false
+        for tier in &family.tiers {
+            // Filter by item class
+            if let (Some(tag), true) = (item_tag, has_class_data) {
+                if !tier.available_on.is_empty()
+                    && !tier.available_on.iter().any(|a| a == tag)
+                {
+                    continue;
                 }
-            });
-
-            if is_better {
-                best = Some(TierMatch {
-                    tier: renumbered_tier,
-                    mod_group: family.mod_group.clone(),
-                    level: entry.level,
-                    min: entry.min,
-                    max: entry.max,
-                    total_tiers,
-                });
-                best_has_class_data = has_class_data;
             }
+
+            all_tiers.push(TierInfo {
+                level: tier.level,
+                mod_group: &family.mod_group,
+                original_tier: tier.tier,
+                stat_position: family.stat_position,
+                min: tier.min,
+                max: tier.max,
+                has_class_data,
+            });
         }
     }
 
-    best
+    if all_tiers.is_empty() {
+        return None;
+    }
+
+    // ── Step 2: Find matching tiers with multi-stat cross-referencing ──
+    // Group by (mod_group, original_tier). A tier matches only if ALL stat_positions
+    // have their respective values within range.
+
+    // First, find which (mod_group, original_tier) combinations have all values matching.
+    struct MatchCandidate {
+        level: i32,
+        mod_group: String,
+        min: i32,
+        max: i32,
+        has_class_data: bool,
+    }
+
+    let mut matches: Vec<MatchCandidate> = Vec::new();
+
+    // Collect unique (mod_group, original_tier) pairs
+    let mut seen_pairs: Vec<(&str, i32)> = Vec::new();
+    for t in &all_tiers {
+        let pair = (t.mod_group, t.original_tier);
+        if !seen_pairs.contains(&pair) {
+            seen_pairs.push(pair);
+        }
+    }
+
+    for &(mg, ot) in &seen_pairs {
+        // Get all entries for this (mod_group, original_tier) — may span multiple stat_positions
+        let entries: Vec<&TierInfo> = all_tiers.iter()
+            .filter(|t| t.mod_group == mg && t.original_tier == ot)
+            .collect();
+
+        if entries.is_empty() {
+            continue;
+        }
+
+        // Check item_level against the tier's level requirement
+        let level = entries[0].level;
+        if item_level < level {
+            continue;
+        }
+
+        // Check ALL stat_positions: each must have its value in range
+        let all_match = entries.iter().all(|e| {
+            let vi = e.stat_position.min(values.len().saturating_sub(1));
+            let check = values[vi].abs() as i32;
+            check >= e.min && check <= e.max
+        });
+
+        if all_match {
+            // Use the first entry's min/max for reporting (stat_position 0 or lowest available)
+            let report_entry = entries.iter()
+                .min_by_key(|e| e.stat_position)
+                .unwrap();
+
+            matches.push(MatchCandidate {
+                level,
+                mod_group: mg.to_string(),
+                min: report_entry.min,
+                max: report_entry.max,
+                has_class_data: report_entry.has_class_data,
+            });
+        }
+    }
+
+    if matches.is_empty() {
+        return None;
+    }
+
+    // ── Step 3: Determine AMD tier number ──
+    // Pick the best match: prefer class-aware, then higher level
+    matches.sort_by(|a, b| {
+        let a_class = a.has_class_data as u8;
+        let b_class = b.has_class_data as u8;
+        b_class.cmp(&a_class)
+            .then(b.level.cmp(&a.level))
+    });
+
+    let best = &matches[0];
+
+    // Scope tier counting to the same base group as the matched mod.
+    // e.g., "ChanceToIgnite3_" shares base group "ChanceToIgnite" with "ChanceToIgnite".
+    // Unrelated mods like "SpellAddedLightningDamageUber" are excluded.
+    let best_base = extract_base_group(&best.mod_group);
+
+    let mut unique_levels: Vec<i32> = all_tiers.iter()
+        .filter(|t| extract_base_group(t.mod_group) == best_base)
+        .map(|t| t.level)
+        .collect::<Vec<_>>();
+    unique_levels.sort_unstable_by(|a, b| b.cmp(a)); // descending
+    unique_levels.dedup();
+
+    let total_tiers = unique_levels.len() as i32;
+
+    // AMD tier = position of this level in the sorted unique levels list (1-based)
+    let amd_tier = unique_levels.iter()
+        .position(|&l| l == best.level)
+        .map(|pos| (pos as i32) + 1)
+        .unwrap_or(1);
+
+    Some(TierMatch {
+        tier: amd_tier,
+        mod_group: best.mod_group.clone(),
+        level: best.level,
+        min: best.min,
+        max: best.max,
+        total_tiers,
+    })
 }
 
 // ============================================================

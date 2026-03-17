@@ -101,6 +101,7 @@ export interface ItemFlag {
   flask: boolean;
   map: boolean;
   waystones: boolean;
+  temple: boolean;
   shaper: boolean;
   elder: boolean;
   crusader: boolean;
@@ -187,6 +188,8 @@ export interface ItemData {
   pseudo_stats: PseudoStats | null;
   // Description/flavor text lines (currency details, div card text, usage instructions)
   description: DescriptionLine[];
+  // Temple room names from Chronicle of Atzoatl "Open Rooms:" section
+  temple_rooms: string[];
   built_in_support: string | null;
 }
 

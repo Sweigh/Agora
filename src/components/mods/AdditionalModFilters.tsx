@@ -15,6 +15,7 @@ interface AdditionalModFiltersProps {
   onAdd: (result: FilterSearchResult) => void;
   onRemove: (id: string) => void;
   onToggle: (id: string) => void;
+  onToggleAll: () => void;
   onUpdateMin: (id: string, value: string) => void;
   onUpdateMax: (id: string, value: string) => void;
   onSearch: (query: string) => Promise<FilterSearchResult[]>;
@@ -83,6 +84,37 @@ export function AdditionalModFilters(props: AdditionalModFiltersProps) {
     <div class="mod-list">
       {/* Added filter rows */}
       <Show when={props.filters.length > 0}>
+        <div class="mod-list__header">
+          <div class="mod-list__header-left">
+            <span class="mod-list__title">
+              Stat Filters ({props.filters.filter(f => f.enabled).length}/{props.filters.length})
+            </span>
+          </div>
+          <div class="mod-list__header-right">
+            <div
+              class="search-mode-toggle"
+              onClick={props.onToggleAll}
+              title={props.filters.every(f => f.enabled) ? "Disable all stat filters" : "Enable all stat filters"}
+            >
+              <span
+                class="search-mode-toggle__option"
+                classList={{ 'search-mode-toggle__option--active': props.filters.every(f => f.enabled) }}
+              >
+                On
+              </span>
+              <span
+                class="search-mode-toggle__option"
+                classList={{ 'search-mode-toggle__option--active': !props.filters.every(f => f.enabled) }}
+              >
+                Off
+              </span>
+              <span
+                class="search-mode-toggle__indicator"
+                classList={{ 'search-mode-toggle__indicator--right': !props.filters.every(f => f.enabled) }}
+              />
+            </div>
+          </div>
+        </div>
         <div class="mod-list__items">
           <For each={props.filters}>
             {(filter) => {

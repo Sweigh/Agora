@@ -54,6 +54,7 @@ pub struct ItemFlag {
     pub tablet: bool,        // PoE2 tablets
     pub soul_core: bool,     // PoE2 soul cores
     pub rune: bool,          // PoE2 runes
+    pub temple: bool,        // Chronicle of Atzoatl (itemized temple)
 
     // Influence flags (PoE1)
     pub shaper: bool,
@@ -258,6 +259,12 @@ impl ItemFlag {
     fn detect_special_types(&mut self, text: &str, is_poe2: bool) {
         let class_lower = self.item_class.to_lowercase();
 
+        // Chronicle of Atzoatl (itemized temple) — must be before map detection
+        // since "misc map items" contains "map" substring
+        if class_lower == "misc map items" && self.currency {
+            self.temple = true;
+        }
+
         // Maps / Waystones
         if is_poe2 {
             if class_lower.contains("waystone") || text.contains("waystone") {
@@ -267,7 +274,7 @@ impl ItemFlag {
                 self.tablet = true;
             }
         } else {
-            if class_lower.contains("map") || text.contains("map tier:") {
+            if !self.temple && (class_lower.contains("map") || text.contains("map tier:")) {
                 self.map = true;
             }
         }

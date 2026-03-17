@@ -813,7 +813,7 @@ export function CurrencyView(props: CurrencyViewProps) {
           cmp = (a.change_7d ?? 0) - (b.change_7d ?? 0);
           break;
         case 'signal':
-          cmp = Math.abs(signals.get(a.name)?.score ?? 0) - Math.abs(signals.get(b.name)?.score ?? 0);
+          cmp = (signals.get(a.name)?.pctDeviation ?? 0) - (signals.get(b.name)?.pctDeviation ?? 0);
           break;
       }
       return dir === 'asc' ? cmp : -cmp;

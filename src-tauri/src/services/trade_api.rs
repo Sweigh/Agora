@@ -1167,6 +1167,7 @@ pub struct AdditionalFilter {
     pub id: String,
     pub min: Option<f64>,
     pub max: Option<f64>,
+    pub option: Option<String>,
 }
 
 /// Single stat filter value
@@ -1438,11 +1439,11 @@ pub fn build_trade_request(
     // Append manually-added additional filters (ID already resolved, no text matching needed)
     if let Some(additional) = additional_filters {
         for af in additional {
-            log_to_file(&format!("[Additional] id='{}' min={:?} max={:?}", af.id, af.min, af.max));
+            log_to_file(&format!("[Additional] id='{}' min={:?} max={:?} option={:?}", af.id, af.min, af.max, af.option));
             all_stat_filters.push(StatFilter {
                 id: af.id.clone(),
-                value: if af.min.is_some() || af.max.is_some() {
-                    Some(MinMax { min: af.min, max: af.max, option: None })
+                value: if af.min.is_some() || af.max.is_some() || af.option.is_some() {
+                    Some(MinMax { min: af.min, max: af.max, option: af.option.clone() })
                 } else {
                     None
                 },

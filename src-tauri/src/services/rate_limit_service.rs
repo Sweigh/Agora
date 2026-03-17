@@ -76,6 +76,21 @@ impl UsageLevel {
     }
 }
 
+/// A single rate limit rule snapshot for the frontend tooltip.
+#[derive(Debug, Clone, Serialize)]
+pub struct RuleSnapshot {
+    pub current_usage: u32,
+    pub max_hits: u32,
+    pub window_seconds: u32,
+}
+
+/// Per-endpoint rate limit detail for the frontend tooltip.
+#[derive(Debug, Clone, Serialize)]
+pub struct EndpointDetail {
+    pub endpoint: String,
+    pub rules: Vec<RuleSnapshot>,
+}
+
 /// Status payload emitted to frontend via Tauri events.
 #[derive(Debug, Clone, Serialize)]
 pub struct RateLimitStatus {
@@ -88,6 +103,7 @@ pub struct RateLimitStatus {
     pub emergency_stop: bool,
     pub is_waiting: bool,
     pub wait_secs: f64,
+    pub endpoints: Vec<EndpointDetail>,
 }
 
 /// A snapshot of one rate limit rule from the API response.
@@ -100,24 +116,35 @@ struct ApiRule {
 }
 
 impl ApiRule {
-    /// Usage as a percentage, accounting for full window expiry.
+    /// Usage as a percentage for UI display. Uses linear decay.
     fn usage_percent(&self) -> f64 {
         if self.max_hits == 0 {
             return 0.0;
         }
-        let usage = if self.recorded_at.elapsed().as_secs() >= self.window_seconds as u64 {
-            0
-        } else {
-            self.current_usage
-        };
-        (usage as f64 / self.max_hits as f64) * 100.0
+        (self.display_usage() as f64 / self.max_hits as f64) * 100.0
     }
 
+    /// Conservative usage estimate for rate limit decisions (reserve_slot threshold).
+    /// Returns full current_usage until the entire window expires, then 0.
+    /// NOT decayed — keeps the rate limiter conservative to avoid 429s.
     fn estimated_usage(&self) -> u32 {
         if self.recorded_at.elapsed().as_secs() >= self.window_seconds as u64 {
             0
         } else {
             self.current_usage
+        }
+    }
+
+    /// Decayed usage estimate for UI display only. NOT used for rate limit decisions.
+    /// Linearly decays from current_usage to 0 over the window period.
+    fn display_usage(&self) -> u32 {
+        let elapsed = self.recorded_at.elapsed().as_secs_f64();
+        let window = self.window_seconds as f64;
+        if elapsed >= window {
+            0
+        } else {
+            let decay = (1.0 - elapsed / window).max(0.0);
+            (self.current_usage as f64 * decay).round() as u32
         }
     }
 }
@@ -201,7 +228,7 @@ impl RateLimiter {
             .endpoint_rules
             .values()
             .flat_map(|rules| rules.iter())
-            .map(|r| (r.usage_percent(), r.estimated_usage(), r.max_hits))
+            .map(|r| (r.usage_percent(), r.display_usage(), r.max_hits))
             .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))
             .unwrap_or((0.0, 0, 0));
 
@@ -214,6 +241,29 @@ impl RateLimiter {
             0.0
         };
 
+        // Build per-endpoint rule detail for tooltip
+        let mut endpoints = Vec::new();
+        for (ep, rules) in &self.endpoint_rules {
+            let label = match ep {
+                EndpointType::TradeSearch => "Search",
+                EndpointType::TradeFetch => "Fetch",
+                EndpointType::StashFetch => "Stash",
+            };
+            let snapshots: Vec<RuleSnapshot> = rules.iter().map(|r| RuleSnapshot {
+                current_usage: r.display_usage(),
+                max_hits: r.max_hits,
+                window_seconds: r.window_seconds,
+            }).collect();
+            if !snapshots.is_empty() {
+                endpoints.push(EndpointDetail {
+                    endpoint: label.to_string(),
+                    rules: snapshots,
+                });
+            }
+        }
+        // Sort so Search comes before Fetch
+        endpoints.sort_by(|a, b| a.endpoint.cmp(&b.endpoint));
+
         RateLimitStatus {
             usage_percent: pct,
             usage_level: level.as_str().to_string(),
@@ -224,6 +274,7 @@ impl RateLimiter {
             emergency_stop: is_blocked,
             is_waiting: self.is_waiting,
             wait_secs: self.wait_secs,
+            endpoints,
         }
     }
 
@@ -441,6 +492,36 @@ pub async fn reserve_slot(endpoint: EndpointType) -> Result<(), String> {
 
     if wait_ms > 0 {
         countdown_wait(endpoint, wait_ms, "reserve_slot").await;
+    }
+
+    // Set wait_until to account for this phantom request.
+    // countdown_wait clears wait_until after sleeping, but reserve_slot has no
+    // record_response to set a fresh one. Without this, the next acquire_slot
+    // sees no wait and may send a request into a 429.
+    {
+        let mut rl = RATE_LIMITER.lock().await;
+        let mut max_interval = Duration::ZERO;
+        if let Some(rules) = rl.endpoint_rules.get(&endpoint) {
+            for rule in rules {
+                if rule.max_hits > 0 && rule.estimated_usage() + 3 >= rule.max_hits {
+                    let interval = Duration::from_millis(
+                        2 * (rule.window_seconds as u64 * 1000) / rule.max_hits as u64 + 200
+                    );
+                    if interval > max_interval {
+                        max_interval = interval;
+                    }
+                }
+            }
+        }
+        if max_interval > Duration::ZERO {
+            let new_wait = Instant::now() + max_interval;
+            rl.wait_until.insert(endpoint, new_wait);
+            println!(
+                "[RateLimit] {} - reserve_slot set wait_until {}ms for phantom request",
+                endpoint.as_str(),
+                max_interval.as_millis()
+            );
+        }
     }
 
     Ok(())
