@@ -2199,6 +2199,14 @@ fn build_stat_filters(
                     (result.min, result.max)
                 };
 
+                // For exact-value mods (e.g., timeless jewel seeds), force max = min
+                let (final_min, final_max) = if primary_mod.use_exact_value {
+                    log_to_file(&format!("         EXACT VALUE: setting max=min={:?}", final_min));
+                    (final_min, final_min)
+                } else {
+                    (final_min, final_max)
+                };
+
                 log_to_file(&format!("         MULTI-LINE MATCHED: id='{}', min={:?}, max={:?}",
                     result.id, final_min, final_max));
 
@@ -2323,6 +2331,14 @@ fn build_stat_filters(
                     }
                 } else {
                     (result.min, result.max)
+                };
+
+                // For exact-value mods (e.g., timeless jewel seeds), force max = min
+                let (final_min, final_max) = if item_mod.use_exact_value {
+                    log_to_file(&format!("         EXACT VALUE: setting max=min={:?}", final_min));
+                    (final_min, final_min)
+                } else {
+                    (final_min, final_max)
                 };
 
                 log_to_file(&format!("         MATCHED: id='{}', min={:?}, max={:?}", result.id, final_min, final_max));

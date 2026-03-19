@@ -39,6 +39,8 @@ export interface ItemModifier {
   values: number[];
   is_negative: boolean;
   is_unscalable: boolean;
+  /** Whether this mod uses exact value matching (min=max) in trade search */
+  use_exact_value?: boolean;
   /** Modifier kind (prefix, suffix, implicit, etc.) - from descriptor line */
   mod_kind: ModKind;
   /** Tier number (1-7) from descriptor line "(Tier: 6)" */

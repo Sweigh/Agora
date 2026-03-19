@@ -588,6 +588,19 @@ impl ItemData {
             }
         }
 
+        // For Timeless Jewels, mark the seed mod for exact value matching.
+        // The seed number determines passive tree changes — must match exactly.
+        if item.type_line == "Timeless Jewel" {
+            for modifier in &mut item.all_mods {
+                if !modifier.values.is_empty() && modifier.tier_min.is_some() {
+                    modifier.use_exact_value = true;
+                    let seed = modifier.values[0];
+                    modifier.tier_min = Some(seed);
+                    modifier.tier_max = Some(seed);
+                }
+            }
+        }
+
         // Calculate pseudo-stats from all mods
         item.pseudo_stats = PseudoStats::calculate(&item.flag, &item.all_mods);
 

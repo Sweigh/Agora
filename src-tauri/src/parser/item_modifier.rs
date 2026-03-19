@@ -182,6 +182,11 @@ pub struct ItemModifier {
     /// Whether this is an unscalable value (has em-dash separator)
     pub is_unscalable: bool,
 
+    /// Whether this mod should use exact value matching (min=max) in trade search.
+    /// Set for timeless jewel seed mods where the seed number must match exactly.
+    #[serde(default)]
+    pub use_exact_value: bool,
+
     /// Modifier kind (prefix, suffix, implicit, etc.) - parsed from descriptor line
     pub mod_kind: ModKind,
 
@@ -273,6 +278,7 @@ impl ItemModifier {
             values: Vec::new(),
             is_negative: false,
             is_unscalable: false,
+            use_exact_value: false,
             mod_kind,
             tier,
             tier_label,

@@ -183,6 +183,7 @@ mod tests {
             values,
             is_negative: false,
             is_unscalable: false,
+            use_exact_value: false,
             mod_kind: super::super::item_modifier::ModKind::Unknown,
             tier: None,
             tier_label: None,
