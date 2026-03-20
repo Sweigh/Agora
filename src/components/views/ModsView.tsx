@@ -8,6 +8,7 @@ import { Show, For, createSignal, createMemo, createEffect } from "solid-js";
 import type { ItemData, ModHighlightTierType, ItemModifier, AreaModEntry } from "../../types";
 import { ModHighlightTier } from "../../types";
 import { TierBadge } from "../mods";
+import { generateStashRegex, type RegexMode } from "../../utils/stashRegex";
 
 interface ModsViewProps {
   item: ItemData | null;
@@ -58,6 +59,43 @@ export function ModsView(props: ModsViewProps) {
       else next.add(tier);
       return next;
     });
+  };
+
+  // Regex mode: 0=dangerous only, 1=dangerous+warning, 2=dangerous+warning+include good
+  const [regexMode, setRegexMode] = createSignal<RegexMode>(0);
+  const cycleRegexMode = () => setRegexMode(m => ((m + 1) % 3) as RegexMode);
+
+  const regexModeLabel = () => {
+    switch (regexMode()) {
+      case 0: return "Dangerous";
+      case 1: return "Dangerous & Warning";
+      case 2: return "Good, Warning & Dangerous";
+    }
+  };
+
+  const regexModeTooltip = () => {
+    switch (regexMode()) {
+      case 0: return "Excludes Dangerous mods only — highlights all maps without dangerous mods";
+      case 1: return "Excludes Dangerous and Warning mods — highlights only maps with safe mods";
+      case 2: return "Excludes Dangerous and Warning mods, requires at least one Good mod";
+    }
+  };
+
+  // Generate stash tab regex from categorized mods
+  const stashRegex = createMemo(() => {
+    const mods = props.areaMods ?? [];
+    if (!mods.some(m => m.tier === 1 || m.tier === 2 || m.tier === 3)) return "";
+    return generateStashRegex(mods, regexMode());
+  });
+
+  const [copied, setCopied] = createSignal(false);
+
+  const copyRegex = async () => {
+    const text = stashRegex();
+    if (!text) return;
+    await navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
   };
 
   const filteredAreaMods = createMemo(() => {
@@ -160,6 +198,30 @@ export function ModsView(props: ModsViewProps) {
               classList={{ 'mods-view__filter-chip--active': tierFilter().has(3) }}
               onClick={() => toggleTierFilter(3)}
             >&#10007; Dangerous</button>
+
+            {/* Stash tab regex pattern */}
+            <Show when={stashRegex()}>
+              <div class="mods-view__regex-group">
+                <button
+                  class="mods-view__regex-toggle"
+                  classList={{ 'mods-view__regex-toggle--active': regexMode() > 0 }}
+                  onClick={cycleRegexMode}
+                  title={regexModeTooltip()}
+                >
+                  {regexModeLabel()}
+                </button>
+                <span class="mods-view__regex-text" title={stashRegex()}>
+                  {stashRegex()}
+                </span>
+                <button
+                  class="mods-view__regex-copy"
+                  onClick={copyRegex}
+                  title="Copy stash tab regex to clipboard"
+                >
+                  {copied() ? "Copied!" : "Copy"}
+                </button>
+              </div>
+            </Show>
           </div>
 
           {/* Search */}

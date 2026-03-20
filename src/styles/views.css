@@ -491,6 +491,7 @@
 /* --- Tier filter chips --- */
 .mods-view__filters {
   display: flex;
+  align-items: center;
   gap: 4px;
   margin-bottom: var(--spacing-xs);
   flex-shrink: 0;
@@ -527,6 +528,64 @@
   border-color: var(--color-error);
   color: var(--color-error);
   background: rgba(239, 68, 68, 0.1);
+}
+
+/* --- Stash regex generator --- */
+.mods-view__regex-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.mods-view__regex-text {
+  font-size: 10px;
+  font-family: monospace;
+  color: var(--color-text-muted);
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mods-view__regex-toggle {
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+
+.mods-view__regex-toggle:hover {
+  border-color: var(--color-text-secondary);
+}
+
+.mods-view__regex-toggle--active {
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+.mods-view__regex-copy {
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--color-accent);
+  background: transparent;
+  color: var(--color-accent-light);
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+
+.mods-view__regex-copy:hover {
+  background: rgba(175, 96, 37, 0.15);
+  color: var(--color-accent-bright);
 }
 
 /* --- Scrollable area mod list --- */
