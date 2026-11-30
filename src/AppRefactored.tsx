@@ -299,6 +299,11 @@ function AppRefactored() {
   const [selectedLeague, setSelectedLeague] = createSignal("Standard");
   const [currentGameIsPoe2, setCurrentGameIsPoe2] = createSignal(false);
 
+  // Game the active lookup belongs to: the parsed item's game when one is loaded,
+  // otherwise the current game. Use this for EVERY trade/purchase/filter call so
+  // no-item (manual) searches never mix PoE1 and PoE2 (league prefix vs isPoe2).
+  const activeIsPoe2 = () => parsedItem()?.is_poe2 ?? currentGameIsPoe2();
+
   // Trade state
   const [isSearching, setIsSearching] = createSignal(false);
   const [searchError, setSearchError] = createSignal<string | null>(null);
@@ -324,6 +329,34 @@ function AppRefactored() {
   const [isTradeAuthed, setIsTradeAuthed] = createSignal<boolean | null>(null);
   let currentPurchaseId: string | null = null;
   let purchaseTimeout: ReturnType<typeof setTimeout> | null = null;
+
+  // --- Stale-async guards ---
+  // Every await is a point where a newer action may have replaced the state the
+  // flow was started for (a search can wait MINUTES in the Rust rate limiter).
+  // Async flows capture the relevant generation and bail after each await if it moved.
+  //
+  // itemGen: bumped when the parsed item is replaced (new Ctrl+D lookup, Clear).
+  //   Guards handleItemCopied's own writes (mod selections, toggles, tiers, temple filters).
+  //   NOT bumped on league change — the item and its mod selections stay valid.
+  let itemGen = 0;
+  // tradeGen: bumped whenever trade results become invalid (new item, Clear,
+  //   league change, game change). Guards search / load-more / open-browser writes.
+  let tradeGen = 0;
+  // pricingGen: bumped on every pricing fetch and on league/game change.
+  let pricingGen = 0;
+  // Sequence numbers so only the LATEST flow clears a shared loading flag.
+  let searchSeq = 0;
+  let loadMoreSeq = 0;
+  let leagueLoadGen = 0;
+
+  /** Invalidate in-flight trade requests: their responses will be dropped.
+   *  Loading flags are released so the user can search again right away (a new
+   *  request simply queues behind the old one in the Rust rate limiter). */
+  const invalidateTradeRequests = () => {
+    tradeGen++;
+    setIsSearching(false);
+    setIsLoadingMore(false);
+  };
 
   // Results interaction state (star/expand/sort)
   const [starredItems, setStarredItems] = createSignal<Map<string, TradeResultItem>>(new Map());
@@ -375,12 +408,15 @@ function AppRefactored() {
       const divine = items.find(i => i.name === "Divine Orb");
       if (divine) return `1 div = ${Math.round(divine.chaos_value)} chaos`;
     } else {
-      // PoE2: Show Divine and Exalted in chaos
+      // PoE2: Exalted Orb is the base trade unit and is worth LESS than a Chaos Orb
+      // (~1c = 29ex), so quote both Divine and Chaos in exalted — the standard
+      // PoE2 trade conversions. high_tier_value is the item's value in exalted.
       const divine = items.find(i => i.name === "Divine Orb");
-      const exalted = items.find(i => i.name === "Exalted Orb");
+      const chaos = items.find(i => i.name === "Chaos Orb");
+      const formatEx = (v: number) => (v >= 100 ? Math.round(v).toString() : v.toFixed(1));
       const parts: string[] = [];
-      if (divine) parts.push(`1 div = ${Math.round(divine.chaos_value)}c`);
-      if (exalted) parts.push(`1 exa = ${Math.round(exalted.chaos_value)}c`);
+      if (divine && divine.high_tier_value > 0) parts.push(`1 div = ${formatEx(divine.high_tier_value)} ex`);
+      if (chaos && chaos.high_tier_value > 0) parts.push(`1 c = ${formatEx(chaos.high_tier_value)} ex`);
       if (parts.length > 0) return parts.join(" · ");
     }
     return null;
@@ -450,20 +486,56 @@ function AppRefactored() {
     applyThemeById(currentTheme());
   });
 
-  // Load leagues
-  const loadLeagues = async (isPoe2: boolean) => {
+  // Reset the pricing store to an empty state (keeps highTierName until the next fetch)
+  const clearPricingStore = () => {
+    setPricingStore({
+      items: [],
+      categories: [],
+      errorMessage: null,
+      dataTimestamp: null,
+      dataSource: null,
+      fetchTime: null,
+    });
+  };
+
+  // Set when a game switch happened and the new game's pricing/area-mod pool still
+  // needs fetching. A flag (not a local) so a superseded loadLeagues can't lose it.
+  let pendingGameDataRefresh = false;
+
+  // Load leagues. refreshGameData=true (game switch from a lookup) also drops the
+  // other game's pricing + map-mod pool and refetches them for the new game.
+  const loadLeagues = async (isPoe2: boolean, refreshGameData = false) => {
+    const g = ++leagueLoadGen;
+    const stale = () => g !== leagueLoadGen;
     try {
       const leagueData = await invoke<LeagueResult[]>("get_leagues", { isPoe2 });
+      if (stale()) return;
       setLeagues(leagueData);
+      const gameChanged = isPoe2 !== currentGameIsPoe2();
       // Clear hourly price history immediately when game version changes
-      if (isPoe2 !== currentGameIsPoe2()) {
+      if (gameChanged) {
         setHourlyPriceHistory(new Map());
       }
       setCurrentGameIsPoe2(isPoe2);
 
+      if (gameChanged) {
+        // Trade results/URLs from the other game are meaningless now
+        invalidateTradeRequests();
+        if (refreshGameData) {
+          // Drop the other game's prices and map-mod pool right away so they're never
+          // shown against the new game; refetch once the new league is resolved.
+          pricingGen++;
+          clearPricingStore();
+          setConverterResult(null);
+          setAreaMods([]);
+          pendingGameDataRefresh = true;
+        }
+      }
+
       // Reload currency favorites for this game version
       try {
         const favs = await invoke<string[]>("get_currency_favorites", { isPoe2 });
+        if (stale()) return;
         setCurrencyFavorites(new Set(favs));
       } catch { /* keep current */ }
 
@@ -471,6 +543,7 @@ function AppRefactored() {
       invoke("set_last_game_is_poe2", { isPoe2 }).catch(() => {});
 
       const savedLeague = await invoke<string | null>("get_selected_league", { isPoe2 });
+      if (stale()) return;
       let resolvedLeague: string;
       if (savedLeague && leagueData.some(l => l.id === savedLeague)) {
         resolvedLeague = savedLeague;
@@ -482,12 +555,19 @@ function AppRefactored() {
         resolvedLeague = "Standard";
       }
 
+      if (pendingGameDataRefresh) {
+        pendingGameDataRefresh = false;
+        fetchPricing();
+        loadAreaMods();
+      }
+
       // Load persisted hourly history for the resolved league/game
       try {
         const persisted = await invoke<Record<string, HourlyPricePoint[]>>(
           "load_hourly_price_history",
           { league: resolvedLeague, isPoe2 }
         );
+        if (stale()) return;
         if (persisted && Object.keys(persisted).length > 0) {
           setHourlyPriceHistory(new Map(Object.entries(persisted)));
         }
@@ -496,25 +576,62 @@ function AppRefactored() {
       }
     } catch (e) {
       console.error("Failed to load leagues:", e);
+      if (stale()) return;
       setLeagues([{ id: "Standard", text: "Standard" }]);
       setSelectedLeague("Standard");
     }
   };
 
+  /** Drop all trade results/URLs (e.g. after a league change) while keeping the parsed
+   *  item and its mod selections. Marks filters changed so the next tab visit re-searches. */
+  const invalidateTradeState = () => {
+    invalidateTradeRequests();
+    setTradeResults([]);
+    setTotalResults(0);
+    setAllResultIds([]);
+    setLoadedCount(0);
+    setHasSearched(false);
+    setHasSearchedResults(false);
+    setSearchInfo(null);
+    setSearchError(null);
+    setTradeUrl(null); // also hides the native trade webview (see webview effect)
+    setExpandedResultId(null);
+    setStarredItems(new Map());
+    setFiltersChanged(true);
+    setActiveTradeTab('filters');
+  };
+
   // Handle league change
   const handleLeagueChange = async (newLeague: string) => {
+    if (newLeague === selectedLeague()) return;
+    // Clear the stash cache from the previous league (each league has its own stash
+    // tabs). Issued BEFORE the league signal changes so it reaches the backend ahead
+    // of StashView's reload for the new league.
+    invoke("clear_stash_cache").catch(e => console.error("Failed to clear stash cache:", e));
+
     setSelectedLeague(newLeague);
+    // Results / Trade Site URL belong to the old league
+    invalidateTradeState();
+    // Drop old-league prices immediately (and any in-flight fetch for the old league)
+    pricingGen++;
+    clearPricingStore();
+    setConverterResult(null);
+    setIsPricingLoading(true); // fetchPricing below takes over (and clears) this flag
+    const isCurrent = () => selectedLeague() === newLeague;
+
     try {
       await invoke("set_selected_league", { league: newLeague, isPoe2: currentGameIsPoe2() });
     } catch (e) {
       console.error("Failed to save league selection:", e);
     }
+    if (!isCurrent()) return;
     // Load persisted hourly history for the new league
     try {
       const persisted = await invoke<Record<string, HourlyPricePoint[]>>(
         "load_hourly_price_history",
         { league: newLeague, isPoe2: currentGameIsPoe2() }
       );
+      if (!isCurrent()) return;
       setHourlyPriceHistory(
         persisted && Object.keys(persisted).length > 0
           ? new Map(Object.entries(persisted))
@@ -522,26 +639,16 @@ function AppRefactored() {
       );
     } catch (e) {
       console.error("Failed to load hourly price history for new league:", e);
+      if (!isCurrent()) return;
       setHourlyPriceHistory(new Map());
     }
-    // Clear stash cache from the previous league (each league has its own stash tabs)
-    try {
-      await invoke("clear_stash_cache");
-    } catch (e) {
-      console.error("Failed to clear stash cache:", e);
-    }
-    // Clear stale data so loading indicators appear immediately
-    setPricingStore('items', []);
     // Fetch fresh pricing for the newly selected league
     await fetchPricing();
   };
 
-  // Format league for trade API
-  const formatLeagueForApi = (): string => {
-    const item = parsedItem();
-    if (!item) return selectedLeague();
-    return item.is_poe2 ? `poe2/${selectedLeague()}` : selectedLeague();
-  };
+  // Format league for trade API (PoE2 leagues need the "poe2/" prefix)
+  const formatLeagueForApi = (): string =>
+    activeIsPoe2() ? `poe2/${selectedLeague()}` : selectedLeague();
 
   // Load more trade results (pagination)
   const loadMoreResults = async (count: number = 20) => {
@@ -551,10 +658,15 @@ function AppRefactored() {
 
     if (!info?.queryId || currentCount >= ids.length) return;
 
+    const gen = tradeGen;
+    const seq = ++loadMoreSeq;
+    // Stale if the item/league changed or a new search replaced this query
+    const stale = () => gen !== tradeGen || searchInfo()?.queryId !== info.queryId;
     setIsLoadingMore(true);
 
     try {
       const league = formatLeagueForApi();
+      const isPoe2 = activeIsPoe2();
       // Get next batch of IDs (up to 'count' items)
       const nextIds = ids.slice(currentCount, currentCount + count);
 
@@ -566,8 +678,9 @@ function AppRefactored() {
           queryId: info.queryId,
           resultIds: batch,
           league: league,
-          isPoe2: parsedItem()?.is_poe2 ?? true,
+          isPoe2,
         });
+        if (stale()) return;
         allNewResults.push(...results);
       }
 
@@ -577,7 +690,7 @@ function AppRefactored() {
     } catch (e) {
       console.error("Failed to load more results:", e);
     } finally {
-      setIsLoadingMore(false);
+      if (seq === loadMoreSeq) setIsLoadingMore(false);
     }
   };
 
@@ -591,18 +704,22 @@ function AppRefactored() {
     const enabledAdditional = additionalFilters.filter(f => f.enabled);
     if (!item && !tradeViewActivated() && enabledAdditional.length === 0 && !Object.values(sf).some(f => f.enabled)) return;
 
+    const gen = tradeGen;
+    const seq = ++searchSeq;
+
     // Reuse existing trade URL if filters haven't changed (saves 1 search call)
     const existingUrl = tradeUrl();
     if (existingUrl && !filtersChanged()) {
       setIsSearching(true);
       try {
         setActiveTradeTab('browser');
+        // showTradeWebview re-hides itself if the URL was cleared meanwhile
         await showTradeWebview(existingUrl);
       } catch (e) {
         console.error("Trade search for browser failed:", e);
-        setSearchError(String(e));
+        if (gen === tradeGen) setSearchError(String(e));
       } finally {
-        setIsSearching(false);
+        if (seq === searchSeq) setIsSearching(false);
       }
       return;
     }
@@ -610,7 +727,7 @@ function AppRefactored() {
     setIsSearching(true);
     try {
       const league = formatLeagueForApi();
-      const isPoe2 = item?.is_poe2 ?? currentGameIsPoe2();
+      const isPoe2 = activeIsPoe2();
       const enabledModIndices = Array.from(enabledMods()).sort((a, b) => a - b);
       const adjustmentsArray: ModAdjustment[] = [];
       modAdjustments().forEach((adj, modIndex) => {
@@ -633,6 +750,9 @@ function AppRefactored() {
         searchToggles: searchToggles(),
         fracturedAsExplicitIndices: fracturedOverrides.length > 0 ? fracturedOverrides : null,
       });
+      // Item / league changed while this search waited (e.g. in the rate limiter):
+      // drop the response — never apply it to the new lookup or switch tabs.
+      if (gen !== tradeGen) return;
 
       const url = searchResult.trade_url;
 
@@ -652,9 +772,9 @@ function AppRefactored() {
       await showTradeWebview(url);
     } catch (e) {
       console.error("Trade search for browser failed:", e);
-      setSearchError(String(e));
+      if (gen === tradeGen) setSearchError(String(e));
     } finally {
-      setIsSearching(false);
+      if (seq === searchSeq) setIsSearching(false);
     }
   };
 
@@ -664,14 +784,16 @@ function AppRefactored() {
   const handleRefreshBrowserPage = async () => {
     const url = tradeUrl();
     if (!url) return;
+    const gen = tradeGen;
+    const seq = ++searchSeq;
     setIsSearching(true);
     try {
       await showTradeWebview(url);
     } catch (e) {
       console.error("Browser page refresh failed:", e);
-      setSearchError(String(e));
+      if (gen === tradeGen) setSearchError(String(e));
     } finally {
-      setIsSearching(false);
+      if (seq === searchSeq) setIsSearching(false);
     }
   };
 
@@ -779,6 +901,11 @@ function AppRefactored() {
     const info = searchInfo();
     if (!info?.tradeUrl) return;
 
+    // Only one purchase at a time: it drives the single trade webview and the
+    // purchase-result event has no listing id, so a second purchase would orphan the
+    // first one's "loading" state. Other rows' buttons are disabled meanwhile (TradeResults).
+    if (currentPurchaseId) return;
+
     currentPurchaseId = result.id;
     setPurchaseStates(prev => {
       const next = new Map(prev);
@@ -790,7 +917,7 @@ function AppRefactored() {
       await invoke("initiate_purchase", {
         tradeUrl: info.tradeUrl,
         listingId: result.id,
-        isPoe2: parsedItem()?.is_poe2 ?? true,
+        isPoe2: activeIsPoe2(),
         sellerAccount: result.seller,
         league: selectedLeague(),
       });
@@ -823,7 +950,7 @@ function AppRefactored() {
   // Purchase: navigate to trade site login page
   const handleTradeLogin = async () => {
     try {
-      const isPoe2 = parsedItem()?.is_poe2 ?? true;
+      const isPoe2 = activeIsPoe2();
       await invoke("navigate_trade_login", { isPoe2 });
       // Switch to the Trade Site tab to show the login page
       setActiveTradeTab('browser');
@@ -839,7 +966,7 @@ function AppRefactored() {
     try {
       await invoke("check_trade_auth", {
         tradeUrl: info.tradeUrl,
-        isPoe2: parsedItem()?.is_poe2 ?? true,
+        isPoe2: activeIsPoe2(),
       });
     } catch (e) {
       console.error("Auth check failed:", e);
@@ -1044,9 +1171,14 @@ function AppRefactored() {
       // Listen for background pricing refresh events (only accept snapshots matching current game version)
       unlistenPricingUpdate = await listen<PricingSnapshot>("currency-pricing-updated", (event) => {
         const snapshot = event.payload;
-        const snapshotIsPoe2 = snapshot.high_tier_currency_name !== "Divine Orb";
+        // Prefer explicit game/league tags when the backend provides them; fall back
+        // to inferring the game from the high-tier currency name.
+        const snapshotIsPoe2 = snapshot.is_poe2 ?? (snapshot.high_tier_currency_name !== "Divine Orb");
         if (snapshotIsPoe2 !== currentGameIsPoe2()) {
           return; // Ignore snapshots for the other game version
+        }
+        if (snapshot.league != null && snapshot.league !== selectedLeague()) {
+          return; // Ignore snapshots for a league the user has since switched away from
         }
         setPricingStore(reconcile({
           items: snapshot.items,
@@ -1231,9 +1363,18 @@ function AppRefactored() {
       }
     }
 
-    // Reload leagues if game changed
+    // This lookup supersedes any older one still awaiting IPC: the older handler
+    // bails at its next await, and in-flight searches / load-more / browser opens
+    // for the previous item drop their responses (they may be minutes away when
+    // queued in the Rust rate limiter).
+    const gen = ++itemGen;
+    const stale = () => gen !== itemGen;
+    invalidateTradeRequests();
+
+    // Reload leagues if game changed (also refetches the new game's pricing + map-mod pool)
     if (isPoe2 !== currentGameIsPoe2()) {
-      await loadLeagues(isPoe2);
+      await loadLeagues(isPoe2, true);
+      if (stale()) return;
     }
 
     // Activate trade view (even for blank hotkey press)
@@ -1260,6 +1401,19 @@ function AppRefactored() {
     setActiveTradeTab('filters');
     setTradeUrl(null);
 
+    // Reset trade results / pagination for the new item right away (before any
+    // await) so the previous item's results are never shown against this one.
+    setTradeResults([]);
+    setTotalResults(0);
+    setAllResultIds([]);
+    setLoadedCount(0);
+    setHasSearched(false);
+    setHasSearchedResults(false);
+    setFiltersChanged(false);
+    setSearchInfo(null);
+    setSearchError(null);
+    setExpandedResultId(null);
+
     // Check which mods are searchable in the trade API filter database
     let searchability: boolean[] = [];
     if (item && item.all_mods.length > 0) {
@@ -1270,6 +1424,7 @@ function AppRefactored() {
         // Default all to searchable if check fails
         searchability = item.all_mods.map(() => true);
       }
+      if (stale()) return;
       setModSearchability(searchability);
     } else {
       setModSearchability([]);
@@ -1298,35 +1453,10 @@ function AppRefactored() {
       setEnabledMods(new Set<number>());
       setModAdjustments(new Map());
     }
-    setTradeResults([]);
-    setTotalResults(0);
-    // Reset pagination state for new item
-    setAllResultIds([]);
-    setLoadedCount(0);
-    setHasSearched(false);
-    setHasSearchedResults(false);
-    setFiltersChanged(false);
-    setSearchInfo(null);
 
     // Reset additional stat filters and search field on new item
     setAdditionalFilters(reconcile([]));
     setItemParseKey(k => k + 1);
-
-    // Auto-populate temple room filters for Chronicle of Atzoatl
-    if (item && item.flag.temple && item.temple_rooms && item.temple_rooms.length > 0) {
-      try {
-        const resolved = await invoke<{ id: string; text: string; category: string }[]>(
-          "resolve_temple_rooms", { rooms: item.temple_rooms, isPoe2 }
-        );
-        if (resolved.length > 0) {
-          setAdditionalFilters(reconcile(
-            resolved.map(r => ({ id: r.id, text: r.text, category: r.category, enabled: true, min: null, max: null, option: "1" }))
-          ));
-        }
-      } catch (e) {
-        console.error("Failed to resolve temple rooms:", e);
-      }
-    }
 
     // Initialize stat filters from item values
     if (item) {
@@ -1335,9 +1465,33 @@ function AppRefactored() {
       setStatFilters(createDefaultStatFilters());
     }
 
+    // The remaining lookups are independent IPC calls — run them concurrently,
+    // then apply each result only if this lookup is still the current one.
+    const templePromise: Promise<{ id: string; text: string; category: string }[] | null> =
+      item && item.flag.temple && item.temple_rooms && item.temple_rooms.length > 0
+        ? invoke<{ id: string; text: string; category: string }[]>(
+            "resolve_temple_rooms", { rooms: item.temple_rooms, isPoe2 }
+          ).catch(e => { console.error("Failed to resolve temple rooms:", e); return null; })
+        : Promise.resolve(null);
+    const defaultsPromise = invoke<SearchToggles & { search_fractured_as_fractured?: boolean }>("get_search_defaults")
+      .then(d => ({ ok: true as const, defaults: d }))
+      .catch(e => ({ ok: false as const, error: e }));
+    const tiersPromise = item ? fetchModTiers(item) : Promise.resolve(new Map<number, ModHighlightTierType>());
+
+    // Auto-populate temple room filters for Chronicle of Atzoatl
+    const resolved = await templePromise;
+    if (stale()) return;
+    if (resolved && resolved.length > 0) {
+      setAdditionalFilters(reconcile(
+        resolved.map(r => ({ id: r.id, text: r.text, category: r.category, enabled: true, min: null, max: null, option: "1" }))
+      ));
+    }
+
     // Reset search toggles to defaults, then auto-set detected item properties to "true"
-    try {
-      const defaults = await invoke<SearchToggles & { search_fractured_as_fractured?: boolean }>("get_search_defaults");
+    const defaultsResult = await defaultsPromise;
+    if (stale()) return;
+    if (defaultsResult.ok) {
+      const defaults = defaultsResult.defaults;
       const toggles = { ...defaultTriStateToggles, ...defaults };
 
       // Auto-set detected item properties to "true" (user can cycle to "any" or "false")
@@ -1361,18 +1515,31 @@ function AppRefactored() {
         if (item.flag.searing_exarch && hasEnabledModOfKind(item, 'searingexarch')) toggles.searing = "true";
         if (item.flag.eater_of_worlds && hasEnabledModOfKind(item, 'eaterofworlds')) toggles.tangled = "true";
         if (!item.flag.identified) toggles.identified = "false";
-        // Pre-populate category/base type/rarity from item
-        if (!item.flag.unique) {
-          toggles.category_value = mapItemClassToCategory(item.item_class);
+        // Settings → Search Defaults: "Include Category / Base Type / Rarity".
+        // These were saved but never read; missing fields default to on.
+        const prefs = defaults as Partial<{ include_category: boolean; include_base_type: boolean; include_rarity: boolean }>;
+        const includeCategory = prefs.include_category !== false;
+        const includeBaseType = prefs.include_base_type !== false;
+        const includeRarity = prefs.include_rarity !== false;
+
+        // Pre-populate category/base type/rarity from item.
+        // mapItemClassToCategory only returns ids valid for this game's trade API.
+        if (!item.flag.unique && includeCategory) {
+          toggles.category_value = mapItemClassToCategory(item.item_class, item.is_poe2);
         }
         // Base type: omit for rares/jewels where mods define price, not the specific base
-        // Exception: maps/waystones always include base type (e.g., "Nightmare Map")
-        if ((item.flag.rare || item.flag.jewel) && !item.flag.map && !item.flag.waystones) {
+        // Exception: maps/waystones always include base type (e.g., "Nightmare Map") —
+        // the base IS the map, so this ignores the Include Base Type setting.
+        const isMapLike = item.flag.map || item.flag.waystones;
+        if (isMapLike) {
+          toggles.base_type_value = item.type_line ?? "";
+        } else if ((item.flag.rare || item.flag.jewel) || !includeBaseType) {
           toggles.base_type_value = "";
         } else {
           toggles.base_type_value = item.type_line ?? "";
         }
-        toggles.rarity_value = item.flag.unique ? "any"
+        toggles.rarity_value = !includeRarity ? "any"
+          : item.flag.unique ? "any"
           : item.flag.rare    ? "rare"
           : item.flag.magic   ? "magic"
           : item.flag.normal  ? "normal"
@@ -1401,16 +1568,16 @@ function AppRefactored() {
       } else {
         setFracturedAsExplicit(new Set<number>());
       }
-    } catch (e) {
-      console.error('Failed to load search defaults:', e);
+    } else {
+      console.error('Failed to load search defaults:', defaultsResult.error);
       setSearchToggles({ ...defaultTriStateToggles });
       setFracturedAsExplicit(new Set<number>());
     }
 
-    // Load mod tiers for waystones/maps
-    if (item) {
-      await loadModTiers(item);
-    }
+    // Mod highlight tiers for waystones/maps
+    const tiers = await tiersPromise;
+    if (stale()) return;
+    setModTiers(tiers);
 
     // Show window
     try {
@@ -1420,36 +1587,36 @@ function AppRefactored() {
     }
   };
 
-  // Load mod tiers
-  const loadModTiers = async (item: ItemData) => {
-    if (!item.flag.waystones && !item.flag.map) {
-      setModTiers(new Map());
-      return;
-    }
+  /** Fetch highlight tiers for every mod of a waystone/map (empty map otherwise).
+   *  All get_mod_tier calls run concurrently instead of one IPC round-trip per mod. */
+  const fetchModTiers = async (item: ItemData): Promise<Map<number, ModHighlightTierType>> => {
+    const newTiers = new Map<number, ModHighlightTierType>();
+    if (!item.flag.waystones && !item.flag.map) return newTiers;
 
     const isPoe1Map = item.flag.map && !item.is_poe2;
-    const newTiers = new Map<number, ModHighlightTierType>();
-
-    for (let i = 0; i < item.all_mods.length; i++) {
-      const mod = item.all_mods[i];
-      const modText = mod.parsed_text || mod.raw_text;
-
+    const tiers = await Promise.all(item.all_mods.map(async (mod, i) => {
       try {
-        const tier = await invoke<number>("get_mod_tier", {
+        return await invoke<number>("get_mod_tier", {
           statId: "",
-          modText: modText,
+          modText: mod.parsed_text || mod.raw_text,
           isPoe1Map: isPoe1Map,
         });
-
-        if (tier !== ModHighlightTier.None) {
-          newTiers.set(i, tier as ModHighlightTierType);
-        }
       } catch (e) {
         console.error(`Failed to get tier for mod ${i}:`, e);
+        return ModHighlightTier.None;
       }
-    }
+    }));
+    tiers.forEach((tier, i) => {
+      if (tier !== ModHighlightTier.None) newTiers.set(i, tier as ModHighlightTierType);
+    });
+    return newTiers;
+  };
 
-    setModTiers(newTiers);
+  // Reload mod tiers for an item, applying them only if it is still the parsed item
+  const loadModTiers = async (item: ItemData) => {
+    const tiers = await fetchModTiers(item);
+    if (parsedItem() !== item) return;
+    setModTiers(tiers);
   };
 
   // Fractured mod toggle: switch between searching as Fractured vs Explicit
@@ -1478,13 +1645,15 @@ function AppRefactored() {
   };
 
   // Mod actions
-  const toggleMod = (index: number) => {
+  /** Set several mod indices to the same enabled state in one update. A hybrid mod's
+   *  primary + continuation lines move together this way, so they can't drift apart
+   *  (toggling each index separately left a line stuck on when their states differed). */
+  const setModsEnabled = (indices: number[], enabled: boolean) => {
     setEnabledMods(prev => {
       const newSet = new Set(prev);
-      if (newSet.has(index)) {
-        newSet.delete(index);
-      } else {
-        newSet.add(index);
+      for (const index of indices) {
+        if (enabled) newSet.add(index);
+        else newSet.delete(index);
       }
       return newSet;
     });
@@ -1492,14 +1661,15 @@ function AppRefactored() {
     // When an eldritch influence mod is disabled, reset the influence chip to "any"
     // if all mods of that influence type are now disabled.
     const item = parsedItem();
-    if (item && !enabledMods().has(index)) {
-      const mod = item.all_mods[index];
-      if (mod?.mod_kind === 'searingexarch') {
+    if (item && !enabled) {
+      const disabledMods = indices.map(i => item.all_mods[i]);
+      if (disabledMods.some(m => m?.mod_kind === 'searingexarch')) {
         const allSearingDisabled = item.all_mods.every(
           (m, i) => m.mod_kind !== 'searingexarch' || !enabledMods().has(i)
         );
         if (allSearingDisabled) setSearchToggles(prev => ({ ...prev, searing: "any" }));
-      } else if (mod?.mod_kind === 'eaterofworlds') {
+      }
+      if (disabledMods.some(m => m?.mod_kind === 'eaterofworlds')) {
         const allEaterDisabled = item.all_mods.every(
           (m, i) => m.mod_kind !== 'eaterofworlds' || !enabledMods().has(i)
         );
@@ -1507,8 +1677,13 @@ function AppRefactored() {
       }
       // When a fractured mod is disabled, switch its chip to the disabled state
       // and reset the header chip to "any" if all fractured mods are now disabled
-      if (mod?.affix_flag?.fractured) {
-        setFracturedAsExplicit(prev => { const s = new Set(prev); s.add(index); return s; });
+      const fracturedIndices = indices.filter(i => item.all_mods[i]?.affix_flag?.fractured);
+      if (fracturedIndices.length > 0) {
+        setFracturedAsExplicit(prev => {
+          const s = new Set(prev);
+          fracturedIndices.forEach(i => s.add(i));
+          return s;
+        });
         const allFracturedDisabled = item.all_mods.every(
           (m, i) => !m.affix_flag?.fractured || fracturedAsExplicit().has(i)
         );
@@ -1585,6 +1760,8 @@ function AppRefactored() {
         tier: nextTier,
         isPoe1Map: isPoe1Map,
       });
+      // A new item was looked up meanwhile — index refers to the old item's mods
+      if (parsedItem() !== item) return;
 
       setModTiers(prev => {
         const newMap = new Map(prev);
@@ -1608,6 +1785,8 @@ function AppRefactored() {
     try {
       const isPoe2 = currentGameIsPoe2();
       const mods = await invoke<AreaModEntry[]>("get_area_mods", { isPoe2 });
+      // Game switched while loading — don't show the other game's mod pool
+      if (isPoe2 !== currentGameIsPoe2()) return;
       setAreaMods(mods);
     } catch (e) {
       console.error("Failed to load area mods:", e);
@@ -1624,6 +1803,7 @@ function AppRefactored() {
         tier: newTier,
         isPoe1Map,
       });
+      if (isPoe2 !== currentGameIsPoe2()) return;
       // Update local state
       setAreaMods(prev =>
         prev.map(m => m.stat_id === statId ? { ...m, tier: newTier } : m)
@@ -1683,19 +1863,37 @@ function AppRefactored() {
     try {
       return await invoke<FilterSearchResult[]>("search_filters", {
         query,
-        isPoe2: parsedItem()?.is_poe2 ?? true,
+        isPoe2: activeIsPoe2(),
       });
     } catch {
       return [];
     }
   };
 
+  // Armour/weapon (equipment_filters) stats — only meaningful within an item category
+  const EQUIPMENT_STAT_FIELDS: ReadonlySet<keyof StatFilters> = new Set<keyof StatFilters>([
+    'armour', 'energy_shield', 'evasion', 'ward', 'spirit', 'block',
+    'physical_dps', 'elemental_dps', 'total_dps', 'crit_chance', 'attack_speed', 'sockets',
+  ]);
+
   // Stat filter actions
   const toggleStatFilter = (field: keyof StatFilters) => {
+    const enabling = !statFilters()[field].enabled;
     setStatFilters(prev => ({
       ...prev,
       [field]: { ...prev[field], enabled: !prev[field].enabled },
     }));
+    // Enabling an armour/weapon stat with no category set: add the item's category.
+    // "ES >= 232" otherwise matches every item type, and the PoE2 trade site doesn't
+    // display equipment filters on a loaded search without a category. Visible in the
+    // Category chip, so the user can still clear it.
+    if (enabling && EQUIPMENT_STAT_FIELDS.has(field) && !searchToggles().category_value) {
+      const item = parsedItem();
+      const category = item ? mapItemClassToCategory(item.item_class, item.is_poe2) : "";
+      if (category) {
+        setSearchToggles(prev => ({ ...prev, category_value: category }));
+      }
+    }
     setFiltersChanged(true);
   };
 
@@ -1743,7 +1941,7 @@ function AppRefactored() {
       const results = await invoke<BaseSearchResult[]>("search_bases", {
         query,
         categoryFilter,
-        isPoe2: currentGameIsPoe2(),
+        isPoe2: activeIsPoe2(),
       });
       return results;
     } catch (e) {
@@ -1782,6 +1980,11 @@ function AppRefactored() {
     // Allow search when: item is loaded, tradeView activated, OR additional filters exist, OR stat filters are enabled
     if (!item && !tradeViewActivated() && enabledAdditional.length === 0 && !Object.values(sf).some(f => f.enabled)) return;
 
+    // Captured so a response that lands after a new lookup / league change is dropped
+    const gen = tradeGen;
+    const seq = ++searchSeq;
+    const stale = () => gen !== tradeGen;
+
     setIsSearching(true);
     setSearchError(null);
     setTradeResults([]);
@@ -1796,7 +1999,7 @@ function AppRefactored() {
 
     try {
       const league = formatLeagueForApi();
-      const isPoe2 = item?.is_poe2 ?? currentGameIsPoe2();
+      const isPoe2 = activeIsPoe2();
 
       const enabledModIndices = Array.from(enabledMods()).sort((a, b) => a - b);
 
@@ -1827,6 +2030,9 @@ function AppRefactored() {
         searchToggles: searchToggles(),
         fracturedAsExplicitIndices: fracturedOverrides.length > 0 ? fracturedOverrides : null,
       });
+      // The search may have waited minutes in the rate limiter: if the user looked
+      // up another item / changed league meanwhile, drop it (no tab auto-switch).
+      if (stale()) return;
 
       setTotalResults(searchResult.total);
       // Store search info and ALL result IDs for pagination
@@ -1846,6 +2052,7 @@ function AppRefactored() {
           league,
           isPoe2,
         });
+        if (stale()) return;
         setTradeResults(results);
         setLoadedCount(results.length);
       }
@@ -1858,14 +2065,17 @@ function AppRefactored() {
 
     } catch (e) {
       console.error("Trade search failed:", e);
-      setSearchError(String(e));
+      if (!stale()) setSearchError(String(e));
     } finally {
-      setIsSearching(false);
+      if (seq === searchSeq) setIsSearching(false);
     }
   };
 
   // Clear all filter state for a fresh manual search
   const handleClear = () => {
+    // Supersede any in-flight lookup and drop pending trade responses
+    itemGen++;
+    invalidateTradeRequests();
     setParsedItem(null);
     setTradeViewActivated(true);
     setAdditionalFilters(reconcile([]));
@@ -1882,87 +2092,78 @@ function AppRefactored() {
     setHasSearchedResults(false);
     setFiltersChanged(false);
     setSearchInfo(null);
+    setSearchError(null);
     setTradeUrl(null);
     setItemParseKey(k => k + 1);
   };
 
-  // Fetch currency pricing from poe.ninja / Poe2Scout
-  const fetchPricing = async () => {
-    setIsPricingLoading(true);
-    setPricingLoadingStatus("Loading currency data from poe.ninja...");
-    try {
-      const league = selectedLeague();
-      const isPoe2 = currentGameIsPoe2();
-      const snapshot = await invoke<PricingSnapshot>("fetch_currency_pricing", {
-        league,
-        isPoe2,
-      });
+  /** Apply a pricing snapshot to the store */
+  const applyPricingSnapshot = (snapshot: PricingSnapshot) => {
+    setPricingStore(reconcile({
+      items: snapshot.items,
+      categories: snapshot.categories,
+      highTierName: snapshot.high_tier_currency_name,
+      errorMessage: snapshot.error_message,
+      dataTimestamp: snapshot.data_timestamp,
+      dataSource: snapshot.data_source,
+      fetchTime: snapshot.fetch_time,
+    }));
+    captureHourlySnapshot(snapshot.items, snapshot.fetch_time);
+  };
 
-      setPricingStore(reconcile({
-        items: snapshot.items,
-        categories: snapshot.categories,
-        highTierName: snapshot.high_tier_currency_name,
-        errorMessage: snapshot.error_message,
-        dataTimestamp: snapshot.data_timestamp,
-        dataSource: snapshot.data_source,
-        fetchTime: snapshot.fetch_time,
-      }));
-      captureHourlySnapshot(snapshot.items, snapshot.fetch_time);
+  // Fetch currency pricing from poe.ninja / Poe2Scout.
+  // force=true is the manual refresh (clears the table and bypasses the cache).
+  // Each fetch takes a new pricingGen; a response is dropped if a newer fetch or a
+  // league/game change happened meanwhile (it would be for the wrong league/game).
+  const loadPricing = async (force: boolean) => {
+    const g = ++pricingGen;
+    const stale = () => g !== pricingGen;
+    if (force) setPricingStore('items', []); // Clear table so the loading spinner shows
+    setIsPricingLoading(true);
+    setPricingLoadingStatus(force ? "Refreshing currency data..." : "Loading currency data from poe.ninja...");
+    const league = selectedLeague();
+    const isPoe2 = currentGameIsPoe2();
+    try {
+      const snapshot = await invoke<PricingSnapshot>("fetch_currency_pricing", force
+        ? { league, isPoe2, force: true }
+        : { league, isPoe2 });
+      if (stale()) return;
+      applyPricingSnapshot(snapshot);
       // Update converter "to" currency based on game
       setConverterTo(isPoe2 ? "Exalted Orb" : "Divine Orb");
     } catch (e) {
-      console.error("Failed to fetch pricing:", e);
+      console.error(force ? "Failed to refresh pricing:" : "Failed to fetch pricing:", e);
+      if (stale()) return;
       setPricingStore('errorMessage', String(e));
     } finally {
-      setIsPricingLoading(false);
+      if (!stale()) setIsPricingLoading(false);
     }
   };
+
+  const fetchPricing = () => loadPricing(false);
 
   // Manual refresh — clears cache and fetches fresh data from poe.ninja
-  const refreshPricing = async () => {
-    // Clear table so the loading spinner shows
-    setPricingStore('items', []);
-    setIsPricingLoading(true);
-    setPricingLoadingStatus("Refreshing currency data...");
-    try {
-      const snapshot = await invoke<PricingSnapshot>("fetch_currency_pricing", {
-        league: selectedLeague(),
-        isPoe2: currentGameIsPoe2(),
-        force: true,
-      });
-
-      setPricingStore(reconcile({
-        items: snapshot.items,
-        categories: snapshot.categories,
-        highTierName: snapshot.high_tier_currency_name,
-        errorMessage: snapshot.error_message,
-        dataTimestamp: snapshot.data_timestamp,
-        dataSource: snapshot.data_source,
-        fetchTime: snapshot.fetch_time,
-      }));
-      captureHourlySnapshot(snapshot.items, snapshot.fetch_time);
-      setConverterTo(currentGameIsPoe2() ? "Exalted Orb" : "Divine Orb");
-    } catch (e) {
-      console.error("Failed to refresh pricing:", e);
-      setPricingStore('errorMessage', String(e));
-    } finally {
-      setIsPricingLoading(false);
-    }
-  };
+  const refreshPricing = () => loadPricing(true);
 
   // Currency converter
   const handleConvert = async () => {
+    // Drop the result if the league/game changed while converting
+    const league = selectedLeague();
+    const isPoe2 = currentGameIsPoe2();
+    const stale = () => league !== selectedLeague() || isPoe2 !== currentGameIsPoe2();
     try {
       const result = await invoke<number | null>("convert_currency", {
         fromCurrency: converterFrom(),
         toCurrency: converterTo(),
         amount: converterAmount(),
-        league: selectedLeague(),
-        isPoe2: currentGameIsPoe2(),
+        league,
+        isPoe2,
       });
+      if (stale()) return;
       setConverterResult(result);
     } catch (e) {
       console.error("Currency conversion failed:", e);
+      if (stale()) return;
       setConverterResult(null);
     }
   };
@@ -2108,7 +2309,7 @@ function AppRefactored() {
                   searchError={searchError()}
                   tradeResults={tradeResults()}
                   totalResults={totalResults()}
-                  onToggleMod={toggleMod}
+                  onSetModsEnabled={setModsEnabled}
                   onToggleAllMods={toggleAllMods}
                   onUpdateAdjustment={updateModAdjustment}
                   onCycleTier={cycleTier}

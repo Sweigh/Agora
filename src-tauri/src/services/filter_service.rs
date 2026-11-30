@@ -5,7 +5,7 @@
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::RwLock;
 
@@ -79,6 +79,11 @@ static FILTER_LOOKUP_POE1: Lazy<RwLock<HashMap<String, Vec<FilterLookupEntry>>>>
 static FILTER_LOOKUP_POE2: Lazy<RwLock<HashMap<String, Vec<FilterLookupEntry>>>> =
     Lazy::new(|| RwLock::new(HashMap::new()));
 
+// Set of every stat ID in the filter DB — used to validate hard-coded stat IDs
+// (stat_ids.rs) before switching to them.
+static FILTER_IDS_POE1: Lazy<RwLock<HashSet<String>>> = Lazy::new(|| RwLock::new(HashSet::new()));
+static FILTER_IDS_POE2: Lazy<RwLock<HashSet<String>>> = Lazy::new(|| RwLock::new(HashSet::new()));
+
 /// Get the AppData path for Agora data files
 /// Returns: %APPDATA%\Agora\Data\
 fn get_appdata_path() -> Option<PathBuf> {
@@ -111,6 +116,10 @@ fn get_statics(is_poe2: bool) -> (&'static Lazy<RwLock<Option<FilterData>>>, &'s
 /// Get reference to the correct lookup HashMap for the game version
 fn get_lookup_static(is_poe2: bool) -> &'static Lazy<RwLock<HashMap<String, Vec<FilterLookupEntry>>>> {
     if is_poe2 { &FILTER_LOOKUP_POE2 } else { &FILTER_LOOKUP_POE1 }
+}
+
+fn get_ids_static(is_poe2: bool) -> &'static Lazy<RwLock<HashSet<String>>> {
+    if is_poe2 { &FILTER_IDS_POE2 } else { &FILTER_IDS_POE1 }
 }
 
 /// Load filter database from file or API
@@ -277,7 +286,13 @@ fn cache_filter_data(data: FilterData, is_poe2: bool) -> Result<(), String> {
         }
     }
 
+    let ids: HashSet<String> = flat.iter().map(|e| e.id.clone()).collect();
+
     // Store all caches
+    {
+        let mut guard = get_ids_static(is_poe2).write().map_err(|e| e.to_string())?;
+        *guard = ids;
+    }
     {
         let mut guard = filter_data.write().map_err(|e| e.to_string())?;
         *guard = Some(data);
@@ -291,7 +306,48 @@ fn cache_filter_data(data: FilterData, is_poe2: bool) -> Result<(), String> {
         *guard = lookup;
     }
 
+    // Warn about hard-coded stat IDs (stat_ids.rs) that no longer exist in this DB.
+    // They are never switched to (see stat_id_known), but the warning tells us
+    // which constants need updating after a game patch.
+    {
+        let missing = crate::services::stat_ids::missing_from_filter_db(is_poe2);
+        if !missing.is_empty() {
+            println!(
+                "[FilterService] WARNING: {} hard-coded {} stat ID(s) not in filter DB (ID switching to them is disabled): {}",
+                missing.len(),
+                if is_poe2 { "PoE2" } else { "PoE1" },
+                missing.iter().map(|(n, id)| format!("{}={}", n, id)).collect::<Vec<_>>().join(", ")
+            );
+        }
+    }
+
     Ok(())
+}
+
+/// Whether a stat ID exists in the loaded filter DB.
+/// Returns true when no DB is loaded (nothing to validate against), so callers
+/// keep their previous behaviour in that case.
+pub fn stat_id_known(id: &str, is_poe2: bool) -> bool {
+    match get_ids_static(is_poe2).read() {
+        Ok(ids) => ids.is_empty() || ids.contains(id),
+        Err(_) => true,
+    }
+}
+
+/// Whether a stat ID exists in the loaded filter DB (false when no DB is loaded).
+pub fn stat_id_in_db(id: &str, is_poe2: bool) -> bool {
+    get_ids_static(is_poe2).read().map(|ids| ids.contains(id)).unwrap_or(false)
+}
+
+/// Lock serializing tests that install/clear the process-global filter caches.
+#[cfg(test)]
+pub(crate) static CACHE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Test helper: install an in-memory filter DB (callers must hold CACHE_TEST_LOCK).
+#[cfg(test)]
+pub(crate) fn install_test_filter_data(data: FilterData, is_poe2: bool) {
+    clear_cache(is_poe2);
+    cache_filter_data(data, is_poe2).unwrap();
 }
 
 /// Get cached filter data (returns None if not loaded yet)
@@ -435,6 +491,9 @@ pub fn clear_cache(is_poe2: bool) {
     if let Ok(mut guard) = lookup_static.write() {
         guard.clear();
     }
+    if let Ok(mut guard) = get_ids_static(is_poe2).write() {
+        guard.clear();
+    }
 }
 
 /// Refresh filter data from the PoE Trade API
@@ -473,8 +532,8 @@ pub fn get_filter_stats(is_poe2: bool) -> (usize, usize) {
 mod tests {
     use super::*;
 
-    /// The filter caches are process-global; tests that clear/populate them must not run in parallel.
-    static CACHE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // The filter caches are process-global; tests that clear/populate them must
+    // hold the module-level CACHE_TEST_LOCK (shared with trade_api tests).
 
     #[test]
     fn test_appdata_path() {

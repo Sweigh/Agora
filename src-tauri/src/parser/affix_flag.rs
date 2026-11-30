@@ -73,9 +73,16 @@ impl AffixFlag {
             parsed = parsed.replace('%', "").replace('+', "").trim().to_string();
         }
 
+        // PoE2 socketable mods: older clients mark them "(rune)"; the trade site
+        // category is now "Augment", so accept "(augment)" too. Note "(augmented)"
+        // (handled above) does not contain "(augment)".
         if line.contains("(rune)") {
             flag.rune = true;
             parsed = parsed.replace("(rune)", "").trim().to_string();
+        }
+        if line.contains("(augment)") {
+            flag.rune = true;
+            parsed = parsed.replace("(augment)", "").trim().to_string();
         }
 
         if line.contains("(desecrated)") {

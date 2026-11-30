@@ -43,9 +43,12 @@ pub struct ItemFlag {
     pub accessory: bool,
     pub jewel: bool,
     pub flask: bool,
+    pub charm: bool,         // PoE2 charms (header section is flask-like properties)
 
     // Special item types
     pub map: bool,           // PoE1 maps
+    pub blighted: bool,      // PoE1 "Blighted" map (prefix stripped from type_line)
+    pub blight_ravaged: bool, // PoE1 "Blight-ravaged" map (prefix stripped from type_line)
     pub waystones: bool,     // PoE2 waystones
     pub expedition_logbook: bool,
     pub sanctum_relic: bool,
@@ -206,6 +209,7 @@ impl ItemFlag {
             "helmet", "body armour", "gloves", "boots", "shield",
             "buckler", "focus", // PoE2 offhands
             "focii", // PoE2 irregular plural of focus
+            "foci",  // PoE2 clipboard item class is "Foci" ("foci" does not contain "focus")
         ];
         for a in &armour_classes {
             if class_lower.contains(a) {
@@ -243,6 +247,13 @@ impl ItemFlag {
         // Flasks
         if class_lower.contains("flask") {
             self.flask = true;
+        }
+
+        // Charms (PoE2 "Charms"; PoE1 has no Charm item class). Not a flask, but the
+        // first section after the header holds flask-like properties
+        // ("Lasts 4 Seconds", "Consumes 20 of 40 Charges on use").
+        if class_lower.contains("charm") {
+            self.charm = true;
         }
 
         // PoE2 specific

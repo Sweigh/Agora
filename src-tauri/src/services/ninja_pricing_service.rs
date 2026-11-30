@@ -139,6 +139,12 @@ pub struct PricingSnapshot {
     /// True when data hasn't changed since last fetch (upstream updates ~hourly)
     #[serde(default)]
     pub data_unchanged: bool,
+    /// League and game this snapshot belongs to — lets the frontend ignore
+    /// background refreshes for a league/game it isn't showing.
+    #[serde(default)]
+    pub league: String,
+    #[serde(default)]
+    pub is_poe2: bool,
 }
 
 /// Individual currency/item pricing data
@@ -485,18 +491,23 @@ pub async fn fetch_pricing_with_progress(league: &str, is_poe2: bool, progress: 
     }
 
     // Check disk cache (survives app restarts, fresh if < 45 minutes old)
-    if let Some(disk_cached) = load_snapshot_from_disk(league, is_poe2) {
+    if let Some(mut disk_cached) = load_snapshot_from_disk(league, is_poe2) {
+        // Older disk caches predate these fields
+        disk_cached.league = league.to_string();
+        disk_cached.is_poe2 = is_poe2;
         PRICING_CACHE.insert(cache_key.clone(), disk_cached.clone()).await;
         return Ok(disk_cached);
     }
 
     // Fetch fresh data from API
-    let snapshot = if is_poe2 {
+    let mut snapshot = if is_poe2 {
         if let Some(ref p) = progress { p("Fetching PoE2 currency data..."); }
         fetch_poe2_pricing(league).await?
     } else {
         fetch_poe1_pricing(league, progress.as_ref()).await?
     };
+    snapshot.league = league.to_string();
+    snapshot.is_poe2 = is_poe2;
 
     // Cache successful results (memory + disk) — never cache degraded data
     if snapshot.error_message.is_none() && has_real_prices(&snapshot) {
@@ -713,6 +724,8 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
             data_source: Some("poe.ninja".to_string()),
             fetch_time: now,
             data_unchanged: false,
+            league: String::new(), // stamped in fetch_pricing_with_progress
+            is_poe2: false,
         });
     }
 
@@ -740,6 +753,8 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
         data_source: Some("poe.ninja Exchange".to_string()),
         fetch_time: now,
         data_unchanged: false,
+        league: String::new(), // stamped in fetch_pricing_with_progress
+        is_poe2: false,
     })
 }
 
@@ -1080,6 +1095,8 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
         data_source: Some("poe.ninja Exchange".to_string()),
         fetch_time: now,
         data_unchanged: false,
+        league: String::new(), // stamped in fetch_pricing_with_progress
+        is_poe2: false,
     })
 }
 
@@ -1168,6 +1185,8 @@ async fn fetch_poe2_scout(league: &str) -> Result<PricingSnapshot, String> {
             data_source: Some("poe2scout".to_string()),
             fetch_time: now,
             data_unchanged: false,
+            league: String::new(), // stamped in fetch_pricing_with_progress
+            is_poe2: false,
         });
     }
 
@@ -1182,6 +1201,8 @@ async fn fetch_poe2_scout(league: &str) -> Result<PricingSnapshot, String> {
         data_source: Some("poe2scout".to_string()),
         fetch_time: now,
         data_unchanged: false,
+        league: String::new(), // stamped in fetch_pricing_with_progress
+        is_poe2: false,
     })
 }
 

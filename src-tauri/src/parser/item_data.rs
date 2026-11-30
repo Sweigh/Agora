@@ -23,6 +23,20 @@ static LEVEL_REQ_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"Level:\s*(\d+)").unwrap()
 });
 
+/// Remove a whole word (and one adjoining space) from `text`.
+/// Returns None if the word does not occur as a whole word.
+fn strip_word(text: &str, word: &str) -> Option<String> {
+    let words: Vec<&str> = text.split(' ').collect();
+    let pos = words.iter().position(|w| *w == word)?;
+    let kept: Vec<&str> = words
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != pos)
+        .map(|(_, w)| *w)
+        .collect();
+    Some(kept.join(" "))
+}
+
 /// Check if a section is flavor text or usage instructions (should skip entirely)
 /// Based on C# FormViewModel.IsFlavorOrUsageSection()
 /// Key insight: Real mods almost always have numbers. Flavor text doesn't.
@@ -47,7 +61,7 @@ fn is_flavor_section(section: &str) -> bool {
         // First line special checks (quick flavor detection)
         if i == 0 {
             // Starts with quote (straight or curly)
-            if line.starts_with('"') || line.starts_with('"') || line.starts_with('\'') {
+            if line.starts_with('"') || line.starts_with('\u{201C}') || line.starts_with('\'') {
                 return true;
             }
             // Attribution line: "- Author Name" (dash + space + non-digit)
@@ -95,6 +109,7 @@ fn is_flavor_section(section: &str) -> bool {
                 || line_lower.contains("(fractured)")
                 || line_lower.contains("(scourge)")
                 || line_lower.contains("(rune)")
+                || line_lower.contains("(augment)")
                 || line_lower.contains("(desecrated)")
                 || line_lower.contains("(augmented)")
             {
@@ -531,21 +546,70 @@ impl ItemData {
         item.flag = ItemFlag::parse(clipboard_text, is_poe2);
         item.rarity = item.flag.get_rarity_name().to_string();
 
-        // Strip "Synthesised " prefix from type_line (trade API expects bare base type)
-        // Must be after ItemFlag::parse() which sets flag.synthesised
-        // C# equivalent: ItemData.cs lines 401-406
-        if item.flag.synthesised {
-            if let Some(stripped) = item.type_line.strip_prefix("Synthesised ") {
-                item.type_line = stripped.to_string();
+        // Strip "Synthesised " / "Superior " prefixes from type_line (trade API expects
+        // the bare base type). Must be after ItemFlag::parse() which sets flags.
+        // C# equivalent: ItemData.cs lines 401-406 (Synthesised).
+        // "Superior " is how the game names a Normal item with quality
+        // (e.g. "Superior Vaal Regalia"); it only ever prefixes Normal items.
+        // Either order is accepted ("Superior Synthesised X" / "Synthesised Superior X").
+        loop {
+            if item.flag.synthesised {
+                if let Some(stripped) = item.type_line.strip_prefix("Synthesised ") {
+                    item.type_line = stripped.to_string();
+                    continue;
+                }
+            }
+            if item.flag.normal {
+                // "Exceptional " is PoE2's prefix for some Normal bases
+                // (e.g. "Exceptional Warlock Leggings") — also not a trade API type.
+                if let Some(stripped) = item.type_line.strip_prefix("Superior ")
+                    .or_else(|| item.type_line.strip_prefix("Exceptional "))
+                {
+                    item.type_line = stripped.to_string();
+                    continue;
+                }
+            }
+            break;
+        }
+
+        // PoE1 Blighted / Blight-ravaged maps: the trade API base type is the plain map
+        // ("Strand Map"); blight state is searched via map_blighted/map_uberblighted
+        // filters (see trade_api). On magic maps the word sits after the magic prefix
+        // ("Fecund Blighted Strand Map of ..."), so strip it as a whole word anywhere.
+        if item.flag.map && !item.is_poe2 {
+            for (word, is_ravaged) in [("Blight-ravaged", true), ("Blighted", false)] {
+                if let Some(stripped) = strip_word(&item.type_line, word) {
+                    item.type_line = stripped;
+                    if is_ravaged {
+                        item.flag.blight_ravaged = true;
+                    } else {
+                        item.flag.blighted = true;
+                    }
+                    break;
+                }
             }
         }
 
         // For magic items, extract the base type from the magic name
-        // E.g., "Breach Ring of Archaeology" -> "Breach Ring"
-        // This ports C# ItemData.cs lines 409-424
+        // E.g., "Breach Ring of Archaeology" -> "Breach Ring",
+        //       "Fecund Strand Map of Exposure" -> "Strand Map"
+        // This ports C# ItemData.cs lines 409-424. Maps/waystones included: their magic
+        // names otherwise reach the trade API as the type ("Unknown item base type").
         // Note: identified = true means item IS identified (not unidentified)
-        if item.flag.magic && !item.flag.map && !item.flag.waystones && item.flag.identified {
-            if let Some(base_type) = base_service::extract_base_type_from_magic_name(&item.type_line) {
+        if item.flag.magic && item.flag.identified {
+            if let Some(base_type) = base_service::extract_base_type_from_magic_name(&item.type_line, is_poe2) {
+                item.type_line = base_type;
+            }
+        }
+
+        // Safety net for equipment: if the type line still isn't a known base but
+        // contains one, use the base. Catches name prefixes not stripped above
+        // (new league prefixes) instead of failing with "Unknown item base type".
+        // Uniques excluded: their type line is the base already.
+        if !item.flag.unique
+            && (item.flag.armour || item.flag.weapon || item.flag.accessory || item.flag.jewel || item.flag.flask)
+        {
+            if let Some(base_type) = base_service::resolve_unknown_base_prefix(&item.type_line, is_poe2) {
                 item.type_line = base_type;
             }
         }
@@ -702,7 +766,10 @@ impl ItemData {
             // Flask header section (first after header): parse properties but skip mods.
             // This section contains "Lasts X Seconds", "Consumes X Charges", etc.
             // Matches C# flaskHeaderMods pattern: item.Flag.Flask && i == 1
-            let skip_mods = (self.flag.flask && i == 0) || self.flag.gem;
+            // PoE2 charms have the same flask-like header section ("Lasts 4 Seconds",
+            // "Consumes 20 of 40 Charges on use") but their class has no "flask".
+            let flask_like = self.flag.flask || (self.flag.charm && self.is_poe2);
+            let skip_mods = (flask_like && i == 0) || self.flag.gem;
             self.parse_section_content(section, skip_mods);
         }
     }

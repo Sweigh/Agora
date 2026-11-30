@@ -215,10 +215,24 @@ function hasVariableRoll(mod: ItemModifier): boolean {
 }
 
 /**
- * For enabled mods with tier data, set min/max to the current tier's boundaries.
+ * For enabled mods with tier data, pre-fill the search threshold at the current
+ * tier's weakest roll.
  *
- * Positive mods → min = tier floor ("at least this good")
- * Negative mods → max = tier ceiling ("at most this bad")
+ * Adjustments are DISPLAY-space values for the mod's FIRST value — the same space
+ * the slider uses (`values[0]`, `tier_min`/`tier_max`, `all_tiers`). The backend
+ * (trade_api.rs, "SEARCH THRESHOLD RULE") converts them for the trade API:
+ *  - multi-value mods ("Adds # to #") are shifted to the average of the values,
+ *    which is what the trade API compares;
+ *  - "reduced"/"less" mods matched against an "increased"/"more" stat are negated
+ *    and their bounds swapped.
+ * So do NOT average or negate here — that would be applied twice.
+ *
+ * Direction ("at least as strong as this tier, in the displayed direction"):
+ *  - positive value (is_negative = false) → { min: weakest roll = smaller bound }
+ *  - negative value (is_negative = true, e.g. "-10% to Fire Resistance")
+ *    → { max: weakest roll = bound closest to zero }
+ * Bounds are ordered numerically here because tier data for negative stats may
+ * list them in magnitude order.
  */
 function applyTierBoundaryAdjustments(
   item: ItemData,
@@ -232,12 +246,15 @@ function applyTierBoundaryAdjustments(
     const boundary = getTierBoundary(mod);
     if (!boundary) continue;
 
+    const low = Math.min(boundary.min, boundary.max);
+    const high = Math.max(boundary.min, boundary.max);
+
     if (mod.is_negative) {
-      // Negative mods: search for "at most this bad"
-      adjustments.set(idx, { max: boundary.max });
+      // Negative values: at least this negative → max = weakest (closest to zero) roll
+      adjustments.set(idx, { max: high });
     } else {
-      // Positive mods: search for "at least this good"
-      adjustments.set(idx, { min: boundary.min });
+      // Positive values: at least this good → min = tier floor
+      adjustments.set(idx, { min: low });
     }
   }
 }

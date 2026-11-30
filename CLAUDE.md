@@ -874,6 +874,60 @@ Secondary bug: `acquire_slot` sets `in_flight = true`, but these phantom webview
 
 **Prevention:** Any new overlay/panel/view that can cover the Trade view must be added to `webviewShouldBeVisible()`.
 
+### Search Correctness Batch — Nov 2026 Audit P1 (Fixed)
+
+All in `src-tauri/src/services/trade_api.rs` unless noted; regression tests live in `mod search_correctness_tests` (realistic Ctrl+Alt+C clipboards, in-memory filter DBs).
+
+| Bug | Root cause | Fix |
+|---|---|---|
+| "Adds 30 to 60" searched as {min:30,max:60} | Trade API compares multi-value stats against the **average** | `mod_search_value()` averages, sets min only. Slider stays in first-value space (tier data covers the first value); backend adds `value_offset` (avg − first) to user adjustments — if the slider ever shows the average, remove the offset |
+| "20% reduced X" searched as min:−20 (matched everything); "−10% Fire Res" as min:10 | `.abs()` dropped signs; antonym matches negated but not swapped; `is_negative` never set | **SEARCH THRESHOLD RULE** (comment block ~line 1181): keep sign; positive → `min`, negative → `max`; antonym swap → `(−max, −min)`. All bounds incl. user adjustments go through `resolve_search_bounds()` |
+| PoE2 rune mods searched as `explicit.*` | FiltersTwo.json label is now **"Augment"** (`rune.stat_*`) | Map to "Augment" (alias "Rune"); parse `(rune)` and `(augment)` (`affix_flag.rs`) |
+| PoE2 Foci local ES searched as global | Item class "Foci" doesn't contain "focus" | `"foci"` in `armour_classes` (`item_flag.rs`) |
+| Searches failed with 400 on Purity uniques, Bitterdream, tinctures | Hard-coded IDs in `stat_ids.rs` no longer in the DB; `COOLDOWN_RECOVERY1` was actually cast speed | `switch_entry_id_checked()` only switches to IDs `filter_service::stat_id_known()` confirms; missing constants (`stat_ids::ALL`) logged at DB load |
+| Unique "Movement Speed" searched as `pseudo.*` | Category-agnostic fallback took the first entry (Pseudo) | Fallback excludes Pseudo, ranks Explicit > Implicit > others; `check_mod_searchability` uses the same rule (`has_searchable_candidate`) so UI and search agree |
+| "Superior Vaal Regalia" / PoE2 "Exceptional Warlock Leggings" → 400 | Only "Synthesised " was stripped (`item_data.rs`) | Strip "Superior " and "Exceptional " on Normal items, any order. Safety net: `base_service::resolve_unknown_base_prefix()` — for non-unique equipment whose type isn't a known base, use the longest contained known base (handles future prefixes). Skipped when no base list is loaded for that game. Tests must not install generic base names ("Ring") into the global cache — the safety net would shorten other tests' items |
+| Unidentified uniques → 0 results | `name` fell back to the base type | Omit name; type + rarity unique |
+| Magic maps/waystones → 400 | Base extraction skipped for maps | Extract for maps; PoE1 "Blighted"/"Blight-ravaged" stripped and searched via `map_blighted`/`map_uberblighted` (verified against `/api/trade/data/filters`) |
+| PoE2 magic items matched against PoE1 bases | One global base cache | Per-game caches (`base_service.rs`). PoE2 chain: BasesTwo.json → trade items download (`gem_data_service` now saves `base_types`) → `Waystone (Tier N)` → PoE1 list (logged) |
+| PoE2 charm header lines parsed as mods | `skip_mods` only for flasks | `ItemFlag.charm` skips the first section |
+| "against" → "alosest" | Antonym swap replaced substrings | Whole-word regex |
+| PoE2: no socket filter; Spirit and Attack Speed chips did nothing | Socket UI was `!isPoe2()`-only and only built PoE1 `socket_filters`; `EquipmentFilterOptions` had no `spirit`/`aps` fields, so the PoE2 builder silently dropped them | PoE2 sockets → `equipment_filters.total_augment_sockets` (all sockets incl. socket-bound augments; `rune_sockets` = "Augmentable" only), verified live. `spirit`/`aps` added. Socket section shown for PoE2 items with sockets (no Links). **When adding a UI filter chip, add a builder test asserting it reaches the request JSON** |
+| PoE2 Foci searched with "Any category"; ES filter matched every item type and the PoE2 trade site didn't display it | `src/utils/itemCategoryMap.ts` had "focii"/"focus" but the clipboard class is "Foci"; the map was shared by both games, so PoE2 daggers sent PoE1's `weapon.basedagger` and PoE1 life/mana/utility flasks sent `flask.life` etc. (PoE1 only has `flask`) — invalid ids silently don't apply | Map rebuilt from GGG's live category lists per game (`POE1_CATEGORIES`/`POE2_CATEGORIES`); `mapItemClassToCategory(class, isPoe2)` only returns ids valid for that game (parent or "" fallback); category picker lists only the current game's categories. Ticking an Armour/Weapon stat with no category adds the item's category. Settings "Include Category / Base Type / Rarity" are now honoured (were saved but never read). Base-type search maps PoE2 `weapon.dagger` to `weapon.basedagger`/`runedagger` bases |
+
+**Silently-ignored filter keys (found by `*_every_filter_key_exists_in_trade_api` tests):** the trade API ignores unknown filter ids without an error, so these never applied:
+
+| Sent | Fix |
+|---|---|
+| PoE1 `misc_filters.area_level` | PoE1 → `map_filters.area_level` (PoE2 stays in misc) |
+| PoE1 `foulborn_item`, `transfigured`, `gem_soulcore`, `builtInSupport`, `foil` | serde renames → `mutated`, `gem_transfigured`, `gem_vaal`, `gem_imbued` (true), `foil_variation` (only "No" → `none` is expressible) |
+| `memory_level`, `synthesised_item`, `alternate_art`, `map_iiq` sent for PoE2 | PoE1 only |
+| `map_magic_monsters`, `map_rare_monsters` sent for PoE1 | PoE2 only |
+| `map_more_maps`, `map_more_scarabs` (Nightmare maps) | Exist in neither game — removed (UI chips removed) |
+
+The tests snapshot `GET /api/trade/data/filters` and `/api/trade2/data/filters` (`POE1_API_FILTERS`/`POE2_API_FILTERS` in `search_correctness_tests`), enable every stat filter and toggle via JSON, and assert every emitted key exists. **Refresh the snapshot when a league adds filters.**
+
+**Filters tab layout mirrors each game's trade site** (`TradeView.tsx`): PoE2 Type (incl. Item Level / Item Quality) → Equipment (weapon + defences + Spirit + Total Augment Sockets) → Requirements → Endgame → Miscellaneous; PoE1 Type → Weapon → Armour → Socket → Requirements → Map → Miscellaneous (+ Influence). Labels are GGG's filter texts.
+
+**Frontend (`AppRefactored.tsx` and components):**
+- Hybrid-mod 2nd-line slider wrote the 1st line's min → each `StatLine` reports its own index; continuations rendered with `<Index>` so the slider isn't remounted mid-drag
+- Row toggle could stick on → `setModsEnabled(indices, target)` sets the whole group
+- Slow responses overwrote newer items (searches can wait minutes in the limiter) → `itemGen` / `tradeGen` / `pricingGen` counters captured before the first `await` and re-checked after each; sequence counters so only the latest flow clears loading flags
+- No-item searches mixed PoE1/PoE2 → single `activeIsPoe2()` (incl. league formatter)
+- Game switch kept the other game's prices/map mods → cleared and refetched; `PricingSnapshot` now carries `league`/`is_poe2` so the background listener ignores other leagues/games
+- League change kept old results/URL → `invalidateTradeState()`; StashView resets via `on(() => props.league, …, { defer: true })`
+- Second purchase left the first stuck "loading" → one purchase at a time (the webview result event carries no listing id)
+
+**Prevention:**
+- Never send per-value bounds for multi-`#` stats; never `.abs()` a mod value
+- Re-check FiltersTwo.json/Filters.json category labels and `stat_ids` load warnings after each league patch
+- Async UI flows: capture a generation before the first `await`, re-check after every `await`
+- Props/signals read after an `await` are not tracked in Solid — use `on()` explicitly
+
+### PoE2 Stash Is Not Available (Investigated — Nov 2026)
+
+The official API's stash endpoints are documented "PoE1 only". The legacy `character-window/get-stash-items` endpoint was probed live: `realm=poe2` with a PoE2 league → **400 Invalid query**; `realm=poe2` with Standard → **200 but PoE1 data** (PoE1 tabs and items, all icons PoE1). There is currently no way to read a PoE2 stash. Do not "fix" this by passing `realm=poe2`. Account rate limits on this endpoint: `30:60:60,100:1800:600` (Account), `45:60:120,180:1800:600` (Ip).
+
 ### JS Escaping in `webview.eval()` (Fixed)
 
 **Issue:** Splash status, toast text and the purchase `listing_id` were interpolated into eval'd JS with hand-rolled `'` escaping. Backslashes (Windows paths in error messages) or `\r` produced a SyntaxError, so error toasts silently never appeared; `listing_id` (from the trade API) was injected unescaped into pathofexile.com.

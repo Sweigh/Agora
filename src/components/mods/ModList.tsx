@@ -18,7 +18,8 @@ interface ModListProps {
   descriptiveAffixLabels?: boolean;
   isJewel?: boolean;
   searchByTier?: boolean;
-  onToggleMod: (index: number) => void;
+  /** Set the enabled state of several mod indices at once (a hybrid mod's lines move together) */
+  onSetModsEnabled: (indices: number[], enabled: boolean) => void;
   onToggleAllMods: () => void;
   onUpdateAdjustment: (index: number, field: 'min' | 'max', value: string) => void;
   onCycleTier: (index: number) => void;
@@ -209,8 +210,11 @@ export function ModList(props: ModListProps) {
                 descriptiveAffixLabels={props.descriptiveAffixLabels}
                 isJewel={props.isJewel}
                 searchByTier={props.searchByTier}
-                onToggle={() => allIndices().forEach(i => props.onToggleMod(i))}
+                // Set every line of the group to the same target state. Toggling each
+                // index individually got stuck when lines differed (isEnabled uses some()).
+                onToggle={() => props.onSetModsEnabled(allIndices(), !isEnabled())}
                 onAdjustmentChange={(field, value) => props.onUpdateAdjustment(group.primary, field, value)}
+                onContinuationAdjustmentChange={(index, field, value) => props.onUpdateAdjustment(index, field, value)}
                 onTierCycle={() => props.onCycleTier(group.primary)}
                 onToggleFracturedAsExplicit={() => props.onToggleFracturedAsExplicit?.(group.primary)}
               />

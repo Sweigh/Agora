@@ -90,7 +90,7 @@ impl ModKind {
             ModKind::Warlord
         } else if text_lower.contains("implicit") {
             ModKind::Implicit
-        } else if text_lower.contains("rune") {
+        } else if text_lower.contains("rune") || text_lower.contains("augment") {
             ModKind::Rune
         } else if text_lower.contains("unique") {
             ModKind::Unique
@@ -111,7 +111,7 @@ static TIER_REGEX: LazyLock<Regex> = LazyLock::new(|| {
 /// Regex to parse mod descriptor lines: { Prefix Modifier "Name" (Tier: 6) — Tags }
 /// Also captures optional "Fractured" qualifier: { Fractured Suffix Modifier ... }
 static MOD_DESCRIPTOR_REGEX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^\{\s*(?:(Fractured)\s+)?(Prefix|Suffix|Implicit|Rune|Unique|Crafted|Enchant)\s+Modifier").unwrap()
+    Regex::new(r"^\{\s*(?:(Fractured)\s+)?(Prefix|Suffix|Implicit|Rune|Augment|Unique|Crafted|Enchant)\s+Modifier").unwrap()
 });
 
 /// Regex to extract tier number from descriptor line
@@ -356,6 +356,12 @@ impl ItemModifier {
 
         // Extract numeric values from the CLEANED text (after tier stripping)
         modifier.extract_numeric_values(&text);
+
+        // Negative = the primary value is displayed with a minus sign
+        // ("-10% to Fire Resistance"). Wording like "reduced"/"less" is NOT negative
+        // here: those values display as positive magnitudes, and the trade query
+        // handles the direction via the antonym swap (see trade_api SEARCH THRESHOLD RULE).
+        modifier.is_negative = modifier.values.first().map_or(false, |v| *v < 0.0);
 
         modifier.parsed_text = text;
         modifier
@@ -607,7 +613,7 @@ fn is_property_line(line: &str) -> bool {
     // Category 2: Flavor Text / Lore
     // ========================================
     // Quoted text (starts with quotation mark)
-    if line.starts_with('"') || line.starts_with('"') || line.starts_with('\'') {
+    if line.starts_with('"') || line.starts_with('\u{201C}') || line.starts_with('\'') {
         return true;
     }
     // Attribution lines: "- Author Name" (dash + space + non-digit)

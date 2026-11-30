@@ -184,6 +184,10 @@ export interface PricingSnapshot {
   data_source: string | null;
   fetch_time: string;
   data_unchanged: boolean;
+  /** League/game this snapshot is for. Optional: not yet sent by the backend; when
+   *  present the background-refresh listener uses them to drop mismatched snapshots. */
+  league?: string;
+  is_poe2?: boolean;
 }
 
 /** Individual currency pricing item */

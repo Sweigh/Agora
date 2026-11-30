@@ -6,7 +6,7 @@
  * Badges and toggle are vertically centered; stat lines stack vertically.
  */
 
-import { For, Show } from "solid-js";
+import { Index, Show } from "solid-js";
 import type { ItemModifier, ModHighlightTierType } from "../../types";
 import { ModHighlightTier } from "../../types";
 import { TierBadge } from "./TierBadge";
@@ -35,7 +35,10 @@ interface ModRowProps {
   searchByTier?: boolean;
   continuationMods?: ContinuationMod[];
   onToggle: () => void;
+  /** Adjustment for the PRIMARY stat line (props.index) */
   onAdjustmentChange: (field: 'min' | 'max', value: string) => void;
+  /** Adjustment for a continuation stat line — receives that line's own mod index */
+  onContinuationAdjustmentChange?: (index: number, field: 'min' | 'max', value: string) => void;
   onTierCycle?: () => void;
   onToggleFracturedAsExplicit?: () => void;
 }
@@ -307,19 +310,23 @@ export function ModRow(props: ModRowProps) {
           onAdjustmentChange={props.onAdjustmentChange}
         />
 
-        {/* Continuation stat lines (additional stats from the same affix) */}
-        <For each={props.continuationMods ?? []}>
+        {/* Continuation stat lines (additional stats from the same affix).
+            <Index> (keyed by position) instead of <For> (keyed by object identity):
+            the parent rebuilds the continuation objects on every adjustment, and
+            <For> would then unmount/remount the slider mid-drag. Each line reports
+            its OWN mod index so dragging line 2 doesn't write line 1's min. */}
+        <Index each={props.continuationMods ?? []}>
           {(cont) => (
             <StatLine
-              mod={cont.mod}
-              enabled={cont.enabled}
-              adjustment={cont.adjustment}
+              mod={cont().mod}
+              enabled={cont().enabled}
+              adjustment={cont().adjustment}
               condensed
               searchByTier={props.searchByTier}
-              onAdjustmentChange={props.onAdjustmentChange}
+              onAdjustmentChange={(field, value) => props.onContinuationAdjustmentChange?.(cont().index, field, value)}
             />
           )}
-        </For>
+        </Index>
       </div>
 
       {/* Right section: toggle (vertically centered) */}

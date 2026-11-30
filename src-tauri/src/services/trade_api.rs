@@ -26,6 +26,10 @@ fn get_log_path() -> PathBuf {
 
 /// Write a line to the API log file
 fn log_to_file(message: &str) {
+    // Unit tests build real trade requests; keep them out of the user's AppData log.
+    if cfg!(test) {
+        return;
+    }
     let path = get_log_path();
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -39,6 +43,9 @@ fn log_to_file(message: &str) {
 /// Write a separator at the start of a new search (rolling log — no longer truncates).
 /// If the file exceeds 1MB, truncate it first to prevent unbounded growth.
 fn clear_log() {
+    if cfg!(test) {
+        return;
+    }
     let path = get_log_path();
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -111,18 +118,25 @@ static OPTION_TEXT_DIGITS: Lazy<Regex> = Lazy::new(|| {
 /// PoE uses the same stat ID for both directions (increased/reduced, more/less).
 /// The filter DB may store either form. Returns None if no swap applies.
 pub(crate) fn swap_mod_antonyms(text: &str) -> Option<String> {
-    let pairs: &[(&str, &str)] = &[
-        ("increased", "reduced"),
-        ("reduced", "increased"),
-        ("more", "less"),
-        ("less", "more"),
-        ("decreased", "increased"),
-        ("lose", "gain"),
-        ("gain", "lose"),
-    ];
-    for (from, to) in pairs {
-        if text.contains(from) {
-            return Some(text.replacen(from, to, 1));
+    // Whole-word matching only: a plain substring replace turned "against" into
+    // "alosest" (gain→lose) and "unless" into "unmore" (less→more).
+    static ANTONYM_PAIRS: Lazy<Vec<(Regex, &'static str)>> = Lazy::new(|| {
+        [
+            ("increased", "reduced"),
+            ("reduced", "increased"),
+            ("more", "less"),
+            ("less", "more"),
+            ("decreased", "increased"),
+            ("lose", "gain"),
+            ("gain", "lose"),
+        ]
+        .iter()
+        .map(|(from, to)| (Regex::new(&format!(r"\b{}\b", from)).unwrap(), *to))
+        .collect()
+    });
+    for (from, to) in ANTONYM_PAIRS.iter() {
+        if from.is_match(text) {
+            return Some(from.replacen(text, 1, *to).into_owned());
         }
     }
     None
@@ -662,6 +676,14 @@ pub struct EquipmentFilterOptions {
     pub crit: Option<MinMax>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub block: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aps: Option<MinMax>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spirit: Option<MinMax>,
+    /// "Total Augment Sockets" — all sockets incl. ones holding socket-bound augments.
+    /// (PoE2 has no socket_filters group; `rune_sockets` = "Augmentable Sockets" only.)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_augment_sockets: Option<MinMaxInt>,
 }
 
 /// PoE1 Armour filters (defensive stats - ar, es, ev, block, ward)
@@ -733,9 +755,11 @@ pub struct MapFilterOptions {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub map_iiq: Option<MinMax>,             // Item Quantity (PoE1 maps)
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub map_more_maps: Option<MinMax>,       // More Maps (Nightmare Maps)
+    pub map_blighted: Option<OptionTxt>,     // PoE1 "Blighted" maps
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub map_more_scarabs: Option<MinMax>,    // More Scarabs (Nightmare Maps)
+    pub map_uberblighted: Option<OptionTxt>, // PoE1 "Blight-ravaged" maps
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub area_level: Option<MinMax>,          // PoE1 only (PoE2: misc_filters.area_level)
 }
 
 /// Misc filters
@@ -795,16 +819,19 @@ pub struct MiscFilterOptions {
     pub veiled: Option<OptionTxt>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub foreseeing: Option<OptionTxt>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// PoE1 "Foulborn" — the API id is `mutated` (PoE2's `mutated` means something else; PoE1-only here)
+    #[serde(rename = "mutated", skip_serializing_if = "Option::is_none")]
     pub foulborn_item: Option<OptionTxt>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// PoE1 `foil_variation`: options are variants ("none", "0" rainbow, "voidborn", ...);
+    /// there is no "any foil" option, so only "No" (→ "none") can be expressed.
+    #[serde(rename = "foil_variation", skip_serializing_if = "Option::is_none")]
     pub foil: Option<OptionTxt>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub alternate_art: Option<OptionTxt>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "gem_transfigured", skip_serializing_if = "Option::is_none")]
     pub transfigured: Option<OptionTxt>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub gem_soulcore: Option<OptionTxt>,     // "Vaal Gem"
+    #[serde(rename = "gem_vaal", skip_serializing_if = "Option::is_none")]
+    pub gem_soulcore: Option<OptionTxt>,     // "Vaal Gem" (API id gem_vaal)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub crucible_item: Option<OptionTxt>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -815,7 +842,8 @@ pub struct MiscFilterOptions {
     /// Built-in support for imbued gems (PoE1 3.28+)
     /// Value is the support gem name, not "true"/"false"
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(rename = "builtInSupport")]
+    /// Imbued gem (API id `gem_imbued`, options true/false — the specific support can't be filtered)
+    #[serde(rename = "gem_imbued")]
     pub built_in_support: Option<OptionTxt>,
 
 }
@@ -1131,11 +1159,17 @@ pub struct TradeResultItem {
 pub struct ModMatchResult {
     pub id: String,
     pub affix_type: String, // "explicit", "implicit", "rune", etc.
+    /// Default search bounds in STAT space (ready to send to the trade API)
     pub min: Option<f64>,
     pub max: Option<f64>,
     pub is_fetched: bool,
     pub original_text: String,
     pub antonym_swapped: bool, // true if match required increased↔reduced swap
+    /// For multi-value mods ("Adds # to #"): average(values) − first value.
+    /// User adjustments arrive in first-value space (the UI slider is fed by
+    /// `values[0]`/`tier_min`), so this offset translates them to the average
+    /// the trade API compares against. 0.0 for single-value mods.
+    pub value_offset: f64,
 }
 
 impl ModMatchResult {
@@ -1148,7 +1182,71 @@ impl ModMatchResult {
             is_fetched: false,
             original_text: text.to_string(),
             antonym_swapped: false,
+            value_offset: 0.0,
         }
+    }
+}
+
+// ============================================================================
+// SEARCH THRESHOLD RULE (sign handling, antonym swap, multi-value averaging)
+// ============================================================================
+// 1. DISPLAY space: values are taken as the clipboard shows them, sign included
+//    ("-10% to Fire Resistance" → -10, "20% reduced X" → 20).
+//    Multi-value stats ("Adds # to #") use the AVERAGE of their values, because
+//    the trade API compares multi-value stats against the average.
+// 2. Threshold: search for items AT LEAST AS STRONG as this one in the direction
+//    the value is displayed:   v >= 0 → {min: v}     v < 0 → {max: v}
+//    e.g. "-10% to Fire Resistance" → {max: -10} (≥10% negative).
+// 3. STAT space: when the match needed an antonym swap (clipboard "reduced X",
+//    DB only has "#% increased X"), the stat value is −display, so the bounds are
+//    negated AND swapped: (min, max) → (−max, −min).
+//    e.g. "20% reduced Attribute Requirements" → display {min: 20}
+//         → stat {max: -20} = "at least 20% reduced".
+// User adjustments (mod_adjustments) are display-space values too and go through
+// the same conversion (plus `value_offset` for multi-value mods).
+// ============================================================================
+
+/// Display-space threshold for a single value: at least this strong in its direction.
+fn display_threshold(value: f64) -> (Option<f64>, Option<f64>) {
+    if value < 0.0 {
+        (None, Some(value))
+    } else {
+        (Some(value), None)
+    }
+}
+
+/// Convert display-space bounds to stat-space bounds.
+fn display_to_stat_bounds(
+    min: Option<f64>,
+    max: Option<f64>,
+    antonym_swapped: bool,
+) -> (Option<f64>, Option<f64>) {
+    if antonym_swapped {
+        (max.map(|v| -v), min.map(|v| -v))
+    } else {
+        (min, max)
+    }
+}
+
+/// Final stat-space bounds for a matched mod, applying a user adjustment if present.
+/// An adjustment replaces the defaults entirely (its fields are display-space,
+/// first-value based) and is translated with the same rule as the defaults.
+fn resolve_search_bounds(
+    result: &ModMatchResult,
+    adjustment: Option<&ModAdjustment>,
+) -> (Option<f64>, Option<f64>) {
+    match adjustment {
+        Some(adj) if adj.min.is_some() || adj.max.is_some() => {
+            let off = result.value_offset;
+            let dmin = adj.min.map(|v| v + off);
+            let dmax = adj.max.map(|v| v + off);
+            log_to_file(&format!(
+                "         USER ADJUSTMENT: min={:?}, max={:?} (offset {:+}, antonym={})",
+                adj.min, adj.max, off, result.antonym_swapped
+            ));
+            display_to_stat_bounds(dmin, dmax, result.antonym_swapped)
+        }
+        _ => (result.min, result.max),
     }
 }
 
@@ -1397,7 +1495,12 @@ pub fn build_trade_request(
 
     // Set name/type based on item rarity and toggles (only when an item is loaded)
     if let Some(item) = item {
-        if item.flag.unique {
+        if item.flag.unique && !item.flag.identified {
+            // Unidentified uniques: the clipboard has no unique name — the parser's
+            // display-name fallback is the base type, and name=<base type> matches
+            // nothing. Search by base type restricted to unique rarity instead.
+            request.query.item_type = Some(TypeQuery::Simple(item.type_line.clone()));
+        } else if item.flag.unique {
             // Unique items always search by name (toggles don't apply)
             request.query.name = Some(item.name.clone());
             request.query.item_type = Some(TypeQuery::Simple(item.type_line.clone()));
@@ -1494,6 +1597,10 @@ pub fn build_trade_request(
     // Rarity filter — from user-selected value ("any" = no filter)
     if toggles.rarity_value != "any" && !toggles.rarity_value.is_empty() {
         type_filters.rarity = Some(OptionTxt::new(&toggles.rarity_value));
+        has_type_filter = true;
+    } else if item.map(|i| i.flag.unique && !i.flag.identified).unwrap_or(false) {
+        // Unidentified unique searched by base type (no name) — restrict to uniques
+        type_filters.rarity = Some(OptionTxt::new("unique"));
         has_type_filter = true;
     }
 
@@ -1599,6 +1706,30 @@ pub fn build_trade_request(
                 equip_filters.crit = Some(MinMax { min: min_val, max: sf.crit_chance.max, option: None });
                 has_equip_filter = true;
             }
+            // Spirit and attack speed had UI chips but were never sent for PoE2
+            if sf.spirit.enabled {
+                let min_val = sf.spirit.min.or(item.and_then(|i| i.spirit).map(|v| v as f64));
+                equip_filters.spirit = Some(MinMax { min: min_val, max: sf.spirit.max, option: None });
+                has_equip_filter = true;
+            }
+            if sf.attack_speed.enabled {
+                let min_val = sf.attack_speed.min.or(item.and_then(|i| i.attack_speed));
+                if min_val.is_some() || sf.attack_speed.max.is_some() {
+                    equip_filters.aps = Some(MinMax { min: min_val, max: sf.attack_speed.max, option: None });
+                    has_equip_filter = true;
+                }
+            }
+            // PoE2 sockets live in equipment_filters (PoE1 uses socket_filters below)
+            if sf.sockets.enabled {
+                let min_val = sf.sockets.min.or(item.and_then(|i| i.socket_count).map(|v| v as f64));
+                if min_val.is_some() || sf.sockets.max.is_some() {
+                    equip_filters.total_augment_sockets = Some(MinMaxInt {
+                        min: min_val.map(|v| v as i32),
+                        max: sf.sockets.max.map(|v| v as i32),
+                    });
+                    has_equip_filter = true;
+                }
+            }
 
             if has_equip_filter {
                 request.query.filters.equipment_filters = Some(EquipmentFilterGroup {
@@ -1687,10 +1818,44 @@ pub fn build_trade_request(
         }
     }
 
+    // PoE1 Blighted / Blight-ravaged maps: the parser strips the prefix from the
+    // type line (the trade API base type is e.g. "Strand Map"), so the blight
+    // state must be expressed via map filters instead.
+    let mut blight_opts = MapFilterOptions::default();
+    let mut has_blight_filter = false;
+    if let Some(i) = item {
+        if i.flag.map && !is_poe2 {
+            if i.flag.blight_ravaged {
+                blight_opts.map_uberblighted = Some(OptionTxt::new("true"));
+                has_blight_filter = true;
+            } else if i.flag.blighted {
+                blight_opts.map_blighted = Some(OptionTxt::new("true"));
+                has_blight_filter = true;
+            }
+        }
+    }
+    if has_blight_filter && stat_filters.is_none() {
+        request.query.filters.map_filters = Some(MapFilterGroup {
+            disabled: Some(false),
+            filters: blight_opts.clone(),
+        });
+    }
+
     // Map/Waystone filters - only if user enabled them
     if let Some(sf) = stat_filters {
-        let mut map_opts = MapFilterOptions::default();
-        let mut has_map_filter = false;
+        let mut map_opts = blight_opts.clone();
+        let mut has_map_filter = has_blight_filter;
+
+        // PoE1: Area Level belongs in map_filters (PoE1 misc_filters has no area_level,
+        // so it was silently ignored there). PoE2 keeps it in misc_filters (below).
+        if !is_poe2 && sf.area_level.enabled {
+            let item_area = item.and_then(|i| i.area_level).map(|v| v as f64);
+            let min_val = sf.area_level.min.or(item_area);
+            if min_val.is_some() || sf.area_level.max.is_some() {
+                map_opts.area_level = Some(MinMax { min: min_val, max: sf.area_level.max, option: None });
+                has_map_filter = true;
+            }
+        }
 
         // Map Tier - allow in blank mode if user sets a value
         if sf.map_tier.enabled {
@@ -1723,8 +1888,8 @@ pub fn build_trade_request(
                 }
             }
 
-            // Item Quantity → map_iiq (PoE1 maps)
-            if sf.item_quantity_bonus.enabled {
+            // Item Quantity → map_iiq (PoE1 maps only; PoE2 has no map_iiq)
+            if !is_poe2 && sf.item_quantity_bonus.enabled {
                 let min_val = sf.item_quantity_bonus.min.or(item.and_then(|i| i.item_quantity_bonus).map(|v| v as f64));
                 if min_val.is_some() || sf.item_quantity_bonus.max.is_some() {
                     map_opts.map_iiq = Some(MinMax { min: min_val, max: sf.item_quantity_bonus.max, option: None });
@@ -1741,8 +1906,8 @@ pub fn build_trade_request(
                 }
             }
 
-            // Magic Monsters → map_magic_monsters
-            if sf.magic_monsters.enabled {
+            // Magic Monsters → map_magic_monsters (PoE2 waystones only)
+            if is_poe2 && sf.magic_monsters.enabled {
                 let min_val = sf.magic_monsters.min.or(item.and_then(|i| i.magic_monsters).map(|v| v as f64));
                 if min_val.is_some() || sf.magic_monsters.max.is_some() {
                     map_opts.map_magic_monsters = Some(MinMax { min: min_val, max: sf.magic_monsters.max, option: None });
@@ -1750,8 +1915,8 @@ pub fn build_trade_request(
                 }
             }
 
-            // Rare Monsters → map_rare_monsters
-            if sf.rare_monsters.enabled {
+            // Rare Monsters → map_rare_monsters (PoE2 waystones only)
+            if is_poe2 && sf.rare_monsters.enabled {
                 let min_val = sf.rare_monsters.min.or(item.and_then(|i| i.rare_monsters).map(|v| v as f64));
                 if min_val.is_some() || sf.rare_monsters.max.is_some() {
                     map_opts.map_rare_monsters = Some(MinMax { min: min_val, max: sf.rare_monsters.max, option: None });
@@ -1759,23 +1924,9 @@ pub fn build_trade_request(
                 }
             }
 
-            // More Maps → map_more_maps (Nightmare Maps)
-            if sf.more_maps.enabled {
-                let min_val = sf.more_maps.min.or(item.and_then(|i| i.more_maps).map(|v| v as f64));
-                if min_val.is_some() || sf.more_maps.max.is_some() {
-                    map_opts.map_more_maps = Some(MinMax { min: min_val, max: sf.more_maps.max, option: None });
-                    has_map_filter = true;
-                }
-            }
-
-            // More Scarabs → map_more_scarabs (Nightmare Maps)
-            if sf.more_scarabs.enabled {
-                let min_val = sf.more_scarabs.min.or(item.and_then(|i| i.more_scarabs).map(|v| v as f64));
-                if min_val.is_some() || sf.more_scarabs.max.is_some() {
-                    map_opts.map_more_scarabs = Some(MinMax { min: min_val, max: sf.more_scarabs.max, option: None });
-                    has_map_filter = true;
-                }
-            }
+            // More Maps / More Scarabs (Nightmare Maps): neither game's trade API has a
+            // map_filters id for these (map_more_maps/map_more_scarabs were silently
+            // ignored), so they are not sent. The UI no longer offers them.
         }
 
         if has_map_filter {
@@ -1815,8 +1966,8 @@ pub fn build_trade_request(
         }
 
         if let Some(sf) = stat_filters {
-            // Area level
-            if sf.area_level.enabled {
+            // Area level (PoE2 only — PoE1 sends it in map_filters above)
+            if is_poe2 && sf.area_level.enabled {
                 let item_area = item.and_then(|i| i.area_level).map(|v| v as f64);
                 let min_val = sf.area_level.min.or(item_area);
                 if min_val.is_some() || sf.area_level.max.is_some() {
@@ -1833,8 +1984,8 @@ pub fn build_trade_request(
                     has_misc_filter = true;
                 }
             }
-            // Memory strands filter (PoE1)
-            if sf.memory_strands.enabled {
+            // Memory strands filter (PoE1 only)
+            if !is_poe2 && sf.memory_strands.enabled {
                 let item_mem = item.and_then(|i| i.memory_strands).map(|v| v as f64);
                 let min_val = sf.memory_strands.min.or(item_mem);
                 if min_val.is_some() || sf.memory_strands.max.is_some() {
@@ -1848,7 +1999,9 @@ pub fn build_trade_request(
         apply_tristate(&mut misc_opts.corrupted, &toggles.corrupted, &mut has_misc_filter);
         apply_tristate(&mut misc_opts.mirrored, &toggles.mirrored, &mut has_misc_filter);
         apply_tristate(&mut misc_opts.identified, &toggles.identified, &mut has_misc_filter);
-        apply_tristate(&mut misc_opts.alternate_art, &toggles.alternate_art, &mut has_misc_filter);
+        if !is_poe2 {
+            apply_tristate(&mut misc_opts.alternate_art, &toggles.alternate_art, &mut has_misc_filter);
+        }
 
         // Synthesised: use new tri-state field, fall back to old boolean for backward compat
         let synth_value = if toggles.synthesised != "any" {
@@ -1858,7 +2011,9 @@ pub fn build_trade_request(
         } else {
             "any"
         };
-        apply_tristate(&mut misc_opts.synthesised_item, synth_value, &mut has_misc_filter);
+        if !is_poe2 {
+            apply_tristate(&mut misc_opts.synthesised_item, synth_value, &mut has_misc_filter);
+        }
 
         // PoE1-only tri-state filters
         if !is_poe2 {
@@ -1868,7 +2023,11 @@ pub fn build_trade_request(
             apply_tristate(&mut misc_opts.veiled, &toggles.veiled, &mut has_misc_filter);
             apply_tristate(&mut misc_opts.foulborn_item, &toggles.foulborn, &mut has_misc_filter);
             apply_tristate(&mut misc_opts.foreseeing, &toggles.foreseeing, &mut has_misc_filter);
-            apply_tristate(&mut misc_opts.foil, &toggles.foil, &mut has_misc_filter);
+            // foil_variation has no "any foil" option: only "No" maps to a value
+            if toggles.foil == "false" {
+                misc_opts.foil = Some(OptionTxt::new("none"));
+                has_misc_filter = true;
+            }
             // Skip transfigured filter for gems — the type discriminator handles variant identification.
             // The trade API does not support "transfigured" as a misc filter.
             let is_transfig_gem = item.map(|i| i.flag.gem && i.flag.transfigured).unwrap_or(false);
@@ -1882,7 +2041,7 @@ pub fn build_trade_request(
 
             // Built-in support for imbued gems (PoE1 3.28+)
             if toggles.built_in_support != "any" && !toggles.built_in_support.is_empty() {
-                misc_opts.built_in_support = Some(OptionTxt::new(&toggles.built_in_support));
+                misc_opts.built_in_support = Some(OptionTxt::new("true"));
                 has_misc_filter = true;
             }
 
@@ -2172,6 +2331,8 @@ fn build_stat_filters(
             }
         } else if primary_mod.mod_kind == ModKind::Unique {
             "Unique"
+        } else if primary_mod.mod_kind == ModKind::Implicit {
+            "Implicit"
         } else {
             primary_mod.affix_flag.get_type_name()
         };
@@ -2186,18 +2347,9 @@ fn build_stat_filters(
         if let Some(result) = try_combined_multiline_match(&group_mods, affix_type, item) {
             if result.is_fetched {
                 // Check for user adjustment on primary index
-                let (final_min, final_max) = if let Some(adjustments) = mod_adjustments {
-                    if let Some(adj) = adjustments.iter().find(|a| a.mod_index == *primary_idx) {
-                        let min = if adj.min.is_some() { adj.min } else { result.min };
-                        let max = if adj.max.is_some() { adj.max } else { result.max };
-                        log_to_file(&format!("         USER ADJUSTMENT: min={:?}, max={:?}", adj.min, adj.max));
-                        (min, max)
-                    } else {
-                        (result.min, result.max)
-                    }
-                } else {
-                    (result.min, result.max)
-                };
+                let adj = mod_adjustments
+                    .and_then(|adjs| adjs.iter().find(|a| a.mod_index == *primary_idx));
+                let (final_min, final_max) = resolve_search_bounds(&result, adj);
 
                 // For exact-value mods (e.g., timeless jewel seeds), force max = min
                 let (final_min, final_max) = if primary_mod.use_exact_value {
@@ -2319,19 +2471,9 @@ fn build_stat_filters(
         if let Some(result) = match_mod_to_filter(&item_mod.parsed_text, affix_type, item, filter_data) {
             if result.is_fetched {
                 // Check if user provided an adjustment for this mod
-                let (final_min, final_max) = if let Some(adjustments) = mod_adjustments {
-                    if let Some(adj) = adjustments.iter().find(|a| a.mod_index == i) {
-                        // User provided adjustment - use their values (if specified)
-                        let min = if adj.min.is_some() { adj.min } else { result.min };
-                        let max = if adj.max.is_some() { adj.max } else { result.max };
-                        log_to_file(&format!("         USER ADJUSTMENT: min={:?}, max={:?}", adj.min, adj.max));
-                        (min, max)
-                    } else {
-                        (result.min, result.max)
-                    }
-                } else {
-                    (result.min, result.max)
-                };
+                let adj = mod_adjustments
+                    .and_then(|adjs| adjs.iter().find(|a| a.mod_index == i));
+                let (final_min, final_max) = resolve_search_bounds(&result, adj);
 
                 // For exact-value mods (e.g., timeless jewel seeds), force max = min
                 let (final_min, final_max) = if item_mod.use_exact_value {
@@ -2385,15 +2527,22 @@ pub(crate) fn select_best_candidate<'a>(
     // First, filter to candidates in the correct affix category
     let category_matches: Vec<&crate::services::filter_service::FilterLookupEntry> = if !label.is_empty() {
         candidates.iter()
-            .filter(|c| c.category_label.eq_ignore_ascii_case(label))
+            .filter(|c| category_matches_label(&c.category_label, label))
             .collect()
     } else {
-        candidates.iter().collect()
+        Vec::new()
     };
 
     let pool = if category_matches.is_empty() {
-        // Fall back to all candidates if no category match found
-        candidates.iter().collect::<Vec<_>>()
+        // Category-agnostic fallback (unique mods use label "", or no entry in the
+        // requested category). Never pick Pseudo — its texts often equal explicit
+        // texts (e.g. "#% increased Movement Speed") but search the item total.
+        // Order: Explicit > Implicit > everything else (stable within each group).
+        let mut fallback: Vec<&crate::services::filter_service::FilterLookupEntry> = candidates.iter()
+            .filter(|c| !c.category_label.eq_ignore_ascii_case("Pseudo"))
+            .collect();
+        fallback.sort_by_key(|c| fallback_category_rank(&c.category_label));
+        fallback
     } else {
         category_matches
     };
@@ -2536,6 +2685,9 @@ fn match_mod_to_filter(
                         &swapped,
                         item.is_poe2,
                     );
+                    if !candidates.is_empty() {
+                        antonym_swapped = true;
+                    }
                 }
             }
             // Also try plural/singular swap on the stripped key
@@ -2608,37 +2760,52 @@ fn match_mod_to_filter(
     log_to_file(&format!("         FOUND in '{}': id='{}', text='{}', qualifier={:?}",
         matched.category_label, entry.id, entry.text, matched.original_qualifier));
 
-    // Apply context-dependent ID switching
-    let final_id = if item.is_poe2 {
-        let switched = switch_poe2_entry_id(&entry.id, &item.flag, &item.name);
-        if switched != entry.id {
-            log_to_file(&format!("         ID switched: '{}' -> '{}'", entry.id, switched));
-        }
-        switched
+    // Apply context-dependent ID switching (only to IDs that exist in the DB)
+    let final_id = switch_entry_id_checked(&entry.id, item);
+
+    Some(build_match_result(final_id, entry, mod_text, antonym_swapped))
+}
+
+/// Context-dependent ID switching, guarded against stale hard-coded IDs.
+/// A switch target that is not in the loaded filter DB would make the trade API
+/// reject the whole search (HTTP 400), so the matched entry's ID is kept instead.
+fn switch_entry_id_checked(entry_id: &str, item: &ItemData) -> String {
+    let switched = if item.is_poe2 {
+        switch_poe2_entry_id(entry_id, &item.flag, &item.name)
     } else {
-        let switched = switch_poe1_entry_id(&entry.id, &item.flag, &item.name);
-        if switched != entry.id {
-            log_to_file(&format!("         ID switched (PoE1): '{}' -> '{}'", entry.id, switched));
-        }
-        switched
+        switch_poe1_entry_id(entry_id, &item.flag, &item.name)
     };
+    if switched == entry_id {
+        return switched;
+    }
+    if !crate::services::filter_service::stat_id_known(&switched, item.is_poe2) {
+        log_to_file(&format!(
+            "         ID switch '{}' -> '{}' SKIPPED (target not in filter DB)",
+            entry_id, switched
+        ));
+        return entry_id.to_string();
+    }
+    log_to_file(&format!("         ID switched: '{}' -> '{}'", entry_id, switched));
+    switched
+}
 
-    // Extract min/max values from the ORIGINAL mod text (has actual numbers)
-    let (min, max) = extract_min_max(mod_text, &entry.text);
-    log_to_file(&format!("         Extracted values: min={:?}, max={:?}", min, max));
+/// Build a fetched ModMatchResult: extract display-space values from the mod text
+/// and convert them to stat-space search bounds (see SEARCH THRESHOLD RULE).
+fn build_match_result(
+    final_id: String,
+    entry: &crate::services::filter_service::FilterResultEntrie,
+    mod_text: &str,
+    antonym_swapped: bool,
+) -> ModMatchResult {
+    // Extract values from the ORIGINAL mod text (has actual numbers)
+    let (dmin, dmax) = extract_min_max(mod_text, &entry.text);
+    let (min, max) = display_to_stat_bounds(dmin, dmax, antonym_swapped);
+    log_to_file(&format!(
+        "         Extracted values: display min={:?} max={:?} -> search min={:?} max={:?}{}",
+        dmin, dmax, min, max, if antonym_swapped { " (antonym swap: negated+swapped)" } else { "" }
+    ));
 
-    // When an antonym swap occurred (e.g., "increased" matched as "reduced"),
-    // negate values so the trade API interprets them correctly.
-    // E.g., "100% increased X" matched via "reduced X" → send -100 (meaning -100% reduced = 100% increased)
-    let (min, max) = if antonym_swapped {
-        log_to_file(&format!("         Negating values due to antonym swap: min={:?} -> {:?}, max={:?} -> {:?}",
-            min, min.map(|v| -v), max, max.map(|v| -v)));
-        (min.map(|v| -v), max.map(|v| -v))
-    } else {
-        (min, max)
-    };
-
-    Some(ModMatchResult {
+    ModMatchResult {
         id: final_id,
         affix_type: entry.entry_type.clone(),
         min,
@@ -2646,7 +2813,30 @@ fn match_mod_to_filter(
         is_fetched: true,
         original_text: mod_text.to_string(),
         antonym_swapped,
-    })
+        value_offset: multi_value_offset(mod_text, &entry.text),
+    }
+}
+
+/// Category preference when no category-specific candidate exists.
+fn fallback_category_rank(label: &str) -> u8 {
+    if label.eq_ignore_ascii_case("Explicit") {
+        0
+    } else if label.eq_ignore_ascii_case("Implicit") {
+        1
+    } else {
+        2
+    }
+}
+
+/// Whether a filter DB category label satisfies the requested affix label.
+/// PoE2 renamed the "Rune" category to "Augment" (ids still `rune.stat_*`);
+/// accept both so older cached filter DBs keep working.
+fn category_matches_label(category_label: &str, label: &str) -> bool {
+    if category_label.eq_ignore_ascii_case(label) {
+        return true;
+    }
+    let is_rune_label = |l: &str| l.eq_ignore_ascii_case("Augment") || l.eq_ignore_ascii_case("Rune");
+    is_rune_label(label) && is_rune_label(category_label)
 }
 
 /// Get the filter label for an affix type
@@ -2657,7 +2847,8 @@ fn get_affix_label(affix_type: &str) -> &'static str {
         "enchant" => "Enchant",
         "crafted" => "Crafted",
         "fractured" => "Fractured",
-        "rune" => "Rune",
+        // PoE2 trade DB category is "Augment" (formerly "Rune"); see category_matches_label
+        "rune" | "augment" => "Augment",
         "desecrated" => "Desecrated",
         "scourge" => "Scourge",
         "veiled" => "Veiled",
@@ -2781,72 +2972,55 @@ fn try_multiline_key(
     log_to_file(&format!("         MULTI-LINE FOUND: id='{}', text='{}'",
         entry.id, entry.text.replace('\n', "\\n")));
 
-    // Apply context-dependent ID switching
-    let final_id = if item.is_poe2 {
-        switch_poe2_entry_id(&entry.id, &item.flag, &item.name)
-    } else {
-        switch_poe1_entry_id(&entry.id, &item.flag, &item.name)
-    };
-
-    if final_id != entry.id {
-        log_to_file(&format!("         ID switched: '{}' -> '{}'", entry.id, final_id));
-    }
+    // Apply context-dependent ID switching (only to IDs that exist in the DB)
+    let final_id = switch_entry_id_checked(&entry.id, item);
 
     // Extract min/max from the combined text
-    let (min, max) = extract_min_max(combined_text, &entry.text);
-
-    let (min, max) = if antonym_swapped {
-        (min.map(|v| -v), max.map(|v| -v))
-    } else {
-        (min, max)
-    };
-
-    Some(ModMatchResult {
-        id: final_id,
-        affix_type: entry.entry_type.clone(),
-        min,
-        max,
-        is_fetched: true,
-        original_text: combined_text.to_string(),
-        antonym_swapped,
-    })
+    Some(build_match_result(final_id, entry, combined_text, antonym_swapped))
 }
 
-/// Extract min/max values from mod text based on filter pattern
-/// Ports ModFilter.GetMinMaxEntrie logic
-fn extract_min_max(mod_text: &str, filter_text: &str) -> (Option<f64>, Option<f64>) {
-    // First strip tier ranges to get clean values
+/// Signed numeric values of a mod line (tier ranges stripped), as displayed.
+fn mod_display_numbers(mod_text: &str) -> Vec<f64> {
     let stripped = TIER_RANGE_PATTERN.replace_all(mod_text, "$1");
     let stripped = TIER_SINGLE_PATTERN.replace_all(&stripped, "$1");
-
-    let mod_numbers: Vec<f64> = DECIMAL_PATTERN
+    DECIMAL_PATTERN
         .find_iter(&stripped)
         .filter_map(|m| m.as_str().parse().ok())
-        .collect();
+        .collect()
+}
 
+/// The single value the trade API compares for this mod, in display space.
+/// Multi-value stats (≥2 `#` in the filter text, e.g. "Adds # to # Physical Damage")
+/// are compared by the trade API against the AVERAGE of their values.
+fn mod_search_value(mod_text: &str, filter_text: &str) -> Option<f64> {
+    let nums = mod_display_numbers(mod_text);
+    let first = *nums.first()?;
     let hash_count = HASH_PATTERN.find_iter(filter_text).count();
-
-    if mod_numbers.is_empty() {
-        return (None, None);
+    if hash_count >= 2 && nums.len() >= 2 {
+        let n = hash_count.min(nums.len());
+        Some(nums[..n].iter().sum::<f64>() / n as f64)
+    } else {
+        Some(first)
     }
+}
 
-    // Single value - use as min
-    if hash_count == 1 || mod_numbers.len() == 1 {
-        return (Some(mod_numbers[0].abs()), None);
+/// average − first value for multi-value mods (0.0 otherwise); see ModMatchResult::value_offset.
+fn multi_value_offset(mod_text: &str, filter_text: &str) -> f64 {
+    match (mod_display_numbers(mod_text).first(), mod_search_value(mod_text, filter_text)) {
+        (Some(first), Some(search)) => search - first,
+        _ => 0.0,
     }
+}
 
-    // Two values - first is min, second is max (for range mods)
-    if hash_count >= 2 && mod_numbers.len() >= 2 {
-        let min = mod_numbers[0].abs();
-        let max = mod_numbers[1].abs();
-        // If it looks like a range (min <= max), use both
-        if min <= max {
-            return (Some(min), Some(max));
-        }
+/// Extract DISPLAY-space search bounds from mod text based on the filter pattern
+/// (ports ModFilter.GetMinMaxEntrie). Signs are kept; multi-value mods use the
+/// average; the bound direction follows the SEARCH THRESHOLD RULE.
+/// Convert with display_to_stat_bounds() before sending.
+fn extract_min_max(mod_text: &str, filter_text: &str) -> (Option<f64>, Option<f64>) {
+    match mod_search_value(mod_text, filter_text) {
+        Some(v) => display_threshold(v),
+        None => (None, None),
     }
-
-    // Default to first value as min
-    (Some(mod_numbers[0].abs()), None)
 }
 
 /// Context-dependent stat ID switching for PoE2
@@ -3120,10 +3294,8 @@ fn switch_poe1_entry_id(id: &str, flag: &crate::parser::ItemFlag, item_name: &st
         return STR_INT_CHARM.to_string();
     }
 
-    // === Block Damage (Jewel/Charm variant) ===
-    if id == BLOCK_DMG || id == BLOCK_DMG_JEW_CHARM {
-        return if is_charm || flag.jewel { BLOCK_DMG_JEW_CHARM } else { BLOCK_DMG }.to_string();
-    }
+    // (Former "Block Damage (Jewel/Charm)" branch removed: its constants were
+    //  identical to BLOCK_ATTACK1/2, so it was unreachable behind the Block Attack branch.)
 
     // === Onslaught (Multi-variant) ===
     if id == ONSLAUGHT || id == ONSLAUGHT_WEAPON_CHARM || id == ONSLAUGHT_AMULET {
@@ -3816,6 +3988,13 @@ pub async fn fetch_trade_results(
 /// Group-aware: for multi-line mods (continuation groups), tries combined matching first
 /// before falling back to individual lookups. This allows matching filter entries stored
 /// with \n separators (e.g., "Line1\nLine2" as one entry).
+/// A mod is searchable only if some candidate is not Pseudo: the search never
+/// picks Pseudo entries for a mod (see select_best_candidate), so a Pseudo-only
+/// match would be silently skipped while the UI showed the mod as searchable.
+fn has_searchable_candidate(candidates: &[crate::services::filter_service::FilterLookupEntry]) -> bool {
+    candidates.iter().any(|c| !c.category_label.eq_ignore_ascii_case("Pseudo"))
+}
+
 pub fn check_mod_searchability(item: &ItemData) -> Vec<bool> {
     log_to_file(&format!("\n=== check_mod_searchability: {} ({}) ===", item.name, item.type_line));
 
@@ -3829,20 +4008,20 @@ pub fn check_mod_searchability(item: &ItemData) -> Vec<bool> {
         log_to_file(&format!("  [Searchability] mod[{}] parsed='{}' -> key='{}'", idx, parsed_text, lookup_key));
 
         // 1. Direct lookup
-        if !crate::services::filter_service::lookup_by_normalized_text(&lookup_key, item.is_poe2).is_empty() {
+        if has_searchable_candidate(&crate::services::filter_service::lookup_by_normalized_text(&lookup_key, item.is_poe2)) {
             log_to_file(&format!("  [Searchability] mod[{}] FOUND (direct)", idx));
             return true;
         }
         // 2. Antonym swap (increased ↔ reduced, more ↔ less)
         if let Some(swapped) = swap_mod_antonyms(&lookup_key) {
-            if !crate::services::filter_service::lookup_by_normalized_text(&swapped, item.is_poe2).is_empty() {
+            if has_searchable_candidate(&crate::services::filter_service::lookup_by_normalized_text(&swapped, item.is_poe2)) {
                 log_to_file(&format!("  [Searchability] mod[{}] FOUND (antonym)", idx));
                 return true;
             }
         }
         // 3. Plural↔singular swap
         if let Some(swapped) = swap_plural_singular(&lookup_key) {
-            if !crate::services::filter_service::lookup_by_normalized_text(&swapped, item.is_poe2).is_empty() {
+            if has_searchable_candidate(&crate::services::filter_service::lookup_by_normalized_text(&swapped, item.is_poe2)) {
                 log_to_file(&format!("  [Searchability] mod[{}] FOUND (plural)", idx));
                 return true;
             }
@@ -3850,20 +4029,20 @@ pub fn check_mod_searchability(item: &ItemData) -> Vec<bool> {
         // 4. Inline paren stripping
         let stripped = INLINE_PAREN_PATTERN.replace_all(&lookup_key, "").to_string();
         if stripped != lookup_key {
-            if !crate::services::filter_service::lookup_by_normalized_text(&stripped, item.is_poe2).is_empty() {
+            if has_searchable_candidate(&crate::services::filter_service::lookup_by_normalized_text(&stripped, item.is_poe2)) {
                 log_to_file(&format!("  [Searchability] mod[{}] FOUND (paren strip)", idx));
                 return true;
             }
             // 5. Paren strip + antonym swap (matches match_mod_to_filter behavior)
             if let Some(swapped) = swap_mod_antonyms(&stripped) {
-                if !crate::services::filter_service::lookup_by_normalized_text(&swapped, item.is_poe2).is_empty() {
+                if has_searchable_candidate(&crate::services::filter_service::lookup_by_normalized_text(&swapped, item.is_poe2)) {
                     log_to_file(&format!("  [Searchability] mod[{}] FOUND (paren+antonym)", idx));
                     return true;
                 }
             }
             // 6. Paren strip + plural/singular swap
             if let Some(swapped) = swap_plural_singular(&stripped) {
-                if !crate::services::filter_service::lookup_by_normalized_text(&swapped, item.is_poe2).is_empty() {
+                if has_searchable_candidate(&crate::services::filter_service::lookup_by_normalized_text(&swapped, item.is_poe2)) {
                     log_to_file(&format!("  [Searchability] mod[{}] FOUND (paren+plural)", idx));
                     return true;
                 }
@@ -3872,28 +4051,28 @@ pub fn check_mod_searchability(item: &ItemData) -> Vec<bool> {
 
         // 7. Article-number swap: "# additional Xs" → "an additional X"
         let article_candidates = try_article_number_fallback(&lookup_key, item.is_poe2);
-        if !article_candidates.is_empty() {
+        if has_searchable_candidate(&article_candidates) {
             log_to_file(&format!("  [Searchability] mod[{}] FOUND (article swap)", idx));
             return true;
         }
 
         // 8. Chance prefix: "X on Hit" → "#% chance to X on Hit"
         let chance_candidates = try_chance_prefix_fallback(&lookup_key, item.is_poe2);
-        if !chance_candidates.is_empty() {
+        if has_searchable_candidate(&chance_candidates) {
             log_to_file(&format!("  [Searchability] mod[{}] FOUND (chance prefix)", idx));
             return true;
         }
 
         // 9. Text alias: known clipboard→DB text mappings
         let alias_candidates = try_text_alias_fallback(&lookup_key, item.is_poe2);
-        if !alias_candidates.is_empty() {
+        if has_searchable_candidate(&alias_candidates) {
             log_to_file(&format!("  [Searchability] mod[{}] FOUND (text alias)", idx));
             return true;
         }
 
         // 10. Flat-to-range: "# TYPE damage" → "# to # TYPE damage"
         let range_candidates = try_flat_to_range_fallback(&lookup_key, item.is_poe2);
-        if !range_candidates.is_empty() {
+        if has_searchable_candidate(&range_candidates) {
             log_to_file(&format!("  [Searchability] mod[{}] FOUND (flat-to-range)", idx));
             return true;
         }
@@ -4018,10 +4197,12 @@ mod tests {
 
     #[test]
     fn test_extract_min_max_with_tier_ranges() {
-        // Should extract the actual values, not the tier range values
+        // Should extract the actual values, not the tier range values.
+        // Two-value mods: the trade API compares the AVERAGE (10+15)/2, min only.
+        // (Previously asserted min=10, max=15 — that encoded the A1 bug.)
         let (min, max) = extract_min_max("Adds 10(9-10) to 15(15-17) Cold damage to Attacks", "Adds # to # Cold damage to Attacks");
-        assert_eq!(min, Some(10.0));
-        assert_eq!(max, Some(15.0));
+        assert_eq!(min, Some(12.5));
+        assert_eq!(max, None);
 
         let (min, max) = extract_min_max("+33(33-41) to maximum Life", "+# to maximum Life");
         assert_eq!(min, Some(33.0));
@@ -4047,16 +4228,19 @@ mod tests {
 
     #[test]
     fn test_extract_min_max_range() {
+        // Average of the two values, no max (previously min=10/max=20 — the A1 bug)
         let (min, max) = extract_min_max("Adds 10 to 20 Physical Damage", "Adds # to # Physical Damage");
-        assert_eq!(min, Some(10.0));
-        assert_eq!(max, Some(20.0));
+        assert_eq!(min, Some(15.0));
+        assert_eq!(max, None);
     }
 
     #[test]
     fn test_get_affix_label() {
         assert_eq!(get_affix_label("explicit"), "Explicit");
         assert_eq!(get_affix_label("IMPLICIT"), "Implicit");
-        assert_eq!(get_affix_label("rune"), "Rune");
+        // PoE2 trade DB category for rune/socketable mods is "Augment"
+        assert_eq!(get_affix_label("rune"), "Augment");
+        assert_eq!(get_affix_label("augment"), "Augment");
         assert_eq!(get_affix_label("unknown"), "");
     }
 
@@ -4273,5 +4457,868 @@ mod tests {
         assert_eq!(normalize_mod_to_lookup_key("40% increased Damage"), "#% increased damage");
         // Percentage with sign
         assert_eq!(normalize_mod_to_lookup_key("+15% to Fire Resistance"), "#% to fire resistance");
+    }
+}
+
+/// End-to-end search-correctness tests: realistic clipboard text → ItemData::parse
+/// → build_trade_request against a small in-memory filter DB.
+#[cfg(test)]
+mod search_correctness_tests {
+    use super::*;
+
+    // ------------------------------------------------------------------
+    // Every filter key Agora can emit must exist in GGG's trade API.
+    // Unknown keys are SILENTLY IGNORED by the API (no error), which is how
+    // PoE2 Spirit/APS/sockets and PoE1 Area Level went unnoticed.
+    // Snapshot of GET /api/trade/data/filters and /api/trade2/data/filters
+    // (Nov 2026) — refresh when a league adds filters.
+    // ------------------------------------------------------------------
+    const POE1_API_FILTERS: &[(&str, &[&str])] = &[
+        ("status_filters", &["status"]),
+        ("type_filters", &["category", "rarity"]),
+        ("weapon_filters", &["damage", "aps", "crit", "dps", "pdps", "edps"]),
+        ("armour_filters", &["ar", "ev", "es", "ward", "block", "base_defence_percentile"]),
+        ("socket_filters", &["sockets", "links"]),
+        ("req_filters", &["lvl", "str", "dex", "int", "class"]),
+        ("map_filters", &["map_tier", "map_packsize", "map_iiq", "map_iir", "map_bonus", "area_level", "map_blighted", "map_uberblighted", "map_completion_reward", "map_series"]),
+        ("heist_filters", &["heist_wings", "heist_max_wings", "heist_escape_routes", "heist_max_escape_routes", "heist_reward_rooms", "heist_max_reward_rooms", "heist_objective_value", "heist_lockpicking", "heist_brute_force", "heist_perception", "heist_demolition", "heist_counter_thaumaturgy", "heist_trap_disarmament", "heist_agility", "heist_deception", "heist_engineering"]),
+        ("sanctum_filters", &["sanctum_resolve", "sanctum_max_resolve", "sanctum_inspiration", "sanctum_gold"]),
+        ("ultimatum_filters", &["ultimatum_challenge", "ultimatum_reward", "ultimatum_input", "ultimatum_output"]),
+        ("misc_filters", &["quality", "ilvl", "gem_level", "gem_level_progress", "gem_transfigured", "gem_vaal", "gem_imbued", "fractured_item", "synthesised_item", "searing_item", "tangled_item", "identified", "unidentified_tier", "fated", "corrupted", "twice_corrupted", "mirrored", "split", "crafted", "veiled", "foreseeing", "vestigial", "memory_level", "intangibility", "stored_experience", "stack_size", "alternate_art", "foil_variation", "corpse_type", "scourge_tier", "crucible_item", "mutated"]),
+        ("trade_filters", &["account", "collapse", "indexed", "sale_type", "fee", "price"]),
+    ];
+    const POE2_API_FILTERS: &[(&str, &[&str])] = &[
+        ("status_filters", &["status"]),
+        ("type_filters", &["category", "rarity", "ilvl", "quality"]),
+        ("equipment_filters", &["damage", "aps", "crit", "dps", "pdps", "edps", "reload_time", "ar", "ev", "es", "ward", "block", "spirit", "rune_sockets", "total_augment_sockets"]),
+        ("req_filters", &["lvl", "str", "dex", "int"]),
+        ("map_filters", &["map_tier", "map_packsize", "map_magic_monsters", "map_iir", "map_rare_monsters", "map_revives", "map_bonus", "map_gold", "map_experience", "ultimatum_hint"]),
+        ("misc_filters", &["gem_level", "gem_sockets", "area_level", "stack_size", "identified", "fractured_item", "corrupted", "sanctified", "twice_corrupted", "mutated", "veiled", "desecrated", "crafted", "foreseeing", "mirrored", "sanctum_gold", "unidentified_tier"]),
+        ("trade_filters", &["account", "collapse", "indexed", "sale_type", "fee", "price"]),
+    ];
+
+    /// Enable every stat filter (min = 1) and set every tri-state toggle to "true".
+    fn everything_enabled() -> (ItemStatFilters, SearchToggles) {
+        let mut sf = serde_json::to_value(ItemStatFilters::default()).unwrap();
+        for (_, v) in sf.as_object_mut().unwrap() {
+            *v = serde_json::json!({ "enabled": true, "min": 1.0, "max": null });
+        }
+        let mut tg = serde_json::to_value(SearchToggles::default()).unwrap();
+        for (k, v) in tg.as_object_mut().unwrap() {
+            if v.is_string() {
+                *v = match k.as_str() {
+                    "category_value" | "base_type_value" => Value::String(String::new()),
+                    "rarity_value" => Value::String("rare".into()),
+                    "built_in_support" => Value::String("Some Support".into()),
+                    _ => Value::String("true".into()),
+                };
+            }
+        }
+        (serde_json::from_value(sf).unwrap(), serde_json::from_value(tg).unwrap())
+    }
+
+    fn assert_all_filter_keys_exist(is_poe2: bool) {
+        let api = if is_poe2 { POE2_API_FILTERS } else { POE1_API_FILTERS };
+        let (sf, tg) = everything_enabled();
+        let _guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        filter_service::install_test_filter_data(db(&[]), is_poe2);
+        let req = build_trade_request(None, is_poe2, "Standard", None, None, None, Some(&sf), Some(&tg), None);
+        filter_service::clear_cache(is_poe2);
+        let q = serde_json::to_value(&req).unwrap()["query"].clone();
+        let mut bad = Vec::new();
+        for (group, body) in q["filters"].as_object().cloned().unwrap_or_default() {
+            let Some(valid) = api.iter().find(|(g, _)| *g == group).map(|(_, ids)| *ids) else {
+                bad.push(format!("group {group}"));
+                continue;
+            };
+            for key in body["filters"].as_object().cloned().unwrap_or_default().keys() {
+                if !valid.contains(&key.as_str()) {
+                    bad.push(format!("{group}.{key}"));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} request uses filters the trade API doesn't have: {:?}",
+            if is_poe2 { "PoE2" } else { "PoE1" }, bad);
+    }
+
+    #[test]
+    fn poe1_every_filter_key_exists_in_trade_api() { assert_all_filter_keys_exist(false); }
+
+    #[test]
+    fn poe2_every_filter_key_exists_in_trade_api() { assert_all_filter_keys_exist(true); }
+    use crate::services::filter_service::{
+        self, FilterData, FilterResult, FilterResultEntrie, CACHE_TEST_LOCK,
+    };
+    use crate::services::base_service::{self, BASE_TEST_LOCK};
+    use serde_json::Value;
+
+    fn db(categories: &[(&str, &[(&str, &str)])]) -> FilterData {
+        FilterData {
+            result: categories
+                .iter()
+                .map(|(label, entries)| FilterResult {
+                    label: label.to_string(),
+                    entries: entries
+                        .iter()
+                        .map(|(id, text)| FilterResultEntrie {
+                            id: id.to_string(),
+                            text: text.to_string(),
+                            entry_type: label.to_lowercase(),
+                            part: None,
+                            option: None,
+                        })
+                        .collect(),
+                })
+                .collect(),
+        }
+    }
+
+    /// Build the trade query JSON for a parsed item with the given DB installed.
+    fn query_json(
+        item: &ItemData,
+        data: FilterData,
+        adjustments: Option<&[ModAdjustment]>,
+        toggles: Option<&SearchToggles>,
+    ) -> Value {
+        let _guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        filter_service::install_test_filter_data(data, item.is_poe2);
+        let req = build_trade_request(
+            Some(item), item.is_poe2, "Standard", None, adjustments, None, None, toggles, None,
+        );
+        filter_service::clear_cache(item.is_poe2);
+        serde_json::to_value(&req).unwrap()["query"].clone()
+    }
+
+    fn stat_filters(query: &Value) -> Vec<Value> {
+        query["stats"][0]["filters"].as_array().cloned().unwrap_or_default()
+    }
+
+    fn find_stat<'a>(filters: &'a [Value], id: &str) -> &'a Value {
+        filters
+            .iter()
+            .find(|f| f["id"] == id)
+            .unwrap_or_else(|| panic!("stat {} not in {:?}", id, filters))
+    }
+
+    // ------------------------------------------------------------------
+    // A1 + A2: multi-value averaging, signs, antonym swap (PoE1)
+    // ------------------------------------------------------------------
+
+    const POE1_AXE: &str = r#"Item Class: Two Hand Axes
+Rarity: Rare
+Havoc Edge
+Vaal Axe
+--------
+Two Handed Axe
+Physical Damage: 160-260 (augmented)
+Critical Strike Chance: 5.00%
+Attacks per Second: 1.50
+--------
+Requirements:
+Level: 64
+Str: 158
+Dex: 76
+--------
+Sockets: R-R-G
+--------
+Item Level: 84
+--------
+{ Prefix Modifier "Flaring" (Tier: 3) — Damage, Physical, Attack }
+Adds 30(25-35) to 60(55-65) Physical Damage
+{ Suffix Modifier "of the Worthy" (Tier: 1) }
+20% reduced Attribute Requirements
+{ Prefix Modifier "Robust" (Tier: 2) — Life }
++80(80-89) to maximum Life"#;
+
+    fn poe1_axe_db() -> FilterData {
+        db(&[
+            ("Pseudo", &[("pseudo.pseudo_adds_physical_damage", "Adds # to # Physical Damage")]),
+            ("Explicit", &[
+                ("explicit.stat_960081730", "Adds # to # Physical Damage"),
+                ("explicit.stat_1940865751", "Adds # to # Physical Damage (Local)"),
+                ("explicit.stat_3639275092", "#% increased Attribute Requirements"),
+                ("explicit.stat_3299347043", "+# to maximum Life"),
+            ]),
+        ])
+    }
+
+    #[test]
+    fn poe1_two_value_mod_searches_average_min_only() {
+        let item = ItemData::parse(POE1_AXE, false);
+        let q = query_json(&item, poe1_axe_db(), None, None);
+        let f = stat_filters(&q);
+        // Weapon → local stat; (30+60)/2 = 45, no max (was min:25/max:60)
+        let phys = find_stat(&f, "explicit.stat_1940865751");
+        assert_eq!(phys["value"]["min"], 45.0);
+        assert!(phys["value"].get("max").map_or(true, |v| v.is_null()), "{:?}", phys);
+    }
+
+    #[test]
+    fn poe1_two_value_mod_user_adjustment_translated_to_average() {
+        // Slider/smart-default values are first-value based: tier floor 25 → 25 + (45-30) = 40
+        let item = ItemData::parse(POE1_AXE, false);
+        let phys_idx = item.all_mods.iter().position(|m| m.parsed_text.starts_with("Adds")).unwrap();
+        let adj = [ModAdjustment { mod_index: phys_idx, min: Some(25.0), max: None }];
+        let q = query_json(&item, poe1_axe_db(), Some(&adj), None);
+        let phys = find_stat(&stat_filters(&q), "explicit.stat_1940865751").clone();
+        assert_eq!(phys["value"]["min"], 40.0);
+    }
+
+    #[test]
+    fn poe1_reduced_matched_as_increased_searches_max_negative() {
+        let item = ItemData::parse(POE1_AXE, false);
+        let q = query_json(&item, poe1_axe_db(), None, None);
+        let req = find_stat(&stat_filters(&q), "explicit.stat_3639275092").clone();
+        // "20% reduced" == -20 on the "increased" stat → at least 20% reduced
+        assert_eq!(req["value"]["max"], -20.0);
+        assert!(req["value"].get("min").map_or(true, |v| v.is_null()), "{:?}", req);
+    }
+
+    #[test]
+    fn poe1_reduced_user_adjustment_is_negated_and_swapped() {
+        let item = ItemData::parse(POE1_AXE, false);
+        let idx = item.all_mods.iter().position(|m| m.parsed_text.contains("reduced")).unwrap();
+        let adj = [ModAdjustment { mod_index: idx, min: Some(15.0), max: None }];
+        let q = query_json(&item, poe1_axe_db(), Some(&adj), None);
+        let req = find_stat(&stat_filters(&q), "explicit.stat_3639275092").clone();
+        assert_eq!(req["value"]["max"], -15.0);
+        assert!(req["value"].get("min").map_or(true, |v| v.is_null()));
+    }
+
+    #[test]
+    fn poe1_positive_single_value_unchanged() {
+        let item = ItemData::parse(POE1_AXE, false);
+        let q = query_json(&item, poe1_axe_db(), None, None);
+        let life = find_stat(&stat_filters(&q), "explicit.stat_3299347043").clone();
+        assert_eq!(life["value"]["min"], 80.0);
+    }
+
+    #[test]
+    fn poe1_negative_value_keeps_sign_and_sets_is_negative() {
+        let clip = r#"Item Class: Rings
+Rarity: Rare
+Kalandra's Coil
+Iron Ring
+--------
+Requirements:
+Level: 40
+--------
+Item Level: 83
+--------
+{ Implicit Modifier }
+Adds 1 to 4 Physical Damage to Attacks (implicit)
+--------
+{ Suffix Modifier "of the Furnace" (Tier: 3) — Elemental, Fire, Resistance }
+-10% to Fire Resistance
+--------
+Mirrored"#;
+        let item = ItemData::parse(clip, false);
+        let m = item.all_mods.iter().find(|m| m.parsed_text.contains("Fire Resistance")).unwrap();
+        assert!(m.is_negative);
+        assert_eq!(m.values, vec![-10.0]);
+
+        let data = db(&[("Explicit", &[("explicit.stat_3372524247", "+#% to Fire Resistance")])]);
+        let q = query_json(&item, data, None, None);
+        let fire = find_stat(&stat_filters(&q), "explicit.stat_3372524247").clone();
+        // Sign kept (was min:10): at least 10% negative
+        assert_eq!(fire["value"]["max"], -10.0);
+        assert!(fire["value"].get("min").map_or(true, |v| v.is_null()));
+    }
+
+    // ------------------------------------------------------------------
+    // A3: PoE2 rune/augment mods
+    // ------------------------------------------------------------------
+
+    const POE2_AUGMENT_DB: &[(&str, &[(&str, &str)])] = &[
+        ("Explicit", &[("explicit.stat_3372524247", "#% to Fire Resistance")]),
+        ("Implicit", &[("implicit.stat_3372524247", "#% to Fire Resistance")]),
+        ("Augment", &[("rune.stat_3372524247", "#% to Fire Resistance")]),
+    ];
+
+    #[test]
+    fn poe2_rune_marker_uses_augment_category() {
+        let clip = r#"Item Class: Boots
+Rarity: Rare
+Dusk Track
+Sandsworn Sandals
+--------
+Evasion Rating: 120
+--------
+Requirements:
+Level: 45
+Dex: 64
+--------
+Sockets: S
+--------
+Item Level: 70
+--------
++12% to Fire Resistance (rune)
+--------
+{ Prefix Modifier "Agile" (Tier: 3) — Speed }
+25% increased Movement Speed"#;
+        let item = ItemData::parse(clip, true);
+        let q = query_json(&item, db(POE2_AUGMENT_DB), None, None);
+        let f = stat_filters(&q);
+        // Was explicit.stat_3372524247 (label "Rune" matched no category → fallback)
+        let rune = find_stat(&f, "rune.stat_3372524247");
+        assert_eq!(rune["value"]["min"], 12.0);
+        assert!(!f.iter().any(|x| x["id"] == "explicit.stat_3372524247"));
+    }
+
+    #[test]
+    fn poe2_augment_marker_parsed_as_rune_mod() {
+        let flag = crate::parser::affix_flag::AffixFlag::parse("+12% to Fire Resistance (augment)");
+        assert!(flag.rune);
+        assert_eq!(flag.parsed_data, "+12% to Fire Resistance");
+        // "(augmented)" is a different marker and must not be treated as a rune mod
+        let aug = crate::parser::affix_flag::AffixFlag::parse("+15% increased Movement Speed (augmented)");
+        assert!(!aug.rune);
+    }
+
+    #[test]
+    fn rune_label_alias_accepts_legacy_rune_category() {
+        assert!(category_matches_label("Augment", "Augment"));
+        assert!(category_matches_label("Rune", "Augment"));
+        assert!(!category_matches_label("Explicit", "Augment"));
+    }
+
+    // ------------------------------------------------------------------
+    // A4: PoE2 Foci are armour → local ES stat
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn poe2_foci_local_energy_shield() {
+        let clip = r#"Item Class: Foci
+Rarity: Rare
+Gale Song
+Plumed Focus
+--------
+Energy Shield: 62 (augmented)
+--------
+Requirements:
+Level: 50
+Int: 81
+--------
+Item Level: 79
+--------
+{ Prefix Modifier "Shining" (Tier: 3) — Defences, Energy Shield }
++35(33-38) to maximum Energy Shield
+{ Suffix Modifier "of the Kaleidoscope" (Tier: 2) — Elemental, Cold, Resistance }
++20(18-21)% to Cold Resistance"#;
+        let item = ItemData::parse(clip, true);
+        assert!(item.flag.armour, "Foci must be detected as armour");
+        let data = db(&[("Explicit", &[
+            ("explicit.stat_3489782002", "# to maximum Energy Shield"),
+            ("explicit.stat_4052037485", "# to maximum Energy Shield (Local)"),
+            ("explicit.stat_4220027924", "#% to Cold Resistance"),
+        ])]);
+        let q = query_json(&item, data, None, None);
+        let f = stat_filters(&q);
+        assert_eq!(find_stat(&f, "explicit.stat_4052037485")["value"]["min"], 35.0);
+        assert!(!f.iter().any(|x| x["id"] == "explicit.stat_3489782002"));
+    }
+
+    // ------------------------------------------------------------------
+    // A5: hard-coded switch targets missing from the DB are not used
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn poe1_missing_switch_target_keeps_matched_id() {
+        // Doryani's Delusion: PURITY_FIRE1 → PURITY_FIRE2 (stat_3970432307 no longer exists)
+        let clip = r#"Item Class: Body Armours
+Rarity: Unique
+Doryani's Delusion
+Sacrificial Garb
+--------
+Armour: 580
+Evasion Rating: 580
+Energy Shield: 112
+--------
+Requirements:
+Level: 72
+Str: 66
+Dex: 66
+Int: 66
+--------
+Item Level: 85
+--------
+Grants Level 22 Purity of Fire Skill
++(20-30) to all Attributes"#;
+        let item = ItemData::parse(clip, false);
+        let data = db(&[("Explicit", &[
+            ("explicit.stat_3716281760", "Grants Level # Purity of Fire Skill"),
+        ])]);
+        let q = query_json(&item, data, None, None);
+        let f = stat_filters(&q);
+        find_stat(&f, "explicit.stat_3716281760");
+        assert!(!f.iter().any(|x| x["id"] == crate::services::stat_ids::poe1::PURITY_FIRE2));
+    }
+
+    #[test]
+    fn poe1_switch_target_present_in_db_is_used() {
+        // Accuracy on a weapon switches to the local ID when it exists in the DB
+        let clip = r#"Item Class: One Hand Swords
+Rarity: Rare
+Gale Edge
+Jewelled Foil
+--------
+Item Level: 80
+--------
++250 to Accuracy Rating"#;
+        let item = ItemData::parse(clip, false);
+        let data = db(&[("Explicit", &[
+            ("explicit.stat_803737631", "+# to Accuracy Rating"),
+            ("explicit.stat_691932474", "+# to Accuracy Rating (Local)"),
+        ])]);
+        let q = query_json(&item, data, None, None);
+        find_stat(&stat_filters(&q), "explicit.stat_691932474");
+    }
+
+    #[test]
+    fn poe1_cooldown_constant_is_not_cast_speed() {
+        use crate::services::stat_ids::poe1::*;
+        let mut flag = crate::parser::ItemFlag::default();
+        flag.tincture = true;
+        // Cast speed (2891184298) must no longer be treated as Cooldown Recovery
+        assert_eq!(switch_poe1_entry_id("explicit.stat_2891184298", &flag, "x"), "explicit.stat_2891184298");
+        assert_eq!(COOLDOWN_RECOVERY1, "explicit.stat_1004011302");
+    }
+
+    #[test]
+    fn missing_constants_are_reported() {
+        let _guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        filter_service::install_test_filter_data(
+            db(&[("Explicit", &[("explicit.stat_803737631", "+# to Accuracy Rating")])]),
+            false,
+        );
+        let missing = crate::services::stat_ids::missing_from_filter_db(false);
+        filter_service::clear_cache(false);
+        assert!(missing.iter().any(|(n, _)| *n == "PURITY_FIRE2"));
+        assert!(!missing.iter().any(|(n, _)| *n == "ACCURACY"));
+    }
+
+    // ------------------------------------------------------------------
+    // A6: category-agnostic fallback never picks Pseudo
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn poe1_unique_mod_prefers_explicit_over_pseudo() {
+        let clip = r#"Item Class: Boots
+Rarity: Unique
+Seven-League Step
+Rawhide Boots
+--------
+Evasion Rating: 30
+--------
+Item Level: 70
+--------
+50% increased Movement Speed"#;
+        let item = ItemData::parse(clip, false);
+        let data = db(&[
+            ("Pseudo", &[("pseudo.pseudo_increased_movement_speed", "#% increased Movement Speed")]),
+            ("Explicit", &[("explicit.stat_2250533757", "#% increased Movement Speed")]),
+            ("Implicit", &[("implicit.stat_2250533757", "#% increased Movement Speed")]),
+        ]);
+        let q = query_json(&item, data, None, None);
+        let f = stat_filters(&q);
+        assert_eq!(find_stat(&f, "explicit.stat_2250533757")["value"]["min"], 50.0);
+        assert!(!f.iter().any(|x| x["id"] == "pseudo.pseudo_increased_movement_speed"));
+        assert_eq!(q["name"], "Seven-League Step");
+        assert_eq!(q["type"], "Rawhide Boots");
+    }
+
+    #[test]
+    fn poe1_category_miss_falls_back_to_implicit_not_pseudo() {
+        // Explicit label requested but only Pseudo + Implicit entries exist
+        let clip = r#"Item Class: Belts
+Rarity: Rare
+Plague Cord
+Leather Belt
+--------
+Item Level: 75
+--------
+{ Suffix Modifier "of Haste" (Tier: 1) }
+10% increased Movement Speed"#;
+        let item = ItemData::parse(clip, false);
+        let data = db(&[
+            ("Pseudo", &[("pseudo.pseudo_increased_movement_speed", "#% increased Movement Speed")]),
+            ("Implicit", &[("implicit.stat_2250533757", "#% increased Movement Speed")]),
+        ]);
+        let q = query_json(&item, data, None, None);
+        find_stat(&stat_filters(&q), "implicit.stat_2250533757");
+    }
+
+    // ------------------------------------------------------------------
+    // B1: "Superior " stripped from Normal items
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn poe1_superior_normal_item_type() {
+        let clip = r#"Item Class: Body Armours
+Rarity: Normal
+Superior Vaal Regalia
+--------
+Quality: +20% (augmented)
+Energy Shield: 260 (augmented)
+--------
+Requirements:
+Level: 68
+Int: 194
+--------
+Sockets: B-B-B-B-B-B
+--------
+Item Level: 86"#;
+        let item = ItemData::parse(clip, false);
+        assert_eq!(item.type_line, "Vaal Regalia");
+        let toggles = SearchToggles { base_type_value: item.type_line.clone(), ..Default::default() };
+        let q = query_json(&item, db(&[]), None, Some(&toggles));
+        assert_eq!(q["type"], "Vaal Regalia");
+    }
+
+    #[test]
+    fn poe1_superior_synthesised_either_order() {
+        let clip = r#"Item Class: Rings
+Rarity: Normal
+Superior Synthesised Two-Stone Ring
+--------
+Item Level: 84
+--------
+Synthesised Item"#;
+        let item = ItemData::parse(clip, false);
+        assert_eq!(item.type_line, "Two-Stone Ring");
+        let clip2 = clip.replace("Superior Synthesised", "Synthesised Superior");
+        assert_eq!(ItemData::parse(&clip2, false).type_line, "Two-Stone Ring");
+    }
+
+    #[test]
+    fn poe2_superior_normal_item_type() {
+        let clip = r#"Item Class: Body Armours
+Rarity: Normal
+Superior Expert Silk Robe
+--------
+Quality: +10% (augmented)
+Energy Shield: 200 (augmented)
+--------
+Item Level: 80"#;
+        assert_eq!(ItemData::parse(clip, true).type_line, "Expert Silk Robe");
+    }
+
+    // ------------------------------------------------------------------
+    // B2: unidentified uniques search by type + unique rarity
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn poe1_unidentified_unique_has_no_name() {
+        let clip = r#"Item Class: Body Armours
+Rarity: Unique
+Vaal Regalia
+--------
+Energy Shield: 220
+--------
+Requirements:
+Level: 68
+Int: 194
+--------
+Item Level: 84
+--------
+Unidentified"#;
+        let item = ItemData::parse(clip, false);
+        assert!(item.flag.unique && !item.flag.identified);
+        let q = query_json(&item, db(&[]), None, None);
+        assert!(q.get("name").map_or(true, |v| v.is_null()), "name must be omitted: {}", q);
+        assert_eq!(q["type"], "Vaal Regalia");
+        assert_eq!(q["filters"]["type_filters"]["filters"]["rarity"]["option"], "unique");
+    }
+
+    #[test]
+    fn poe2_unidentified_unique_has_no_name() {
+        let clip = r#"Item Class: Rings
+Rarity: Unique
+Gold Ring
+--------
+Item Level: 60
+--------
+Unidentified"#;
+        let item = ItemData::parse(clip, true);
+        let q = query_json(&item, db(&[]), None, None);
+        assert!(q.get("name").map_or(true, |v| v.is_null()));
+        assert_eq!(q["type"], "Gold Ring");
+        assert_eq!(q["filters"]["type_filters"]["filters"]["rarity"]["option"], "unique");
+    }
+
+    // ------------------------------------------------------------------
+    // B3 + B4: magic maps/waystones, per-game base lists
+    // ------------------------------------------------------------------
+
+    const POE1_MAGIC_MAP: &str = r#"Item Class: Maps
+Rarity: Magic
+Fecund Strand Map of Exposure
+--------
+Map Tier: 6
+Item Quantity: +17% (augmented)
+Monster Pack Size: +25% (augmented)
+--------
+Item Level: 73
+--------
+Monster Level: 73
+--------
+{ Prefix Modifier "Fecund" (Tier: 1) }
++25% Monster pack size
+{ Suffix Modifier "of Exposure" (Tier: 1) }
+Players have -10% to all maximum Resistances"#;
+
+    #[test]
+    fn poe1_magic_map_base_extracted() {
+        let _g = BASE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        base_service::install_test_base_names(false, &["Strand Map", "Map (Tier 6)"]);
+        let item = ItemData::parse(POE1_MAGIC_MAP, false);
+        base_service::clear_cache();
+        assert_eq!(item.type_line, "Strand Map");
+        assert!(!item.flag.blighted);
+    }
+
+    #[test]
+    fn poe1_magic_blighted_map_stripped_and_filtered() {
+        let _g = BASE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        base_service::install_test_base_names(false, &["Strand Map"]);
+        let clip = POE1_MAGIC_MAP.replace("Fecund Strand Map", "Fecund Blighted Strand Map");
+        let item = ItemData::parse(&clip, false);
+        base_service::clear_cache();
+        assert_eq!(item.type_line, "Strand Map");
+        assert!(item.flag.blighted && !item.flag.blight_ravaged);
+        let q = query_json(&item, db(&[]), None, None);
+        assert_eq!(q["filters"]["map_filters"]["filters"]["map_blighted"]["option"], "true");
+    }
+
+    #[test]
+    fn poe1_normal_blight_ravaged_map() {
+        let clip = r#"Item Class: Maps
+Rarity: Normal
+Superior Blight-ravaged Strand Map
+--------
+Map Tier: 16
+Quality: +20% (augmented)
+--------
+Item Level: 83"#;
+        let item = ItemData::parse(clip, false);
+        assert_eq!(item.type_line, "Strand Map");
+        assert!(item.flag.blight_ravaged);
+        let q = query_json(&item, db(&[]), None, None);
+        assert_eq!(q["filters"]["map_filters"]["filters"]["map_uberblighted"]["option"], "true");
+        assert!(q["filters"]["map_filters"]["filters"].get("map_blighted").map_or(true, |v| v.is_null()));
+    }
+
+    #[test]
+    fn poe2_magic_waystone_base_without_base_list() {
+        let _g = BASE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        base_service::clear_cache();
+        let clip = r#"Item Class: Waystones
+Rarity: Magic
+Abundant Waystone (Tier 15) of Penance
+--------
+Waystone Tier: 15
+Item Rarity: +18% (augmented)
+--------
+Item Level: 79
+--------
+{ Prefix Modifier "Abundant" }
+Area contains 20% increased number of Rare Monsters"#;
+        let item = ItemData::parse(clip, true);
+        assert_eq!(item.type_line, "Waystone (Tier 15)");
+    }
+
+    #[test]
+    fn poe2_magic_item_uses_poe2_base_list() {
+        let _g = BASE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // PoE1 list only knows a different contained name; PoE2 list knows "Prismatic Ring".
+        // (Deliberately NOT a generic name like "Ring": base caches are process-global
+        // and the equipment base safety net in ItemData::parse would shorten other
+        // tests' rings to it while this test holds the cache.)
+        base_service::install_test_base_names(false, &["Ring of the Bear"]);
+        base_service::set_api_base_names(true, vec!["Prismatic Ring".to_string()]);
+        let clip = r#"Item Class: Rings
+Rarity: Magic
+Glinting Prismatic Ring of the Bear
+--------
+Item Level: 60
+--------
+{ Suffix Modifier "of the Bear" (Tier: 4) }
++20 to Strength"#;
+        let poe2 = ItemData::parse(clip, true);
+        let poe1 = ItemData::parse(clip, false);
+        base_service::clear_cache();
+        assert_eq!(poe2.type_line, "Prismatic Ring");
+        assert_eq!(poe1.type_line, "Ring of the Bear");
+    }
+
+    // PoE2 "Exceptional " prefix on Normal items (user-reported 400 Unknown item base type)
+    #[test]
+    fn poe2_exceptional_normal_item_type() {
+        let _g = BASE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        base_service::clear_cache();
+        let clip = r#"Item Class: Boots
+Rarity: Normal
+Exceptional Warlock Leggings
+--------
+Quality: +15% (augmented)
+Armour: 154 (augmented)
+Energy Shield: 43 (augmented)
+--------
+Requires: Level 75, 56 (unmet) Str, 56 Int
+--------
+Sockets: S S
+--------
+Item Level: 79"#;
+        let item = ItemData::parse(clip, true);
+        assert_eq!(item.type_line, "Warlock Leggings");
+        let toggles = SearchToggles { base_type_value: item.type_line.clone(), ..Default::default() };
+        let q = query_json(&item, db(&[]), None, Some(&toggles));
+        assert_eq!(q["type"], "Warlock Leggings");
+    }
+
+    // PoE2 sockets / spirit / attack speed go in equipment_filters (were never sent)
+    #[test]
+    fn poe2_sockets_spirit_aps_in_equipment_filters() {
+        let clip = r#"Item Class: Boots
+Rarity: Normal
+Warlock Leggings
+--------
+Armour: 154 (augmented)
+Energy Shield: 43 (augmented)
+--------
+Sockets: S S
+--------
+Item Level: 79"#;
+        let item = ItemData::parse(clip, true);
+        assert_eq!(item.socket_count, Some(2));
+        let on = ItemStatFilter { enabled: true, min: None, max: None };
+        let sf = ItemStatFilters {
+            sockets: on.clone(),
+            spirit: ItemStatFilter { enabled: true, min: Some(30.0), max: None },
+            attack_speed: ItemStatFilter { enabled: true, min: Some(1.5), max: None },
+            ..Default::default()
+        };
+        let _guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        filter_service::install_test_filter_data(db(&[]), true);
+        let req = build_trade_request(Some(&item), true, "Standard", None, None, None, Some(&sf), None, None);
+        filter_service::clear_cache(true);
+        let q = serde_json::to_value(&req).unwrap()["query"].clone();
+        let ef = &q["filters"]["equipment_filters"]["filters"];
+        assert_eq!(ef["total_augment_sockets"]["min"], 2, "socket count from item");
+        assert_eq!(ef["spirit"]["min"], 30.0);
+        assert_eq!(ef["aps"]["min"], 1.5);
+        assert!(q["filters"].get("socket_filters").map_or(true, |v| v.is_null()), "no PoE1 socket_filters for PoE2");
+    }
+
+    // Safety net: an unknown future prefix on an equipment base resolves to the contained base
+    #[test]
+    fn unknown_prefix_on_equipment_resolves_to_known_base() {
+        let _g = BASE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        base_service::set_api_base_names(true, vec!["Warlock Leggings".to_string()]);
+        let clip = r#"Item Class: Boots
+Rarity: Normal
+Gleaming Warlock Leggings
+--------
+Item Level: 79"#;
+        let item = ItemData::parse(clip, true);
+        // Known base stays untouched
+        let plain = ItemData::parse(&clip.replace("Gleaming ", ""), true);
+        base_service::clear_cache();
+        assert_eq!(item.type_line, "Warlock Leggings");
+        assert_eq!(plain.type_line, "Warlock Leggings");
+    }
+
+    // Safety net never guesses without a base list for the game
+    #[test]
+    fn unknown_prefix_left_alone_without_base_data() {
+        let _g = BASE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        base_service::clear_cache();
+        let clip = r#"Item Class: Boots
+Rarity: Normal
+Gleaming Warlock Leggings
+--------
+Item Level: 79"#;
+        assert_eq!(ItemData::parse(clip, true).type_line, "Gleaming Warlock Leggings");
+    }
+
+    #[test]
+    fn poe2_magic_item_falls_back_to_poe1_list_when_no_poe2_data() {
+        let _g = BASE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        base_service::clear_cache();
+        base_service::install_test_base_names(false, &["Sapphire Ring"]);
+        let clip = r#"Item Class: Rings
+Rarity: Magic
+Sapphire Ring of the Walrus
+--------
+Item Level: 60
+--------
++20% to Cold Resistance"#;
+        let item = ItemData::parse(clip, true);
+        base_service::clear_cache();
+        assert_eq!(item.type_line, "Sapphire Ring");
+    }
+
+    // ------------------------------------------------------------------
+    // B5: PoE2 charm header section is not parsed as mods
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn poe2_charm_header_lines_are_not_mods() {
+        let clip = r#"Item Class: Charms
+Rarity: Magic
+Stoic Thawing Charm of the Owl
+--------
+Lasts 3 Seconds
+Consumes 40 of 80 Charges on use
+Currently has 80 Charges
+Grants Immunity to Freeze
+--------
+Requirements:
+Level: 30
+--------
+Item Level: 60
+--------
+{ Implicit Modifier }
+Used when you become Frozen (implicit)
+--------
+{ Prefix Modifier "Stoic" (Tier: 1) }
+28(25-30)% increased Duration
+--------
+Used automatically when condition is met. Can only hold charges while in belt. Refill as you kill monsters."#;
+        let item = ItemData::parse(clip, true);
+        assert!(item.flag.charm && !item.flag.flask);
+        let texts: Vec<&str> = item.all_mods.iter().map(|m| m.parsed_text.as_str()).collect();
+        for bad in ["Lasts", "Consumes", "Currently has", "Grants Immunity"] {
+            assert!(!texts.iter().any(|t| t.starts_with(bad)), "{} parsed as mod: {:?}", bad, texts);
+        }
+        assert!(texts.iter().any(|t| t.contains("Used when you become Frozen")), "{:?}", texts);
+
+        let data = db(&[
+            ("Explicit", &[
+                ("explicit.stat_1256719186", "#% increased Duration (Flask)"),
+                ("explicit.stat_2541588185", "#% increased Duration (Charm)"),
+            ]),
+            ("Implicit", &[("implicit.stat_1691862754", "Used when you become Frozen")]),
+        ]);
+        let q = query_json(&item, data, None, None);
+        let f = stat_filters(&q);
+        assert_eq!(f.len(), 2, "{:?}", f);
+        find_stat(&f, "implicit.stat_1691862754");
+        assert_eq!(find_stat(&f, "explicit.stat_2541588185")["value"]["min"], 28.0);
+    }
+
+    // ------------------------------------------------------------------
+    // Antonym swap word boundaries
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn antonym_swap_respects_word_boundaries() {
+        // "against" must not become "alosest", "unless" must not become "unmore"
+        assert_eq!(swap_mod_antonyms("#% increased damage against bleeding enemies"),
+            Some("#% reduced damage against bleeding enemies".to_string()));
+        assert_eq!(swap_mod_antonyms("hits against you"), None);
+        assert_eq!(swap_mod_antonyms("cannot be stunned unless you have energy shield"), None);
+        assert_eq!(swap_mod_antonyms("#% less damage"), Some("#% more damage".to_string()));
+        assert_eq!(swap_mod_antonyms("gain # life per enemy hit"), Some("lose # life per enemy hit".to_string()));
     }
 }

@@ -21,6 +21,8 @@ interface TradeResultRowProps {
   onToggleStar: (id: string) => void;
   onPurchaseClick?: (result: TradeResultItem) => void;
   purchaseState?: 'idle' | 'loading' | 'success' | 'error';
+  /** True while a purchase for ANOTHER listing is pending (single shared trade webview) */
+  purchaseBlocked?: boolean;
   isTradeAuthed?: boolean | null;
 }
 
@@ -133,11 +135,11 @@ export function TradeResultRow(props: TradeResultRowProps) {
             }}
             onClick={(e) => {
               e.stopPropagation();
-              if (props.purchaseState !== 'loading' && props.isTradeAuthed !== null) {
+              if (props.purchaseState !== 'loading' && !props.purchaseBlocked && props.isTradeAuthed !== null) {
                 props.onPurchaseClick!(props.result);
               }
             }}
-            disabled={props.purchaseState === 'loading' || props.isTradeAuthed === null}
+            disabled={props.purchaseState === 'loading' || props.purchaseBlocked || props.isTradeAuthed === null}
           >
             {purchaseLabel()}
           </button>

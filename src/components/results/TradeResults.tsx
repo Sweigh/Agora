@@ -25,6 +25,16 @@ interface TradeResultsProps {
 }
 
 export function TradeResults(props: TradeResultsProps) {
+  // Purchases drive the single shared trade webview and the purchase-result event
+  // carries no listing id, so only one purchase can be pending at a time: while one
+  // is loading, every other row's purchase button is disabled.
+  const purchasePending = () => {
+    const states = props.purchaseStates;
+    if (!states) return false;
+    for (const s of states.values()) if (s === 'loading') return true;
+    return false;
+  };
+
   return (
     <div class="trade-results">
       {/* Comparison Panel */}
@@ -72,6 +82,7 @@ export function TradeResults(props: TradeResultsProps) {
                 onToggleStar={props.onToggleStar}
                 onPurchaseClick={props.onPurchaseClick}
                 purchaseState={props.purchaseStates?.get(result.id) ?? 'idle'}
+                purchaseBlocked={purchasePending() && props.purchaseStates?.get(result.id) !== 'loading'}
                 isTradeAuthed={props.isTradeAuthed}
               />
             )}

@@ -4,7 +4,7 @@
  * Uses POESESSID cookie authentication with the character-window API.
  */
 
-import { createSignal, createEffect, onCleanup, For, Show } from "solid-js";
+import { createSignal, createEffect, on, onCleanup, For, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import type { StashItem, StashTab, StashScanStatus, StashPreferences, ModTierResult } from "../../types/stash";
 
@@ -156,6 +156,45 @@ export function StashView(props: StashViewProps) {
     }
   });
 
+  // League changed while the view is open: the tab list, items and scan status all
+  // belong to the old league. Reset them and reload for the new league. The effects
+  // above don't track props.league (it's only read after an await), so this is explicit.
+  createEffect(on(() => props.league, async (league) => {
+    setTabs([]);
+    setItems([]);
+    setError(null);
+    setScanStatus({
+      last_scan_time: null,
+      items_analyzed: 0,
+      items_flagged: 0,
+      is_scanning: false,
+      next_scan_secs: 0,
+    });
+    if (!hasSession()) return;
+    try {
+      // Make sure the backend's in-memory cache (league-agnostic) no longer holds
+      // the old league's items before restoring from disk for the new league.
+      await invoke("clear_stash_cache");
+      if (league !== props.league) return;
+      const cached = await invoke<StashItem[]>("load_stash_cache", { league });
+      if (league !== props.league) return;
+      if (cached.length > 0) {
+        setItems(cached);
+        setScanStatus((prev) => ({
+          ...prev,
+          items_analyzed: cached.length,
+          items_flagged: cached.filter((i) => i.tier_score >= minScore()).length,
+          last_scan_time: "restored",
+        }));
+      }
+      if (monitoredTabs().size > 0) {
+        await loadTabs();
+      }
+    } catch (e) {
+      console.error("[Stash] Failed to reload for new league:", e);
+    }
+  }, { defer: true }));
+
   onCleanup(() => {
     if (pollIntervalId) clearInterval(pollIntervalId);
     if (prefsSaveTimeout) clearTimeout(prefsSaveTimeout);
@@ -204,13 +243,16 @@ export function StashView(props: StashViewProps) {
     setTabsLoading(true);
     setError(null);
     try {
-      const tabList = await invoke<StashTab[]>("fetch_stash_tabs", { league: props.league });
+      const league = props.league;
+      const tabList = await invoke<StashTab[]>("fetch_stash_tabs", { league });
+      if (league !== props.league) return; // league changed meanwhile — the reload handles it
       setTabs(tabList);
       console.log(`[Stash] Loaded ${tabList.length} stash tabs`);
     } catch (e) {
       setError(`${e}`);
+    } finally {
+      setTabsLoading(false);
     }
-    setTabsLoading(false);
   };
 
   // Scan all monitored tabs
@@ -230,14 +272,19 @@ export function StashView(props: StashViewProps) {
     }));
 
     let totalNew = 0;
+    // A league change mid-scan makes the remaining tabs (and the result) belong to
+    // the old league — stop and let the league-change reload take over.
+    const league = props.league;
+    const leagueChanged = () => league !== props.league;
 
     for (const tabId of selectedIds) {
+      if (leagueChanged()) break;
       const tab = tabs().find((t) => t.id === tabId);
       if (!tab) continue;
 
       try {
         const newItems = await invoke<StashItem[]>("fetch_stash_tab_items", {
-          league: props.league,
+          league,
           tabIndex: tab.index,
           tabId: tab.id,
           tabName: tab.name,
@@ -261,6 +308,11 @@ export function StashView(props: StashViewProps) {
 
       // Rate limit: 500ms between requests
       await new Promise((r) => setTimeout(r, 500));
+    }
+
+    if (leagueChanged()) {
+      setIsScanning(false);
+      return;
     }
 
     // Refresh all cached items

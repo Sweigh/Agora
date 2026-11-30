@@ -20,6 +20,9 @@ pub struct GemDiscInfo {
 struct ItemEntry {
     #[serde(rename = "type")]
     item_type: String,
+    /// Present only for uniques (e.g. "Astramentis"); base entries have no name
+    #[serde(default)]
+    name: Option<String>,
     text: Option<String>,
     disc: Option<String>,
 }
@@ -44,6 +47,11 @@ struct ItemsFileData {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct GemDataCache {
     entries: HashMap<String, GemDiscInfo>,
+    /// Equipment/map base type names from the same items endpoint, used by
+    /// base_service for magic-item base extraction (PoE2 fallback when
+    /// BasesTwo.json is missing; PoE1 map bases, which Bases.json lacks).
+    #[serde(default)]
+    base_types: Vec<String>,
 }
 
 /// Cached gem disc data for PoE1
@@ -94,6 +102,28 @@ fn extract_gem_disc_entries(file_data: &ItemsFileData) -> HashMap<String, GemDis
     entries
 }
 
+/// Item-data categories whose non-unique entries are base types usable for
+/// magic-item base extraction. Gems, currency, cards etc. are excluded: their
+/// names would produce false substring matches inside magic item names.
+const BASE_TYPE_CATEGORIES: &[&str] = &[
+    "accessory", "armour", "weapon", "jewel", "flask", "map", "tincture", "charm",
+];
+
+/// Extract base type names (non-unique entries) from parsed items data
+fn extract_base_types(file_data: &ItemsFileData) -> Vec<String> {
+    let mut names: Vec<String> = file_data
+        .result
+        .iter()
+        .filter(|c| BASE_TYPE_CATEGORIES.contains(&c.id.as_str()))
+        .flat_map(|c| c.entries.iter())
+        .filter(|e| e.name.is_none() && !e.item_type.is_empty())
+        .map(|e| e.item_type.clone())
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
 /// Load gem disc data from disk cache
 fn load_gem_data_from_disk(is_poe2: bool) -> Option<HashMap<String, GemDiscInfo>> {
     let appdata = get_appdata_path()?;
@@ -123,15 +153,18 @@ fn load_gem_data_from_disk(is_poe2: bool) -> Option<HashMap<String, GemDiscInfo>
     };
 
     println!("[GemDataService] Loaded {} gem disc entries from {:?}", cache_data.entries.len(), path);
+    if !cache_data.base_types.is_empty() {
+        crate::services::base_service::set_api_base_names(is_poe2, cache_data.base_types);
+    }
     Some(cache_data.entries)
 }
 
 /// Save gem disc data to disk cache
-fn save_gem_data_to_disk(entries: &HashMap<String, GemDiscInfo>, is_poe2: bool) {
+fn save_gem_data_to_disk(entries: &HashMap<String, GemDiscInfo>, base_types: &[String], is_poe2: bool) {
     if let Some(appdata_path) = get_appdata_path() {
         let _ = std::fs::create_dir_all(&appdata_path);
         let file_path = appdata_path.join(get_gem_data_filename(is_poe2));
-        let cache_data = GemDataCache { entries: entries.clone() };
+        let cache_data = GemDataCache { entries: entries.clone(), base_types: base_types.to_vec() };
         match serde_json::to_string_pretty(&cache_data) {
             Ok(json) => {
                 match std::fs::write(&file_path, &json) {
@@ -153,12 +186,25 @@ pub async fn refresh_gem_data(is_poe2: bool) -> Result<(), String> {
     println!("[GemDataService] Downloading {} items data from {}", game_label, url);
 
     let client = reqwest::Client::new();
-    let response = client
+    let response = match client
         .get(url)
         .header("User-Agent", "AgoraTauri/0.1")
         .send()
         .await
-        .map_err(|e| format!("Failed to fetch {} items data: {}", game_label, e))?;
+    {
+        Ok(r) => r,
+        Err(e) => {
+            // Network failure: fall back to the disk cache (also restores base types)
+            if let Some(entries) = load_gem_data_from_disk(is_poe2) {
+                let cache = if is_poe2 { &GEM_DATA_POE2 } else { &GEM_DATA_POE1 };
+                let mut guard = cache.write().map_err(|e| e.to_string())?;
+                *guard = Some(entries);
+                println!("[GemDataService] {} items API unreachable ({}), using disk cache", game_label, e);
+                return Ok(());
+            }
+            return Err(format!("Failed to fetch {} items data: {}", game_label, e));
+        }
+    };
 
     if !response.status().is_success() {
         // Try loading from disk cache as fallback
@@ -186,8 +232,13 @@ pub async fn refresh_gem_data(is_poe2: bool) -> Result<(), String> {
     let entries = extract_gem_disc_entries(&file_data);
     println!("[GemDataService] Extracted {} gem disc entries for {}", entries.len(), game_label);
 
+    // Base type names for magic-item base extraction (see base_service)
+    let base_types = extract_base_types(&file_data);
+    println!("[GemDataService] Extracted {} base type names for {}", base_types.len(), game_label);
+    crate::services::base_service::set_api_base_names(is_poe2, base_types.clone());
+
     // Save extracted data to disk (much smaller than full items data)
-    save_gem_data_to_disk(&entries, is_poe2);
+    save_gem_data_to_disk(&entries, &base_types, is_poe2);
 
     // Cache in memory
     let cache = if is_poe2 { &GEM_DATA_POE2 } else { &GEM_DATA_POE1 };
@@ -205,4 +256,36 @@ pub fn get_gem_disc_info(gem_name: &str, is_poe2: bool) -> Option<GemDiscInfo> {
     let entries = guard.as_ref()?;
 
     entries.get(gem_name).cloned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_extract_base_types_from_items_data() {
+        let json = r#"{"result":[
+            {"id":"accessory","label":"Accessories","entries":[
+                {"type":"Prismatic Ring"},
+                {"name":"Andvarius","type":"Gold Ring","text":"Andvarius Gold Ring","flags":{"unique":true}}
+            ]},
+            {"id":"map","label":"Maps","entries":[
+                {"type":"Waystone (Tier 15)"},
+                {"type":"Waystone (Tier 15)","disc":"x","text":"Waystone (Tier 15) (x)"}
+            ]},
+            {"id":"gem","label":"Gems","entries":[{"type":"Ice Nova"}]},
+            {"id":"currency","label":"Currency","entries":[{"type":"Chaos Orb"}]}
+        ]}"#;
+        let data: ItemsFileData = serde_json::from_str(json).unwrap();
+        let bases = extract_base_types(&data);
+        // Uniques (have a name), gems and currency are excluded; duplicates removed
+        assert_eq!(bases, vec!["Prismatic Ring".to_string(), "Waystone (Tier 15)".to_string()]);
+    }
+
+    #[test]
+    fn test_gem_cache_without_base_types_still_parses() {
+        // GemData*.json written before base_types existed
+        let cache: GemDataCache = serde_json::from_str(r#"{"entries":{}}"#).unwrap();
+        assert!(cache.base_types.is_empty());
+    }
 }
