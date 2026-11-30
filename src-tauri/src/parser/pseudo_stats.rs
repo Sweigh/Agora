@@ -189,7 +189,13 @@ mod tests {
             tier_label: None,
             is_continuation: false,
             is_essence: false,
+            ..Default::default()
         }
+    }
+
+    /// ItemFlag::default() is unidentified, which calculate() skips — tests need an identified item.
+    fn identified_flag() -> ItemFlag {
+        ItemFlag { identified: true, ..Default::default() }
     }
 
     #[test]
@@ -198,7 +204,7 @@ mod tests {
             make_mod("+50 to maximum Life", vec![50.0]),
             make_mod("+30 to maximum Life", vec![30.0]),
         ];
-        let flag = ItemFlag::default();
+        let flag = identified_flag();
         let stats = PseudoStats::calculate(&flag, &mods).unwrap();
         assert_eq!(stats.total_life, 80.0);
     }
@@ -209,7 +215,7 @@ mod tests {
             make_mod("+50 to maximum Life", vec![50.0]),
             make_mod("+40 to Strength", vec![40.0]), // 40 str = 20 life
         ];
-        let flag = ItemFlag::default();
+        let flag = identified_flag();
         let stats = PseudoStats::calculate(&flag, &mods).unwrap();
         assert_eq!(stats.total_life, 70.0); // 50 + 20
     }
@@ -221,7 +227,7 @@ mod tests {
             make_mod("+25% to Cold Resistance", vec![25.0]),
             make_mod("+20% to Lightning Resistance", vec![20.0]),
         ];
-        let flag = ItemFlag::default();
+        let flag = identified_flag();
         let stats = PseudoStats::calculate(&flag, &mods).unwrap();
         assert_eq!(stats.total_resistance, 75); // 30 + 25 + 20
     }
@@ -231,7 +237,7 @@ mod tests {
         let mods = vec![
             make_mod("+15% to all Elemental Resistances", vec![15.0]),
         ];
-        let flag = ItemFlag::default();
+        let flag = identified_flag();
         let stats = PseudoStats::calculate(&flag, &mods).unwrap();
         assert_eq!(stats.total_resistance, 45); // 15 * 3
     }
@@ -243,7 +249,7 @@ mod tests {
             make_mod("+20% to Fire Resistance", vec![20.0]),           // 20
             make_mod("+15% to Chaos Resistance", vec![15.0]),          // 15
         ];
-        let flag = ItemFlag::default();
+        let flag = identified_flag();
         let stats = PseudoStats::calculate(&flag, &mods).unwrap();
         assert_eq!(stats.total_resistance, 65); // 30 + 20 + 15
     }
@@ -254,7 +260,7 @@ mod tests {
             make_mod("+50 to maximum Energy Shield", vec![50.0]),
             make_mod("+30 to maximum Energy Shield", vec![30.0]),
         ];
-        let flag = ItemFlag::default();
+        let flag = identified_flag();
         let stats = PseudoStats::calculate(&flag, &mods).unwrap();
         assert_eq!(stats.total_energy_shield, 80);
     }
@@ -265,7 +271,7 @@ mod tests {
             make_mod("10% increased maximum Life", vec![10.0]),
             make_mod("15% increased Energy Shield", vec![15.0]),
         ];
-        let flag = ItemFlag::default();
+        let flag = identified_flag();
         let stats = PseudoStats::calculate(&flag, &mods);
         assert!(stats.is_none()); // No flat mods, should be None
     }
@@ -277,7 +283,7 @@ mod tests {
             make_mod("+2% to Maximum Lightning Resistance", vec![2.0]),
             make_mod("+1% to Maximum Fire Resistance", vec![1.0]),
         ];
-        let flag = ItemFlag::default();
+        let flag = identified_flag();
         let stats = PseudoStats::calculate(&flag, &mods).unwrap();
         assert_eq!(stats.total_resistance, 30); // Only flat fire res, not maximum mods
     }
@@ -287,7 +293,7 @@ mod tests {
         let mods = vec![
             make_mod("+50 to maximum Life", vec![50.0]),
         ];
-        let mut flag = ItemFlag::default();
+        let mut flag = identified_flag();
         flag.unique = true;
         let stats = PseudoStats::calculate(&flag, &mods);
         assert!(stats.is_none());
@@ -298,7 +304,7 @@ mod tests {
         let mods = vec![
             make_mod("+50 to maximum Life", vec![50.0]),
         ];
-        let mut flag = ItemFlag::default();
+        let mut flag = identified_flag();
         flag.jewel = true;
         let stats = PseudoStats::calculate(&flag, &mods);
         assert!(stats.is_none());

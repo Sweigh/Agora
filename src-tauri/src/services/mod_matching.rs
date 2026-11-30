@@ -138,8 +138,15 @@ mod tests {
 
     #[test]
     fn test_no_variants_for_normal_text() {
+        // Text with no antonyms/plurals/boolean forms produces only itself
+        let variants = generate_match_variants("# to maximum life");
+        assert_eq!(variants, vec!["# to maximum life".to_string()]);
+    }
+
+    #[test]
+    fn test_increased_gets_reduced_variant() {
         let variants = generate_match_variants("#% increased monster damage");
-        assert_eq!(variants.len(), 1);
         assert_eq!(variants[0], "#% increased monster damage");
+        assert!(variants.contains(&"#% reduced monster damage".to_string()));
     }
 }

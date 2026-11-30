@@ -3444,7 +3444,19 @@ pub async fn search_for_purchase(
 
     let status = response.status();
     if status.as_u16() == 429 {
-        return Err("Rate limited during purchase search".to_string());
+        let retry_after = response.headers()
+            .get("Retry-After")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(60);
+        rate_limit_service::handle_rate_limited(
+            rate_limit_service::EndpointType::TradeSearch,
+            retry_after,
+        ).await;
+        return Err(format!(
+            "Rate limited (429) during purchase search. Please wait {}s before searching again.",
+            retry_after
+        ));
     }
     if !status.is_success() {
         let body = response.text().await.unwrap_or_default();
@@ -3976,10 +3988,11 @@ mod tests {
 
     #[test]
     fn test_normalize_mod_text() {
-        // normalize_mod_text lowercases and replaces numbers with #
-        assert_eq!(normalize_mod_text("+40 to maximum Life"), "# to maximum life");
+        // normalize_mod_text lowercases and replaces numbers with # (signs are kept).
+        // Its output keys users' saved map-mod tiers — don't change its behaviour.
+        assert_eq!(normalize_mod_text("+40 to maximum Life"), "+# to maximum life");
         assert_eq!(normalize_mod_text("Adds 10 to 20 Physical Damage"), "adds # to # physical damage");
-        assert_eq!(normalize_mod_text("+15.5% increased Attack Speed"), "#% increased attack speed");
+        assert_eq!(normalize_mod_text("+15.5% increased Attack Speed"), "+#% increased attack speed");
     }
 
     #[test]

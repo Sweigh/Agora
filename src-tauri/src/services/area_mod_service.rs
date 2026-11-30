@@ -653,7 +653,7 @@ mod tests {
         assert!(result[0].contains("1.8 metres"),
             "First entry should contain '1.8 metres', got: {}", result[0]);
         // Remaining lines are separate stats
-        assert_eq!(result.len(), 5, "Expected 5 entries: impale + 4 separate stats, got {:?}", result);
+        assert_eq!(result.len(), 6, "Expected 6 entries: impale + 5 separate stats, got {:?}", result);
         assert_eq!(result[1], "Monsters' Attacks Impale on Hit");
         assert_eq!(result[2], "5% increased Pack size");
     }

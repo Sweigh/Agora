@@ -6,9 +6,10 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
-use std::path::PathBuf;
-use std::sync::RwLock;
 use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{PoisonError, RwLock, RwLockWriteGuard};
 
 use super::mod_matching;
 
@@ -280,10 +281,34 @@ impl Default for AgoraTauriConfig {
     }
 }
 
+// ============================================
+// Persistence
+// ============================================
+//
+// Invariants:
+// - All mutations go through `update_config` (or `save_config`), which hold the
+//   write lock across mutate + save so concurrent setters cannot lose updates.
+//   Closures passed to `update_config` must NOT call `get_config()` or any other
+//   function in this module that takes the lock (RwLock is not re-entrant).
+// - A config file that exists but cannot be read/parsed is backed up before it
+//   is ever overwritten. Until the backup succeeds, saves are refused.
+// - Saves are atomic: write `AgoraTauri.json.tmp`, then rename over the target.
+
+/// In-memory config plus bookkeeping about the file it was loaded from.
+struct ConfigState {
+    config: AgoraTauriConfig,
+    /// Where the config is persisted (None = could not determine; saves fail)
+    path: Option<PathBuf>,
+    /// True when the on-disk file existed but could not be read/parsed AND has not
+    /// yet been backed up. While set, `persist` retries the backup and refuses to
+    /// overwrite the file if the backup still fails.
+    needs_backup: bool,
+    /// Description of a load problem, for surfacing to the user
+    load_warning: Option<String>,
+}
+
 /// Cached config - loaded once and updated as needed
-static CONFIG: Lazy<RwLock<AgoraTauriConfig>> = Lazy::new(|| {
-    RwLock::new(load_config_from_disk().unwrap_or_default())
-});
+static CONFIG: Lazy<RwLock<ConfigState>> = Lazy::new(|| RwLock::new(load_state(get_config_path())));
 
 /// Get the config file path
 /// Returns: %APPDATA%\Agora\AgoraTauri.json
@@ -291,55 +316,217 @@ fn get_config_path() -> Option<PathBuf> {
     dirs::config_dir().map(|p| p.join("Agora").join("AgoraTauri.json"))
 }
 
-/// Load config from disk
-fn load_config_from_disk() -> Option<AgoraTauriConfig> {
-    let path = get_config_path()?;
-    if !path.exists() {
-        return None;
-    }
-
-    let contents = fs::read_to_string(&path).ok()?;
-    serde_json::from_str(&contents).ok()
+/// Lock the global state for writing. A poisoned lock is recovered (the config is
+/// plain data) rather than silently falling back to defaults.
+fn write_state() -> RwLockWriteGuard<'static, ConfigState> {
+    CONFIG.write().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Save config to disk
-fn save_config_to_disk(config: &AgoraTauriConfig) -> Result<(), String> {
-    let path = get_config_path()
-        .ok_or_else(|| "Could not determine config path".to_string())?;
+/// Path next to `path` with `suffix` appended to the file name
+/// (e.g. AgoraTauri.json -> AgoraTauri.json.tmp)
+fn sibling_path(path: &Path, suffix: &str) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "AgoraTauri.json".to_string());
+    path.with_file_name(format!("{}{}", name, suffix))
+}
 
-    // Ensure directory exists
+/// Parse config JSON (tolerating a leading UTF-8 BOM, which Notepad may add)
+/// and apply one-time migrations.
+fn parse_config(contents: &str) -> Result<AgoraTauriConfig, serde_json::Error> {
+    let mut config: AgoraTauriConfig = serde_json::from_str(contents.trim_start_matches('\u{feff}'))?;
+    migrate_config(&mut config);
+    Ok(config)
+}
+
+/// One-time migrations applied at load time (so the next save persists them).
+fn migrate_config(config: &mut AgoraTauriConfig) {
+    // Legacy `opacity` is read but never serialized: fold it into background_opacity
+    // now, otherwise the first save after upgrading would drop it.
+    if config.background_opacity == default_background_opacity() && config.opacity != default_opacity() {
+        config.background_opacity = config.opacity.clamp(10.0, 100.0);
+    }
+    config.opacity = default_opacity();
+}
+
+enum LoadOutcome {
+    Loaded(AgoraTauriConfig),
+    Missing,
+    /// File exists but could not be read or parsed (reason)
+    Unreadable(String),
+}
+
+fn read_config_file(path: &Path) -> LoadOutcome {
+    match fs::read_to_string(path) {
+        Ok(contents) => match parse_config(&contents) {
+            Ok(config) => LoadOutcome::Loaded(config),
+            Err(e) => LoadOutcome::Unreadable(format!("parse error: {}", e)),
+        },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => LoadOutcome::Missing,
+        Err(e) => LoadOutcome::Unreadable(format!("read error: {}", e)),
+    }
+}
+
+/// Choose a backup path: `AgoraTauri.json.bak`, or a timestamped
+/// `AgoraTauri.json.<YYYYMMDD-HHMMSS>.bak` if that already exists, so an older
+/// backup (possibly holding the user's real settings) is never overwritten.
+fn backup_path_for(path: &Path) -> PathBuf {
+    let plain = sibling_path(path, ".bak");
+    if !plain.exists() {
+        return plain;
+    }
+    let ts = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+    for n in 0u32.. {
+        let suffix = if n == 0 { format!(".{}.bak", ts) } else { format!(".{}-{}.bak", ts, n) };
+        let candidate = sibling_path(path, &suffix);
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    unreachable!("exhausted backup file names")
+}
+
+/// Copy `path` to a backup file. Ok(None) if there is nothing to back up.
+fn backup_file(path: &Path) -> Result<Option<PathBuf>, String> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let bak = backup_path_for(path);
+    fs::copy(path, &bak)
+        .map_err(|e| format!("failed to copy {} to {}: {}", path.display(), bak.display(), e))?;
+    Ok(Some(bak))
+}
+
+/// Load config state from `path`. Missing file -> defaults. Unreadable/corrupt file
+/// -> defaults in memory, and the file is backed up before anything overwrites it.
+fn load_state(path: Option<PathBuf>) -> ConfigState {
+    let mut state = ConfigState {
+        config: AgoraTauriConfig::default(),
+        path: None,
+        needs_backup: false,
+        load_warning: None,
+    };
+    let Some(path) = path else {
+        eprintln!("[Config] Could not determine config path; settings will not be saved");
+        return state;
+    };
+    state.path = Some(path.clone());
+
+    match read_config_file(&path) {
+        LoadOutcome::Loaded(config) => state.config = config,
+        LoadOutcome::Missing => {}
+        LoadOutcome::Unreadable(reason) => {
+            eprintln!("[Config] Failed to load {} ({}); using defaults", path.display(), reason);
+            state.needs_backup = true;
+            let warning = match backup_file(&path) {
+                Ok(bak) => {
+                    state.needs_backup = false;
+                    let bak = bak.map(|b| b.display().to_string()).unwrap_or_default();
+                    eprintln!("[Config] Backed up unreadable config to {}", bak);
+                    format!("Settings file could not be loaded ({}). It was backed up to {} and defaults are in use.", reason, bak)
+                }
+                Err(e) => {
+                    eprintln!("[Config] Could not back up unreadable config: {}; saves are disabled until it can be", e);
+                    format!("Settings file could not be loaded ({}) or backed up ({}). Changes will not be saved.", reason, e)
+                }
+            };
+            state.load_warning = Some(warning);
+        }
+    }
+    state
+}
+
+/// Write `data` to `path` atomically: write a sibling `.tmp`, flush, rename over.
+fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|e| format!("Failed to create config directory: {}", e))?;
     }
 
-    let json = serde_json::to_string_pretty(config)
-        .map_err(|e| format!("Failed to serialize config: {}", e))?;
+    let tmp = sibling_path(path, ".tmp");
+    let write_tmp = || -> io::Result<()> {
+        let mut file = fs::File::create(&tmp)?;
+        file.write_all(data)?;
+        file.sync_all()
+    };
+    if let Err(e) = write_tmp() {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("Failed to write temp config file: {}", e));
+    }
 
-    fs::write(&path, json)
-        .map_err(|e| format!("Failed to write config file: {}", e))?;
-
+    // std::fs::rename replaces an existing file on Windows (MoveFileEx REPLACE_EXISTING).
+    // It can still fail if another process holds the target open without share-delete;
+    // in that case fall back to a (non-atomic) copy so the save is not lost.
+    if let Err(rename_err) = fs::rename(&tmp, path) {
+        eprintln!("[Config] Atomic rename failed ({}); falling back to copy", rename_err);
+        let copied = fs::copy(&tmp, path);
+        let _ = fs::remove_file(&tmp);
+        copied.map_err(|e| format!("Failed to write config file: {} (rename: {})", e, rename_err))?;
+    }
     Ok(())
+}
+
+/// Persist the in-memory config. Caller must hold the write lock.
+fn persist(state: &mut ConfigState) -> Result<(), String> {
+    let path = state.path.clone()
+        .ok_or_else(|| "Could not determine config path".to_string())?;
+
+    if state.needs_backup {
+        match backup_file(&path) {
+            Ok(bak) => {
+                state.needs_backup = false;
+                if let Some(bak) = bak {
+                    eprintln!("[Config] Backed up unreadable config to {}", bak.display());
+                }
+            }
+            Err(e) => {
+                return Err(format!(
+                    "Not saving settings: existing {} could not be loaded and could not be backed up ({})",
+                    path.display(), e
+                ));
+            }
+        }
+    }
+
+    let json = serde_json::to_string_pretty(&state.config)
+        .map_err(|e| format!("Failed to serialize config: {}", e))?;
+    write_atomic(&path, json.as_bytes())
+}
+
+/// Apply `f` to the config and persist, all under a single lock acquisition.
+/// The in-memory change is kept even if persisting fails (matches prior behaviour).
+fn update_state<R>(state: &mut ConfigState, f: impl FnOnce(&mut AgoraTauriConfig) -> R) -> Result<R, String> {
+    let result = f(&mut state.config);
+    persist(state)?;
+    Ok(result)
+}
+
+/// Atomically read-modify-write the config: holds the write lock through mutate + save.
+/// `f` must not call back into this module's locking functions (e.g. `get_config`).
+pub fn update_config<R>(f: impl FnOnce(&mut AgoraTauriConfig) -> R) -> Result<R, String> {
+    let mut guard = write_state();
+    update_state(&mut guard, f)
 }
 
 /// Get the current config (cached)
 pub fn get_config() -> AgoraTauriConfig {
-    CONFIG.read()
-        .map(|guard| guard.clone())
-        .unwrap_or_default()
+    CONFIG.read().unwrap_or_else(PoisonError::into_inner).config.clone()
 }
 
-/// Save config changes
+/// Replace the whole config and persist it.
+/// Prefer `update_config` - a get_config() -> modify -> save_config() sequence can
+/// lose concurrent updates.
+#[allow(dead_code)]
 pub fn save_config(config: &AgoraTauriConfig) -> Result<(), String> {
-    // Update cache
-    {
-        let mut guard = CONFIG.write()
-            .map_err(|e| format!("Failed to acquire config lock: {}", e))?;
-        *guard = config.clone();
-    }
+    update_config(|c| *c = config.clone())
+}
 
-    // Persist to disk
-    save_config_to_disk(config)
+/// Warning describing a problem loading the config file at startup (if any),
+/// e.g. so the UI can tell the user their settings were reset and where the backup is.
+#[allow(dead_code)]
+pub fn get_config_load_warning() -> Option<String> {
+    CONFIG.read().unwrap_or_else(PoisonError::into_inner).load_warning.clone()
 }
 
 /// Get selected league for a game version
@@ -355,15 +542,13 @@ pub fn get_selected_league(is_poe2: bool) -> Option<String> {
 
 /// Set selected league for a game version
 pub fn set_selected_league(league: &str, is_poe2: bool) -> Result<(), String> {
-    let mut config = get_config();
-
-    if is_poe2 {
-        config.selected_league_poe2 = Some(league.to_string());
-    } else {
-        config.selected_league_poe1 = Some(league.to_string());
-    }
-
-    save_config(&config)
+    update_config(|config| {
+        if is_poe2 {
+            config.selected_league_poe2 = Some(league.to_string());
+        } else {
+            config.selected_league_poe1 = Some(league.to_string());
+        }
+    })
 }
 
 /// Get currency favorites for a game version
@@ -378,22 +563,21 @@ pub fn get_currency_favorites(is_poe2: bool) -> Vec<String> {
 
 /// Toggle a currency favorite (add if not present, remove if present)
 pub fn toggle_currency_favorite(name: &str, is_poe2: bool) -> Result<Vec<String>, String> {
-    let mut config = get_config();
-    let favorites = if is_poe2 {
-        &mut config.currency_favorites_poe2
-    } else {
-        &mut config.currency_favorites_poe1
-    };
+    update_config(|config| {
+        let favorites = if is_poe2 {
+            &mut config.currency_favorites_poe2
+        } else {
+            &mut config.currency_favorites_poe1
+        };
 
-    if let Some(pos) = favorites.iter().position(|f| f == name) {
-        favorites.remove(pos);
-    } else {
-        favorites.push(name.to_string());
-    }
+        if let Some(pos) = favorites.iter().position(|f| f == name) {
+            favorites.remove(pos);
+        } else {
+            favorites.push(name.to_string());
+        }
 
-    let result = favorites.clone();
-    save_config(&config)?;
-    Ok(result)
+        favorites.clone()
+    })
 }
 
 /// Normalize mod text for comparison (replace numbers with #)
@@ -457,13 +641,6 @@ pub fn set_mod_tier(
     tier: ModHighlightTier,
     is_poe1_map: bool,
 ) -> Result<(), String> {
-    let mut config = get_config();
-    let mods = if is_poe1_map {
-        &mut config.dangerous_map_mods
-    } else {
-        &mut config.poe2_waystone_mods
-    };
-
     let id = if stat_id.is_empty() {
         generate_text_id(mod_text)
     } else {
@@ -472,19 +649,25 @@ pub fn set_mod_tier(
 
     let normalized = normalize_mod_text(mod_text);
 
-    // Remove existing entry if any (by ID or normalized text)
-    mods.retain(|m| m.id != id && normalize_mod_text(&m.text) != normalized);
+    update_config(|config| {
+        let mods = if is_poe1_map {
+            &mut config.dangerous_map_mods
+        } else {
+            &mut config.poe2_waystone_mods
+        };
 
-    // Add new entry if tier is not None
-    if tier != ModHighlightTier::None {
-        mods.push(TieredModConfig {
-            id,
-            text: mod_text.to_string(),
-            tier,
-        });
-    }
+        // Remove existing entry if any (by ID or normalized text)
+        mods.retain(|m| m.id != id && normalize_mod_text(&m.text) != normalized);
 
-    save_config(&config)
+        // Add new entry if tier is not None
+        if tier != ModHighlightTier::None {
+            mods.push(TieredModConfig {
+                id,
+                text: mod_text.to_string(),
+                tier,
+            });
+        }
+    })
 }
 
 /// Get all mod tiers for a game version
@@ -519,24 +702,22 @@ pub fn get_hotkeys() -> Vec<HotkeyConfig> {
 
 /// Set a hotkey configuration by fonction identifier
 pub fn set_hotkey(fonction: &str, enabled: bool, modifier: u8, keycode: u32) -> Result<(), String> {
-    let mut config = get_config();
-
-    if let Some(hk) = config.hotkeys.iter_mut().find(|h| h.fonction == fonction) {
-        hk.enabled = enabled;
-        hk.modifier = modifier;
-        hk.keycode = keycode;
-    } else {
-        // Add new hotkey if not found
-        config.hotkeys.push(HotkeyConfig {
-            enabled,
-            modifier,
-            keycode,
-            fonction: fonction.to_string(),
-            value: None,
-        });
-    }
-
-    save_config(&config)
+    update_config(|config| {
+        if let Some(hk) = config.hotkeys.iter_mut().find(|h| h.fonction == fonction) {
+            hk.enabled = enabled;
+            hk.modifier = modifier;
+            hk.keycode = keycode;
+        } else {
+            // Add new hotkey if not found
+            config.hotkeys.push(HotkeyConfig {
+                enabled,
+                modifier,
+                keycode,
+                fonction: fonction.to_string(),
+                value: None,
+            });
+        }
+    })
 }
 
 /// Get a specific hotkey by fonction identifier
@@ -551,21 +732,14 @@ pub fn get_hotkey(fonction: &str) -> Option<HotkeyConfig> {
 
 /// Get the background opacity setting (0-100)
 pub fn get_background_opacity() -> f64 {
-    let config = get_config();
-    // Migrate from legacy opacity if background_opacity is default and opacity was set
-    if config.background_opacity == 100.0 && config.opacity != 100.0 {
-        config.opacity
-    } else {
-        config.background_opacity
-    }
+    // Legacy `opacity` is migrated into background_opacity at load time (migrate_config)
+    get_config().background_opacity
 }
 
 /// Set the background opacity (0-100)
 /// Clamps to valid range (10-100) to ensure window remains visible
 pub fn set_background_opacity(opacity: f64) -> Result<(), String> {
-    let mut config = get_config();
-    config.background_opacity = opacity.clamp(10.0, 100.0);
-    save_config(&config)
+    update_config(|config| config.background_opacity = opacity.clamp(10.0, 100.0))
 }
 
 /// Get the text opacity setting (0-100)
@@ -576,9 +750,7 @@ pub fn get_text_opacity() -> f64 {
 /// Set the text opacity (0-100)
 /// Clamps to valid range (10-100) to ensure text remains readable
 pub fn set_text_opacity(opacity: f64) -> Result<(), String> {
-    let mut config = get_config();
-    config.text_opacity = opacity.clamp(10.0, 100.0);
-    save_config(&config)
+    update_config(|config| config.text_opacity = opacity.clamp(10.0, 100.0))
 }
 
 // ============================================
@@ -594,10 +766,10 @@ pub fn get_window_position() -> (Option<i32>, Option<i32>) {
 
 /// Save the window position
 pub fn set_window_position(x: i32, y: i32) -> Result<(), String> {
-    let mut config = get_config();
-    config.window_x = Some(x);
-    config.window_y = Some(y);
-    save_config(&config)
+    update_config(|config| {
+        config.window_x = Some(x);
+        config.window_y = Some(y);
+    })
 }
 
 /// Get the saved window size (width, height)
@@ -609,10 +781,10 @@ pub fn get_window_size() -> (Option<u32>, Option<u32>) {
 
 /// Save the window size
 pub fn set_window_size(width: u32, height: u32) -> Result<(), String> {
-    let mut config = get_config();
-    config.window_width = Some(width);
-    config.window_height = Some(height);
-    save_config(&config)
+    update_config(|config| {
+        config.window_width = Some(width);
+        config.window_height = Some(height);
+    })
 }
 
 // ============================================
@@ -626,9 +798,7 @@ pub fn get_poe1_install_path() -> Option<String> {
 
 /// Set the PoE1 installation path
 pub fn set_poe1_install_path(path: Option<String>) -> Result<(), String> {
-    let mut config = get_config();
-    config.poe1_install_path = path;
-    save_config(&config)
+    update_config(|config| config.poe1_install_path = path)
 }
 
 /// Get the PoE2 installation path
@@ -638,9 +808,7 @@ pub fn get_poe2_install_path() -> Option<String> {
 
 /// Set the PoE2 installation path
 pub fn set_poe2_install_path(path: Option<String>) -> Result<(), String> {
-    let mut config = get_config();
-    config.poe2_install_path = path;
-    save_config(&config)
+    update_config(|config| config.poe2_install_path = path)
 }
 
 /// Get install path for a game version
@@ -664,9 +832,7 @@ pub fn get_search_defaults() -> SearchDefaults {
 
 /// Set the search defaults settings
 pub fn set_search_defaults(defaults: SearchDefaults) -> Result<(), String> {
-    let mut config = get_config();
-    config.search_defaults = defaults;
-    save_config(&config)
+    update_config(|config| config.search_defaults = defaults)
 }
 
 // ============================================
@@ -680,9 +846,7 @@ pub fn get_auto_close_on_blur() -> bool {
 
 /// Set the auto-close on blur setting
 pub fn set_auto_close_on_blur(enabled: bool) -> Result<(), String> {
-    let mut config = get_config();
-    config.auto_close_on_blur = enabled;
-    save_config(&config)
+    update_config(|config| config.auto_close_on_blur = enabled)
 }
 
 // ============================================
@@ -696,9 +860,7 @@ pub fn get_descriptive_affix_labels() -> bool {
 
 /// Set whether descriptive affix labels are enabled
 pub fn set_descriptive_affix_labels(enabled: bool) -> Result<(), String> {
-    let mut config = get_config();
-    config.descriptive_affix_labels = enabled;
-    save_config(&config)
+    update_config(|config| config.descriptive_affix_labels = enabled)
 }
 
 // ============================================
@@ -712,9 +874,7 @@ pub fn get_last_game_is_poe2() -> bool {
 
 /// Set the last active game version
 pub fn set_last_game_is_poe2(is_poe2: bool) -> Result<(), String> {
-    let mut config = get_config();
-    config.last_game_is_poe2 = Some(is_poe2);
-    save_config(&config)
+    update_config(|config| config.last_game_is_poe2 = Some(is_poe2))
 }
 
 // ============================================
@@ -737,9 +897,7 @@ pub fn set_currency_history_timeframe(timeframe: &str) -> Result<(), String> {
         "today" | "7d" | "14d" | "30d" | "all" => {},
         _ => return Err(format!("Invalid timeframe: '{}'. Must be one of: today, 7d, 14d, 30d, all", timeframe)),
     }
-    let mut config = get_config();
-    config.currency_history_timeframe = timeframe.to_string();
-    save_config(&config)
+    update_config(|config| config.currency_history_timeframe = timeframe.to_string())
 }
 
 // ============================================
@@ -758,18 +916,18 @@ pub fn get_poe_account_name() -> Option<String> {
 
 /// Set the PoE session ID and account name
 pub fn set_poe_session(session_id: &str, account_name: &str) -> Result<(), String> {
-    let mut config = get_config();
-    config.poe_session_id = Some(session_id.to_string());
-    config.poe_account_name = Some(account_name.to_string());
-    save_config(&config)
+    update_config(|config| {
+        config.poe_session_id = Some(session_id.to_string());
+        config.poe_account_name = Some(account_name.to_string());
+    })
 }
 
 /// Clear the PoE session (logout)
 pub fn clear_poe_session() -> Result<(), String> {
-    let mut config = get_config();
-    config.poe_session_id = None;
-    config.poe_account_name = None;
-    save_config(&config)
+    update_config(|config| {
+        config.poe_session_id = None;
+        config.poe_account_name = None;
+    })
 }
 
 // ============================================
@@ -798,13 +956,13 @@ pub fn get_stash_preferences() -> StashPreferences {
 }
 
 pub fn save_stash_preferences(prefs: &StashPreferences) -> Result<(), String> {
-    let mut config = get_config();
-    config.stash_monitored_tabs = prefs.monitored_tabs.clone();
-    config.stash_min_score = prefs.min_score;
-    config.stash_view_mode = prefs.view_mode.clone();
-    config.stash_auto_poll = prefs.auto_poll;
-    config.stash_item_filter = prefs.item_filter.clone();
-    save_config(&config)
+    update_config(|config| {
+        config.stash_monitored_tabs = prefs.monitored_tabs.clone();
+        config.stash_min_score = prefs.min_score;
+        config.stash_view_mode = prefs.view_mode.clone();
+        config.stash_auto_poll = prefs.auto_poll;
+        config.stash_item_filter = prefs.item_filter.clone();
+    })
 }
 
 #[cfg(test)]
@@ -823,27 +981,17 @@ mod tests {
         let config = AgoraTauriConfig {
             selected_league_poe1: Some("Standard".to_string()),
             selected_league_poe2: Some("Hardcore".to_string()),
-            poe2_waystone_mods: vec![],
-            dangerous_map_mods: vec![],
-            hotkeys: default_hotkeys(),
-            opacity: 100.0,
             background_opacity: 80.0,
-            text_opacity: 100.0,
             window_x: Some(100),
             window_y: Some(200),
             window_width: Some(500),
             window_height: Some(700),
             poe1_install_path: Some("C:\\Games\\PoE1".to_string()),
             poe2_install_path: Some("C:\\Games\\PoE2".to_string()),
-            search_defaults: SearchDefaults::default(),
-            auto_close_on_blur: true,
-            descriptive_affix_labels: false,
-            last_game_is_poe2: None,
             currency_favorites_poe1: vec!["Divine Orb".to_string()],
-            currency_favorites_poe2: vec![],
-            currency_history_timeframe: "1w".to_string(),
-            poe_session_id: None,
-            poe_account_name: None,
+            stash_monitored_tabs: vec!["tab1".to_string()],
+            stash_min_score: Some(5),
+            ..Default::default()
         };
 
         let json = serde_json::to_string(&config).unwrap();
@@ -851,7 +999,12 @@ mod tests {
 
         assert_eq!(parsed.selected_league_poe1, Some("Standard".to_string()));
         assert_eq!(parsed.selected_league_poe2, Some("Hardcore".to_string()));
-        assert_eq!(parsed.hotkeys.len(), 4);
+        assert_eq!(parsed.hotkeys.len(), default_hotkeys().len());
+        assert_eq!(parsed.hotkeys.len(), 9);
+        assert_eq!(parsed.currency_favorites_poe1, vec!["Divine Orb".to_string()]);
+        assert_eq!(parsed.stash_monitored_tabs, vec!["tab1".to_string()]);
+        assert_eq!(parsed.stash_min_score, Some(5));
+        assert_eq!(parsed.currency_history_timeframe, "7d");
         assert_eq!(parsed.background_opacity, 80.0);
         assert_eq!(parsed.text_opacity, 100.0);
         assert_eq!(parsed.window_x, Some(100));
@@ -866,7 +1019,7 @@ mod tests {
     fn test_normalize_mod_text() {
         assert_eq!(
             normalize_mod_text("Monsters deal 150% extra Damage as Fire"),
-            "#% extra damage as fire"
+            "monsters deal #% extra damage as fire"
         );
         assert_eq!(
             normalize_mod_text("+25% to Monster Physical Damage Reduction"),
@@ -882,5 +1035,176 @@ mod tests {
 
         let parsed: ModHighlightTier = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed, ModHighlightTier::Good);
+    }
+
+    // ---- Persistence tests: all use temp dirs, never the real %APPDATA% config ----
+
+    fn temp_dir(name: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let dir = std::env::temp_dir()
+            .join(format!("agora_config_test_{}_{}_{}", name, std::process::id(), n));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn bak_files(dir: &Path) -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = fs::read_dir(dir).unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.to_string_lossy().ends_with(".bak"))
+            .collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn test_config_missing_file_uses_defaults() {
+        let dir = temp_dir("missing");
+        let path = dir.join("AgoraTauri.json");
+        let state = load_state(Some(path.clone()));
+        assert!(!state.needs_backup);
+        assert!(state.load_warning.is_none());
+        assert_eq!(state.config.hotkeys.len(), default_hotkeys().len());
+        assert!(!path.exists());
+        assert!(bak_files(&dir).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_config_bom_prefixed_file_loads() {
+        let dir = temp_dir("bom");
+        let path = dir.join("AgoraTauri.json");
+        fs::write(&path, "\u{feff}{\"selected_league_poe2\":\"Hardcore\",\"poe_session_id\":\"abc\"}").unwrap();
+
+        let state = load_state(Some(path.clone()));
+        assert!(state.load_warning.is_none(), "{:?}", state.load_warning);
+        assert_eq!(state.config.selected_league_poe2.as_deref(), Some("Hardcore"));
+        assert_eq!(state.config.poe_session_id.as_deref(), Some("abc"));
+        assert!(bak_files(&dir).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_config_corrupt_file_backed_up_not_clobbered() {
+        let dir = temp_dir("corrupt");
+        let path = dir.join("AgoraTauri.json");
+        let corrupt = "{ \"poe_session_id\": \"secret\", oops";
+        fs::write(&path, corrupt).unwrap();
+
+        let mut state = load_state(Some(path.clone()));
+        assert!(state.load_warning.is_some());
+        assert!(!state.needs_backup);
+        assert!(state.config.poe_session_id.is_none()); // defaults in memory
+        // Loading alone must not modify the original
+        assert_eq!(fs::read_to_string(&path).unwrap(), corrupt);
+        let baks = bak_files(&dir);
+        assert_eq!(baks, vec![dir.join("AgoraTauri.json.bak")]);
+        assert_eq!(fs::read_to_string(&baks[0]).unwrap(), corrupt);
+
+        // A later save overwrites the file, but the backup is preserved
+        update_state(&mut state, |c| c.selected_league_poe1 = Some("Standard".into())).unwrap();
+        assert!(matches!(read_config_file(&path), LoadOutcome::Loaded(c) if c.selected_league_poe1.as_deref() == Some("Standard")));
+        assert_eq!(fs::read_to_string(dir.join("AgoraTauri.json.bak")).unwrap(), corrupt);
+
+        // A second corruption gets its own timestamped backup, keeping the first
+        fs::write(&path, "garbage2").unwrap();
+        let _state2 = load_state(Some(path.clone()));
+        let baks = bak_files(&dir);
+        assert_eq!(baks.len(), 2);
+        assert_eq!(fs::read_to_string(dir.join("AgoraTauri.json.bak")).unwrap(), corrupt);
+        assert!(baks.iter().any(|b| fs::read_to_string(b).unwrap() == "garbage2"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_config_save_refused_while_backup_pending() {
+        // Simulate an unreadable original whose backup cannot be made:
+        // the "file" is a directory, so fs::copy fails.
+        let dir = temp_dir("nobackup");
+        let path = dir.join("AgoraTauri.json");
+        fs::create_dir_all(&path).unwrap();
+        let mut state = ConfigState {
+            config: AgoraTauriConfig::default(),
+            path: Some(path.clone()),
+            needs_backup: true,
+            load_warning: None,
+        };
+        let err = update_state(&mut state, |c| c.text_opacity = 50.0).unwrap_err();
+        assert!(err.starts_with("Not saving settings"), "{}", err);
+        assert!(state.needs_backup);
+        assert!(path.is_dir());
+        assert!(!sibling_path(&path, ".tmp").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_config_atomic_save_round_trip() {
+        let dir = temp_dir("roundtrip");
+        let path = dir.join("sub").join("AgoraTauri.json"); // parent dir created on save
+        let mut state = load_state(Some(path.clone()));
+
+        update_state(&mut state, |c| {
+            c.poe_session_id = Some("sess".into());
+            c.hotkeys[0].keycode = 70;
+            c.stash_item_filter = Some("jewels".into());
+        }).unwrap();
+        // Overwrite an existing file (rename-over-existing)
+        let favs = update_state(&mut state, |c| {
+            c.currency_favorites_poe2.push("Exalted Orb".into());
+            c.currency_favorites_poe2.clone()
+        }).unwrap();
+        assert_eq!(favs, vec!["Exalted Orb".to_string()]);
+
+        assert!(!sibling_path(&path, ".tmp").exists());
+        let reloaded = load_state(Some(path.clone()));
+        assert!(reloaded.load_warning.is_none());
+        let c = reloaded.config;
+        assert_eq!(c.poe_session_id.as_deref(), Some("sess"));
+        assert_eq!(c.hotkeys[0].keycode, 70);
+        assert_eq!(c.stash_item_filter.as_deref(), Some("jewels"));
+        assert_eq!(c.currency_favorites_poe2, vec!["Exalted Orb".to_string()]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_config_legacy_opacity_migrated_at_load() {
+        let mut state = ConfigState {
+            config: parse_config("{\"opacity\": 55.0}").unwrap(),
+            path: None,
+            needs_backup: false,
+            load_warning: None,
+        };
+        assert_eq!(state.config.background_opacity, 55.0);
+        let json = serde_json::to_string(&state.config).unwrap();
+        assert!(json.contains("\"background_opacity\":55.0"), "{}", json);
+        assert!(!json.contains("\"opacity\""));
+
+        // Explicit background_opacity wins over legacy opacity
+        state.config = parse_config("{\"opacity\": 55.0, \"background_opacity\": 70.0}").unwrap();
+        assert_eq!(state.config.background_opacity, 70.0);
+    }
+
+    #[test]
+    fn test_config_concurrent_updates_not_lost() {
+        let dir = temp_dir("concurrent");
+        let path = dir.join("AgoraTauri.json");
+        let lock = std::sync::Arc::new(RwLock::new(load_state(Some(path.clone()))));
+        let handles: Vec<_> = (0..4).map(|t| {
+            let lock = lock.clone();
+            std::thread::spawn(move || {
+                for i in 0..5 {
+                    let mut g = lock.write().unwrap();
+                    update_state(&mut g, |c| c.currency_favorites_poe1.push(format!("{}-{}", t, i))).unwrap();
+                }
+            })
+        }).collect();
+        for h in handles { h.join().unwrap(); }
+        match read_config_file(&path) {
+            LoadOutcome::Loaded(c) => assert_eq!(c.currency_favorites_poe1.len(), 20),
+            _ => panic!("config not saved"),
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 }

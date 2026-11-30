@@ -473,6 +473,9 @@ pub fn get_filter_stats(is_poe2: bool) -> (usize, usize) {
 mod tests {
     use super::*;
 
+    /// The filter caches are process-global; tests that clear/populate them must not run in parallel.
+    static CACHE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn test_appdata_path() {
         let path = get_appdata_path();
@@ -483,6 +486,7 @@ mod tests {
 
     #[test]
     fn test_cache_operations_poe2() {
+        let _guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         clear_cache(true);
 
         let data = FilterData {
@@ -518,6 +522,7 @@ mod tests {
 
     #[test]
     fn test_cache_operations_poe1() {
+        let _guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         clear_cache(false);
 
         let data = FilterData {

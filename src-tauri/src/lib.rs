@@ -309,11 +309,19 @@ fn unregister_close_hotkey_internal(_app: &tauri::AppHandle) {
 /// This bypasses the Tauri event system which doesn't work reliably in secondary windows
 fn emit_splash_status(app: &tauri::AppHandle, status: &str) {
     if let Some(splash) = app.get_webview_window("splashscreen") {
-        // Escape single quotes in status text
-        let escaped = status.replace('\'', "\\'");
-        let js = format!("updateStatus('{}')", escaped);
+        // JSON-encode the string: produces a valid, fully escaped JS string literal
+        // (manual quote-escaping broke on backslashes in Windows paths and \r)
+        let js = format!("updateStatus({})", js_string(status));
         let _ = splash.eval(&js);
     }
+}
+
+/// Encode a Rust string as a JavaScript string literal for use in webview.eval().
+/// JSON string syntax is valid JS, and serde_json escapes quotes, backslashes,
+/// control characters and line separators. Use this for EVERY value interpolated
+/// into eval'd JS — hand-rolled escaping silently broke on Windows paths.
+fn js_string(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_string())
 }
 
 /// Startup notification payload
@@ -359,11 +367,9 @@ async fn show_toast_window(
         tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
 
         // Call showToast() directly via eval - bypasses Tauri event system
-        let title_escaped = title.replace('\'', "\\'");
-        let message_escaped = message.replace('\'', "\\'").replace('\n', "\\n");
         let js = format!(
-            "showToast('{}', '{}', '{}', {})",
-            title_escaped, message_escaped, toast_type, duration_ms
+            "showToast({}, {}, {}, {})",
+            js_string(&title), js_string(&message), js_string(&toast_type), duration_ms
         );
         let _ = toast_window.eval(&js);
 
@@ -439,6 +445,12 @@ impl StartupResults {
         let mut messages = Vec::new();
         let mut has_error = false;
         let mut has_warning = false;
+
+        // Config file was unreadable/corrupt: settings reset, original backed up
+        if let Some(warning) = config_service::get_config_load_warning() {
+            messages.push(warning);
+            has_warning = true;
+        }
 
         // Filters
         if self.filters_loaded {
@@ -1196,10 +1208,39 @@ async fn search_bases(
     Ok(results)
 }
 
-/// Tauri command: Open URL in default browser
-#[tauri::command]
-async fn open_url(url: String) -> Result<(), String> {
-    open::that(&url).map_err(|e| format!("Failed to open URL: {}", e))
+/// Trade site home page (no search query, so loading it makes no search/fetch API calls).
+fn trade_home_url(is_poe2: bool) -> &'static str {
+    if is_poe2 {
+        "https://www.pathofexile.com/trade2"
+    } else {
+        "https://www.pathofexile.com/trade"
+    }
+}
+
+/// Parse a URL destined for the trade webview and require it to be an https
+/// pathofexile.com URL. Prevents the embedded webview being pointed elsewhere.
+fn validate_trade_url(raw: &str) -> Result<tauri::Url, String> {
+    let url: tauri::Url = raw.parse().map_err(|e| format!("Invalid URL: {}", e))?;
+    let host_ok = matches!(url.host_str(), Some("www.pathofexile.com") | Some("pathofexile.com"));
+    if url.scheme() != "https" || !host_ok {
+        return Err(format!("Refusing to open non-pathofexile.com URL in trade webview: {}", raw));
+    }
+    Ok(url)
+}
+
+/// Account for the API calls the trade site makes when the webview loads a
+/// search URL. The PoE trade site issues 1 search (re-fetches listing IDs for the
+/// stored query) + 1 fetch (item details). Uses reserve_slot (not acquire_slot)
+/// because no HTTP response comes back to our code — the webview makes the calls.
+/// Call this before EVERY webview navigation to a /search/ URL.
+async fn reserve_trade_page_load() -> Result<(), String> {
+    services::rate_limit_service::reserve_slot(
+        services::rate_limit_service::EndpointType::TradeSearch,
+    ).await?;
+    services::rate_limit_service::reserve_slot(
+        services::rate_limit_service::EndpointType::TradeFetch,
+    ).await?;
+    Ok(())
 }
 
 /// Internal helper: Ensure the trade-browser webview exists.
@@ -1225,6 +1266,11 @@ fn ensure_trade_webview(
         "trade-browser",
         tauri::WebviewUrl::External(initial_url),
     )
+    // Only allow https (and about:blank) top-level navigations. Blocks file:,
+    // custom protocol handlers, etc. Other https hosts stay allowed so the PoE
+    // login flow (Steam/console sign-in) keeps working. IPC access from this
+    // webview is separately blocked by the ACL (remote origin has no capability).
+    .on_navigation(|url| matches!(url.scheme(), "https" | "about"))
     .on_document_title_changed(move |_webview, title| {
         // Detect AGORA_ prefixed title changes for purchase/auth feedback
         if let Some(status) = title.strip_prefix("AGORA_PURCHASE_") {
@@ -1259,22 +1305,11 @@ async fn show_trade_webview(
     width: f64,
     height: f64,
 ) -> Result<(), String> {
-    let url: tauri::Url = trade_url.parse().map_err(|e| format!("Invalid URL: {}", e))?;
+    let url = validate_trade_url(&trade_url)?;
     let position = tauri::LogicalPosition::new(x, y);
     let size = tauri::LogicalSize::new(width, height);
 
-    // Reserve 2 slots for the webview's expected API calls.
-    // When the PoE trade site loads a search URL it makes 2 API calls:
-    //   1. Search request — re-fetches listing IDs from the stored query
-    //   2. Fetch request — retrieves item details for those listings
-    // Using reserve_slot (not acquire_slot) because no HTTP response follows
-    // from our side — the webview makes the requests independently.
-    services::rate_limit_service::reserve_slot(
-        services::rate_limit_service::EndpointType::TradeSearch,
-    ).await?;
-    services::rate_limit_service::reserve_slot(
-        services::rate_limit_service::EndpointType::TradeFetch,
-    ).await?;
+    reserve_trade_page_load().await?;
 
     // Try to create the webview (returns false if it already exists)
     let created = ensure_trade_webview(&app, url.clone(), position, size)?;
@@ -1457,7 +1492,7 @@ fn build_purchase_js(listing_id: &str, _is_poe2: bool) -> String {
     format!(r#"
     (function() {{
         var origTitle = document.title;
-        var LISTING_ID = '{}';
+        var LISTING_ID = {};
         var MAX_ATTEMPTS = 20;
         var POLL_INTERVAL = 500;
         var attempts = 0;
@@ -1519,38 +1554,43 @@ fn build_purchase_js(listing_id: &str, _is_poe2: bool) -> String {
 
         findAndClick();
     }})();
-    "#, listing_id)
+    "#, js_string(listing_id))
 }
 
 /// Tauri command: Check if the user is authenticated on the PoE trade site.
-/// Creates the trade webview hidden if it doesn't exist, navigates to the trade URL,
-/// and injects JavaScript to check for login indicators.
-/// Result is emitted via the 'trade-auth-status' event (TRUE or FALSE).
+/// Creates the trade webview hidden (on the trade home page) if it doesn't exist,
+/// then injects JavaScript to check for login indicators on whatever trade page
+/// is loaded. Result is emitted via the 'trade-auth-status' event (TRUE or FALSE).
+///
+/// IMPORTANT: this must NOT navigate to a search URL. Loading a search URL makes
+/// the trade site issue its own search + fetch API calls from our IP, which the
+/// rate limiter can't see. Doing that after every price check doubled real API
+/// usage and caused 1800s penalties (see CLAUDE.md "Auth Check Untracked Search").
+/// `trade_url` is accepted for frontend compatibility but intentionally unused.
 #[tauri::command]
 async fn check_trade_auth(
     app: tauri::AppHandle,
     trade_url: String,
     is_poe2: bool,
 ) -> Result<(), String> {
-    let url: tauri::Url = trade_url.parse().map_err(|e| format!("Invalid URL: {}", e))?;
+    let _ = trade_url;
+    let home_url: tauri::Url = trade_home_url(is_poe2)
+        .parse()
+        .map_err(|e| format!("Invalid URL: {}", e))?;
     let offscreen_pos = tauri::LogicalPosition::new(-10000.0, -10000.0);
     let offscreen_size = tauri::LogicalSize::new(800.0, 600.0);
 
-    // Ensure webview exists (create hidden if needed)
-    let created = ensure_trade_webview(&app, url.clone(), offscreen_pos, offscreen_size)?;
+    // Create the webview on the trade home page if needed (no search API calls).
+    // If it already exists, leave its current page alone — the account indicators
+    // are present on every trade page, so we just re-check in place.
+    let created = ensure_trade_webview(&app, home_url, offscreen_pos, offscreen_size)?;
+    let delay_ms = if created { 3000 } else { 300 };
 
-    if !created {
-        // Webview exists — navigate to the trade URL
-        if let Some(webview) = app.get_webview("trade-browser") {
-            webview.navigate(url).map_err(|e| format!("Failed to navigate: {}", e))?;
-        }
-    }
-
-    // Wait for page to load before injecting auth check JS
+    // Wait for page to load before injecting auth check JS (the JS also retries)
     let app_clone = app.clone();
     let is_poe2_clone = is_poe2;
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(tokio::time::Duration::from_millis(3000)).await;
+        tokio::time::sleep(tokio::time::Duration::from_millis(delay_ms)).await;
         if let Some(webview) = app_clone.get_webview("trade-browser") {
             let js = build_auth_check_js(is_poe2_clone);
             let _ = webview.eval(&js);
@@ -1567,12 +1607,9 @@ async fn navigate_trade_login(
     app: tauri::AppHandle,
     is_poe2: bool,
 ) -> Result<(), String> {
-    let login_url = if is_poe2 {
-        "https://www.pathofexile.com/trade2"
-    } else {
-        "https://www.pathofexile.com/trade"
-    };
-    let url: tauri::Url = login_url.parse().map_err(|e| format!("Invalid URL: {}", e))?;
+    let url: tauri::Url = trade_home_url(is_poe2)
+        .parse()
+        .map_err(|e| format!("Invalid URL: {}", e))?;
     let offscreen_pos = tauri::LogicalPosition::new(-10000.0, -10000.0);
     let offscreen_size = tauri::LogicalSize::new(800.0, 600.0);
 
@@ -1622,9 +1659,13 @@ async fn initiate_purchase(
         }
     };
 
-    let url: tauri::Url = purchase_url.parse().map_err(|e| format!("Invalid URL: {}", e))?;
+    let url = validate_trade_url(&purchase_url)?;
     let offscreen_pos = tauri::LogicalPosition::new(-10000.0, -10000.0);
     let offscreen_size = tauri::LogicalSize::new(800.0, 600.0);
+
+    // Loading a search URL makes the trade site issue its own search + fetch
+    // requests from our IP — account for them in the rate limiter first.
+    reserve_trade_page_load().await?;
 
     // Ensure webview exists (create hidden if needed)
     let created = ensure_trade_webview(&app, url.clone(), offscreen_pos, offscreen_size)?;
@@ -1968,8 +2009,8 @@ async fn fetch_currency_pricing(
     });
 
     let snapshot = if force.unwrap_or(false) {
-        // Manual refresh: clear cache and fetch fresh data
-        ninja_pricing_service::clear_pricing_cache(&league, is_poe2).await;
+        // Manual refresh: clear memory + disk cache and fetch fresh data
+        ninja_pricing_service::force_clear_pricing_cache(&league, is_poe2).await;
         ninja_pricing_service::fetch_pricing_with_progress(&league, is_poe2, Some(progress)).await?
     } else {
         // Normal path (uses Moka cache as-is)
@@ -2581,10 +2622,38 @@ fn handle_open_settings(app: tauri::AppHandle) {
     }
 }
 
+/// Windows clipboard sequence number — increments every time the clipboard
+/// contents change. Used to detect whether PoE actually copied anything.
+/// Returns None on non-Windows or if unavailable (0), in which case callers
+/// assume the copy succeeded (previous behaviour).
+fn clipboard_sequence() -> Option<u32> {
+    #[cfg(windows)]
+    {
+        // SAFETY: GetClipboardSequenceNumber takes no arguments and has no preconditions.
+        let seq = unsafe { windows::Win32::System::DataExchange::GetClipboardSequenceNumber() };
+        if seq != 0 { Some(seq) } else { None }
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Result of attempting to copy the hovered item from the game.
+struct CopyResult {
+    /// 0 = PoE1, 1 = PoE2
+    game_version: u8,
+    /// false when the clipboard did not change after Ctrl+Alt+C (cursor not over
+    /// an item, game busy, etc.). The clipboard then still holds whatever was
+    /// there before — callers must NOT parse or send it.
+    copied: bool,
+}
+
 /// Common logic for hotkeys that need to copy an item from the game.
-/// Checks PoE focus, releases the hotkey's main key, sends Ctrl+Alt+C, waits for modifiers.
-/// Returns game_version if PoE is focused, None otherwise.
-fn copy_item_from_game(hotkey_vk: u16) -> Option<u8> {
+/// Checks PoE focus, releases the hotkey's main key, sends Ctrl+Alt+C, waits for modifiers,
+/// then confirms the clipboard actually changed.
+/// Returns None if PoE is not focused.
+fn copy_item_from_game(hotkey_vk: u16) -> Option<CopyResult> {
     let game_state = detect_games();
     if !game_state.is_any_poe_focused() {
         return None;
@@ -2596,6 +2665,10 @@ fn copy_item_from_game(hotkey_vk: u16) -> Option<u8> {
     }
 
     let game_version = game_state.get_active_game().unwrap_or(1); // Default to PoE2
+
+    // Snapshot the clipboard sequence before copying so we can tell whether
+    // PoE wrote anything (previously the old clipboard was parsed blindly).
+    let seq_before = clipboard_sequence();
 
     // Send CTRL+ALT+C to copy item details to clipboard
     send_ctrl_alt_c();
@@ -2609,7 +2682,29 @@ fn copy_item_from_game(hotkey_vk: u16) -> Option<u8> {
     send_alt_release();
     thread::sleep(Duration::from_millis(50));
 
-    Some(game_version)
+    // Usually the clipboard has changed by now. If not, give a slow game
+    // (low FPS, loading) a little longer before concluding nothing was copied.
+    let copied = match seq_before {
+        Some(before) => {
+            let deadline = Instant::now() + Duration::from_millis(300);
+            loop {
+                if clipboard_sequence().map_or(true, |now| now != before) {
+                    break true;
+                }
+                if Instant::now() >= deadline {
+                    break false;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        None => true,
+    };
+
+    if !copied {
+        println!("[Copy] Clipboard unchanged after Ctrl+Alt+C — no item under cursor (or game busy)");
+    }
+
+    Some(CopyResult { game_version, copied })
 }
 
 /// Handle item lookup hotkey (CTRL+D or CTRL+X)
@@ -2634,8 +2729,8 @@ fn handle_item_lookup(app: tauri::AppHandle, hotkey: &'static str) {
         }
     }
 
-    let game_version = match copy_item_from_game(hotkey_vk) {
-        Some(v) => v,
+    let (game_version, copied) = match copy_item_from_game(hotkey_vk) {
+        Some(r) => (r.game_version, r.copied),
         None => return,
     };
 
@@ -2644,8 +2739,15 @@ fn handle_item_lookup(app: tauri::AppHandle, hotkey: &'static str) {
     let hotkey_owned = hotkey.to_string();
 
     tauri::async_runtime::spawn(async move {
-        match app_clone.clipboard().read_text() {
-            Ok(text) => {
+        // Nothing was copied: treat like an empty clipboard (opens blank trade
+        // view for manual search) instead of re-parsing the previous item.
+        let clipboard: Option<String> = if copied {
+            app_clone.clipboard().read_text().ok()
+        } else {
+            None
+        };
+        match clipboard {
+            Some(text) => {
                 let is_poe2 = game_version == 1;
                 let mut item = ItemData::parse(&text, is_poe2);
                 augment_parsed_item(&mut item, is_poe2);
@@ -2659,8 +2761,8 @@ fn handle_item_lookup(app: tauri::AppHandle, hotkey: &'static str) {
                 };
                 let _ = app_clone.emit("item-copied", payload);
             }
-            Err(_) => {
-                // Clipboard is empty or non-text — emit with no item to open trade view for manual search
+            None => {
+                // Nothing copied, or clipboard empty/non-text — emit with no item to open trade view for manual search
                 let payload = ItemCopiedPayload {
                     clipboard_text: String::new(),
                     game_version,
@@ -2676,8 +2778,8 @@ fn handle_item_lookup(app: tauri::AppHandle, hotkey: &'static str) {
 /// Handle Open Wiki hotkey - copies item from game and opens wiki page in browser
 fn handle_open_wiki(app: tauri::AppHandle) {
     let game_version = match copy_item_from_game(0x44) { // D key (default binding)
-        Some(v) => v,
-        None => return,
+        Some(r) if r.copied => r.game_version,
+        _ => return,
     };
 
     tauri::async_runtime::spawn(async move {
@@ -2711,8 +2813,8 @@ fn handle_open_wiki(app: tauri::AppHandle) {
 /// Handle Open Ninja hotkey - copies item from game and opens poe.ninja page in browser
 fn handle_open_ninja(app: tauri::AppHandle) {
     let game_version = match copy_item_from_game(0x44) { // D key (default binding)
-        Some(v) => v,
-        None => return,
+        Some(r) if r.copied => r.game_version,
+        _ => return,
     };
 
     tauri::async_runtime::spawn(async move {
@@ -2791,14 +2893,20 @@ fn ninja_category_from_class(class: &str) -> &'static str {
 /// Handle Craft of Exile hotkey - copies item from game and opens CoE import page
 fn handle_open_coe(app: tauri::AppHandle) {
     let game_version = match copy_item_from_game(0x54) { // T key (default binding)
-        Some(v) => v,
-        None => return,
+        Some(r) if r.copied => r.game_version,
+        _ => return,
     };
 
     tauri::async_runtime::spawn(async move {
         match app.clipboard().read_text() {
             Ok(text) => {
                 let is_poe2 = game_version == 1;
+                // Only send real item text to an external site — never arbitrary
+                // clipboard contents (passwords, messages, ...).
+                if !ItemData::parse(&text, is_poe2).is_valid() {
+                    println!("[CoE] Clipboard is not a valid item — not opening Craft of Exile");
+                    return;
+                }
                 let base_url = if is_poe2 {
                     "https://craftofexile.com/?game=poe2&eimport="
                 } else {
@@ -2824,13 +2932,15 @@ fn handle_hideout(app: tauri::AppHandle) {
 
     // Set clipboard to /hideout command and send it via chat keystrokes
     tauri::async_runtime::spawn(async move {
+        // Preserve the user's clipboard text so the hotkey doesn't wipe it
+        let previous = app.clipboard().read_text().ok();
         let _ = app.clipboard().write_text("/hideout");
         // Small delay to ensure clipboard is set before sending keystrokes
         tokio::time::sleep(tokio::time::Duration::from_millis(30)).await;
         send_chat_command();
-        // Clear clipboard after command is sent
+        // Restore previous clipboard after command is sent
         tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
-        let _ = app.clipboard().write_text("");
+        let _ = app.clipboard().write_text(previous.unwrap_or_default());
     });
 }
 
@@ -3207,7 +3317,6 @@ pub fn run() {
             search_filters,
             resolve_temple_rooms,
             search_bases,
-            open_url,
             show_trade_webview,
             hide_trade_webview,
             resize_trade_webview,

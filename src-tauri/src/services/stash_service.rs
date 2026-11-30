@@ -218,14 +218,53 @@ fn build_http_client(session_id: &str) -> Result<reqwest::Client, String> {
 
     let mut headers = HeaderMap::new();
     let cookie_val = format!("POESESSID={}", session_id);
-    headers.insert(COOKIE, HeaderValue::from_str(&cookie_val)
-        .map_err(|e| format!("Invalid session ID: {}", e))?);
+    let mut cookie_header = HeaderValue::from_str(&cookie_val)
+        .map_err(|e| format!("Invalid session ID: {}", e))?;
+    // Keep the session cookie out of Debug output / logs
+    cookie_header.set_sensitive(true);
+    headers.insert(COOKIE, cookie_header);
     headers.insert(USER_AGENT, HeaderValue::from_static("Agora/1.0 (stash-analyzer)"));
 
     reqwest::Client::builder()
         .default_headers(headers)
         .build()
         .map_err(|e| format!("Failed to build HTTP client: {}", e))
+}
+
+/// Send a GET to the character-window stash endpoint through the rate limiter.
+/// acquire_slot(StashFetch) -> HTTP -> record_response (or clear_in_flight on
+/// network error). On 429, triggers the emergency stop and returns an Err
+/// starting with "Rate limited" so the frontend can stop scanning.
+/// Every exit path releases the StashFetch in-flight flag.
+async fn send_stash_request(client: &reqwest::Client, url: &str) -> Result<reqwest::Response, String> {
+    use super::rate_limit_service::{self, EndpointType};
+
+    rate_limit_service::acquire_slot(EndpointType::StashFetch).await?;
+
+    let response = match client.get(url).send().await {
+        Ok(resp) => resp,
+        Err(e) => {
+            rate_limit_service::clear_in_flight(EndpointType::StashFetch).await;
+            return Err(format!("HTTP request failed: {}", e));
+        }
+    };
+
+    rate_limit_service::record_response(EndpointType::StashFetch, &response).await;
+
+    if response.status().as_u16() == 429 {
+        let retry_after = response.headers()
+            .get("Retry-After")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(60);
+        rate_limit_service::handle_rate_limited(EndpointType::StashFetch, retry_after).await;
+        return Err(format!(
+            "Rate limited (429) by stash API. Please wait {}s before scanning again.",
+            retry_after
+        ));
+    }
+
+    Ok(response)
 }
 
 /// Fetch stash tab list using character-window API with POESESSID cookie.
@@ -246,8 +285,7 @@ pub async fn fetch_tabs(league: &str) -> Result<Vec<StashTab>, String> {
 
     println!("[StashService] Fetching tab list: {}", url);
 
-    let response = client.get(&url).send().await
-        .map_err(|e| format!("HTTP request failed: {}", e))?;
+    let response = send_stash_request(&client, &url).await?;
 
     let status = response.status();
     if !status.is_success() {
@@ -295,8 +333,7 @@ pub async fn fetch_tab_items(
 
     println!("[StashService] Fetching tab {} (index {})", tab_name, tab_index);
 
-    let response = client.get(&url).send().await
-        .map_err(|e| format!("HTTP request failed: {}", e))?;
+    let response = send_stash_request(&client, &url).await?;
 
     let status = response.status();
     if !status.is_success() {

@@ -1,3 +1,124 @@
+/// Every #[tauri::command] registered in generate_handler! must be listed here.
+/// Defining an app manifest makes Tauri enforce the ACL for app commands, so a
+/// command missing from this list (or from permissions/app-commands.toml) will be
+/// rejected at runtime with "Command X not allowed by ACL".
+///
+/// Security: without an app manifest Tauri does NOT check app commands at all,
+/// which let remote content in the embedded trade webview (pathofexile.com)
+/// invoke any command. Capabilities only grant these to local app origins.
+const COMMANDS: &[&str] = &[
+    "greet",
+    "set_click_through",
+    "show_without_focus",
+    "hide_window",
+    "get_click_through_state",
+    "parse_item",
+    "load_filters",
+    "search_trade",
+    "fetch_results",
+    "check_mod_searchability",
+    "search_filters",
+    "resolve_temple_rooms",
+    "search_bases",
+    "show_trade_webview",
+    "hide_trade_webview",
+    "resize_trade_webview",
+    "check_trade_auth",
+    "navigate_trade_login",
+    "initiate_purchase",
+    "diagnose_trade_dom",
+    "get_rate_limit_status",
+    "get_leagues",
+    "get_selected_league",
+    "set_selected_league",
+    "get_default_league",
+    "get_mod_tier",
+    "set_mod_tier",
+    "get_all_mod_tiers",
+    "get_area_mods",
+    "get_hotkeys",
+    "set_hotkey",
+    "apply_hotkeys",
+    "suspend_hotkeys",
+    "get_background_opacity",
+    "set_background_opacity",
+    "get_text_opacity",
+    "set_text_opacity",
+    "get_auto_close_on_blur",
+    "set_auto_close_on_blur",
+    "get_descriptive_affix_labels",
+    "set_descriptive_affix_labels",
+    "get_window_position",
+    "save_window_position",
+    "get_window_size",
+    "save_window_size",
+    "get_poe1_install_path",
+    "set_poe1_install_path",
+    "get_poe2_install_path",
+    "set_poe2_install_path",
+    "get_search_defaults",
+    "set_search_defaults",
+    "get_currency_favorites",
+    "toggle_currency_favorite",
+    "validate_install_path",
+    "get_currency_trade_tag",
+    "get_currency_entries",
+    "detect_active_game",
+    "get_last_game_is_poe2",
+    "set_last_game_is_poe2",
+    "get_currency_history_timeframe",
+    "set_currency_history_timeframe",
+    "fetch_currency_pricing",
+    "fetch_currency_history",
+    "convert_currency",
+    "load_hourly_price_history",
+    "save_hourly_price_history",
+    "show_popup",
+    "hide_popup",
+    "pin_popup",
+    "pin_popup_in_place",
+    "create_pinned_popup",
+    "move_popup",
+    "close_popup",
+    "show_desktop_toast",
+    "get_tier_validation_summary",
+    "fetch_stash_tabs",
+    "fetch_stash_tab_items",
+    "get_stash_cached_items",
+    "get_stash_scan_status",
+    "clear_stash_cache",
+    "load_stash_cache",
+    "save_stash_preferences",
+    "get_stash_preferences",
+    "set_poe_session",
+    "get_poe_session",
+    "clear_poe_session",
+];
+
 fn main() {
-    tauri_build::build()
+    // `cargo test` on Windows: tauri-build links its app manifest (Common Controls
+    // v6 dependency) into bin targets only, so the lib unit-test executable fails
+    // at launch with STATUS_ENTRYPOINT_NOT_FOUND (0xc0000139). Instead we disable
+    // tauri-build's manifest and embed the SAME manifest (windows-app-manifest.xml,
+    // copied from tauri-build's default) into every target via linker args.
+    // Per tauri-build docs for WindowsAttributes::new_without_app_manifest.
+    let mut attributes = tauri_build::Attributes::new()
+        .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS));
+
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let target_env = std::env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
+    if target_os == "windows" && target_env == "msvc" {
+        attributes = attributes
+            .windows_attributes(tauri_build::WindowsAttributes::new_without_app_manifest());
+        let manifest = std::env::current_dir()
+            .expect("cwd")
+            .join("windows-app-manifest.xml");
+        println!("cargo:rerun-if-changed={}", manifest.display());
+        println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
+        println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
+        // Treat linker warnings as errors so a manifest problem can't slip through
+        println!("cargo:rustc-link-arg=/WX");
+    }
+
+    tauri_build::try_build(attributes).expect("failed to run tauri-build");
 }

@@ -682,6 +682,12 @@ function AppRefactored() {
   };
 
   // --- Trade browser webview management ---
+  // The trade webview is a NATIVE child webview layered above the whole page, so
+  // CSS/<Show> can't hide it — it must be moved off-screen explicitly whenever the
+  // Trade Site tab isn't what the user is looking at (incl. when Settings is open).
+  const webviewShouldBeVisible = () =>
+    !showSettings() && currentView() === 'trade' && activeTradeTab() === 'browser' && !!tradeUrl();
+
   const showTradeWebview = async (url: string) => {
     if (!browserContainerEl) return;
     const rect = browserContainerEl.getBoundingClientRect();
@@ -692,6 +698,11 @@ function AppRefactored() {
       width: rect.width,
       height: rect.height,
     });
+    // show_trade_webview can wait on the rate limiter; if the user switched
+    // view/tab/settings meanwhile, the hide already ran — hide again.
+    if (!webviewShouldBeVisible()) {
+      await invoke("hide_trade_webview");
+    }
   };
 
   const hideTradeWebview = async () => {
@@ -699,7 +710,7 @@ function AppRefactored() {
   };
 
   const resizeTradeWebview = async () => {
-    if (!browserContainerEl || activeTradeTab() !== 'browser') return;
+    if (!browserContainerEl || !webviewShouldBeVisible()) return;
     const rect = browserContainerEl.getBoundingClientRect();
     await invoke("resize_trade_webview", {
       x: rect.left,
@@ -714,10 +725,9 @@ function AppRefactored() {
 
   // React to tab/view changes: show/hide the native webview
   createEffect(() => {
-    const view = currentView();
-    const tab = activeTradeTab();
+    const visible = webviewShouldBeVisible(); // tracks settings, view, tab, url
     const url = tradeUrl();
-    if (view === 'trade' && tab === 'browser' && url) {
+    if (visible && url) {
       if (url !== webviewNavigatedUrl) {
         // New URL — navigate the webview
         showTradeWebview(url);

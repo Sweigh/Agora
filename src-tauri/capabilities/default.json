@@ -1,13 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capabilities for Agora PoE overlay",
+  "description": "Default capabilities for Agora PoE overlay. Local app origin only: no 'remote' entry, so the embedded pathofexile.com trade webview cannot call app or plugin commands.",
   "windows": ["main"],
   "permissions": [
     "core:default",
-    "core:webview:allow-create-webview-window",
-    "opener:default",
-    "clipboard-manager:default",
-    "dialog:default"
+    "dialog:default",
+    "app-commands"
   ]
 }

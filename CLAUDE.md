@@ -748,6 +748,140 @@ Secondary bug: `acquire_slot` sets `in_flight = true`, but these phantom webview
 - NEVER return early from a function that owns `in_flight = true` without clearing it first
 - Check-then-act patterns on shared state MUST happen in a single lock acquisition
 
+### Auth Check Made Untracked Searches After Every Price Check (Fixed — regression)
+
+**Issue:** 1800s rate-limit penalties kept happening even after the webview fix above. Each Ctrl+D actually cost 2 searches + 2 fetches, but the limiter only counted 1 + 1.
+
+**Root Cause:** After every successful search the frontend calls `triggerAuthCheck()` → `check_trade_auth`, which navigated the hidden `trade-browser` webview to the **search URL** just to read login state from the DOM. Loading a search URL makes the trade site issue its own search + fetch from our IP. `check_trade_auth` (and `initiate_purchase`) never called `reserve_slot`, so this regressed the "Webview Search Request Not Tracked" fix.
+
+**Fix Applied:**
+- `check_trade_auth` no longer navigates to a search URL. It creates the webview on the trade **home** page (`trade_home_url()`, no search API calls) if needed, otherwise re-runs the auth JS on whatever trade page is already loaded.
+- New helper `reserve_trade_page_load()` (reserves TradeSearch + TradeFetch) is called by `show_trade_webview` and `initiate_purchase` before navigating to a search URL.
+
+**Key File:** `src-tauri/src/lib.rs`
+
+**Prevention:**
+- EVERY webview navigation to a `/search/` URL must call `reserve_trade_page_load()` first — grep for `.navigate(` and `ensure_trade_webview(` when adding new webview flows
+- Never load a search URL just to read page state; use the trade home page
+
+### Remote Trade Webview Could Invoke Any App Command (Fixed — security)
+
+**Issue:** The embedded `trade-browser` webview (pathofexile.com, plus any third-party script it loads or site the user navigates to) could call every `#[tauri::command]`, including `open_url` which passed arbitrary strings to ShellExecute.
+
+**Root Cause:** Tauri v2 only enforces the ACL for app commands when the app defines an **app manifest** (`tauri-2.9.5 src/webview/mod.rs`: `if plugin_command.is_some() || has_app_acl_manifest`). `build.rs` was a bare `tauri_build::build()`, so app commands were never checked regardless of origin.
+
+**Fix Applied:**
+- `src-tauri/build.rs` defines an app manifest listing every command (`COMMANDS`)
+- `src-tauri/permissions/app-commands.toml` groups `allow-<command>` permissions into the `app-commands` set
+- `capabilities/default.json` grants `app-commands` to window `main` with no `remote` entry → local app origin only. Removed unused `opener:default`, `clipboard-manager:default`, `core:webview:allow-create-webview-window`
+- Deleted the unused `open_url` command
+- Trade webview: `.on_navigation()` allows only `https`/`about` schemes; `validate_trade_url()` requires https pathofexile.com for URLs passed to `show_trade_webview`/`initiate_purchase`
+
+**Prevention:**
+- **When adding a new `#[tauri::command]`: add it to `generate_handler!`, to `COMMANDS` in `build.rs`, AND to `permissions/app-commands.toml`** (slug: underscores → hyphens, e.g. `get_leagues` → `allow-get-leagues`). Missing entries fail at runtime with "Command X not allowed by ACL".
+- Never add a `remote` entry to a capability that grants app commands
+- Injected trade-page scripts report back via `document.title` (`AGORA_*` prefixes), not IPC — keep it that way
+
+### Stale Clipboard Parsed When Nothing Was Copied (Fixed)
+
+**Issue:** Pressing Ctrl+D with the cursor not over an item (or while PoE was slow) re-parsed and re-searched the *previous* item, spending rate-limit budget. The Craft of Exile hotkey URL-encoded whatever was on the clipboard (could be a password) and opened it on craftofexile.com. The hideout hotkey wiped the user's clipboard.
+
+**Root Cause:** `copy_item_from_game` sent Ctrl+Alt+C, slept, and callers read the clipboard without checking that it changed.
+
+**Fix Applied:** `copy_item_from_game` snapshots `GetClipboardSequenceNumber()` before copying and polls (≤300ms extra) until it changes, returning `CopyResult { game_version, copied }`. Item lookup emits an empty payload (blank manual-search view) when `!copied`; wiki/ninja/CoE do nothing. CoE only sends text that parses as a valid item. Hideout restores the previous clipboard text.
+
+**Key Files:** `src-tauri/src/lib.rs`, `src-tauri/Cargo.toml` (`Win32_System_DataExchange` feature)
+
+**Prevention:**
+- Never trust that a simulated copy succeeded — always compare the clipboard sequence number
+- Never send raw clipboard contents to an external site
+
+### Rate Limiter Burst Penalties, Ignored Header Families, Unthrottled Stash (Fixed)
+
+**Issues:**
+1. Near a limit the wait was `2 * window / max + 200ms` (~10s on a 60:300 rule) regardless of how bunched recent hits were. After a burst, nothing expires for minutes, so requests every ~10s still exceeded the limit → 1800s penalty.
+2. Only the first of `X-Rate-Limit-{Ip,Account,Client}` was parsed; account rules were ignored when IP rules were present.
+3. `reserve_slot` (webview phantom requests) didn't count its own hit and could fire concurrently with `acquire_slot`.
+4. An emergency stop from an earlier 429 could clear a later, longer penalty early (the countdown task cleared unconditionally).
+5. Stash (`character-window`) requests and the purchase search bypassed the limiter / ignored 429 — stash penalties land on the user's **account**.
+
+**Fix Applied (`rate_limit_service.rs`):**
+- Sliding-window model: per-endpoint `hit_log` of our own send times (acquire + reserve). Hits the API reports that our log can't explain are assumed to have happened at response time (conservative). Pure function `compute_next_allowed()` waits until `hits_in_window + 1 + headroom <= max` for every rule (unit-tested, incl. burst case).
+- All header families listed in `X-Rate-Limit-Rules` are merged.
+- `reserve_slot` claims in-flight while waiting, records its hit, then releases in-flight.
+- `extend_emergency_stop()` stores `max(existing, new)`; stops only clear when `now >= emergency_stop_until`.
+- `stash_service::send_stash_request()` wraps stash calls with `acquire_slot(StashFetch)`/`record_response`/`clear_in_flight`/`handle_rate_limited`. `StashView` stops a scan on "Rate limited"/"Session expired" and no longer rescans on every mount when cached items exist.
+
+**Behaviour change:** after bursts, waits can now be minutes (until real hits leave the window) instead of ~10s. That is intended — it is what avoids the 1800s penalty.
+
+**Prevention:**
+- Never estimate "slots per second" from max/window — sliding windows don't refill evenly
+- Every HTTP call to pathofexile.com (trade, stash, anything) must go through the limiter
+
+### Config File Silently Reset to Defaults (Fixed)
+
+**Issue:** Any read/parse failure of `AgoraTauri.json` (crash mid-write, Notepad-added BOM) yielded defaults, and the next setter overwrote the file — losing hotkeys, POESESSID, install paths and map-mod tiers. Concurrent setters (main thread + async commands + startup task) could also undo each other.
+
+**Fix Applied (`config_service.rs`):**
+- BOM stripped before parsing
+- Unparseable file is copied to `AgoraTauri.json.bak` (or a timestamped `.bak` if one exists) before running on defaults; saves are refused until the backup exists. `get_config_load_warning()` is shown in the startup toast.
+- Atomic save: write `.tmp`, flush, rename
+- `update_config(|c| ...)` holds the write lock through mutate + save; all setters use it
+- Legacy `opacity` migrated once at load (was dropped on first save)
+
+**Prevention:**
+- All config mutations go through `update_config` — never `get_config()` → modify → save
+- Never `unwrap_or_default()` a user data file that will be written back
+
+### `cargo test` Could Not Run (Fixed)
+
+**Issues:**
+1. Test fixtures didn't compile after struct fields were added (E0063) — tests silently hadn't run for months. `ItemModifier` now derives `Default`; fixtures use `..Default::default()`.
+2. The lib test executable crashed at launch with `STATUS_ENTRYPOINT_NOT_FOUND (0xc0000139)`: tauri-build only links its Common Controls v6 manifest into bin targets. `build.rs` now disables tauri-build's manifest (`WindowsAttributes::new_without_app_manifest()`) and embeds the same `windows-app-manifest.xml` into every target via `/MANIFEST:EMBED /MANIFESTINPUT`.
+3. Filter cache tests raced on the process-global cache — serialized with `CACHE_TEST_LOCK`.
+
+**Prevention:**
+- Run `cargo test --manifest-path src-tauri/Cargo.toml` after changing any struct used in tests
+- Tests touching global caches/statics must hold a shared test lock
+
+### PoE2 Currency Tab Showed Only Chaos Orb (Fixed — external API change)
+
+**Issue:** Every PoE2 currency row showed "—" except Chaos Orb; header read "1 div = 0c · 1 exa = 0c"; source label "poe2scout".
+
+**Root Cause:** poe.ninja retired `poe2/api/economy/currencyexchange/overview` (now 404), so every fetch fell back to Poe2Scout, whose `/api/items/currency/...` endpoint now serves the website HTML. Only the synthetic Chaos Orb row survived — and that degraded snapshot was cached to disk for 45 minutes. Manual refresh only cleared the memory cache, so it couldn't escape it.
+
+**Fix Applied (`ninja_pricing_service.rs`):**
+- PoE2 now uses the same Exchange API as PoE1: `poe.ninja/poe2/api/economy/exchange/current/overview?league=&type=` over `POE2_EXCHANGE_TYPES` (Currency, Fragments, Runes, Essences, SoulCores, Idols, Ritual, Expedition, Delirium, Breach, Abyss, UncutGems, LineageSupportGems).
+- `fetch_exchange_category(is_poe2, ...)` is shared by both games. PoE2 `primaryValue` is **divine**-denominated (`core.primary = "divine"`, `core.rates` = units per divine) and is converted with `rates["chaos"]`; PoE1 is still chaos-denominated. Exalted rate = `rates.chaos / rates.exalted`.
+- `has_real_prices()`: snapshots pricing nothing but Chaos Orb are never cached, and such disk caches are ignored.
+- Manual refresh uses `force_clear_pricing_cache()` (memory + disk). The hourly background refresh still uses memory-only `clear_pricing_cache()` so startup can reuse a < 45 min disk cache.
+- PoE2 items leave `ninja_api_type`/`details_id` unset: `fetch_currency_history` only supports the PoE1 details endpoint, so PoE2 history stays hidden.
+
+**Known gap:** the Poe2Scout fallback is still broken (its API moved; new location unknown).
+
+**Prevention:**
+- Check `core.primary` — never assume Exchange API values are in chaos
+- Never cache a snapshot that priced nothing; a transient failure then sticks for the cache lifetime
+- When prices look empty, curl the endpoint first — external APIs drift between leagues
+
+### Trade Webview Stayed Visible Over Settings (Fixed)
+
+**Issue:** Opening Settings while on the Trade Site tab left the pathofexile.com webview drawn over the settings panel.
+
+**Root Cause:** The trade webview is a **native child webview** layered above the page — `<Show>`/CSS can't hide it. The show/hide effect in `AppRefactored.tsx` tracked view/tab/url but not `showSettings()`. Also, `show_trade_webview` can wait on the rate limiter; if the user switched away meanwhile, the late show put the webview back on screen.
+
+**Fix Applied:** `webviewShouldBeVisible()` (settings closed + trade view + browser tab + url) drives the effect and `resizeTradeWebview`; `showTradeWebview` re-hides after its await if visibility no longer applies.
+
+**Prevention:** Any new overlay/panel/view that can cover the Trade view must be added to `webviewShouldBeVisible()`.
+
+### JS Escaping in `webview.eval()` (Fixed)
+
+**Issue:** Splash status, toast text and the purchase `listing_id` were interpolated into eval'd JS with hand-rolled `'` escaping. Backslashes (Windows paths in error messages) or `\r` produced a SyntaxError, so error toasts silently never appeared; `listing_id` (from the trade API) was injected unescaped into pathofexile.com.
+
+**Fix Applied:** `js_string()` in `lib.rs` (JSON-encodes the value) is used for every interpolated value.
+
+**Prevention:** Never build eval'd JS with `format!("'{}'", ...)` — always `js_string(value)`.
+
 ---
 
 ## Development Commands

@@ -221,10 +221,23 @@ fn save_snapshot_to_disk(league: &str, is_poe2: bool, snapshot: &PricingSnapshot
 }
 
 /// Load a pricing snapshot from disk if it exists and is still fresh (< 45 minutes old).
+/// True if the snapshot priced anything besides Chaos Orb (always 1.0, and added
+/// synthetically even when every source failed). Degraded snapshots must not be
+/// cached, or a transient API failure sticks for the whole cache lifetime.
+fn has_real_prices(snapshot: &PricingSnapshot) -> bool {
+    snapshot.items.iter().any(|i| i.chaos_value > 0.0 && !i.name.eq_ignore_ascii_case("Chaos Orb"))
+}
+
 fn load_snapshot_from_disk(league: &str, is_poe2: bool) -> Option<PricingSnapshot> {
     let path = get_pricing_cache_path(league, is_poe2)?;
     let contents = std::fs::read_to_string(&path).ok()?;
     let snapshot: PricingSnapshot = serde_json::from_str(&contents).ok()?;
+
+    // Ignore degraded snapshots (e.g. only the synthetic Chaos Orb row after a failed fetch)
+    if !has_real_prices(&snapshot) {
+        println!("[NinjaPricing] Disk cache for {}_{} has no real prices — ignoring", league, if is_poe2 { "poe2" } else { "poe1" });
+        return None;
+    }
 
     // Check freshness using fetch_time
     let fetch_time = chrono::NaiveDateTime::parse_from_str(&snapshot.fetch_time, "%Y-%m-%d %H:%M:%S").ok()?;
@@ -430,41 +443,6 @@ struct NinjaExchangeItem {
 }
 
 // ============================================================================
-// poe.ninja PoE2 API response types (undocumented)
-// ============================================================================
-
-#[derive(Debug, Deserialize)]
-struct NinjaPoe2Response {
-    #[serde(default)]
-    lines: Vec<NinjaPoe2Line>,
-    #[serde(default)]
-    items: Vec<NinjaPoe2Item>,
-}
-
-#[derive(Debug, Deserialize)]
-struct NinjaPoe2Line {
-    id: String,
-    #[serde(rename = "primaryValue", default)]
-    primary_value: f64,
-    #[serde(rename = "volumePrimaryValue", default)]
-    volume_primary_value: f64,
-    #[serde(rename = "maxVolumeCurrency", default)]
-    max_volume_currency: Option<String>,
-    #[serde(rename = "maxVolumeRate", default)]
-    max_volume_rate: Option<f64>,
-}
-
-#[derive(Debug, Deserialize)]
-struct NinjaPoe2Item {
-    id: String,
-    name: String,
-    #[serde(default)]
-    icon: Option<String>,
-    #[serde(rename = "tradeId", default)]
-    trade_id: Option<String>,
-}
-
-// ============================================================================
 // Poe2Scout API response types
 // ============================================================================
 
@@ -520,8 +498,8 @@ pub async fn fetch_pricing_with_progress(league: &str, is_poe2: bool, progress: 
         fetch_poe1_pricing(league, progress.as_ref()).await?
     };
 
-    // Cache successful results (memory + disk)
-    if snapshot.error_message.is_none() && !snapshot.items.is_empty() {
+    // Cache successful results (memory + disk) — never cache degraded data
+    if snapshot.error_message.is_none() && has_real_prices(&snapshot) {
         PRICING_CACHE.insert(cache_key, snapshot.clone()).await;
         save_snapshot_to_disk(league, is_poe2, &snapshot);
     }
@@ -595,10 +573,25 @@ pub async fn fetch_pricing_smart(league: &str, is_poe2: bool, progress: Option<P
     fetch_pricing_with_progress(league, is_poe2, progress).await
 }
 
-/// Clear cached pricing data so the next fetch hits the API.
+/// Clear the in-memory pricing cache. The disk cache (fresh < 45 min) is kept, so
+/// the hourly background refresh can still reuse a recent snapshot at startup.
 pub async fn clear_pricing_cache(league: &str, is_poe2: bool) {
     let cache_key = format!("{}_{}", league, if is_poe2 { "poe2" } else { "poe1" });
     PRICING_CACHE.remove(&cache_key).await;
+}
+
+/// Clear memory AND disk pricing caches — for the user's manual refresh.
+/// Previously refresh only cleared memory, so it re-read the disk cache and
+/// showed the same data for up to 45 minutes.
+pub async fn force_clear_pricing_cache(league: &str, is_poe2: bool) {
+    clear_pricing_cache(league, is_poe2).await;
+    if let Some(path) = get_pricing_cache_path(league, is_poe2) {
+        if path.exists() {
+            if let Err(e) = std::fs::remove_file(&path) {
+                eprintln!("[NinjaPricing] Failed to remove disk cache {:?}: {}", path, e);
+            }
+        }
+    }
 }
 
 /// Parse age in minutes from an ISO 8601 UTC timestamp (handles fractional seconds)
@@ -643,8 +636,14 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
             p(&format!("Fetching {} prices...", display_name));
         }
 
-        match fetch_poe1_exchange_category(league, api_name, display_name).await {
-            Ok((items, divine_chaos)) => {
+        match fetch_exchange_category(false, league, api_name, display_name).await {
+            Ok((items, core)) => {
+                // core.rates["divine"] = divines per chaos (only meaningful for Currency)
+                let divine_chaos = if api_name == "Currency" {
+                    core.rates.get("divine").copied().filter(|&r| r > 0.0)
+                } else {
+                    None
+                };
                 println!("[NinjaPricing] PoE1 {}: {} items", api_name, items.len());
                 if !items.is_empty() {
                     populated_categories.push(display_name.to_string());
@@ -744,16 +743,21 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
     })
 }
 
-/// Fetch a single category from poe.ninja's Exchange API.
-/// Returns (items, divine_rate) where divine_rate is Some only for Currency type.
-/// The divine_rate is the raw rate from core.rates["divine"] (chaos-per-divine).
-async fn fetch_poe1_exchange_category(
+/// Fetch a single category from poe.ninja's Exchange API (PoE1 or PoE2).
+/// Returns (items, core). Item `chaos_value`/`volume` are always converted to chaos.
+///
+/// `core.primary` is the unit of `primaryValue`: "chaos" for PoE1, "divine" for
+/// PoE2 (as of Nov 2026). `core.rates[x]` = units of x per 1 primary. For a
+/// non-chaos primary we convert with `rates["chaos"]` (chaos per primary).
+async fn fetch_exchange_category(
+    is_poe2: bool,
     league: &str,
     api_name: &str,
     display_name: &str,
-) -> Result<(Vec<PricingItem>, Option<f64>), String> {
+) -> Result<(Vec<PricingItem>, NinjaExchangeCore), String> {
     let url = format!(
-        "https://poe.ninja/poe1/api/economy/exchange/current/overview?league={}&type={}",
+        "https://poe.ninja/{}/api/economy/exchange/current/overview?league={}&type={}",
+        if is_poe2 { "poe2" } else { "poe1" },
         urlencoding::encode(league),
         api_name
     );
@@ -768,18 +772,27 @@ async fn fetch_poe1_exchange_category(
     let data: NinjaExchangeResponse = resp.json().await
         .map_err(|e| format!("JSON parse error: {}", e))?;
 
+    // Factor converting primaryValue → chaos
+    let to_chaos = if data.core.primary.is_empty() || data.core.primary == "chaos" {
+        1.0
+    } else {
+        match data.core.rates.get("chaos").copied().filter(|&r| r > 0.0) {
+            Some(rate) => rate,
+            None if data.lines.is_empty() => 1.0, // empty category — nothing to convert
+            None => {
+                return Err(format!(
+                    "No chaos rate for primary currency '{}' in {} response",
+                    data.core.primary, api_name
+                ));
+            }
+        }
+    };
+
     // Build item metadata lookup (join on id)
     let mut item_map: std::collections::HashMap<&str, &NinjaExchangeItem> = std::collections::HashMap::new();
     for item in &data.items {
         item_map.insert(&item.id, item);
     }
-
-    // Extract divine rate from core.rates (only meaningful for Currency type)
-    let divine_rate = if api_name == "Currency" {
-        data.core.rates.get("divine").copied().filter(|&r| r > 0.0)
-    } else {
-        None
-    };
 
     let items: Vec<PricingItem> = data.lines.iter()
         .filter(|line| line.primary_value > 0.0)
@@ -800,7 +813,7 @@ async fn fetch_poe1_exchange_category(
                         format!("https://web.poecdn.com{}", img)
                     }
                 })
-                .or_else(|| currency_service::get_icon_url(&name, false))
+                .or_else(|| currency_service::get_icon_url(&name, is_poe2))
                 .or_else(|| if api_name == "DivinationCard" {
                     Some("https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvRGl2aW5hdGlvbi9JbnZlbnRvcnlJY29uIiwidyI6MSwiaCI6MSwic2NhbGUiOjF9XQ/f34bf8cbb5/InventoryIcon.png".to_string())
                 } else {
@@ -812,12 +825,14 @@ async fn fetch_poe1_exchange_category(
                 name,
                 icon,
                 category: display_name.to_string(),
-                chaos_value: line.primary_value,
-                high_tier_value: 0.0, // calculated later in fetch_poe1_pricing
+                chaos_value: line.primary_value * to_chaos,
+                high_tier_value: 0.0, // calculated later by the caller
                 change_7d: line.sparkline.as_ref().map(|s| s.total_change),
-                ninja_api_type: Some(api_name.to_string()),
-                details_id: item_info.and_then(|i| i.details_id.clone()),
-                volume: if line.volume_primary_value > 0.0 { Some(line.volume_primary_value) } else { None },
+                // Price history (fetch_currency_history) only supports the PoE1
+                // details endpoint, so leave these unset for PoE2 (history hidden).
+                ninja_api_type: if is_poe2 { None } else { Some(api_name.to_string()) },
+                details_id: if is_poe2 { None } else { item_info.and_then(|i| i.details_id.clone()) },
+                volume: if line.volume_primary_value > 0.0 { Some(line.volume_primary_value * to_chaos) } else { None },
                 max_volume_currency: line.max_volume_currency.clone(),
                 max_volume_rate: line.max_volume_rate,
                 sparkline_data: line.sparkline.as_ref().map(|s| s.data.clone()),
@@ -825,7 +840,7 @@ async fn fetch_poe1_exchange_category(
         })
         .collect();
 
-    Ok((items, divine_rate))
+    Ok((items, data.core))
 }
 
 // ============================================================================
@@ -947,73 +962,62 @@ async fn fetch_poe2_pricing(league: &str) -> Result<PricingSnapshot, String> {
     fetch_poe2_scout(league).await
 }
 
+/// poe.ninja PoE2 Exchange API types (verified against the live API Nov 2026;
+/// unknown types return an empty list). (api type, display category)
+const POE2_EXCHANGE_TYPES: &[(&str, &str)] = &[
+    ("Currency", "Currency"),
+    ("Fragments", "Fragments"),
+    ("Runes", "Runes"),
+    ("Essences", "Essences"),
+    ("SoulCores", "Soul Cores"),
+    ("Idols", "Idols"),
+    ("Ritual", "Omens"),
+    ("Expedition", "Expedition"),
+    ("Delirium", "Delirium"),
+    ("Breach", "Breach"),
+    ("Abyss", "Abyss"),
+    ("UncutGems", "Uncut Gems"),
+    ("LineageSupportGems", "Lineage Gems"),
+];
+
+/// Fetch PoE2 pricing from poe.ninja's Exchange API (same API family as PoE1).
+///
+/// History: the old `poe2/api/economy/currencyexchange/overview` endpoint started
+/// returning 404, so every PoE2 fetch fell back to Poe2Scout (whose API also moved)
+/// and the Currency tab showed only Chaos Orb. The Exchange API's PoE2 prices are
+/// divine-denominated; `fetch_exchange_category` converts them to chaos.
 async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
-    let url = format!(
-        "https://poe.ninja/poe2/api/economy/currencyexchange/overview?leagueName={}&overviewName=Currency",
-        urlencoding::encode(league)
-    );
-
-    let resp = PRICING_CLIENT.get(&url).send().await
-        .map_err(|e| format!("HTTP error: {}", e))?;
-
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {}", resp.status()));
-    }
-
-    let data: NinjaPoe2Response = resp.json().await
-        .map_err(|e| format!("JSON parse error: {}", e))?;
-
-    // Build item info lookup
-    let mut item_map = std::collections::HashMap::new();
-    for item in &data.items {
-        item_map.insert(item.id.as_str(), item);
-    }
-
-    // Build category lookup from CurrencyTwo.json to assign proper categories
-    let currency_entries = currency_service::get_all_currency_entries(true);
-    let category_lookup: std::collections::HashMap<String, String> = currency_entries.iter()
-        .map(|e| (e.text.to_lowercase(), e.category.clone()))
-        .collect();
-
     let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
     let mut items: Vec<PricingItem> = Vec::new();
+    // chaos per Exalted Orb, from core.rates of the Currency response
+    let mut exalted_chaos: Option<f64> = None;
 
-    for line in &data.lines {
-        let info = item_map.get(line.id.as_str());
-        let name = info.map(|i| i.name.clone()).unwrap_or_else(|| line.id.clone());
-        let icon = info.and_then(|i| i.icon.clone())
-            .or_else(|| currency_service::get_icon_url(&name, true));
-
-        // Look up the item's actual category from CurrencyTwo.json
-        let category = category_lookup.get(&name.to_lowercase())
-            .cloned()
-            .unwrap_or_else(|| "Currency".to_string());
-
-        // primaryValue: chaos value if >= 1, otherwise items-per-chaos
-        let chaos_value = if line.primary_value >= 1.0 {
-            line.primary_value
-        } else if line.primary_value > 0.0 {
-            line.primary_value // Already in chaos terms from this endpoint
-        } else {
-            0.0
-        };
-
-        if chaos_value > 0.0 {
-            items.push(PricingItem {
-                id: info.and_then(|i| i.trade_id.clone()).unwrap_or_else(|| line.id.clone()),
-                name,
-                icon,
-                category,
-                chaos_value,
-                high_tier_value: 0.0, // calculated below
-                change_7d: None, // PoE2 poe.ninja doesn't provide sparklines
-                ninja_api_type: None,
-                details_id: None,
-                volume: if line.volume_primary_value > 0.0 { Some(line.volume_primary_value) } else { None },
-                max_volume_currency: line.max_volume_currency.clone(),
-                max_volume_rate: line.max_volume_rate,
-                sparkline_data: None,
-            });
+    for (i, (api_name, display_name)) in POE2_EXCHANGE_TYPES.iter().enumerate() {
+        if i > 0 {
+            // Small delay between categories to be polite to poe.ninja
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        match fetch_exchange_category(true, league, api_name, display_name).await {
+            Ok((cat_items, core)) => {
+                println!("[NinjaPricing] PoE2 {}: {} items", api_name, cat_items.len());
+                if *api_name == "Currency" {
+                    // rates are "units per 1 primary": chaos/exalted per divine
+                    let chaos = core.rates.get("chaos").copied();
+                    let exalted = core.rates.get("exalted").copied();
+                    if let (Some(c), Some(e)) = (chaos, exalted) {
+                        if c > 0.0 && e > 0.0 {
+                            exalted_chaos = Some(c / e);
+                        }
+                    }
+                }
+                items.extend(cat_items);
+            }
+            // Without the Currency category the snapshot is useless (no exalted rate,
+            // no core currencies) — fail so the caller can fall back / not cache it.
+            Err(e) if *api_name == "Currency" => {
+                return Err(format!("Currency category failed: {}", e));
+            }
+            Err(e) => eprintln!("[NinjaPricing] PoE2 {} failed: {}", api_name, e),
         }
     }
 
@@ -1036,16 +1040,17 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
         });
     }
 
-    // Calculate Exalted values (PoE2 high-tier currency)
-    let exalted_chaos = items.iter()
-        .find(|i| i.name.eq_ignore_ascii_case("Exalted Orb"))
-        .map(|i| i.chaos_value)
-        .unwrap_or(0.03); // Fallback: Exalted is cheap in PoE2
+    // Exalted Orb value in chaos (PoE2 high-tier display currency)
+    let exalted_chaos = exalted_chaos
+        .or_else(|| items.iter()
+            .find(|i| i.name.eq_ignore_ascii_case("Exalted Orb"))
+            .map(|i| i.chaos_value)
+            .filter(|&v| v > 0.0))
+        .ok_or_else(|| "No Exalted Orb rate in poe.ninja PoE2 data".to_string())?;
 
-    if exalted_chaos > 0.0 {
-        for item in &mut items {
-            item.high_tier_value = item.chaos_value / exalted_chaos;
-        }
+    println!("[NinjaPricing] PoE2 Exalted Orb rate: {} chaos", exalted_chaos);
+    for item in &mut items {
+        item.high_tier_value = item.chaos_value / exalted_chaos;
     }
 
     // Merge unpriced currencies from trade API static data
@@ -1072,7 +1077,7 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
         categories,
         error_message: None,
         data_timestamp: None,
-        data_source: Some("poe.ninja".to_string()),
+        data_source: Some("poe.ninja Exchange".to_string()),
         fetch_time: now,
         data_unchanged: false,
     })

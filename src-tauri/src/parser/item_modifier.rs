@@ -156,7 +156,7 @@ static INLINE_TIER_SINGLE_REGEX: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// Parsed modifier from clipboard
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ItemModifier {
     /// Original raw text from clipboard
     pub raw_text: String,

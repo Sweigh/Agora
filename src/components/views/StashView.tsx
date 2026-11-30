@@ -92,11 +92,13 @@ export function StashView(props: StashViewProps) {
     }, 500);
   };
 
-  // Start auto-polling (extracted for reuse on restore)
-  const startPolling = () => {
+  // Start auto-polling (extracted for reuse on restore).
+  // scanNow=false starts the interval without an immediate full scan (used when
+  // restoring on mount with cached items, so re-opening the view doesn't rescan).
+  const startPolling = (scanNow: boolean = true) => {
     if (pollIntervalId) clearInterval(pollIntervalId);
     setIsPolling(true);
-    scanTabs();
+    if (scanNow) scanTabs();
     pollIntervalId = setInterval(() => {
       if (!isScanning()) {
         scanTabs();
@@ -144,9 +146,10 @@ export function StashView(props: StashViewProps) {
         await loadTabs();
       }
 
-      // Restart auto-polling if it was enabled
+      // Restart auto-polling if it was enabled. Skip the immediate scan when we
+      // already restored cached items — the next interval tick will refresh them.
       if (prefs.auto_poll) {
-        startPolling();
+        startPolling(cached.length === 0);
       }
     } catch (e) {
       console.error("[Stash] Failed to restore state:", e);
@@ -247,6 +250,13 @@ export function StashView(props: StashViewProps) {
       } catch (e) {
         console.error(`[Stash] Error scanning "${tab.name}":`, e);
         setError(`Error scanning "${tab.name}": ${e}`);
+        // Stop on rate limit (backend emergency stop is active; further requests
+        // would fail or extend the penalty) or an invalid session. The poll
+        // interval keeps running and the next tick retries once the limiter clears.
+        const msg = String(e);
+        if (msg.startsWith("Rate limited") || msg.startsWith("Session expired")) {
+          break;
+        }
       }
 
       // Rate limit: 500ms between requests
