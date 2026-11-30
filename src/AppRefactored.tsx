@@ -511,8 +511,7 @@ function AppRefactored() {
   let unlistenWindowMove: UnlistenFn | null = null;
   let unlistenWindowResize: UnlistenFn | null = null;
   let unlistenStartupNotification: UnlistenFn | null = null;
-  let unlistenBlur: UnlistenFn | null = null;
-  let unlistenFocus: UnlistenFn | null = null;
+  let unlistenFocusChanged: UnlistenFn | null = null;
   let unlistenRateLimit: UnlistenFn | null = null;
   let unlistenPricingUpdate: UnlistenFn | null = null;
   let unlistenPricingStatus: UnlistenFn | null = null;
@@ -1153,7 +1152,12 @@ function AppRefactored() {
         setShowSettings(true);
       });
 
-      unlistenWindowMove = await listen("tauri://move", () => {
+      // Window events are emitted per window. A global `listen("tauri://move")`
+      // (target Any) also receives move/resize/focus/blur events from the toast,
+      // splash and popup windows, so always scope them to THIS window.
+      const appWindow = getCurrentWindow();
+
+      unlistenWindowMove = await appWindow.onMoved(() => {
         if (savePositionTimeout) clearTimeout(savePositionTimeout);
         savePositionTimeout = setTimeout(async () => {
           try {
@@ -1164,7 +1168,7 @@ function AppRefactored() {
         }, 500);
       });
 
-      unlistenWindowResize = await listen("tauri://resize", () => {
+      unlistenWindowResize = await appWindow.onResized(() => {
         if (saveSizeTimeout) clearTimeout(saveSizeTimeout);
         saveSizeTimeout = setTimeout(async () => {
           try {
@@ -1316,21 +1320,23 @@ function AppRefactored() {
 
       // Auto-close when window loses focus (user clicks back to game)
       // Uses a short delay so clicking within the window (blur→refocus) doesn't close it
-      unlistenBlur = await listen("tauri://blur", () => {
-        if (!autoCloseOnBlur()) return;
-        if (blurTimeout) clearTimeout(blurTimeout);
-        blurTimeout = setTimeout(async () => {
-          try {
-            await invoke("hide_window");
-          } catch (e) {
-            console.error('Failed to hide window on blur:', e);
-          }
-        }, 100);
-      });
-
       // Cancel auto-close if window regains focus (e.g., clicking within the window)
       // Also refresh auto-close setting in case it was changed in settings
-      unlistenFocus = await listen("tauri://focus", async () => {
+      // Scoped to the main window (see onMoved note above) so a toast/splash
+      // window losing focus can't hide the main window.
+      unlistenFocusChanged = await appWindow.onFocusChanged(async ({ payload: focused }) => {
+        if (!focused) {
+          if (!autoCloseOnBlur()) return;
+          if (blurTimeout) clearTimeout(blurTimeout);
+          blurTimeout = setTimeout(async () => {
+            try {
+              await invoke("hide_window");
+            } catch (e) {
+              console.error('Failed to hide window on blur:', e);
+            }
+          }, 100);
+          return;
+        }
         if (blurTimeout) {
           clearTimeout(blurTimeout);
           blurTimeout = null;
@@ -1376,8 +1382,7 @@ function AppRefactored() {
     unlistenWindowMove?.();
     unlistenWindowResize?.();
     unlistenStartupNotification?.();
-    unlistenBlur?.();
-    unlistenFocus?.();
+    unlistenFocusChanged?.();
     unlistenRateLimit?.();
     unlistenPurchaseResult?.();
     unlistenTradeAuthStatus?.();

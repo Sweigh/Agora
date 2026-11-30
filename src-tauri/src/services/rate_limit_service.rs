@@ -20,7 +20,7 @@
 //! - Per-endpoint in-flight serialization (including phantom webview requests)
 //! - 429 / penalty detection with emergency stop and countdown
 //! - Real-time UI updates via Tauri events
-//! - Shared reqwest::Client for connection reuse
+//! - Shared reqwest::Client (services::http) for connection reuse
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -423,16 +423,6 @@ impl RateLimiter {
 static RATE_LIMITER: Lazy<Arc<Mutex<RateLimiter>>> =
     Lazy::new(|| Arc::new(Mutex::new(RateLimiter::new())));
 
-/// Shared HTTP client for connection reuse
-static HTTP_CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
-    reqwest::Client::builder()
-        .user_agent("AgoraTauri/0.1")
-        .pool_max_idle_per_host(2)
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .expect("Failed to create HTTP client")
-});
-
 // ============================================================
 // Public API
 // ============================================================
@@ -462,9 +452,10 @@ pub fn init(app_handle: tauri::AppHandle) {
     });
 }
 
-/// Get the shared HTTP client for making API requests.
+/// Get the shared HTTP client for making API requests (the process-wide
+/// client from `services::http` — one pool, one User-Agent, with timeouts).
 pub fn get_http_client() -> &'static reqwest::Client {
-    &HTTP_CLIENT
+    super::http::client()
 }
 
 /// Sleep for `wait_ms` with 1-second UI countdown updates.

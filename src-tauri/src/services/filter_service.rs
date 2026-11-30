@@ -165,10 +165,8 @@ async fn download_filter_data(is_poe2: bool) -> Result<FilterData, String> {
 
     println!("[FilterService] Downloading {} filter data from {}", game_label, url);
 
-    let client = reqwest::Client::new();
-    let response = client
+    let response = super::http::client()
         .get(url)
-        .header("User-Agent", "AgoraTauri/0.1")
         .send()
         .await
         .map_err(|e| format!("Failed to fetch {} filter data: {}", game_label, e))?;
@@ -177,24 +175,39 @@ async fn download_filter_data(is_poe2: bool) -> Result<FilterData, String> {
         return Err(format!("{} filter API returned status: {}", game_label, response.status()));
     }
 
-    let data: FilterData = response
-        .json()
+    let body = response
+        .text()
         .await
-        .map_err(|e| format!("Failed to parse {} filter data: {}", game_label, e))?;
+        .map_err(|e| format!("Failed to read {} filter data: {}", game_label, e))?;
+    // Validate before anything touches the disk cache
+    let data = parse_filter_response(&body)
+        .map_err(|e| format!("{} filter data rejected: {}", game_label, e))?;
 
-    // Save to AppData for future use
+    // Save to AppData for future use (atomic: a crash mid-write keeps the old file)
     if let Some(appdata_path) = get_appdata_path() {
-        let _ = std::fs::create_dir_all(&appdata_path);
         let filter_path = appdata_path.join(get_filter_filename(is_poe2));
         if let Ok(json) = serde_json::to_string_pretty(&data) {
-            let _ = std::fs::write(&filter_path, json);
-            println!("[FilterService] Saved {} filter data to {:?}", game_label, filter_path);
+            match super::fs_util::write_atomic(&filter_path, json.as_bytes()) {
+                Ok(_) => println!("[FilterService] Saved {} filter data to {:?}", game_label, filter_path),
+                Err(e) => eprintln!("[FilterService] Failed to save {} filter data: {}", game_label, e),
+            }
         }
     }
 
     // Cache it
     cache_filter_data(data.clone(), is_poe2)?;
 
+    Ok(data)
+}
+
+/// Parse and validate a stats API body. Rejects unparseable bodies and a result
+/// with no entries, so a bad 200 response never replaces a good disk cache.
+fn parse_filter_response(body: &str) -> Result<FilterData, String> {
+    let data: FilterData = serde_json::from_str(body.trim_start_matches('\u{feff}'))
+        .map_err(|e| format!("failed to parse JSON: {}", e))?;
+    if data.result.iter().all(|r| r.entries.is_empty()) {
+        return Err("filter data has no entries".to_string());
+    }
     Ok(data)
 }
 
@@ -502,10 +515,9 @@ pub fn clear_cache(is_poe2: bool) {
 pub async fn refresh_filter_data(is_poe2: bool) -> Result<(), String> {
     let game_label = if is_poe2 { "PoE2" } else { "PoE1" };
 
-    // Clear existing cache first
-    clear_cache(is_poe2);
-
-    // Download fresh data from API
+    // Download fresh data; cache_filter_data replaces the in-memory tables only on
+    // success. (Previously the cache was cleared FIRST, so Ctrl+D during a slow
+    // startup refresh ran with no filters even though they'd loaded from disk.)
     download_filter_data(is_poe2).await?;
 
     let (categories, entries) = get_filter_stats(is_poe2);
@@ -534,6 +546,18 @@ mod tests {
 
     // The filter caches are process-global; tests that clear/populate them must
     // hold the module-level CACHE_TEST_LOCK (shared with trade_api tests).
+
+    #[test]
+    fn test_parse_filter_response_validation() {
+        assert!(parse_filter_response("<html>Down for maintenance</html>").is_err());
+        assert!(parse_filter_response(r#"{"result":[]}"#).is_err());
+        assert!(parse_filter_response(r#"{"result":[{"label":"Explicit","entries":[]}]}"#).is_err());
+        let ok = parse_filter_response(
+            r#"{"result":[{"label":"Explicit","entries":[{"id":"explicit.stat_1","text":"+# to maximum Life","type":"explicit"}]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(ok.result[0].entries.len(), 1);
+    }
 
     #[test]
     fn test_appdata_path() {

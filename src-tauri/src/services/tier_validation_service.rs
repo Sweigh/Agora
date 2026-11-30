@@ -182,28 +182,47 @@ pub fn get_summary() -> TierValidationSummary {
         .unwrap_or_default()
 }
 
-/// Truncate the log file if it exceeds MAX_LOG_SIZE.
-/// Keeps the most recent half of the file.
+/// Truncate the log file if it exceeds MAX_LOG_SIZE, keeping the newest
+/// MAX_LOG_SIZE / 2 bytes from a line boundary.
+///
+/// Previously this sliced `contents[len/2..]` on a String, which panics when the
+/// midpoint is not a UTF-8 char boundary (mod text contains "—" etc.) — and since
+/// the log stayed > 1 MB, it would panic again on every launch. The shared helper
+/// works on raw bytes and always cuts just after a newline.
 pub fn truncate_if_large() {
     let path = get_log_path();
-    if let Ok(metadata) = std::fs::metadata(&path) {
-        if metadata.len() > MAX_LOG_SIZE {
-            if let Ok(contents) = std::fs::read_to_string(&path) {
-                // Keep the last half
-                let keep_from = contents.len() / 2;
-                // Find the next newline after the midpoint to avoid splitting a line
-                let start = contents[keep_from..]
-                    .find('\n')
-                    .map(|i| keep_from + i + 1)
-                    .unwrap_or(keep_from);
-                let truncated = &contents[start..];
-                let _ = std::fs::write(&path, truncated);
-                println!(
-                    "[TierValidation] Log file truncated from {} to {} bytes",
-                    metadata.len(),
-                    truncated.len()
-                );
-            }
-        }
+    if let Some(new_len) = super::fs_util::cap_file(&path, MAX_LOG_SIZE, (MAX_LOG_SIZE / 2) as usize) {
+        println!("[TierValidation] Log file truncated to {} bytes", new_len);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::fs_util;
+
+    /// Regression: the old truncation sliced a String at byte len/2 and panicked
+    /// when that byte was inside a multibyte character.
+    #[test]
+    fn truncation_is_safe_with_multibyte_text_at_midpoint() {
+        // 20 + 3 ("—") + 20 = 43 bytes; len/2 = 21 is the 2nd byte of "—"
+        let content = format!("{}—\n[INFO] newest line\n", "a".repeat(20));
+        assert_eq!(content.len(), 43);
+        let mid = content.len() / 2;
+        assert!(!content.is_char_boundary(mid), "test setup: midpoint must split a char");
+
+        let bytes = content.as_bytes();
+        let keep = bytes.len() - mid;
+        let start = fs_util::log_tail_start(bytes, keep);
+        assert!(content.is_char_boundary(start));
+        assert_eq!(&content[start..], "[INFO] newest line\n");
+
+        // End-to-end through the same helper truncate_if_large() uses
+        let dir = std::env::temp_dir().join(format!("agora_tier_trunc_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("tier_validation_log.txt");
+        std::fs::write(&path, &content).unwrap();
+        assert!(fs_util::cap_file(&path, 10, keep).is_some());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[INFO] newest line\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

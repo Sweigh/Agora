@@ -387,6 +387,14 @@
   outline: none;
 }
 
+/* The base rule above removes the outline (which also kills the global
+   :focus-visible ring, since it is more specific). Restore it for keyboard
+   focus only; mouse users see no change. */
+.opacity-control__slider:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 4px;
+}
+
 .opacity-control__slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;

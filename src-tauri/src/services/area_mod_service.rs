@@ -294,16 +294,12 @@ async fn download_and_process(is_poe2: bool) -> Result<Vec<CachedAreaLine>, Stri
     let url = get_repoe_mods_url(is_poe2);
     let label = if is_poe2 { "PoE2" } else { "PoE1" };
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(120))
-        .build()
-        .map_err(|e| format!("HTTP client error: {}", e))?;
-
     println!("[AreaMods] Downloading {} mods from {}", label, url);
 
-    let response = client
+    // Shared client; mods.min.json is large, so allow longer than the 30s default
+    let response = super::http::client()
         .get(url)
-        .header("User-Agent", "AgoraTauri/0.1")
+        .timeout(std::time::Duration::from_secs(120))
         .send()
         .await
         .map_err(|e| format!("Failed to download mods: {}", e))?;

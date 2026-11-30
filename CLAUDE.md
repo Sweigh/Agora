@@ -887,6 +887,32 @@ The tests snapshot `GET /api/trade/data/filters` and `/api/trade2/data/filters` 
 - Async UI flows: capture a generation before the first `await`, re-check after every `await`
 - Props/signals read after an `await` are not tracked in Solid — use `on()` explicitly
 
+### Robustness Batch — Nov 2026 Audit P2 (Fixed)
+
+| Bug | Root cause | Fix | Prevention |
+|---|---|---|---|
+| Splash stayed on top forever | Startup awaited network calls and Agora.Json.exe with no timeouts | `startup_step()` 30s `tokio::time::timeout` per step; Agora.Json `run_with_timeout` kills after 180s; 90s splash watchdog | Time-box every startup await; always-on-top UI needs a watchdog |
+| Network calls could hang | Ad-hoc `reqwest::Client::new()` with no timeout | Shared `services::http::client()` (30s / 10s connect), one `USER_AGENT` (no personal info); stash cookie set per request, `set_sensitive` | Never build ad-hoc clients |
+| Ctrl+D during splash → "Unknown item base type" | Hotkeys registered immediately; data loaded only after network refreshes | Startup phases: disk caches first, `DATA_READY` flag ("still loading" toast), then refresh; `refresh_filter_data` no longer clears the cache before downloading | Load from disk before network |
+| UI froze 0.2–0.45s per hotkey | global-hotkey calls handlers on the main thread; the copy sequence sleeps | `spawn_copy_worker` (std::thread + busy guard); window/hotkey calls via `run_on_main_thread` | Never sleep in a hotkey callback |
+| Escape swallowed in PoE after hiding from tray | Tray show/hide bypassed the close-hotkey helpers | All show/hide via `show_window_internal`/`hide_window_internal` | Never call `window.show()/hide()` on main directly |
+| Window restored off-screen | Saved position never checked against monitors | ≥100×50 px must overlap a monitor work area, else centre on primary | Validate saved geometry |
+| Second instance: silent hotkey failures, 2 tray icons, file races | No single-instance guard | `tauri-plugin-single-instance` (registered FIRST) → "already running" toast | Keep it the first plugin |
+| Hotkey failures/duplicates silent | Errors only logged; two registration loops with different rules | One `register_configured_hotkeys`; `apply_hotkeys` returns failures (shown in Settings + toast); `set_hotkey` rejects duplicate combos (`find_hotkey_conflict`) | Surface `RegisterHotKey` errors |
+| Steam installs regenerated data every launch | Steam exes have no version info → always "needs update"; game-running check compared raw path strings | `GameDataFingerprint[Two].json` (size+mtime of `Content.ggpk`/`Bundles2/_.index.bin` + Agora.Json.exe); `normalize_path_for_compare` | Never rely on exe version alone; never compare Windows paths as strings |
+| Overlay could steal focus from PoE | tao `show()` uses `SW_SHOW` | `ShowWindow(SW_SHOWNOACTIVATE)` before `window.show()` (keeps tao's visibility state) | — |
+| Newer toast hidden early | Older toast timer hid the shared window | `TOAST_GENERATION` counter | Shared windows need ownership tokens |
+| Toast couldn't close itself | `window.__TAURI__` undefined; toast window in no capability | `capabilities/toast.json` (only `core:window:allow-hide`); page uses `__TAURI_INTERNALS__.invoke('plugin:window\|hide')`. NOT `withGlobalTauri` (would expose the API to the trade webview) | Static `public/*.html` pages get their own minimal capability |
+| Main window reacted to toast/splash focus/move events | `listen("tauri://…")` targets every window | `getCurrentWindow().onFocusChanged/onMoved/onResized` | Never bare-`listen` for `tauri://` window events |
+| ~35 Tailwind utilities generated no CSS | Tailwind v4 configured v3-style (`@tailwind base`, no `@config`) | `variables.css`: `@import "tailwindcss/theme.css" layer(theme); @config …; @tailwind utilities;` — **no preflight** | Never import full `tailwindcss` (brings preflight); grep built CSS for new classes |
+| PoE1 divine values = chaos values | Currency-category failure → `divine_chaos` fell back to 1.0, cached 45–60 min | Currency failure is an `Err`; partial snapshots carry `error_message`, held only in a 5-min memory `DEGRADED_CACHE` | Never use 1.0 as a rate fallback |
+| Price history lost on corrupt file / grew to 23 MB | Parse failure → defaults overwrote file; non-atomic; only loaded league trimmed; zero prices recorded | `.bak` backup (saves refused if backup fails), atomic compact writes, all leagues pruned to 14 days / 720 points per item, unpriced skipped | `fs_util::write_atomic` for every user data file |
+| Stash scan stored the wrong tab after reordering; stale tiers after crafting | `tabIndex` from a list loaded once; tier cache keyed by item id only | Item fetches use `tabs=1`, resolve index from tab id (1 retry); cache key = id + FNV-1a of mod lines | Address stash tabs by id; FNV not `DefaultHasher` (not stable across Rust versions) |
+| Possible panic every launch trimming tier_validation_log | `contents[len/2..]` inside a multibyte char | `fs_util::cap_file` (byte-based, cuts after `\n`); all appended logs capped 1 MB → 512 KB | Never slice a `str` at a computed byte offset |
+| A bad 200 response corrupted data caches | Currency wrote the raw body before parsing; gem data only fell back on network errors | Validate (non-empty) then atomic write; fall back to disk on any failure (currency, gem, league, filter) | Validate, then write |
+| Currency chart showed a stale currency / never retried | No request guard; dedupe key kept on error; effect tracked pricing refreshes | Request token; clear key on error; reset range only `on(highlightedCurrency)` | Async effects need request guards |
+| Unique jewels/flasks got rare-style defaults | Flask/jewel branches ran before the unique branch | Unique branch first; `use_exact_value` mods (Timeless seeds) always enabled | — |
+
 ### PoE2 Stash Is Not Available (Investigated — Nov 2026)
 
 The official API's stash endpoints are documented "PoE1 only". The legacy `character-window/get-stash-items` endpoint was probed live: `realm=poe2` with a PoE2 league → **400 Invalid query**; `realm=poe2` with Standard → **200 but PoE1 data** (PoE1 tabs and items, all icons PoE1). There is currently no way to read a PoE2 stash. Do not "fix" this by passing `realm=poe2`. Account rate limits on this endpoint: `30:60:60,100:1800:600` (Account), `45:60:120,180:1800:600` (Ip).

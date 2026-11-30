@@ -106,6 +106,9 @@ export function SettingsPanel(props: Props) {
   const [hotkeys, setHotkeys] = createSignal<HotkeyConfig[]>([]);
   const [capturingHotkey, setCapturingHotkey] = createSignal<string | null>(null);
   const [isSaving, setIsSaving] = createSignal(false);
+  // Hotkey save/registration problems from the backend: duplicate combo
+  // (set_hotkey rejects it) or a combo another app owns (apply_hotkeys reports it)
+  const [hotkeyError, setHotkeyError] = createSignal<string | null>(null);
   // Display settings - separate background and text opacity
   const [backgroundOpacity, setBackgroundOpacity] = createSignal(100);
   const [textOpacity, setTextOpacity] = createSignal(100);
@@ -304,8 +307,9 @@ export function SettingsPanel(props: Props) {
 
     // Save to backend and apply immediately
     setIsSaving(true);
+    setHotkeyError(null);
     try {
-      // Save the hotkey config
+      // Save the hotkey config (rejects a combo already used by another hotkey)
       await invoke('set_hotkey', {
         fonction: updated.fonction,
         enabled: updated.enabled,
@@ -313,10 +317,13 @@ export function SettingsPanel(props: Props) {
         keycode: updated.keycode,
       });
 
-      // Apply hotkeys immediately (re-register all hotkeys)
-      await invoke('apply_hotkeys');
+      // Apply hotkeys immediately (re-register all hotkeys); returns
+      // "function: reason" for any that couldn't be registered
+      const failures = await invoke<string[]>('apply_hotkeys');
+      if (failures.length > 0) setHotkeyError(failures.join('\n'));
     } catch (e) {
       console.error('Failed to save/apply hotkey:', e);
+      setHotkeyError(String(e));
       // Revert on error
       setHotkeys(prev => prev.map(h => h.fonction === fonction ? current : h));
     } finally {
@@ -479,6 +486,12 @@ export function SettingsPanel(props: Props) {
                 Click on a hotkey field and press the desired key combination to set it.
                 Changes apply immediately.
               </p>
+
+              <Show when={hotkeyError()}>
+                <p class="text-sm mb-2 px-2 py-1 rounded border border-poe-border text-poe-text" style={{ "white-space": "pre-line", color: "#e57373" }}>
+                  {hotkeyError()}
+                </p>
+              </Show>
 
               <div class="space-y-1">
                 <For each={hotkeys()}>

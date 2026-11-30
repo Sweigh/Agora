@@ -40,9 +40,15 @@ export function computeSmartDefaults(
     return { enabledIndices: enabled, defaultAdjustments: adjustments };
   }
 
-  // Dispatch by category/rarity
+  // Dispatch by category/rarity.
+  // Uniques must be checked BEFORE the flask/jewel/magic category branches:
+  // otherwise unique flasks/jewels get every mod enabled with tier minimums,
+  // which makes the search far too narrow. (Maps/waystones keep their own
+  // map-specific behaviour.)
   if (item.flag.map || item.flag.waystones) {
     enableAllSearchable(item, searchability, enabled);
+  } else if (item.flag.unique) {
+    applyUniqueStrategy(item, searchability, enabled);
   } else if (item.flag.flask) {
     enableAllSearchable(item, searchability, enabled);
     applyTierBoundaryAdjustments(item, enabled, adjustments);
@@ -52,8 +58,6 @@ export function computeSmartDefaults(
   } else if (item.flag.magic) {
     enableAllSearchable(item, searchability, enabled);
     applyTierBoundaryAdjustments(item, enabled, adjustments);
-  } else if (item.flag.unique) {
-    applyUniqueStrategy(item, searchability, enabled);
   } else if (item.flag.rare) {
     applyRareStrategy(item, searchability, enabled, adjustments);
   } else {
@@ -159,6 +163,9 @@ function shouldAutoEnableRareMod(item: ItemData, mod: ItemModifier): boolean {
 
 /**
  * Unique item strategy:
+ * - Exact-value mods (use_exact_value, e.g. Timeless Jewel seeds) → always enabled
+ *   (the seed is THE price driver; parser sets tier_min == tier_max == seed, so
+ *   it would otherwise look like a constant roll and be disabled)
  * - Constant-roll mods (no range) → visible but disabled
  * - Variable-roll mods: if ≤3, all enabled; else all disabled
  */
@@ -175,6 +182,12 @@ function applyUniqueStrategy(
 
     const mod = item.all_mods[i];
     if (mod.is_continuation) continue;
+
+    if (mod.use_exact_value) {
+      enabled.add(i);
+      enableContinuations(item, i, enabled);
+      continue;
+    }
 
     if (hasVariableRoll(mod)) {
       variableIndices.push(i);

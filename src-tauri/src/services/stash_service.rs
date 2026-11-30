@@ -4,23 +4,23 @@
 
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::io::Write;
-use std::fs::OpenOptions;
 use tokio::sync::RwLock;
 
 use super::config_service;
 use super::{filter_service, trade_api, stat_tier_service, base_service};
 use crate::parser::ItemFlag;
 
+/// Tier-analysis debug log (size-capped — it used to grow forever).
 fn stash_log(message: &str) {
+    if cfg!(test) {
+        return;
+    }
     let appdata = std::env::var("APPDATA").unwrap_or_default();
     let path = std::path::PathBuf::from(&appdata).join("Agora").join("stash_tier_log.txt");
-    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
-        let ts = chrono::Local::now().format("%H:%M:%S%.3f");
-        let _ = writeln!(file, "[{}] {}", ts, message);
-    }
+    let ts = chrono::Local::now().format("%H:%M:%S%.3f");
+    super::fs_util::append_capped_log(&path, &format!("[{}] {}", ts, message));
 }
 
 // ============================================================
@@ -141,8 +141,16 @@ pub struct StashScanStatus {
 // In-memory cache
 // ============================================================
 
-/// Cached items per tab: tab_id -> (tab_name, items_by_id)
+/// Cached items per tab: tab_id -> (tab_name, items keyed by `tier_cache_key`).
+/// The key is item id + a fingerprint of its mod lines: PoE item ids survive
+/// crafting, so an id-only key kept showing the pre-craft tier analysis.
 static STASH_CACHE: Lazy<Arc<RwLock<HashMap<String, (String, HashMap<String, StashItem>)>>>> =
+    Lazy::new(|| Arc::new(RwLock::new(HashMap::new())));
+
+/// Current tab positions, per league (lowercased): tab_id -> (index, name).
+/// Refreshed from every `tabs=1` response (the tab list call AND every item
+/// fetch), so a tab reordered in game is fetched by its current index.
+static TAB_INDEX: Lazy<Arc<RwLock<HashMap<String, HashMap<String, (u32, String)>>>>> =
     Lazy::new(|| Arc::new(RwLock::new(HashMap::new())));
 
 /// Last scan status
@@ -181,6 +189,87 @@ fn frame_type_to_rarity(frame_type: u32) -> Option<String> {
     }
 }
 
+/// 64-bit FNV-1a over the fields that determine an item's tier analysis.
+/// Stable across Rust versions (unlike DefaultHasher), so keys rebuilt from
+/// StashCache.json always match.
+fn mods_fingerprint(lists: [&[String]; 4], ilvl: i32, base_type: &str) -> u64 {
+    const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const PRIME: u64 = 0x0000_0100_0000_01b3;
+    let mut h = OFFSET;
+    let mut feed = |bytes: &[u8]| {
+        for &b in bytes {
+            h ^= b as u64;
+            h = h.wrapping_mul(PRIME);
+        }
+    };
+    for list in lists {
+        for line in list {
+            feed(line.as_bytes());
+            feed(&[0x1F]); // unit separator between lines
+        }
+        feed(&[0x1E]); // record separator between lists
+    }
+    feed(&ilvl.to_le_bytes());
+    feed(base_type.as_bytes());
+    h
+}
+
+/// Cache key for a stash item's tier analysis: id + mod fingerprint.
+fn tier_cache_key(item: &StashItem) -> String {
+    let fp = mods_fingerprint(
+        [&item.explicit_mods, &item.implicit_mods, &item.crafted_mods, &item.fractured_mods],
+        item.ilvl,
+        &item.base_type,
+    );
+    format!("{}#{:016x}", item.id, fp)
+}
+
+/// Find a tab by id in a (possibly nested) tab list. Returns (index, name).
+fn find_tab_by_id(tabs: &[CharWindowTab], tab_id: &str) -> Option<(u32, String)> {
+    for tab in tabs {
+        if tab.id == tab_id {
+            return Some((tab.i, tab.n.clone()));
+        }
+        if let Some(children) = &tab.children {
+            if let Some(found) = find_tab_by_id(children, tab_id) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+/// Flatten a (possibly nested) tab list into tab_id -> (index, name).
+fn build_tab_index(tabs: &[CharWindowTab]) -> HashMap<String, (u32, String)> {
+    fn walk(tabs: &[CharWindowTab], map: &mut HashMap<String, (u32, String)>) {
+        for tab in tabs {
+            if !tab.id.is_empty() {
+                map.insert(tab.id.clone(), (tab.i, tab.n.clone()));
+            }
+            if let Some(children) = &tab.children {
+                walk(children, map);
+            }
+        }
+    }
+    let mut map = HashMap::new();
+    walk(tabs, &mut map);
+    map
+}
+
+async fn update_tab_index(league: &str, tabs: &[CharWindowTab]) {
+    let map = build_tab_index(tabs);
+    TAB_INDEX.write().await.insert(league.to_lowercase(), map);
+}
+
+async fn lookup_tab_index(league: &str, tab_id: &str) -> Option<u32> {
+    TAB_INDEX
+        .read()
+        .await
+        .get(&league.to_lowercase())
+        .and_then(|m| m.get(tab_id))
+        .map(|(i, _)| *i)
+}
+
 fn is_analyzable_item(item: &CharWindowItem) -> bool {
     // Only analyze identified rare items
     item.frame_type == 2 && item.identified && !item.explicit_mods.is_empty()
@@ -213,22 +302,14 @@ fn convert_api_item(api: &CharWindowItem, tab_id: &str, tab_name: &str) -> Stash
 // Direct HTTP fetch using POESESSID cookie
 // ============================================================
 
-fn build_http_client(session_id: &str) -> Result<reqwest::Client, String> {
-    use reqwest::header::{HeaderMap, HeaderValue, COOKIE, USER_AGENT};
-
-    let mut headers = HeaderMap::new();
-    let cookie_val = format!("POESESSID={}", session_id);
-    let mut cookie_header = HeaderValue::from_str(&cookie_val)
+/// Build the POESESSID cookie header. It is set per request on the shared
+/// client (which has no cookie store and no default auth headers), and marked
+/// sensitive to keep it out of Debug output / logs.
+fn session_cookie(session_id: &str) -> Result<reqwest::header::HeaderValue, String> {
+    let mut cookie_header = reqwest::header::HeaderValue::from_str(&format!("POESESSID={}", session_id))
         .map_err(|e| format!("Invalid session ID: {}", e))?;
-    // Keep the session cookie out of Debug output / logs
     cookie_header.set_sensitive(true);
-    headers.insert(COOKIE, cookie_header);
-    headers.insert(USER_AGENT, HeaderValue::from_static("Agora/1.0 (stash-analyzer)"));
-
-    reqwest::Client::builder()
-        .default_headers(headers)
-        .build()
-        .map_err(|e| format!("Failed to build HTTP client: {}", e))
+    Ok(cookie_header)
 }
 
 /// Send a GET to the character-window stash endpoint through the rate limiter.
@@ -236,12 +317,18 @@ fn build_http_client(session_id: &str) -> Result<reqwest::Client, String> {
 /// network error). On 429, triggers the emergency stop and returns an Err
 /// starting with "Rate limited" so the frontend can stop scanning.
 /// Every exit path releases the StashFetch in-flight flag.
-async fn send_stash_request(client: &reqwest::Client, url: &str) -> Result<reqwest::Response, String> {
+async fn send_stash_request(
+    cookie: &reqwest::header::HeaderValue,
+    url: &str,
+) -> Result<reqwest::Response, String> {
     use super::rate_limit_service::{self, EndpointType};
 
     rate_limit_service::acquire_slot(EndpointType::StashFetch).await?;
 
-    let response = match client.get(url).send().await {
+    let request = super::http::client()
+        .get(url)
+        .header(reqwest::header::COOKIE, cookie.clone());
+    let response = match request.send().await {
         Ok(resp) => resp,
         Err(e) => {
             rate_limit_service::clear_in_flight(EndpointType::StashFetch).await;
@@ -275,7 +362,7 @@ pub async fn fetch_tabs(league: &str) -> Result<Vec<StashTab>, String> {
     let account = config_service::get_poe_account_name()
         .ok_or("No account name configured. Please set your account name in the Stash settings.")?;
 
-    let client = build_http_client(&session_id)?;
+    let cookie = session_cookie(&session_id)?;
 
     let url = format!(
         "https://www.pathofexile.com/character-window/get-stash-items?league={}&tabs=1&tabIndex=0&accountName={}",
@@ -285,7 +372,7 @@ pub async fn fetch_tabs(league: &str) -> Result<Vec<StashTab>, String> {
 
     println!("[StashService] Fetching tab list: {}", url);
 
-    let response = send_stash_request(&client, &url).await?;
+    let response = send_stash_request(&cookie, &url).await?;
 
     let status = response.status();
     if !status.is_success() {
@@ -300,6 +387,7 @@ pub async fn fetch_tabs(league: &str) -> Result<Vec<StashTab>, String> {
         .map_err(|e| format!("Failed to parse stash response: {}", e))?;
 
     let tabs = data.tabs.unwrap_or_default();
+    update_tab_index(league, &tabs).await;
     let result: Vec<StashTab> = tabs.iter()
         .filter(|t| !t.hidden.unwrap_or(false))
         .map(StashTab::from)
@@ -309,7 +397,44 @@ pub async fn fetch_tabs(league: &str) -> Result<Vec<StashTab>, String> {
     Ok(result)
 }
 
-/// Fetch items from a specific stash tab by index using character-window API.
+/// GET one stash tab (with `tabs=1`, so the response also carries the current
+/// tab list) and parse it.
+async fn get_stash_page(
+    cookie: &reqwest::header::HeaderValue,
+    league: &str,
+    account: &str,
+    tab_index: u32,
+) -> Result<CharWindowStashResponse, String> {
+    let url = format!(
+        "https://www.pathofexile.com/character-window/get-stash-items?league={}&tabs=1&tabIndex={}&accountName={}",
+        urlencoding::encode(league),
+        tab_index,
+        urlencoding::encode(account)
+    );
+
+    let response = send_stash_request(cookie, &url).await?;
+
+    let status = response.status();
+    if !status.is_success() {
+        let body = response.text().await.unwrap_or_default();
+        if status.as_u16() == 403 {
+            return Err("Session expired or invalid. Please update your POESESSID.".to_string());
+        }
+        return Err(format!("HTTP {}: {}", status.as_u16(), body));
+    }
+
+    response.json().await
+        .map_err(|e| format!("Failed to parse stash tab response: {}", e))
+}
+
+/// Fetch items from a specific stash tab using character-window API.
+///
+/// `tab_index` from the frontend may be stale (tabs reordered in game since the
+/// tab list was loaded). The index is resolved from `tab_id` via TAB_INDEX, and
+/// every response's tab list (`tabs=1`) is checked: if the tab at the requested
+/// index is not `tab_id`, the request is repeated once with the current index.
+/// Otherwise the wrong tab's items were stored under `tab_id` and the `retain`
+/// below wiped the real ones. Normal case: still one request per tab.
 pub async fn fetch_tab_items(
     league: &str,
     tab_index: u32,
@@ -322,70 +447,97 @@ pub async fn fetch_tab_items(
     let account = config_service::get_poe_account_name()
         .ok_or("No account name configured.")?;
 
-    let client = build_http_client(&session_id)?;
+    let cookie = session_cookie(&session_id)?;
 
-    let url = format!(
-        "https://www.pathofexile.com/character-window/get-stash-items?league={}&tabIndex={}&accountName={}",
-        urlencoding::encode(league),
-        tab_index,
-        urlencoding::encode(&account)
-    );
+    let mut index = lookup_tab_index(league, tab_id).await.unwrap_or(tab_index);
+    let mut tab_name = tab_name.to_string();
+    let mut refetched = false;
+    let data = loop {
+        println!("[StashService] Fetching tab {} (index {})", tab_name, index);
+        let data = get_stash_page(&cookie, league, &account, index).await?;
 
-    println!("[StashService] Fetching tab {} (index {})", tab_name, tab_index);
+        let Some(tabs) = data.tabs.as_ref() else {
+            // No tab list to verify against (unexpected with tabs=1) — trust the index
+            stash_log(&format!("WARN: no tab list in response for tab '{}' — index {} unverified", tab_name, index));
+            break data;
+        };
+        update_tab_index(league, tabs).await;
 
-    let response = send_stash_request(&client, &url).await?;
-
-    let status = response.status();
-    if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        if status.as_u16() == 403 {
-            return Err("Session expired or invalid. Please update your POESESSID.".to_string());
+        match find_tab_by_id(tabs, tab_id) {
+            Some((current_index, current_name)) if current_index == index => {
+                tab_name = current_name;
+                break data;
+            }
+            Some((current_index, current_name)) if !refetched => {
+                println!(
+                    "[StashService] Tab '{}' moved: index {} -> {}, refetching",
+                    current_name, index, current_index
+                );
+                index = current_index;
+                tab_name = current_name;
+                refetched = true;
+            }
+            Some(_) => {
+                return Err(format!(
+                    "Stash tab \"{}\" keeps moving — reload the tab list and try again.",
+                    tab_name
+                ));
+            }
+            None => {
+                // The tab was deleted: drop its cached items too
+                STASH_CACHE.write().await.remove(tab_id);
+                save_cache_to_disk(league).await;
+                return Err(format!(
+                    "Stash tab \"{}\" no longer exists — reload the tab list.",
+                    tab_name
+                ));
+            }
         }
-        return Err(format!("HTTP {}: {}", status.as_u16(), body));
-    }
-
-    let data: CharWindowStashResponse = response.json().await
-        .map_err(|e| format!("Failed to parse stash tab response: {}", e))?;
+    };
+    let tab_name = tab_name.as_str();
 
     // Filter to analyzable items (identified rares)
     let analyzable: Vec<&CharWindowItem> = data.items.iter()
         .filter(|i| is_analyzable_item(i))
         .collect();
 
-    // Check cache for existing items
+    // Check cache for existing analyses (keyed by id + mod fingerprint, so a
+    // crafted/rerolled item is re-analyzed even though its id is unchanged)
     let cache = STASH_CACHE.clone();
-    let cached_ids: std::collections::HashSet<String> = {
+    let cached_keys: HashSet<String> = {
         let guard = cache.read().await;
         guard.get(tab_id)
             .map(|(_, items)| items.keys().cloned().collect())
             .unwrap_or_default()
     };
 
-    let mut new_items: Vec<StashItem> = Vec::new();
-    let mut all_item_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut new_items: Vec<(String, StashItem)> = Vec::new();
+    let mut all_keys: HashSet<String> = HashSet::new();
 
     for api_item in &analyzable {
-        all_item_ids.insert(api_item.id.clone());
-        if !cached_ids.contains(&api_item.id) {
-            let mut item = convert_api_item(api_item, tab_id, tab_name);
+        let mut item = convert_api_item(api_item, tab_id, tab_name);
+        let key = tier_cache_key(&item);
+        all_keys.insert(key.clone());
+        if !cached_keys.contains(&key) {
             analyze_item_tiers(&mut item, is_poe2);
-            new_items.push(item);
+            new_items.push((key, item));
         }
     }
 
-    // Update cache: add new items, remove items no longer in tab
+    // Update cache: add new items, remove items no longer in tab (or changed)
     {
         let mut guard = cache.write().await;
         let entry = guard.entry(tab_id.to_string())
             .or_insert_with(|| (tab_name.to_string(), HashMap::new()));
         entry.0 = tab_name.to_string();
 
-        for item in &new_items {
-            entry.1.insert(item.id.clone(), item.clone());
+        for (key, item) in &new_items {
+            entry.1.insert(key.clone(), item.clone());
         }
 
-        entry.1.retain(|id, _| all_item_ids.contains(id));
+        entry.1.retain(|key, _| all_keys.contains(key));
     }
+    let new_items: Vec<StashItem> = new_items.into_iter().map(|(_, item)| item).collect();
 
     println!("[StashService] Tab {}: {} analyzable, {} new", tab_name, analyzable.len(), new_items.len());
 
@@ -460,9 +612,9 @@ pub async fn save_cache_to_disk(league: &str) {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        match serde_json::to_string_pretty(&data) {
+        match serde_json::to_string(&data) {
             Ok(json) => {
-                match std::fs::write(&path, &json) {
+                match super::fs_util::write_atomic(&path, json.as_bytes()) {
                     Ok(_) => println!("[StashService] Cache saved to disk ({} tabs)", data.tabs.len()),
                     Err(e) => eprintln!("[StashService] Failed to save cache: {}", e),
                 }
@@ -527,7 +679,7 @@ pub async fn load_cache_from_disk(league: &str) -> Vec<StashItem> {
         let mut items_map: HashMap<String, StashItem> = HashMap::new();
         for item in items {
             all_items.push(item.clone());
-            items_map.insert(item.id.clone(), item);
+            items_map.insert(tier_cache_key(&item), item);
         }
         guard.insert(tab_id, (tab_name, items_map));
     }
@@ -733,4 +885,82 @@ fn analyze_item_tiers(item: &mut StashItem, is_poe2: bool) {
 
     item.mod_tiers = tier_results;
     item.tier_score = t1_t2_count;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stash_item(id: &str, explicit: &[&str]) -> StashItem {
+        StashItem {
+            id: id.to_string(),
+            name: "Doom Loop".to_string(),
+            type_line: "Gold Ring".to_string(),
+            base_type: "Gold Ring".to_string(),
+            rarity: Some("Rare".to_string()),
+            ilvl: 84,
+            icon: String::new(),
+            identified: true,
+            explicit_mods: explicit.iter().map(|s| s.to_string()).collect(),
+            implicit_mods: vec!["+12% to all Elemental Resistances".to_string()],
+            crafted_mods: Vec::new(),
+            fractured_mods: Vec::new(),
+            w: 1,
+            h: 1,
+            mod_tiers: Vec::new(),
+            tier_score: 0,
+            tab_id: "t1".to_string(),
+            tab_name: "Dump".to_string(),
+        }
+    }
+
+    #[test]
+    fn tier_cache_key_changes_when_item_is_crafted() {
+        let before = stash_item("abc", &["+70 to maximum Life", "+40% to Fire Resistance"]);
+        let same = stash_item("abc", &["+70 to maximum Life", "+40% to Fire Resistance"]);
+        let crafted = stash_item("abc", &["+70 to maximum Life", "+45% to Cold Resistance"]);
+        assert_eq!(tier_cache_key(&before), tier_cache_key(&same));
+        assert_ne!(tier_cache_key(&before), tier_cache_key(&crafted));
+        assert!(tier_cache_key(&before).starts_with("abc#"));
+
+        // Moving a line between lists changes the key (list separators)
+        let mut moved = stash_item("abc", &["+70 to maximum Life"]);
+        moved.crafted_mods = vec!["+40% to Fire Resistance".to_string()];
+        assert_ne!(tier_cache_key(&before), tier_cache_key(&moved));
+    }
+
+    #[test]
+    fn mods_fingerprint_is_stable() {
+        // FNV-1a of nothing but separators/ilvl must never change between
+        // builds — keys rebuilt from StashCache.json depend on it.
+        let empty: [&[String]; 4] = [&[], &[], &[], &[]];
+        assert_eq!(mods_fingerprint(empty, 0, ""), mods_fingerprint(empty, 0, ""));
+        assert_ne!(mods_fingerprint(empty, 0, ""), mods_fingerprint(empty, 1, ""));
+    }
+
+    #[test]
+    fn find_tab_by_id_resolves_current_index_including_children() {
+        let json = r#"{"numTabs":3,"tabs":[
+            {"n":"Dump","i":1,"id":"aaa","type":"PremiumStash"},
+            {"n":"Folder","i":0,"id":"fff","type":"Folder","children":[
+                {"n":"Maps","i":2,"id":"mmm","type":"MapStash"}
+            ]}
+        ],"items":[]}"#;
+        let resp: CharWindowStashResponse = serde_json::from_str(json).unwrap();
+        let tabs = resp.tabs.unwrap();
+        assert_eq!(find_tab_by_id(&tabs, "aaa"), Some((1, "Dump".to_string())));
+        assert_eq!(find_tab_by_id(&tabs, "mmm"), Some((2, "Maps".to_string())));
+        assert_eq!(find_tab_by_id(&tabs, "zzz"), None);
+        let index = build_tab_index(&tabs);
+        assert_eq!(index.len(), 3);
+        assert_eq!(index["mmm"].0, 2);
+    }
+
+    #[test]
+    fn session_cookie_is_sensitive() {
+        let cookie = session_cookie("abc123").unwrap();
+        assert!(cookie.is_sensitive());
+        assert_eq!(cookie.to_str().unwrap(), "POESESSID=abc123");
+        assert!(session_cookie("bad\nvalue").is_err());
+    }
 }

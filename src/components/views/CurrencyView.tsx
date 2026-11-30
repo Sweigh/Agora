@@ -7,7 +7,7 @@
  * C. Currency Converter - convert between currencies
  */
 
-import { Show, For, createSignal, createMemo, onMount, createEffect, onCleanup } from "solid-js";
+import { Show, For, createSignal, createMemo, onMount, createEffect, onCleanup, on, untrack } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { createChart, LineSeries, type IChartApi, type UTCTimestamp } from "lightweight-charts";
 import type { ItemData, PricingItem, CurrencyHistoryPoint, CurrencyHistoryResponse, HourlyPricePoint, ChartDataPoint } from "../../types";
@@ -876,6 +876,10 @@ export function CurrencyView(props: CurrencyViewProps) {
     try {
       await invoke("set_currency_history_timeframe", { timeframe: range });
       setDefaultHistoryRange(range);
+      // Saving a default also switches the current view to it (previously a
+      // side effect of the history effect tracking defaultHistoryRange).
+      setHistoryRange(range);
+      setDrillDownDate(null);
       setDefaultSavedFlash(range);
       setTimeout(() => setDefaultSavedFlash(null), 1200);
     } catch (err) {
@@ -896,14 +900,27 @@ export function CurrencyView(props: CurrencyViewProps) {
 
   // Track which currency we last fetched history for (to avoid redundant fetches)
   let lastHistoryFetch = "";
+  // Monotonic request token: only the latest fetch may write chart state, so a
+  // slow response for currency A can't land under currency B's header.
+  let historyRequestId = 0;
 
   // Fetch history for the selected currency
-  const fetchHistory = async (item: PricingItem) => {
-    if (!item.ninja_api_type || !item.details_id) return;
+  const fetchHistory = async (item: PricingItem, league: string) => {
+    if (!item.ninja_api_type || !item.details_id) {
+      // No history available: invalidate any in-flight request and clear the
+      // previous currency's chart instead of leaving it on screen.
+      historyRequestId++;
+      lastHistoryFetch = "";
+      setHistoryData(null);
+      setHistoryError(null);
+      setIsLoadingHistory(false);
+      return;
+    }
 
-    const fetchKey = `${item.name}:${props.league}`;
+    const fetchKey = `${item.name}:${league}`;
     if (fetchKey === lastHistoryFetch) return;
     lastHistoryFetch = fetchKey;
+    const requestId = ++historyRequestId;
 
     setHistoryData(null);
     setHistoryError(null);
@@ -911,16 +928,20 @@ export function CurrencyView(props: CurrencyViewProps) {
 
     try {
       const data = await invoke<CurrencyHistoryResponse>("fetch_currency_history", {
-        league: props.league,
+        league,
         apiType: item.ninja_api_type,
         detailsId: item.details_id,
       });
+      if (requestId !== historyRequestId) return; // superseded
       setHistoryData(data);
       setHistoryError(null);
     } catch (err) {
+      if (requestId !== historyRequestId) return; // superseded
+      // Allow a retry (next selection / pricing refresh) instead of caching the failure
+      lastHistoryFetch = "";
       setHistoryError(String(err));
     } finally {
-      setIsLoadingHistory(false);
+      if (requestId === historyRequestId) setIsLoadingHistory(false);
     }
   };
 
@@ -1079,19 +1100,32 @@ export function CurrencyView(props: CurrencyViewProps) {
     return !!(hasHistory || hasHourly);
   };
 
-  // Auto-fetch history when highlighted currency changes
+  // Reset range/drill-down ONLY when the highlighted currency actually changes.
+  // (Must not track allPricingItems/defaultHistoryRange: a background pricing
+  // refresh would otherwise wipe the user's chosen range and drill-down.)
+  createEffect(on(() => props.highlightedCurrency, (name) => {
+    if (!name) return;
+    setHistoryRange(untrack(defaultHistoryRange)); // Reset range to saved default for new currency
+    setDrillDownDate(null); // Reset drill-down for new currency
+  }));
+
+  // Auto-fetch history for the highlighted currency. Also re-runs when pricing
+  // data (re)loads or the league changes; fetchHistory dedupes by name+league.
+  let chartModeSetFor: string | null = null;
   createEffect(() => {
     const name = props.highlightedCurrency;
+    const league = props.league;
     if (!name) return;
-    setHistoryRange(defaultHistoryRange()); // Reset range to saved default for new currency
-    setDrillDownDate(null); // Reset drill-down for new currency
     // Look up in allPricingItems (unfiltered) so it works even if category filter hides the item
     const item = props.allPricingItems.find(i => i.name === name);
     if (item) {
-      // Default chart to most-traded denomination
-      const mvCurrency = item.max_volume_currency;
-      setChartMode(mvCurrency && mvCurrency !== 'chaos' ? 'highTier' : 'chaos');
-      fetchHistory(item);
+      // Default chart to most-traded denomination, once per selected currency
+      if (chartModeSetFor !== name) {
+        chartModeSetFor = name;
+        const mvCurrency = item.max_volume_currency;
+        setChartMode(mvCurrency && mvCurrency !== 'chaos' ? 'highTier' : 'chaos');
+      }
+      untrack(() => fetchHistory(item, league));
     }
   });
 

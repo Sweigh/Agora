@@ -12,7 +12,4 @@
 @import './settings.css';
 @import './toast.css';
 
-/* Tailwind directives (after imports) */
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/* Tailwind is set up in variables.css (theme + utilities, no preflight). */

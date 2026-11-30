@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager, Window};
@@ -63,6 +64,72 @@ fn get_registered_hotkeys() -> Option<&'static Mutex<HashMap<String, HotKey>>> {
     REGISTERED_HOTKEYS.get()
 }
 
+/// True once enough data (trade filters, base types) is loaded for a price check
+/// to produce a meaningful search. Hotkeys are registered immediately at startup,
+/// so lookups pressed before this is set show a "still loading" toast instead of
+/// searching with empty data ("Unknown item base type").
+static DATA_READY: AtomicBool = AtomicBool::new(false);
+
+/// True while a clipboard-copy hotkey worker (Ctrl+D etc.) is running.
+/// Overlapping workers would interleave synthetic key presses, so extra presses
+/// arriving mid-copy are dropped.
+static COPY_WORKER_BUSY: AtomicBool = AtomicBool::new(false);
+
+/// Incremented by every toast. A toast only hides the shared toast window if it
+/// is still the latest one when its timer expires.
+static TOAST_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// Hotkey registration failures from the startup registration pass, reported in
+/// the startup toast.
+static STARTUP_HOTKEY_FAILURES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Timeout for each network step during startup (filters, leagues, currency, gems, area mods).
+const STARTUP_STEP_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The splash screen is closed after this long no matter what the startup task is doing.
+const SPLASH_WATCHDOG: Duration = Duration::from_secs(90);
+
+/// Run a startup step with `STARTUP_STEP_TIMEOUT`; a timeout becomes that step's error.
+async fn startup_step<T>(
+    label: &str,
+    fut: impl std::future::Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    match tokio::time::timeout(STARTUP_STEP_TIMEOUT, fut).await {
+        Ok(result) => result,
+        Err(_) => {
+            println!("[Startup] {} timed out after {}s", label, STARTUP_STEP_TIMEOUT.as_secs());
+            Err(format!("timed out after {}s", STARTUP_STEP_TIMEOUT.as_secs()))
+        }
+    }
+}
+
+/// Run `work` on a background thread so the main (UI/event-loop) thread is never
+/// blocked by the copy sequence's sleeps (~0.2-0.45s per press). global-hotkey
+/// delivers events on the main thread, so handlers must hand off immediately.
+/// Drops the request if a previous copy worker is still running.
+fn spawn_copy_worker(name: &'static str, work: impl FnOnce() + Send + 'static) {
+    if COPY_WORKER_BUSY.swap(true, Ordering::AcqRel) {
+        println!("[Hotkey] '{}' ignored: previous copy still in progress", name);
+        return;
+    }
+    struct BusyReset;
+    impl Drop for BusyReset {
+        fn drop(&mut self) {
+            COPY_WORKER_BUSY.store(false, Ordering::Release);
+        }
+    }
+    let spawned = thread::Builder::new()
+        .name(format!("hotkey-{}", name))
+        .spawn(move || {
+            let _reset = BusyReset; // cleared even if `work` panics
+            work();
+        });
+    if let Err(e) = spawned {
+        eprintln!("[Hotkey] Failed to spawn worker for '{}': {}", name, e);
+        COPY_WORKER_BUSY.store(false, Ordering::Release);
+    }
+}
+
 // Store the mouse tracker in app state (hotkey state is now global)
 struct AppState {
     mouse_tracker: Mutex<Option<MouseTracker>>,
@@ -77,8 +144,22 @@ mod win32 {
         GWL_EXSTYLE, WS_EX_TRANSPARENT, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
         HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
         GetForegroundWindow, GetWindowThreadProcessId,
-        SetForegroundWindow, BringWindowToTop,
+        SetForegroundWindow, BringWindowToTop, ShowWindow, SW_SHOWNOACTIVATE,
     };
+
+    /// Make the window visible WITHOUT activating it.
+    /// tao's `window.show()` uses ShowWindow(SW_SHOW), which activates the window —
+    /// and right after a WM_HOTKEY our process holds foreground rights, so that
+    /// actually stole focus from PoE. Calling this first makes the window visible
+    /// non-activated; the subsequent `window.show()` (needed to keep tao's internal
+    /// VISIBLE flag in sync, otherwise a later `hide()` is a no-op) then finds the
+    /// window already visible and SW_SHOW does nothing.
+    pub fn show_no_activate(hwnd: isize) {
+        unsafe {
+            let handle = HWND(hwnd as *mut core::ffi::c_void);
+            let _ = ShowWindow(handle, SW_SHOWNOACTIVATE);
+        }
+    }
     use windows::Win32::System::Threading::{GetCurrentThreadId, AttachThreadInput};
 
     /// Enable click-through mode (WS_EX_TRANSPARENT)
@@ -191,24 +272,62 @@ fn set_click_through(window: Window, enabled: bool) -> Result<(), String> {
 /// Note: Opacity is now CSS-based, no Win32 API calls needed
 #[tauri::command]
 fn show_without_focus(app: tauri::AppHandle, window: Window) -> Result<(), String> {
-    // Show via Tauri to update internal window state (required for close hotkey to work)
-    window.show().map_err(|e| e.to_string())?;
+    show_window_internal(&app, &window, ShowMode::NoActivate)
+}
 
-    // Show as topmost overlay without stealing focus from PoE
-    // This allows successive Ctrl+D lookups to work (PoE keeps focus for copy_item_from_game)
+/// Tauri command: Hide the window
+/// Also unregisters close hotkey so game receives it
+#[tauri::command]
+fn hide_window(app: tauri::AppHandle, window: Window) -> Result<(), String> {
+    hide_window_internal(&app, &window)
+}
+
+/// How a window should be shown by `show_window_internal`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ShowMode {
+    /// Topmost overlay, PoE keeps keyboard focus (item lookups)
+    NoActivate,
+    /// Normal focus request (tray click — user is already outside the game)
+    Focus,
+    /// Force foreground even though PoE is focused (settings hotkey: user needs to type)
+    ForceForeground,
+}
+
+/// Shared show path. EVERY show of the overlay must go through here (or
+/// `show_main_window`) so the close hotkey is registered while the window is visible.
+fn show_window_internal(app: &tauri::AppHandle, window: &Window, mode: ShowMode) -> Result<(), String> {
     #[cfg(windows)]
     {
         let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
+        if mode == ShowMode::NoActivate {
+            win32::show_no_activate(hwnd);
+        }
+        // Show via Tauri to keep tao's VISIBLE state in sync (hide() is a no-op otherwise)
+        window.show().map_err(|e| e.to_string())?;
+        // Topmost without activation
         win32::show_without_focus(hwnd)?;
+        match mode {
+            ShowMode::NoActivate => {}
+            ShowMode::Focus => {
+                let _ = window.set_focus();
+            }
+            ShowMode::ForceForeground => {
+                if let Err(e) = win32::force_foreground(hwnd) {
+                    eprintln!("Warning: Failed to force foreground: {}", e);
+                }
+            }
+        }
     }
 
-    // Fallback for non-Windows platforms
     #[cfg(not(windows))]
     {
+        window.show().map_err(|e| e.to_string())?;
+        let _ = mode;
         let _ = window.set_focus();
     }
 
-    // Register close hotkey on main thread (where GlobalHotKeyManager was created)
+    // Register close hotkey on main thread (where GlobalHotKeyManager was created).
+    // Deferred via run_on_main_thread so it never runs inside a hotkey callback.
     let app_for_register = app.clone();
     let _ = app.run_on_main_thread(move || {
         register_close_hotkey_internal(&app_for_register);
@@ -217,17 +336,39 @@ fn show_without_focus(app: tauri::AppHandle, window: Window) -> Result<(), Strin
     Ok(())
 }
 
-/// Tauri command: Hide the window
-/// Also unregisters close hotkey so game receives it
-#[tauri::command]
-fn hide_window(app: tauri::AppHandle, window: Window) -> Result<(), String> {
-    // Unregister close hotkey on main thread (where GlobalHotKeyManager was created)
+/// Shared hide path: unregisters the close hotkey (so Escape reaches PoE again) and hides.
+fn hide_window_internal(app: &tauri::AppHandle, window: &Window) -> Result<(), String> {
     let app_for_unregister = app.clone();
     let _ = app.run_on_main_thread(move || {
         unregister_close_hotkey_internal(&app_for_unregister);
     });
 
     window.hide().map_err(|e| e.to_string())
+}
+
+/// Show the main overlay window via the shared path.
+fn show_main_window(app: &tauri::AppHandle, mode: ShowMode) {
+    if let Some(window) = app.get_window("main") {
+        if let Err(e) = show_window_internal(app, &window, mode) {
+            eprintln!("Failed to show main window: {}", e);
+        }
+    }
+}
+
+/// Hide the main overlay window via the shared path.
+fn hide_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_window("main") {
+        if let Err(e) = hide_window_internal(app, &window) {
+            eprintln!("Failed to hide main window: {}", e);
+        }
+    }
+}
+
+/// Whether the main overlay window is currently visible.
+fn is_main_window_visible(app: &tauri::AppHandle) -> bool {
+    app.get_webview_window("main")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false)
 }
 
 /// Internal: Get the close hotkey from config
@@ -341,6 +482,9 @@ async fn show_toast_window(
     toast_type: String,
     duration_ms: u64,
 ) {
+    // Each toast takes a generation number; only the latest toast may hide the window
+    let generation = TOAST_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+
     if let Some(toast_window) = app.get_webview_window("toast") {
         // Position at bottom-right of primary monitor
         if let Ok(Some(monitor)) = toast_window.primary_monitor() {
@@ -376,7 +520,10 @@ async fn show_toast_window(
         // Auto-hide window after toast dismisses (duration + animation + buffer)
         let hide_delay = duration_ms + 500;
         tokio::time::sleep(tokio::time::Duration::from_millis(hide_delay)).await;
-        let _ = toast_window.hide();
+        // A newer toast may be showing in the same window — leave it to that toast's timer
+        if TOAST_GENERATION.load(Ordering::SeqCst) == generation {
+            let _ = toast_window.hide();
+        }
     } else {
         eprintln!("[Toast] Warning: Toast window not found");
     }
@@ -450,6 +597,14 @@ impl StartupResults {
         if let Some(warning) = config_service::get_config_load_warning() {
             messages.push(warning);
             has_warning = true;
+        }
+
+        // Hotkeys that could not be registered (combo owned by another app, etc.)
+        if let Ok(failures) = STARTUP_HOTKEY_FAILURES.lock() {
+            if !failures.is_empty() {
+                messages.push(format!("Hotkeys not registered: {}", failures.join("; ")));
+                has_warning = true;
+            }
         }
 
         // Filters
@@ -562,11 +717,9 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .on_menu_event(|app, event| {
             match event.id.as_ref() {
                 "settings" => {
-                    // Show window and emit settings event
-                    if let Some(window) = app.get_webview_window("main") {
-                        let _ = window.show();
-                        let _ = app.emit("open-settings", ());
-                    }
+                    // Show window (shared path registers the close hotkey) and open settings
+                    show_main_window(app, ShowMode::Focus);
+                    let _ = app.emit("open-settings", ());
                 }
                 "quit" => {
                     app.exit(0);
@@ -582,14 +735,14 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 ..
             } = event
             {
+                // Route through the shared helpers so the close hotkey (Escape) is
+                // registered/unregistered with visibility — bypassing them left Escape
+                // swallowed system-wide after hiding from the tray.
                 let app = tray.app_handle();
-                if let Some(window) = app.get_webview_window("main") {
-                    if window.is_visible().unwrap_or(false) {
-                        let _ = window.hide();
-                    } else {
-                        let _ = window.show();
-                        let _ = window.set_focus();
-                    }
+                if is_main_window_visible(app) {
+                    hide_main_window(app);
+                } else {
+                    show_main_window(app, ShowMode::Focus);
                 }
             }
         })
@@ -1768,10 +1921,26 @@ fn set_hotkey(fonction: String, enabled: bool, modifier: u8, keycode: u32) -> Re
 }
 
 /// Tauri command: Apply hotkeys from config (re-register all hotkeys)
-/// Call this after changing hotkey settings to apply changes immediately
+/// Call this after changing hotkey settings to apply changes immediately.
+/// Returns the hotkeys that could NOT be registered, as "fonction: reason" strings
+/// (empty when everything registered). Failures are also shown as a desktop toast.
 #[tauri::command]
-fn apply_hotkeys(app: tauri::AppHandle) -> Result<(), String> {
-    apply_hotkeys_internal(&app)
+fn apply_hotkeys(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    let failures = apply_hotkeys_internal(&app)?;
+    if !failures.is_empty() {
+        let app_for_toast = app.clone();
+        let message = failures.join("\n");
+        tauri::async_runtime::spawn(async move {
+            show_toast_window(
+                &app_for_toast,
+                "Agora: Hotkey not registered".to_string(),
+                message,
+                "warning".to_string(),
+                6000,
+            ).await;
+        });
+    }
+    Ok(failures)
 }
 
 /// Tauri command: Temporarily unregister all global hotkeys
@@ -2292,9 +2461,91 @@ async fn close_popup(app: tauri::AppHandle, label: String) -> Result<(), String>
 // End Popup Window Management
 // =============================================================================
 
+/// Decide whether a configured hotkey should be globally registered right now.
+/// Returns Ok(false) to silently skip (disabled / unbound / close, which is
+/// registered dynamically with window visibility), Err(reason) for a binding
+/// that must not be registered. Pure — shared by startup and apply.
+fn hotkey_registration_filter(hk: &config_service::HotkeyConfig) -> Result<bool, String> {
+    if !hk.enabled || hk.keycode == 0 {
+        return Ok(false);
+    }
+    // Close is handled dynamically based on window visibility
+    if hk.fonction == "close" {
+        return Ok(false);
+    }
+    // Bare Escape registered permanently would swallow Escape system-wide
+    // (PoE's menu key). It is reserved for the close hotkey.
+    if hk.keycode == 27 && hk.modifier == 0 {
+        return Err("plain Escape is reserved for closing the overlay".to_string());
+    }
+    if keycode_to_code(hk.keycode).is_none() {
+        return Err(format!("unsupported key code {}", hk.keycode));
+    }
+    Ok(true)
+}
+
+/// Register every configured (non-close) hotkey into `guard`.
+/// Returns "fonction: reason" strings for hotkeys that could not be registered
+/// (e.g. the combination is already owned by another application).
+/// MUST run on the main thread, never from inside the hotkey event callback.
+fn register_configured_hotkeys(
+    manager: &GlobalHotKeyManager,
+    guard: &mut HashMap<String, HotKey>,
+) -> Vec<String> {
+    let mut failures = Vec::new();
+    let mut seen: HashMap<u32, String> = HashMap::new();
+
+    for hk in config_service::get_hotkeys() {
+        match hotkey_registration_filter(&hk) {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(reason) => {
+                eprintln!("Not registering hotkey '{}': {}", hk.fonction, reason);
+                failures.push(format!("{}: {}", hk.fonction, reason));
+                continue;
+            }
+        }
+
+        let code = match keycode_to_code(hk.keycode) {
+            Some(c) => c,
+            None => continue, // filtered above
+        };
+        let hotkey = HotKey::new(modifier_to_modifiers(hk.modifier), code);
+
+        // Same combo bound to two functions (older configs): only the first works
+        if let Some(first) = seen.get(&hotkey.id()) {
+            let reason = format!("same key combination as '{}'", first);
+            eprintln!("Not registering hotkey '{}': {}", hk.fonction, reason);
+            failures.push(format!("{}: {}", hk.fonction, reason));
+            continue;
+        }
+
+        match manager.register(hotkey) {
+            Ok(_) => {
+                println!("Registered hotkey for '{}': {:?}", hk.fonction, hotkey);
+                seen.insert(hotkey.id(), hk.fonction.clone());
+                guard.insert(hk.fonction.clone(), hotkey);
+            }
+            Err(e) => {
+                eprintln!("Failed to register hotkey for '{}': {:?}", hk.fonction, e);
+                let reason = match e {
+                    global_hotkey::Error::AlreadyRegistered(_) => {
+                        "key combination is in use by another application".to_string()
+                    }
+                    other => other.to_string(),
+                };
+                failures.push(format!("{}: {}", hk.fonction, reason));
+            }
+        }
+    }
+
+    failures
+}
+
 /// Internal function to apply hotkeys from config
-/// Re-registers all hotkeys when user changes settings
-fn apply_hotkeys_internal(app: &tauri::AppHandle) -> Result<(), String> {
+/// Re-registers all hotkeys when user changes settings.
+/// Returns the list of registration failures (empty on full success).
+fn apply_hotkeys_internal(app: &tauri::AppHandle) -> Result<Vec<String>, String> {
     // Get global hotkey state
     let manager = get_hotkey_manager()
         .ok_or("Hotkey manager not initialized")?;
@@ -2305,74 +2556,28 @@ fn apply_hotkeys_internal(app: &tauri::AppHandle) -> Result<(), String> {
         .map_err(|_| "Failed to lock registered hotkeys")?;
 
     // Unregister all existing hotkeys (including close, which will be re-registered below)
-    let fonctions_to_remove: Vec<String> = guard.keys()
-        .cloned()
-        .collect();
-
-    for fonction in fonctions_to_remove {
-        if let Some(hotkey) = guard.remove(&fonction) {
-            if let Err(e) = manager.unregister(hotkey) {
-                eprintln!("Warning: Failed to unregister hotkey for '{}': {:?}", fonction, e);
-            }
-            println!("Unregistered hotkey for '{}'", fonction);
+    for (fonction, hotkey) in guard.drain() {
+        if let Err(e) = manager.unregister(hotkey) {
+            eprintln!("Warning: Failed to unregister hotkey for '{}': {:?}", fonction, e);
         }
+        println!("Unregistered hotkey for '{}'", fonction);
     }
 
     // Re-register hotkeys from config
-    let hotkeys = config_service::get_hotkeys();
-
-    for hk in hotkeys {
-        // Skip disabled hotkeys or those without a keycode
-        if !hk.enabled || hk.keycode == 0 {
-            continue;
-        }
-
-        // Skip close - it's handled dynamically based on window visibility
-        if hk.fonction == "close" {
-            continue;
-        }
-
-        // Convert keycode to Code enum
-        let code = match keycode_to_code(hk.keycode) {
-            Some(c) => c,
-            None => {
-                eprintln!("Unknown keycode {} for hotkey '{}'", hk.keycode, hk.fonction);
-                continue;
-            }
-        };
-
-        // Convert modifier
-        let modifiers = modifier_to_modifiers(hk.modifier);
-
-        // Create hotkey
-        let hotkey = HotKey::new(modifiers, code);
-
-        // Register the hotkey
-        match manager.register(hotkey) {
-            Ok(_) => {
-                println!("Re-registered hotkey for '{}': {:?}", hk.fonction, hotkey);
-                guard.insert(hk.fonction.clone(), hotkey);
-            }
-            Err(e) => {
-                eprintln!("Failed to register hotkey for '{}': {:?}", hk.fonction, e);
-            }
-        }
-    }
+    let failures = register_configured_hotkeys(manager, &mut guard);
 
     // Drop the lock before calling register_close_hotkey_internal
     drop(guard);
 
     // Re-register close hotkey on main thread if window is visible
-    if let Some(window) = app.get_webview_window("main") {
-        if window.is_visible().unwrap_or(false) {
-            let app_for_register = app.clone();
-            let _ = app.run_on_main_thread(move || {
-                register_close_hotkey_internal(&app_for_register);
-            });
-        }
+    if is_main_window_visible(app) {
+        let app_for_register = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            register_close_hotkey_internal(&app_for_register);
+        });
     }
 
-    Ok(())
+    Ok(failures)
 }
 
 /// Payload for item-copied event
@@ -2468,46 +2673,14 @@ fn setup_hotkeys(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let registered = get_registered_hotkeys()
         .ok_or("Failed to get registered hotkeys")?;
 
-    let hotkeys = config_service::get_hotkeys();
-
     let mut guard = registered.lock()
         .map_err(|_| "Failed to lock registered hotkeys")?;
 
-    for hk in hotkeys {
-        // Skip disabled hotkeys or those without a keycode
-        if !hk.enabled || hk.keycode == 0 {
-            continue;
-        }
-
-        // Skip ESC/close - it's handled dynamically based on window visibility
-        if hk.fonction == "close" || hk.keycode == 27 {
-            continue;
-        }
-
-        // Convert keycode to Code enum
-        let code = match keycode_to_code(hk.keycode) {
-            Some(c) => c,
-            None => {
-                eprintln!("Unknown keycode {} for hotkey '{}'", hk.keycode, hk.fonction);
-                continue;
-            }
-        };
-
-        // Convert modifier
-        let modifiers = modifier_to_modifiers(hk.modifier);
-
-        // Create hotkey
-        let hotkey = HotKey::new(modifiers, code);
-
-        // Register the hotkey
-        match manager.register(hotkey) {
-            Ok(_) => {
-                println!("Registered hotkey for '{}': {:?}", hk.fonction, hotkey);
-                guard.insert(hk.fonction.clone(), hotkey);
-            }
-            Err(e) => {
-                eprintln!("Failed to register hotkey for '{}': {:?}", hk.fonction, e);
-            }
+    // Same registration logic as apply_hotkeys (one helper — they used to disagree)
+    let failures = register_configured_hotkeys(manager, &mut guard);
+    if !failures.is_empty() {
+        if let Ok(mut stored) = STARTUP_HOTKEY_FAILURES.lock() {
+            *stored = failures;
         }
     }
 
@@ -2538,42 +2711,59 @@ fn setup_hotkeys(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             }
         }
 
+        // This callback runs on the MAIN thread. Anything that sleeps (the
+        // Ctrl+Alt+C copy sequence, chat commands) is handed to a worker thread so
+        // the UI/event loop isn't frozen; window show/hide and hotkey
+        // (un)registration are marshalled back via run_on_main_thread by the helpers.
         if let Some(fonction) = matched_fonction {
             match fonction.as_str() {
-                "run" => {
-                    handle_item_lookup(app_handle.clone(), "run");
-                }
-                "mapcheck" => {
-                    handle_item_lookup(app_handle.clone(), "mapcheck");
+                "run" | "mapcheck" => {
+                    if !DATA_READY.load(Ordering::Acquire) {
+                        println!("[Hotkey] '{}' pressed before startup data was loaded", fonction);
+                        let app_for_toast = app_handle.clone();
+                        tauri::async_runtime::spawn(async move {
+                            show_toast_window(
+                                &app_for_toast,
+                                "Agora is still loading".to_string(),
+                                "Trade data is still loading — try again in a moment.".to_string(),
+                                "warning".to_string(),
+                                3000,
+                            ).await;
+                        });
+                        return;
+                    }
+                    let hotkey: &'static str = if fonction == "run" { "run" } else { "mapcheck" };
+                    let app = app_handle.clone();
+                    spawn_copy_worker(hotkey, move || handle_item_lookup(app, hotkey));
                 }
                 "config" => {
+                    // No sleeps; stays on the main thread because force_foreground's
+                    // AttachThreadInput must run on the window's own thread.
                     handle_open_settings(app_handle.clone());
                 }
                 "wiki" => {
-                    handle_open_wiki(app_handle.clone());
+                    let app = app_handle.clone();
+                    spawn_copy_worker("wiki", move || handle_open_wiki(app));
                 }
                 "ninja" => {
-                    handle_open_ninja(app_handle.clone());
+                    let app = app_handle.clone();
+                    spawn_copy_worker("ninja", move || handle_open_ninja(app));
                 }
                 "coe" => {
-                    handle_open_coe(app_handle.clone());
+                    let app = app_handle.clone();
+                    spawn_copy_worker("coe", move || handle_open_coe(app));
                 }
                 "hideout" => {
-                    handle_hideout(app_handle.clone());
+                    let app = app_handle.clone();
+                    spawn_copy_worker("hideout", move || handle_hideout(app));
                 }
                 "signal_summary" => {
                     let _ = app_handle.emit("signal-summary-requested", ());
                 }
                 "close" => {
-                    // Close hotkey - hide window and unregister
-                    if let Some(window) = app_handle.get_webview_window("main") {
-                        let _ = window.hide();
-                    }
-                    // Unregister on main thread (where GlobalHotKeyManager was created)
-                    let app_for_unregister = app_handle.clone();
-                    let _ = app_handle.run_on_main_thread(move || {
-                        unregister_close_hotkey_internal(&app_for_unregister);
-                    });
+                    // Hide via the shared path; it defers the close-hotkey
+                    // unregistration to run_on_main_thread (never inside this callback).
+                    hide_main_window(&app_handle);
                 }
                 _ => {
                     eprintln!("Unknown hotkey fonction in event handler: {}", fonction);
@@ -2595,29 +2785,10 @@ fn handle_open_settings(app: tauri::AppHandle) {
         return;
     }
 
-    // Show window and emit event to switch to settings view
-    if let Some(window) = app.get_webview_window("main") {
-        // Show via Tauri to update internal window state (required for close hotkey to work)
-        let _ = window.show();
-
-        // On Windows, make topmost and force foreground focus
-        #[cfg(windows)]
-        {
-            if let Ok(hwnd) = window.hwnd() {
-                let hwnd_value = hwnd.0 as isize;
-                let _ = win32::show_without_focus(hwnd_value);
-                if let Err(e) = win32::force_foreground(hwnd_value) {
-                    eprintln!("Warning: Failed to force foreground for settings: {}", e);
-                }
-            }
-        }
-
-        // Register close hotkey on main thread (where GlobalHotKeyManager was created)
-        let app_for_register = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            register_close_hotkey_internal(&app_for_register);
-        });
-        // Emit event to frontend to open settings
+    // Show window (topmost + forced foreground so the user can type; registers the
+    // close hotkey) and emit event to switch to settings view
+    if app.get_window("main").is_some() {
+        show_main_window(&app, ShowMode::ForceForeground);
         let _ = app.emit("open-settings", ());
     }
 }
@@ -2716,17 +2887,12 @@ fn handle_item_lookup(app: tauri::AppHandle, hotkey: &'static str) {
     };
 
     // If Agora window is visible (e.g., user clicked on it, giving it focus),
-    // hide it first so PoE regains focus for the copy command
-    if let Some(window) = app.get_webview_window("main") {
-        if window.is_visible().unwrap_or(false) {
-            let _ = window.hide();
-            // Unregister close hotkey since window is hiding
-            let app_for_unregister = app.clone();
-            let _ = app.run_on_main_thread(move || {
-                unregister_close_hotkey_internal(&app_for_unregister);
-            });
-            thread::sleep(Duration::from_millis(50));
-        }
+    // hide it first so PoE regains focus for the copy command.
+    // Runs on a worker thread (see spawn_copy_worker): hide() is dispatched to the
+    // event loop, and the sleep gives it time to apply before we check focus.
+    if is_main_window_visible(&app) {
+        hide_main_window(&app);
+        thread::sleep(Duration::from_millis(50));
     }
 
     let (game_version, copied) = match copy_item_from_game(hotkey_vk) {
@@ -2930,23 +3096,94 @@ fn handle_hideout(app: tauri::AppHandle) {
         return;
     }
 
-    // Set clipboard to /hideout command and send it via chat keystrokes
-    tauri::async_runtime::spawn(async move {
-        // Preserve the user's clipboard text so the hotkey doesn't wipe it
-        let previous = app.clipboard().read_text().ok();
-        let _ = app.clipboard().write_text("/hideout");
-        // Small delay to ensure clipboard is set before sending keystrokes
-        tokio::time::sleep(tokio::time::Duration::from_millis(30)).await;
-        send_chat_command();
-        // Restore previous clipboard after command is sent
-        tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
-        let _ = app.clipboard().write_text(previous.unwrap_or_default());
-    });
+    // Set clipboard to /hideout command and send it via chat keystrokes.
+    // Runs on a copy worker thread (spawn_copy_worker), so blocking sleeps are fine
+    // here and no longer tie up the main thread or a tokio worker.
+    // Preserve the user's clipboard text so the hotkey doesn't wipe it
+    let previous = app.clipboard().read_text().ok();
+    let _ = app.clipboard().write_text("/hideout");
+    // Small delay to ensure clipboard is set before sending keystrokes
+    thread::sleep(Duration::from_millis(30));
+    send_chat_command();
+    // Restore previous clipboard after command is sent
+    thread::sleep(Duration::from_millis(200));
+    let _ = app.clipboard().write_text(previous.unwrap_or_default());
+}
+
+/// Physical-pixel screen rectangle (window bounds or monitor work area).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ScreenRect {
+    x: i64,
+    y: i64,
+    w: i64,
+    h: i64,
+}
+
+impl ScreenRect {
+    fn new(x: i32, y: i32, w: u32, h: u32) -> Self {
+        Self { x: x as i64, y: y as i64, w: w as i64, h: h as i64 }
+    }
+
+    /// Width/height of the intersection with `other` (0 when disjoint).
+    fn overlap(&self, other: &ScreenRect) -> (i64, i64) {
+        let w = (self.x + self.w).min(other.x + other.w) - self.x.max(other.x);
+        let h = (self.y + self.h).min(other.y + other.h) - self.y.max(other.y);
+        (w.max(0), h.max(0))
+    }
+}
+
+/// True when enough of `window` lies on some work area for the user to see and
+/// grab it: at least 100x50 px (or the whole window if it is smaller).
+fn is_rect_visible_on_any(window: &ScreenRect, work_areas: &[ScreenRect]) -> bool {
+    let need_w = window.w.min(100).max(1);
+    let need_h = window.h.min(50).max(1);
+    work_areas.iter().any(|area| {
+        let (w, h) = window.overlap(area);
+        w >= need_w && h >= need_h
+    })
+}
+
+/// Top-left position that centers a `w`x`h` window in `area`.
+fn centered_position(area: &ScreenRect, w: u32, h: u32) -> (i32, i32) {
+    let x = area.x + (area.w - w as i64).max(0) / 2;
+    let y = area.y + (area.h - h as i64).max(0) / 2;
+    (x as i32, y as i32)
+}
+
+/// Load mod tier + stat tier data for one game (both loaders cache their first load).
+fn load_tier_data_for(is_poe2: bool) {
+    let label = if is_poe2 { "PoE2" } else { "PoE1" };
+    match mod_tier_service::load_tier_data(is_poe2) {
+        Ok(count) => println!("[Startup] Loaded {} {} mod tier entries", count, label),
+        Err(e) => println!("[Startup] {} mod tier data not available: {}", label, e),
+    }
+    // Stat tier service for stash analyzer piggybacks on mod_tier_service
+    match stat_tier_service::init(is_poe2) {
+        Ok(count) => println!("[Startup] Loaded {} {} stat tier patterns", count, label),
+        Err(e) => println!("[Startup] {} stat tier data not available: {}", label, e),
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // MUST be the first plugin registered (per tauri-plugin-single-instance docs).
+        // A second instance would fail RegisterHotKey silently, add a second tray
+        // icon and race on the same data files — it exits immediately and this
+        // callback runs in the already-running instance instead.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            println!("[SingleInstance] Second launch detected — keeping the running instance");
+            let app_for_toast = app.clone();
+            tauri::async_runtime::spawn(async move {
+                show_toast_window(
+                    &app_for_toast,
+                    "Agora is already running".to_string(),
+                    "Use the tray icon or your hotkeys.".to_string(),
+                    "warning".to_string(),
+                    4000,
+                ).await;
+            });
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
@@ -2976,6 +3213,22 @@ pub fn run() {
                 let _ = splash.show();
             }
 
+            // Splash watchdog: the splash is always-on-top; if any startup step
+            // hangs (network, Agora.Json.exe) it used to cover the screen forever.
+            let watchdog_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(SPLASH_WATCHDOG).await;
+                // Never leave price checks gated if the startup task died
+                DATA_READY.store(true, Ordering::Release);
+                if watchdog_handle.get_webview_window("splashscreen").is_some() {
+                    println!(
+                        "[Startup] Splash watchdog: startup still running after {}s, closing splash",
+                        SPLASH_WATCHDOG.as_secs()
+                    );
+                    close_splash_with_fade(watchdog_handle).await;
+                }
+            });
+
             // Spawn async task for splash screen initialization and data loading
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -2988,65 +3241,8 @@ pub fn run() {
 
                 // Status: Starting
                 emit_splash_status(&app_handle, "Starting Agora...");
-                tokio::time::sleep(tokio::time::Duration::from_millis(300)).await;
 
-                // Load/refresh filter data for both PoE1 and PoE2
-                emit_splash_status(&app_handle, "Updating trade filters...");
-                // Refresh PoE2 filters
-                match filter_service::refresh_filter_data(true).await {
-                    Ok(_) => {
-                        results.filters_loaded = true;
-                        println!("[Startup] PoE2 trade filters refreshed successfully");
-                    }
-                    Err(e) => {
-                        results.filters_error = Some(e.clone());
-                        println!("[Startup] PoE2 trade filters refresh failed: {}", e);
-                        // Try loading from cache as fallback
-                        if filter_service::load_filter_data(true).await.is_ok() {
-                            println!("[Startup] Loaded PoE2 filters from cache");
-                        }
-                    }
-                }
-                // Refresh PoE1 filters
-                match filter_service::refresh_filter_data(false).await {
-                    Ok(_) => {
-                        println!("[Startup] PoE1 trade filters refreshed successfully");
-                    }
-                    Err(e) => {
-                        println!("[Startup] PoE1 trade filters refresh failed: {}", e);
-                        if filter_service::load_filter_data(false).await.is_ok() {
-                            println!("[Startup] Loaded PoE1 filters from cache");
-                        }
-                    }
-                }
-
-                // Load/refresh PoE2 leagues
-                emit_splash_status(&app_handle, "Updating PoE2 leagues...");
-                match league_service::refresh_leagues(true).await {
-                    Ok(_) => {
-                        results.poe2_leagues_loaded = true;
-                        println!("[Startup] PoE2 leagues refreshed successfully");
-                    }
-                    Err(e) => {
-                        results.poe2_leagues_error = Some(e.clone());
-                        println!("[Startup] PoE2 leagues refresh failed: {}", e);
-                    }
-                }
-
-                // Load/refresh PoE1 leagues
-                emit_splash_status(&app_handle, "Updating PoE1 leagues...");
-                match league_service::refresh_leagues(false).await {
-                    Ok(_) => {
-                        results.poe1_leagues_loaded = true;
-                        println!("[Startup] PoE1 leagues refreshed successfully");
-                    }
-                    Err(e) => {
-                        results.poe1_leagues_error = Some(e.clone());
-                        println!("[Startup] PoE1 leagues refresh failed: {}", e);
-                    }
-                }
-
-                // Auto-detect PoE install paths if not yet configured by the user
+                // Auto-detect PoE install paths if not yet configured by the user (local, fast)
                 if config_service::get_poe2_install_path().is_none() {
                     if let Some(detected) = game_data_service::auto_detect_poe_install_path(true) {
                         println!("[Startup] Auto-detected PoE2 install: {}", detected);
@@ -3059,23 +3255,151 @@ pub fn run() {
                         let _ = config_service::set_poe1_install_path(Some(detected));
                     }
                 }
-
-                // Check/update game data (via Agora.Json.exe)
-                // Only if install paths are configured
                 let config = config_service::get_config();
 
-                // PoE2 game data
-                if let Some(ref poe2_path) = config.poe2_install_path {
-                    emit_splash_status(&app_handle, "Checking PoE2 game data...");
+                // Decide up front which games will regenerate game data, so their
+                // tier files are loaded only after regeneration.
+                // (is_game_running, needs_regen)
+                let game_state = |path: &Option<String>, is_poe2: bool| -> (bool, bool) {
+                    match path {
+                        Some(p) => {
+                            let running = game_data_service::is_game_running(is_poe2, p);
+                            let needs = !running && !game_data_service::is_data_up_to_date(is_poe2, p);
+                            (running, needs)
+                        }
+                        None => (false, false),
+                    }
+                };
+                let (poe2_running, poe2_regen) = game_state(&config.poe2_install_path, true);
+                let (poe1_running, poe1_regen) = game_state(&config.poe1_install_path, false);
 
-                    if game_data_service::is_game_running(true, poe2_path) {
+                // ===== Phase 1: disk caches (no network) =====
+                // Hotkeys are live from the moment setup() returns; load whatever is
+                // already on disk first so Ctrl+D during the splash works.
+                emit_splash_status(&app_handle, "Loading cached data...");
+                let data_dir = dirs::config_dir().map(|p| p.join("Agora").join("Data"));
+                let mut filters_cached = [false, false]; // [poe1, poe2]
+                for is_poe2 in [true, false] {
+                    let name = if is_poe2 { "FiltersTwo.json" } else { "Filters.json" };
+                    let on_disk = data_dir.as_ref().map(|d| d.join(name).exists()).unwrap_or(false);
+                    if on_disk
+                        && startup_step("cached filters", filter_service::load_filter_data(is_poe2)).await.is_ok()
+                    {
+                        filters_cached[is_poe2 as usize] = true;
+                        println!("[Startup] Loaded {} filters from disk cache", if is_poe2 { "PoE2" } else { "PoE1" });
+                    }
+                }
+
+                // Base types for magic item parsing
+                if let Err(e) = base_service::load_base_data() {
+                    println!("[Startup] Base data not available yet: {}", e);
+                }
+
+                // Mod/stat tier data — skipped for a game about to be regenerated
+                // (those loaders cache the first load and cannot be refreshed in place)
+                // or whose filters aren't cached yet (the stat tier bridge needs them)
+                let mut tiers_loaded = [false, false];
+                for (is_poe2, regen) in [(true, poe2_regen), (false, poe1_regen)] {
+                    if !regen && filters_cached[is_poe2 as usize] {
+                        load_tier_data_for(is_poe2);
+                        tiers_loaded[is_poe2 as usize] = true;
+                    }
+                }
+
+                // Currency from disk (refreshed from API below)
+                for is_poe2 in [true, false] {
+                    let _ = currency_service::load_currency_data(is_poe2);
+                }
+
+                // Area mods (needs filter data for matching; uses its own disk cache)
+                let mut area_mods_loaded = [false, false];
+                for is_poe2 in [true, false] {
+                    if filters_cached[is_poe2 as usize] {
+                        let _ = startup_step("cached area mods", async {
+                            area_mod_service::load_map_mod_data(is_poe2).await;
+                            Ok(())
+                        }).await;
+                        area_mods_loaded[is_poe2 as usize] = true;
+                    }
+                }
+
+                if filters_cached[0] || filters_cached[1] {
+                    DATA_READY.store(true, Ordering::Release);
+                    println!("[Startup] Cached data loaded — price checks enabled");
+                }
+
+                // Initialize tier validation service (truncate old log, reset counters)
+                tier_validation_service::truncate_if_large();
+                tier_validation_service::reset_summary();
+
+                // ===== Phase 2: network refreshes (each step time-boxed) =====
+                emit_splash_status(&app_handle, "Updating trade filters...");
+                let (poe2_filters, poe1_filters) = tokio::join!(
+                    startup_step("PoE2 filters", filter_service::refresh_filter_data(true)),
+                    startup_step("PoE1 filters", filter_service::refresh_filter_data(false)),
+                );
+                for (is_poe2, result) in [(true, poe2_filters), (false, poe1_filters)] {
+                    let label = if is_poe2 { "PoE2" } else { "PoE1" };
+                    match result {
+                        Ok(_) => {
+                            if is_poe2 {
+                                results.filters_loaded = true;
+                            }
+                            println!("[Startup] {} trade filters refreshed successfully", label);
+                        }
+                        Err(e) => {
+                            if is_poe2 {
+                                results.filters_error = Some(e.clone());
+                            }
+                            println!("[Startup] {} trade filters refresh failed: {}", label, e);
+                            // refresh clears the in-memory cache first — restore from disk
+                            if startup_step("filters fallback", filter_service::load_filter_data(is_poe2)).await.is_ok() {
+                                println!("[Startup] Loaded {} filters from cache", label);
+                            }
+                        }
+                    }
+                }
+                // Filters are as good as they will get this session
+                DATA_READY.store(true, Ordering::Release);
+
+                emit_splash_status(&app_handle, "Updating leagues...");
+                let (poe2_leagues, poe1_leagues) = tokio::join!(
+                    startup_step("PoE2 leagues", league_service::refresh_leagues(true)),
+                    startup_step("PoE1 leagues", league_service::refresh_leagues(false)),
+                );
+                match poe2_leagues {
+                    Ok(_) => {
+                        results.poe2_leagues_loaded = true;
+                        println!("[Startup] PoE2 leagues refreshed successfully");
+                    }
+                    Err(e) => {
+                        println!("[Startup] PoE2 leagues refresh failed: {}", e);
+                        results.poe2_leagues_error = Some(e);
+                    }
+                }
+                match poe1_leagues {
+                    Ok(_) => {
+                        results.poe1_leagues_loaded = true;
+                        println!("[Startup] PoE1 leagues refreshed successfully");
+                    }
+                    Err(e) => {
+                        println!("[Startup] PoE1 leagues refresh failed: {}", e);
+                        results.poe1_leagues_error = Some(e);
+                    }
+                }
+
+                // ===== Phase 3: game data regeneration (Agora.Json.exe, has its own timeout) =====
+                let mut any_game_updated = false;
+                if let Some(ref poe2_path) = config.poe2_install_path {
+                    if poe2_running {
                         results.poe2_game_skipped = true;
                         println!("[Startup] PoE2 game data skipped (game running)");
-                    } else if !game_data_service::is_data_up_to_date(true, poe2_path) {
+                    } else if poe2_regen {
                         emit_splash_status(&app_handle, "Updating PoE2 game data...");
                         match game_data_service::update_game_data_async(true, poe2_path.clone()).await {
                             Ok(msg) => {
                                 results.poe2_game_updated = true;
+                                any_game_updated = true;
                                 println!("[Startup] {}", msg);
                             }
                             Err(e) => {
@@ -3087,19 +3411,16 @@ pub fn run() {
                         println!("[Startup] PoE2 game data is up to date");
                     }
                 }
-
-                // PoE1 game data
                 if let Some(ref poe1_path) = config.poe1_install_path {
-                    emit_splash_status(&app_handle, "Checking PoE1 game data...");
-
-                    if game_data_service::is_game_running(false, poe1_path) {
+                    if poe1_running {
                         results.poe1_game_skipped = true;
                         println!("[Startup] PoE1 game data skipped (game running)");
-                    } else if !game_data_service::is_data_up_to_date(false, poe1_path) {
+                    } else if poe1_regen {
                         emit_splash_status(&app_handle, "Updating PoE1 game data...");
                         match game_data_service::update_game_data_async(false, poe1_path.clone()).await {
                             Ok(msg) => {
                                 results.poe1_game_updated = true;
+                                any_game_updated = true;
                                 println!("[Startup] {}", msg);
                             }
                             Err(e) => {
@@ -3112,80 +3433,72 @@ pub fn run() {
                     }
                 }
 
-                // Load base type data for magic item parsing
-                // This must happen after game data is updated (BasesTwo.json may have been regenerated)
-                emit_splash_status(&app_handle, "Loading base types...");
-                match base_service::load_base_data() {
-                    Ok(_) => {}
-                    Err(_e) => {
-                        // Non-fatal: magic item searches may fail but other items work
+                // Regenerated Bases*.json -> swap in the new base data.
+                // Must happen BEFORE the gem refresh below, which re-populates the
+                // trade-API base names that clear_cache() also resets.
+                if any_game_updated {
+                    emit_splash_status(&app_handle, "Loading base types...");
+                    base_service::clear_cache();
+                    if let Err(e) = base_service::load_base_data() {
+                        println!("[Startup] Base data reload failed: {}", e);
+                    }
+                }
+                // Tier data for games skipped in phase 1 (regenerated, or regeneration failed)
+                for is_poe2 in [true, false] {
+                    if !tiers_loaded[is_poe2 as usize] {
+                        emit_splash_status(&app_handle, "Loading mod tier data...");
+                        load_tier_data_for(is_poe2);
                     }
                 }
 
-                // Load mod tier range data (for expanded slider ranges and tier toggle)
-                // Must happen after game data is updated (ModTiersTwo.json produced alongside ModsTwo.json)
-                emit_splash_status(&app_handle, "Loading mod tier data...");
-                match mod_tier_service::load_tier_data(true) {
-                    Ok(count) => println!("[Startup] Loaded {} PoE2 mod tier entries", count),
-                    Err(e) => println!("[Startup] PoE2 mod tier data not available: {}", e),
-                }
-                match mod_tier_service::load_tier_data(false) {
-                    Ok(count) => println!("[Startup] Loaded {} PoE1 mod tier entries", count),
-                    Err(e) => println!("[Startup] PoE1 mod tier data not available: {}", e),
-                }
-
-                // Stat tier service for stash analyzer piggybacks on mod_tier_service (already loaded above)
-                emit_splash_status(&app_handle, "Building stat tier bridge...");
-                match stat_tier_service::init(true) {
-                    Ok(count) => println!("[Startup] Loaded {} PoE2 stat tier patterns", count),
-                    Err(e) => println!("[Startup] PoE2 stat tier data not available: {}", e),
-                }
-                match stat_tier_service::init(false) {
-                    Ok(count) => println!("[Startup] Loaded {} PoE1 stat tier patterns", count),
-                    Err(e) => println!("[Startup] PoE1 stat tier data not available: {}", e),
-                }
-
-                // Initialize tier validation service (truncate old log, reset counters)
-                tier_validation_service::truncate_if_large();
-                tier_validation_service::reset_summary();
-
-                // Refresh currency data from API (or fall back to disk cache)
+                // ===== Phase 4: remaining network refreshes =====
                 emit_splash_status(&app_handle, "Loading currency data...");
-                match currency_service::refresh_currency_data(true).await {
-                    Ok(_) => println!("[Startup] PoE2 currency data refreshed from API"),
-                    Err(e) => {
-                        println!("[Startup] PoE2 currency API refresh failed: {}, trying disk cache", e);
-                        if let Err(e2) = currency_service::load_currency_data(true) {
-                            println!("[Startup] PoE2 currency data load failed: {}", e2);
-                        }
-                    }
-                }
-                match currency_service::refresh_currency_data(false).await {
-                    Ok(_) => println!("[Startup] PoE1 currency data refreshed from API"),
-                    Err(e) => {
-                        println!("[Startup] PoE1 currency API refresh failed: {}, trying disk cache", e);
-                        if let Err(e2) = currency_service::load_currency_data(false) {
-                            println!("[Startup] PoE1 currency data load failed: {}", e2);
+                let (poe2_currency, poe1_currency) = tokio::join!(
+                    startup_step("PoE2 currency", currency_service::refresh_currency_data(true)),
+                    startup_step("PoE1 currency", currency_service::refresh_currency_data(false)),
+                );
+                for (is_poe2, result) in [(true, poe2_currency), (false, poe1_currency)] {
+                    let label = if is_poe2 { "PoE2" } else { "PoE1" };
+                    match result {
+                        Ok(_) => println!("[Startup] {} currency data refreshed from API", label),
+                        Err(e) => {
+                            println!("[Startup] {} currency API refresh failed: {}, trying disk cache", label, e);
+                            if let Err(e2) = currency_service::load_currency_data(is_poe2) {
+                                println!("[Startup] {} currency data load failed: {}", label, e2);
+                            }
                         }
                     }
                 }
 
-                // Refresh gem discriminator data from API (for transfigured gem trade lookups)
+                // Gem discriminator data (transfigured gem lookups) + trade-API base names
                 emit_splash_status(&app_handle, "Loading gem data...");
-                match gem_data_service::refresh_gem_data(true).await {
+                let (poe2_gems, poe1_gems) = tokio::join!(
+                    startup_step("PoE2 gem data", gem_data_service::refresh_gem_data(true)),
+                    startup_step("PoE1 gem data", gem_data_service::refresh_gem_data(false)),
+                );
+                match poe2_gems {
                     Ok(_) => println!("[Startup] PoE2 gem data refreshed from API"),
                     Err(e) => println!("[Startup] PoE2 gem data refresh failed: {}", e),
                 }
-                match gem_data_service::refresh_gem_data(false).await {
+                match poe1_gems {
                     Ok(_) => println!("[Startup] PoE1 gem data refreshed from API"),
                     Err(e) => println!("[Startup] PoE1 gem data refresh failed: {}", e),
                 }
 
-                // Load area mod identification data from RePoE
-                // (depends on filter data being loaded for matching)
+                // Area mod identification data from RePoE (depends on filter data for matching)
                 emit_splash_status(&app_handle, "Identifying area mods...");
-                area_mod_service::load_map_mod_data(true).await;  // PoE2
-                area_mod_service::load_map_mod_data(false).await; // PoE1
+                let load_area = |is_poe2: bool, already: bool| async move {
+                    if !already {
+                        let _ = startup_step("area mods", async {
+                            area_mod_service::load_map_mod_data(is_poe2).await;
+                            Ok(())
+                        }).await;
+                    }
+                };
+                tokio::join!(
+                    load_area(true, area_mods_loaded[1]),
+                    load_area(false, area_mods_loaded[0]),
+                );
 
                 // Status: Ready
                 emit_splash_status(&app_handle, "Ready!");
@@ -3197,7 +3510,7 @@ pub fn run() {
                     tokio::time::sleep(min_display - elapsed).await;
                 }
 
-                // Close splash with fade animation
+                // Close splash with fade animation (no-op if the watchdog already did)
                 close_splash_with_fade(app_handle.clone()).await;
 
                 // Small delay to let the toast window initialize its JS
@@ -3257,17 +3570,8 @@ pub fn run() {
 
             // Get the main window
             if let Some(window) = app.get_webview_window("main") {
-                // Restore saved window position (if any)
-                // Note: outer_position() returns PhysicalPosition, so we restore with Physical too
-                let (saved_x, saved_y) = config_service::get_window_position();
-                if let (Some(x), Some(y)) = (saved_x, saved_y) {
-                    let _ = window.set_position(tauri::Position::Physical(
-                        tauri::PhysicalPosition::new(x, y)
-                    ));
-                    println!("Restored window position: ({}, {})", x, y);
-                }
-
-                // Restore saved window size (if any)
+                // Restore saved window size first (if any), so the position check
+                // below uses the real window rectangle.
                 // Note: outer_size() returns PhysicalSize, so we restore with Physical too
                 let (saved_w, saved_h) = config_service::get_window_size();
                 if let (Some(w), Some(h)) = (saved_w, saved_h) {
@@ -3275,6 +3579,58 @@ pub fn run() {
                         tauri::PhysicalSize::new(w, h)
                     ));
                     println!("Restored window size: ({}x{})", w, h);
+                }
+
+                // Restore saved window position (if any) — only if it is still on a
+                // connected monitor (monitors unplugged / layout changed since last run
+                // used to restore the overlay off-screen, invisible).
+                // Note: outer_position() returns PhysicalPosition, so we restore with Physical too
+                let (saved_x, saved_y) = config_service::get_window_position();
+                if let (Some(x), Some(y)) = (saved_x, saved_y) {
+                    let (win_w, win_h) = match (saved_w, saved_h) {
+                        (Some(w), Some(h)) => (w, h),
+                        _ => window
+                            .outer_size()
+                            .map(|s| (s.width, s.height))
+                            .unwrap_or((800, 600)),
+                    };
+                    let work_areas: Vec<ScreenRect> = window
+                        .available_monitors()
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|m| {
+                            let wa = m.work_area();
+                            ScreenRect::new(wa.position.x, wa.position.y, wa.size.width, wa.size.height)
+                        })
+                        .collect();
+                    let saved_rect = ScreenRect::new(x, y, win_w, win_h);
+
+                    if work_areas.is_empty() || is_rect_visible_on_any(&saved_rect, &work_areas) {
+                        let _ = window.set_position(tauri::Position::Physical(
+                            tauri::PhysicalPosition::new(x, y)
+                        ));
+                        println!("Restored window position: ({}, {})", x, y);
+                    } else {
+                        println!(
+                            "Saved window position ({}, {}) is off-screen for the current monitors — centering on primary",
+                            x, y
+                        );
+                        let primary = window.primary_monitor().ok().flatten().map(|m| {
+                            let wa = m.work_area();
+                            ScreenRect::new(wa.position.x, wa.position.y, wa.size.width, wa.size.height)
+                        });
+                        match primary {
+                            Some(area) => {
+                                let (cx, cy) = centered_position(&area, win_w, win_h);
+                                let _ = window.set_position(tauri::Position::Physical(
+                                    tauri::PhysicalPosition::new(cx, cy)
+                                ));
+                            }
+                            None => {
+                                let _ = window.center();
+                            }
+                        }
+                    }
                 }
 
                 #[cfg(windows)]
@@ -3393,4 +3749,84 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod lib_tests {
+    use super::*;
+
+    fn rect(x: i32, y: i32, w: u32, h: u32) -> ScreenRect {
+        ScreenRect::new(x, y, w, h)
+    }
+
+    #[test]
+    fn window_on_primary_is_visible() {
+        let monitors = [rect(0, 0, 1920, 1040)];
+        assert!(is_rect_visible_on_any(&rect(100, 100, 800, 600), &monitors));
+    }
+
+    #[test]
+    fn window_on_removed_secondary_is_not_visible() {
+        // Saved on a monitor at x=1920.. that is no longer connected
+        let monitors = [rect(0, 0, 1920, 1040)];
+        assert!(!is_rect_visible_on_any(&rect(2200, 100, 800, 600), &monitors));
+        // Negative coordinates (monitor that used to be on the left)
+        assert!(!is_rect_visible_on_any(&rect(-1500, 200, 800, 600), &monitors));
+    }
+
+    #[test]
+    fn window_on_negative_secondary_is_visible() {
+        let monitors = [rect(0, 0, 1920, 1040), rect(-2560, -200, 2560, 1400)];
+        assert!(is_rect_visible_on_any(&rect(-1500, 200, 800, 600), &monitors));
+    }
+
+    #[test]
+    fn sliver_overlap_is_not_enough() {
+        let monitors = [rect(0, 0, 1920, 1040)];
+        // Only 20px of the window pokes onto the screen
+        assert!(!is_rect_visible_on_any(&rect(1900, 100, 800, 600), &monitors));
+        // 200px visible horizontally is fine
+        assert!(is_rect_visible_on_any(&rect(1720, 100, 800, 600), &monitors));
+        // Below the work area (e.g. behind the taskbar region / off the bottom)
+        assert!(!is_rect_visible_on_any(&rect(100, 1030, 800, 600), &monitors));
+    }
+
+    #[test]
+    fn spanning_two_monitors_is_visible() {
+        let monitors = [rect(0, 0, 1920, 1040), rect(1920, 0, 1920, 1040)];
+        assert!(is_rect_visible_on_any(&rect(1500, 100, 800, 600), &monitors));
+    }
+
+    #[test]
+    fn centered_position_is_inside_area() {
+        assert_eq!(centered_position(&rect(0, 0, 1920, 1040), 800, 600), (560, 220));
+        assert_eq!(centered_position(&rect(-2560, 0, 2560, 1400), 800, 600), (-2560 + 880, 400));
+        // Window larger than area: pinned to the area's top-left
+        assert_eq!(centered_position(&rect(0, 0, 640, 480), 800, 600), (0, 0));
+    }
+
+    fn hk(fonction: &str, enabled: bool, modifier: u8, keycode: u32) -> config_service::HotkeyConfig {
+        config_service::HotkeyConfig {
+            enabled,
+            modifier,
+            keycode,
+            fonction: fonction.to_string(),
+            value: None,
+        }
+    }
+
+    #[test]
+    fn hotkey_filter_rules() {
+        assert_eq!(hotkey_registration_filter(&hk("run", true, 0x2, 68)), Ok(true));
+        assert_eq!(hotkey_registration_filter(&hk("run", false, 0x2, 68)), Ok(false));
+        assert_eq!(hotkey_registration_filter(&hk("run", true, 0x2, 0)), Ok(false));
+        // close is registered dynamically with window visibility
+        assert_eq!(hotkey_registration_filter(&hk("close", true, 0, 27)), Ok(false));
+        // plain Escape on another function would swallow Escape system-wide
+        assert!(hotkey_registration_filter(&hk("hideout", true, 0, 27)).is_err());
+        // Escape with a modifier is a normal combo
+        assert_eq!(hotkey_registration_filter(&hk("hideout", true, 0x2, 27)), Ok(true));
+        // Unsupported key code is reported
+        assert!(hotkey_registration_filter(&hk("run", true, 0x2, 255)).is_err());
+    }
 }

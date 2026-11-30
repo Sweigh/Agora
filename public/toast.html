@@ -223,6 +223,26 @@
       }, timeout);
     }
 
+    // Hide this (always-on-top, transparent) window as soon as the toast is
+    // dismissed, so an invisible 380x180 window doesn't keep swallowing clicks
+    // until Rust's fallback hide fires.
+    // `window.__TAURI__` only exists with `app.withGlobalTauri`, which is OFF.
+    // `window.__TAURI_INTERNALS__` is always injected into app-origin webviews
+    // and is what @tauri-apps/api uses under the hood. The call is allowed by
+    // src-tauri/capabilities/toast.json (core:window:allow-hide, toast only).
+    // If anything fails, Rust still hides the window after duration + 500ms.
+    function hideToastWindow() {
+      try {
+        var internals = window.__TAURI_INTERNALS__;
+        if (internals && typeof internals.invoke === 'function') {
+          var p = internals.invoke('plugin:window|hide', { label: 'toast' });
+          if (p && typeof p.catch === 'function') p.catch(function() {});
+        }
+      } catch (e) {
+        // Ignore - Rust will handle it
+      }
+    }
+
     function dismissToast() {
       const toast = document.getElementById('toast');
 
@@ -236,15 +256,7 @@
       // Wait for animation to complete
       setTimeout(function() {
         toast.classList.remove('visible', 'dismissing');
-        // Note: Rust will handle hiding the window after 5.5 seconds
-        // We try Tauri API if available, but it's optional
-        if (window.__TAURI__ && window.__TAURI__.window) {
-          try {
-            window.__TAURI__.window.getCurrentWindow().hide();
-          } catch (e) {
-            // Ignore - Rust will handle it
-          }
-        }
+        hideToastWindow();
       }, 300);
     }
 

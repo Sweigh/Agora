@@ -2116,6 +2116,13 @@ input:checked + .toggle-slider::before {
   position: relative;
 }
 
+/* The chip's input has no border/outline of its own, so show focus on the
+   chip itself (text inputs always match :focus-visible, so :focus-within is
+   the equivalent cue). */
+.item-search-chip:focus-within {
+  border-color: var(--color-accent);
+}
+
 .item-search-chip--category {
   min-width: 130px;
 }

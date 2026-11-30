@@ -19,3 +19,5 @@ pub mod mod_tier_service;
 pub mod stash_service;
 pub mod stat_tier_service;
 pub mod tier_validation_service;
+pub mod http;
+pub mod fs_util;

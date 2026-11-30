@@ -700,8 +700,41 @@ pub fn get_hotkeys() -> Vec<HotkeyConfig> {
     hotkeys
 }
 
-/// Set a hotkey configuration by fonction identifier
+/// Find another ENABLED hotkey already bound to the same (modifier, keycode) combo.
+/// Returns that hotkey's fonction name. A disabled or unbound (keycode 0) candidate
+/// never conflicts. Pure — used by `set_hotkey` and unit tests.
+pub fn find_hotkey_conflict(
+    hotkeys: &[HotkeyConfig],
+    fonction: &str,
+    enabled: bool,
+    modifier: u8,
+    keycode: u32,
+) -> Option<String> {
+    if !enabled || keycode == 0 {
+        return None;
+    }
+    hotkeys
+        .iter()
+        .find(|h| {
+            h.fonction != fonction
+                && h.enabled
+                && h.keycode != 0
+                && h.keycode == keycode
+                && h.modifier == modifier
+        })
+        .map(|h| h.fonction.clone())
+}
+
+/// Set a hotkey configuration by fonction identifier.
+/// Rejects a combination already used by another enabled hotkey (two functions on
+/// one combo can't both be registered with RegisterHotKey — the second silently failed).
 pub fn set_hotkey(fonction: &str, enabled: bool, modifier: u8, keycode: u32) -> Result<(), String> {
+    if let Some(other) = find_hotkey_conflict(&get_hotkeys(), fonction, enabled, modifier, keycode) {
+        return Err(format!(
+            "That key combination is already assigned to '{}'",
+            other
+        ));
+    }
     update_config(|config| {
         if let Some(hk) = config.hotkeys.iter_mut().find(|h| h.fonction == fonction) {
             hk.enabled = enabled;
@@ -968,6 +1001,37 @@ pub fn save_stash_preferences(prefs: &StashPreferences) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_find_hotkey_conflict() {
+        let hks = default_hotkeys();
+        // Ctrl+D is "run"
+        assert_eq!(find_hotkey_conflict(&hks, "config", true, 0x2, 68), Some("run".to_string()));
+        // Re-saving run's own combo is not a conflict
+        assert_eq!(find_hotkey_conflict(&hks, "run", true, 0x2, 68), None);
+        // Different modifier = different combo
+        assert_eq!(find_hotkey_conflict(&hks, "config", true, 0x6, 68), None);
+        // Disabled or unbound candidates never conflict
+        assert_eq!(find_hotkey_conflict(&hks, "config", false, 0x2, 68), None);
+        assert_eq!(find_hotkey_conflict(&hks, "config", true, 0, 0), None);
+        // Disabled existing hotkeys don't block (wiki = Ctrl+Alt+D, disabled by default)
+        assert_eq!(find_hotkey_conflict(&hks, "config", true, 0x3, 68), None);
+        // Close (Escape) counts too
+        assert_eq!(find_hotkey_conflict(&hks, "hideout", true, 0, 27), Some("close".to_string()));
+    }
+
+    #[test]
+    fn test_default_hotkeys_have_no_conflicts() {
+        let hks = default_hotkeys();
+        for hk in &hks {
+            assert_eq!(
+                find_hotkey_conflict(&hks, &hk.fonction, hk.enabled, hk.modifier, hk.keycode),
+                None,
+                "default hotkey '{}' conflicts",
+                hk.fonction
+            );
+        }
+    }
 
     #[test]
     fn test_default_config() {

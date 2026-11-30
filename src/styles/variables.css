@@ -5,9 +5,21 @@
  * Usage: var(--color-bg-panel) or var(--poe-rarity-unique)
  */
 
-/* Tailwind CSS directives */
-@tailwind base;
-@tailwind components;
+/*
+ * Tailwind CSS v4 setup (theme + utilities only, NO preflight).
+ * - v4 ignores v3-style `@tailwind base/components` and never reads
+ *   tailwind.config.js unless it is loaded with `@config`.
+ * - Without the theme layer, every theme-dependent utility (p-2, gap-2,
+ *   text-sm, text-poe-muted, ...) silently generates no CSS.
+ * - Preflight (`tailwindcss/preflight.css`) is deliberately NOT imported:
+ *   the app's own CSS in src/styles/ was written without a reset, and
+ *   preflight would restyle headings, buttons, inputs and borders app-wide.
+ * - The theme lives in a cascade layer, so app variables defined in :root
+ *   below (e.g. --radius-md, --font-mono) win over Tailwind's defaults.
+ * - Utilities stay unlayered (same precedence as before this change).
+ */
+@import "tailwindcss/theme.css" layer(theme);
+@config "../../tailwind.config.js";
 @tailwind utilities;
 
 :root {

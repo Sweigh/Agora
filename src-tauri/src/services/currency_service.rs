@@ -235,14 +235,13 @@ fn get_currency_api_url(is_poe2: bool) -> &'static str {
     }
 }
 
-/// Parse JSON string into currency entries and cache them
-fn parse_and_cache_currency_data(json: &str, is_poe2: bool) -> Result<(), String> {
+/// Parse and validate a currency (trade static data) JSON body. Rejects bodies
+/// that don't parse or contain no entries, so a bad 200 response can never
+/// replace a good disk cache.
+fn parse_currency_json(json: &str) -> Result<(CurrencyFileData, Vec<CurrencyEntry>), String> {
     let clean = json.trim_start_matches('\u{feff}');
     let file_data: CurrencyFileData = serde_json::from_str(clean)
         .map_err(|e| format!("Failed to parse currency JSON: {}", e))?;
-
-    // Cache category IDs for dynamic type discovery
-    store_category_ids(&file_data, is_poe2);
 
     let mut entries = Vec::new();
     for category in &file_data.result {
@@ -259,6 +258,18 @@ fn parse_and_cache_currency_data(json: &str, is_poe2: bool) -> Result<(), String
         }
     }
 
+    if entries.is_empty() {
+        return Err("Currency data contains no entries".to_string());
+    }
+
+    Ok((file_data, entries))
+}
+
+/// Cache already-validated currency data in memory
+fn cache_currency_data(file_data: &CurrencyFileData, entries: Vec<CurrencyEntry>, is_poe2: bool) -> Result<(), String> {
+    // Cache category IDs for dynamic type discovery
+    store_category_ids(file_data, is_poe2);
+
     let game_label = if is_poe2 { "PoE2" } else { "PoE1" };
     println!("[CurrencyService] Parsed {} currency entries for {}", entries.len(), game_label);
 
@@ -269,17 +280,18 @@ fn parse_and_cache_currency_data(json: &str, is_poe2: bool) -> Result<(), String
     Ok(())
 }
 
-/// Download currency data from the PoE Trade API, save to disk, and cache in memory
+/// Download currency data from the PoE Trade API, validate it, save it to disk
+/// (atomically) and cache it in memory.
+/// On ANY error the disk cache is left untouched and an Err is returned; the
+/// caller (startup in lib.rs) then falls back to `load_currency_data()`.
 pub async fn refresh_currency_data(is_poe2: bool) -> Result<(), String> {
     let url = get_currency_api_url(is_poe2);
     let game_label = if is_poe2 { "PoE2" } else { "PoE1" };
 
     println!("[CurrencyService] Downloading {} currency data from {}", game_label, url);
 
-    let client = reqwest::Client::new();
-    let response = client
+    let response = super::http::client()
         .get(url)
-        .header("User-Agent", "AgoraTauri/0.1")
         .send()
         .await
         .map_err(|e| format!("Failed to fetch {} currency data: {}", game_label, e))?;
@@ -293,20 +305,21 @@ pub async fn refresh_currency_data(is_poe2: bool) -> Result<(), String> {
         .await
         .map_err(|e| format!("Failed to read {} currency response: {}", game_label, e))?;
 
-    // Save to AppData for future use
+    // Validate BEFORE writing: a bad 200 body (HTML, maintenance page, truncated
+    // JSON) used to overwrite the good disk cache.
+    let (file_data, entries) = parse_currency_json(&json)
+        .map_err(|e| format!("{} currency data rejected: {}", game_label, e))?;
+
+    // Save to AppData for future use (atomic)
     if let Some(appdata_path) = get_appdata_path() {
-        let _ = std::fs::create_dir_all(&appdata_path);
         let file_path = appdata_path.join(get_currency_filename(is_poe2));
-        match std::fs::write(&file_path, &json) {
+        match super::fs_util::write_atomic(&file_path, json.as_bytes()) {
             Ok(_) => println!("[CurrencyService] Saved {} currency data to {:?}", game_label, file_path),
             Err(e) => eprintln!("[CurrencyService] Failed to save {} currency data: {}", game_label, e),
         }
     }
 
-    // Parse and cache
-    parse_and_cache_currency_data(&json, is_poe2)?;
-
-    Ok(())
+    cache_currency_data(&file_data, entries, is_poe2)
 }
 
 /// Get the category for a currency item by its display name
@@ -360,5 +373,31 @@ pub fn get_category_ids(is_poe2: bool) -> Vec<String> {
     match cache.read() {
         Ok(guard) => guard.clone(),
         Err(_) => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_currency_json_rejects_bad_bodies() {
+        assert!(parse_currency_json("<!DOCTYPE html><html>maintenance</html>").is_err());
+        assert!(parse_currency_json(r#"{"result":[]}"#).is_err());
+        assert!(parse_currency_json(r#"{"result":[{"id":"Currency","entries":[{"id":"sep","text":""}]}]}"#).is_err());
+    }
+
+    #[test]
+    fn parse_currency_json_accepts_valid_body() {
+        let body = r#"{"result":[{"id":"Currency","label":"Currency","entries":[
+            {"id":"chaos","text":"Chaos Orb","image":"/x.png"},
+            {"id":"sep","text":""},
+            {"id":"divine","text":"Divine Orb"}
+        ]}]}"#;
+        let (file_data, entries) = parse_currency_json(body).unwrap();
+        assert_eq!(file_data.result.len(), 1);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].image, "/x.png");
+        assert_eq!(entries[1].category, "Currency");
     }
 }

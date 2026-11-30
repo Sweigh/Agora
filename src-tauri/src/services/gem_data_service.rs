@@ -162,12 +162,11 @@ fn load_gem_data_from_disk(is_poe2: bool) -> Option<HashMap<String, GemDiscInfo>
 /// Save gem disc data to disk cache
 fn save_gem_data_to_disk(entries: &HashMap<String, GemDiscInfo>, base_types: &[String], is_poe2: bool) {
     if let Some(appdata_path) = get_appdata_path() {
-        let _ = std::fs::create_dir_all(&appdata_path);
         let file_path = appdata_path.join(get_gem_data_filename(is_poe2));
         let cache_data = GemDataCache { entries: entries.clone(), base_types: base_types.to_vec() };
         match serde_json::to_string_pretty(&cache_data) {
             Ok(json) => {
-                match std::fs::write(&file_path, &json) {
+                match super::fs_util::write_atomic(&file_path, json.as_bytes()) {
                     Ok(_) => println!("[GemDataService] Saved gem disc data to {:?}", file_path),
                     Err(e) => eprintln!("[GemDataService] Failed to save gem disc data: {}", e),
                 }
@@ -175,6 +174,34 @@ fn save_gem_data_to_disk(entries: &HashMap<String, GemDiscInfo>, base_types: &[S
             Err(e) => eprintln!("[GemDataService] Failed to serialize gem disc data: {}", e),
         }
     }
+}
+
+/// Fetch and validate the trade items data. Errors on network failure, non-2xx,
+/// unparseable body, or a body with no entries at all.
+async fn download_items_data(url: &str) -> Result<ItemsFileData, String> {
+    let response = super::http::client()
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| format!("request failed: {}", e))?;
+    if !response.status().is_success() {
+        return Err(format!("status {}", response.status()));
+    }
+    let json = response
+        .text()
+        .await
+        .map_err(|e| format!("failed to read body: {}", e))?;
+    parse_items_json(&json)
+}
+
+/// Parse + validate an items data body (pure, unit-tested).
+fn parse_items_json(json: &str) -> Result<ItemsFileData, String> {
+    let file_data: ItemsFileData = serde_json::from_str(json.trim_start_matches('\u{feff}'))
+        .map_err(|e| format!("failed to parse JSON: {}", e))?;
+    if file_data.result.iter().all(|c| c.entries.is_empty()) {
+        return Err("items data has no entries".to_string());
+    }
+    Ok(file_data)
 }
 
 /// Download gem data from the PoE Trade API, save to disk, and cache in memory.
@@ -185,48 +212,22 @@ pub async fn refresh_gem_data(is_poe2: bool) -> Result<(), String> {
 
     println!("[GemDataService] Downloading {} items data from {}", game_label, url);
 
-    let client = reqwest::Client::new();
-    let response = match client
-        .get(url)
-        .header("User-Agent", "AgoraTauri/0.1")
-        .send()
-        .await
-    {
-        Ok(r) => r,
+    // Any failure — network, non-2xx, body read, parse, or an empty result —
+    // falls back to the disk cache (which also restores base types). Previously
+    // only network errors and non-2xx did, so a bad 200 left no gem data at all.
+    let file_data = match download_items_data(url).await {
+        Ok(d) => d,
         Err(e) => {
-            // Network failure: fall back to the disk cache (also restores base types)
             if let Some(entries) = load_gem_data_from_disk(is_poe2) {
                 let cache = if is_poe2 { &GEM_DATA_POE2 } else { &GEM_DATA_POE1 };
                 let mut guard = cache.write().map_err(|e| e.to_string())?;
                 *guard = Some(entries);
-                println!("[GemDataService] {} items API unreachable ({}), using disk cache", game_label, e);
+                println!("[GemDataService] {} items API failed ({}), using disk cache", game_label, e);
                 return Ok(());
             }
-            return Err(format!("Failed to fetch {} items data: {}", game_label, e));
+            return Err(format!("{} items data unavailable: {}", game_label, e));
         }
     };
-
-    if !response.status().is_success() {
-        // Try loading from disk cache as fallback
-        if let Some(entries) = load_gem_data_from_disk(is_poe2) {
-            let cache = if is_poe2 { &GEM_DATA_POE2 } else { &GEM_DATA_POE1 };
-            let mut guard = cache.write().map_err(|e| e.to_string())?;
-            *guard = Some(entries);
-            println!("[GemDataService] {} items API returned status {}, using disk cache", game_label, response.status());
-            return Ok(());
-        }
-        return Err(format!("{} items API returned status: {}", game_label, response.status()));
-    }
-
-    let json = response
-        .text()
-        .await
-        .map_err(|e| format!("Failed to read {} items response: {}", game_label, e))?;
-
-    // Parse the full items data
-    let clean = json.trim_start_matches('\u{feff}');
-    let file_data: ItemsFileData = serde_json::from_str(clean)
-        .map_err(|e| format!("Failed to parse {} items JSON: {}", game_label, e))?;
 
     // Extract only gem disc entries
     let entries = extract_gem_disc_entries(&file_data);
@@ -280,6 +281,18 @@ mod tests {
         let bases = extract_base_types(&data);
         // Uniques (have a name), gems and currency are excluded; duplicates removed
         assert_eq!(bases, vec!["Prismatic Ring".to_string(), "Waystone (Tier 15)".to_string()]);
+    }
+
+    #[test]
+    fn test_parse_items_json_validation() {
+        assert!(parse_items_json("<html>Maintenance</html>").is_err());
+        assert!(parse_items_json(r#"{"result":[]}"#).is_err());
+        assert!(parse_items_json(r#"{"result":[{"id":"gem","entries":[]}]}"#).is_err());
+        let ok = parse_items_json(r#"{"result":[{"id":"gem","entries":[
+            {"type":"Summon Stone Golem","text":"Summon Stone Golem of Safeguarding","disc":"alt_y"}
+        ]}]}"#).unwrap();
+        let gems = extract_gem_disc_entries(&ok);
+        assert_eq!(gems["Summon Stone Golem of Safeguarding"].discriminator, "alt_y");
     }
 
     #[test]

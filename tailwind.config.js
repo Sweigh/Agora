@@ -11,6 +11,7 @@ export default {
           'bg': '#0c0c0c',
           'bg-dark': '#080808',
           'border': '#3a3a3a',
+          'border-light': '#5a5a5a',
           'text': '#c8c8c8',
           'muted': '#808080',
           'accent': '#af6025',

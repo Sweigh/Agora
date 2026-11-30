@@ -174,17 +174,13 @@ pub struct PricingItem {
 }
 
 // ============================================================================
-// HTTP client (separate from trade API — no rate limiting needed)
+// HTTP client: the shared services::http client (timeouts + User-Agent).
+// poe.ninja is not a GGG endpoint, so these calls bypass the rate limiter.
 // ============================================================================
 
-static PRICING_CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .pool_max_idle_per_host(3)
-        .user_agent("Agora/1.0")
-        .build()
-        .expect("Failed to create pricing HTTP client")
-});
+fn pricing_client() -> &'static reqwest::Client {
+    super::http::client()
+}
 
 // ============================================================================
 // Moka cache (5-minute TTL, lock-free concurrent access)
@@ -195,6 +191,16 @@ static PRICING_CACHE: Lazy<Cache<String, PricingSnapshot>> = Lazy::new(|| {
         .max_capacity(50)
         .time_to_live(Duration::from_secs(3600)) // 60 min (matches poe.ninja update cycle)
         .time_to_idle(Duration::from_secs(7200)) // 2 hr idle
+        .build()
+});
+
+/// Short-lived, memory-only cache for degraded snapshots (some categories failed).
+/// They must not live in PRICING_CACHE/disk for an hour, but without any cache
+/// every convert_currency() call would re-fetch every category from poe.ninja.
+static DEGRADED_CACHE: Lazy<Cache<String, PricingSnapshot>> = Lazy::new(|| {
+    Cache::builder()
+        .max_capacity(10)
+        .time_to_live(Duration::from_secs(300)) // 5 min, then retry
         .build()
 });
 
@@ -217,7 +223,7 @@ fn save_snapshot_to_disk(league: &str, is_poe2: bool, snapshot: &PricingSnapshot
         }
         match serde_json::to_string(snapshot) {
             Ok(json) => {
-                if let Err(e) = std::fs::write(&path, json) {
+                if let Err(e) = super::fs_util::write_atomic(&path, json.as_bytes()) {
                     println!("[NinjaPricing] Failed to write disk cache: {}", e);
                 }
             }
@@ -232,6 +238,12 @@ fn save_snapshot_to_disk(league: &str, is_poe2: bool, snapshot: &PricingSnapshot
 /// cached, or a transient API failure sticks for the whole cache lifetime.
 fn has_real_prices(snapshot: &PricingSnapshot) -> bool {
     snapshot.items.iter().any(|i| i.chaos_value > 0.0 && !i.name.eq_ignore_ascii_case("Chaos Orb"))
+}
+
+/// Only complete snapshots go into the 60-min memory cache and the disk cache.
+/// Partial ones (error_message set, e.g. a category failed) are shown but retried.
+fn is_cacheable_snapshot(snapshot: &PricingSnapshot) -> bool {
+    snapshot.error_message.is_none() && has_real_prices(snapshot)
 }
 
 fn load_snapshot_from_disk(league: &str, is_poe2: bool) -> Option<PricingSnapshot> {
@@ -499,6 +511,11 @@ pub async fn fetch_pricing_with_progress(league: &str, is_poe2: bool, progress: 
         return Ok(disk_cached);
     }
 
+    // A recent degraded snapshot: don't hammer poe.ninja, retry after its TTL
+    if let Some(degraded) = DEGRADED_CACHE.get(&cache_key).await {
+        return Ok(degraded);
+    }
+
     // Fetch fresh data from API
     let mut snapshot = if is_poe2 {
         if let Some(ref p) = progress { p("Fetching PoE2 currency data..."); }
@@ -510,9 +527,11 @@ pub async fn fetch_pricing_with_progress(league: &str, is_poe2: bool, progress: 
     snapshot.is_poe2 = is_poe2;
 
     // Cache successful results (memory + disk) — never cache degraded data
-    if snapshot.error_message.is_none() && has_real_prices(&snapshot) {
+    if is_cacheable_snapshot(&snapshot) {
         PRICING_CACHE.insert(cache_key, snapshot.clone()).await;
         save_snapshot_to_disk(league, is_poe2, &snapshot);
+    } else if has_real_prices(&snapshot) {
+        DEGRADED_CACHE.insert(cache_key, snapshot.clone()).await;
     }
 
     Ok(snapshot)
@@ -552,6 +571,7 @@ pub async fn convert_currency(
 #[allow(dead_code)]
 pub async fn clear_cache() {
     PRICING_CACHE.invalidate_all();
+    DEGRADED_CACHE.invalidate_all();
 }
 
 /// Smart refresh: returns cached data with `data_unchanged=true` if the
@@ -589,6 +609,7 @@ pub async fn fetch_pricing_smart(league: &str, is_poe2: bool, progress: Option<P
 pub async fn clear_pricing_cache(league: &str, is_poe2: bool) {
     let cache_key = format!("{}_{}", league, if is_poe2 { "poe2" } else { "poe1" });
     PRICING_CACHE.remove(&cache_key).await;
+    DEGRADED_CACHE.remove(&cache_key).await;
 }
 
 /// Clear memory AND disk pricing caches — for the user's manual refresh.
@@ -639,6 +660,8 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
     let mut all_items: Vec<PricingItem> = Vec::new();
     let mut populated_categories: Vec<String> = Vec::new();
     let mut divine_rate: Option<f64> = None;
+    // Categories that failed to fetch — decides error vs. warning vs. cacheable
+    let mut failed_categories: Vec<String> = Vec::new();
     let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
 
     let exchange_types = build_poe1_exchange_types();
@@ -664,7 +687,15 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
                 }
                 all_items.extend(items);
             }
-            Err(e) => eprintln!("[NinjaPricing] PoE1 {} failed: {}", api_name, e),
+            Err(e) => {
+                eprintln!("[NinjaPricing] PoE1 {} failed: {}", api_name, e);
+                // Without Currency there is no divine rate and no core currencies —
+                // stop now instead of fetching the rest (same as the PoE2 path).
+                if is_required_category(api_name) {
+                    return Err(format!("Currency category failed: {}", e));
+                }
+                failed_categories.push(display_name.to_string());
+            }
         }
 
         // Small delay between categories to respect rate limits (~12 req / 5 min)
@@ -684,35 +715,15 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
             all_items.extend(items);
         }
         Ok(_) => println!("[NinjaPricing] PoE1 Scouting Reports: 0 items"),
-        Err(e) => eprintln!("[NinjaPricing] PoE1 Scouting Reports failed: {}", e),
+        Err(e) => {
+            eprintln!("[NinjaPricing] PoE1 Scouting Reports failed: {}", e);
+            failed_categories.push("Scouting Reports".to_string());
+        }
     }
 
     // Build categories: "All" + only categories that returned items
     let mut categories: Vec<String> = vec!["All".to_string()];
     categories.extend(populated_categories);
-
-    // Divine rate for high_tier_value calculation
-    // Use the API-provided rate from core.rates["divine"], falling back to the Divine Orb item's chaos value
-    let divine_chaos = divine_rate
-        .map(|rate| if rate > 0.0 { 1.0 / rate } else { 1.0 })
-        .or_else(|| all_items.iter().find(|i| i.name == "Divine Orb").map(|i| i.chaos_value))
-        .unwrap_or(1.0);
-
-    println!("[NinjaPricing] Divine Orb rate: {} chaos (from {})",
-        divine_chaos, if divine_rate.is_some() { "core.rates" } else { "item value" });
-
-    // Calculate high-tier values (Divine Orb for PoE1)
-    if divine_chaos > 0.0 {
-        for item in &mut all_items {
-            item.high_tier_value = item.chaos_value / divine_chaos;
-        }
-    }
-
-    // Log notable currencies for diagnostic comparison with poe.ninja website
-    if let Some(mirror) = all_items.iter().find(|i| i.name == "Mirror of Kalandra") {
-        println!("[NinjaPricing] Mirror of Kalandra: chaos={}, divine={:.1} (divine_chaos={})",
-            mirror.chaos_value, mirror.high_tier_value, divine_chaos);
-    }
 
     if all_items.is_empty() {
         return Ok(PricingSnapshot {
@@ -727,6 +738,27 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
             league: String::new(), // stamped in fetch_pricing_with_progress
             is_poe2: false,
         });
+    }
+
+    // Divine rate for high_tier_value calculation: core.rates["divine"] (divines
+    // per chaos), else the Divine Orb item's chaos value. There is NO 1.0
+    // fallback any more — it made every divine value equal its chaos value
+    // (~200x wrong) and that snapshot was cached for up to an hour.
+    let divine_chaos = resolve_divine_chaos(divine_rate, &all_items)
+        .ok_or_else(|| "No Divine Orb rate in poe.ninja PoE1 data".to_string())?;
+
+    println!("[NinjaPricing] Divine Orb rate: {} chaos (from {})",
+        divine_chaos, if divine_rate.is_some() { "core.rates" } else { "item value" });
+
+    // Calculate high-tier values (Divine Orb for PoE1)
+    for item in &mut all_items {
+        item.high_tier_value = item.chaos_value / divine_chaos;
+    }
+
+    // Log notable currencies for diagnostic comparison with poe.ninja website
+    if let Some(mirror) = all_items.iter().find(|i| i.name == "Mirror of Kalandra") {
+        println!("[NinjaPricing] Mirror of Kalandra: chaos={}, divine={:.1} (divine_chaos={})",
+            mirror.chaos_value, mirror.high_tier_value, divine_chaos);
     }
 
     // Merge unpriced currencies from trade API static data
@@ -748,7 +780,9 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
         items: all_items,
         high_tier_currency_name: "Divine Orb".to_string(),
         categories,
-        error_message: None,
+        // A partial snapshot is returned for display but carries a warning;
+        // error_message.is_some() also keeps it out of the long-lived caches.
+        error_message: partial_failure_warning(&failed_categories),
         data_timestamp: None,
         data_source: Some("poe.ninja Exchange".to_string()),
         fetch_time: now,
@@ -756,6 +790,34 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
         league: String::new(), // stamped in fetch_pricing_with_progress
         is_poe2: false,
     })
+}
+
+/// Exchange category without which a snapshot is useless (no divine/exalted
+/// rate, no core currencies): its failure fails the whole fetch (PoE1 and PoE2).
+fn is_required_category(api_name: &str) -> bool {
+    api_name == "Currency"
+}
+
+/// Chaos per Divine Orb from `core.rates["divine"]` (divines per chaos) or, failing
+/// that, the Divine Orb row's chaos value. None if neither is a positive finite number.
+fn resolve_divine_chaos(divine_rate: Option<f64>, items: &[PricingItem]) -> Option<f64> {
+    divine_rate
+        .filter(|r| r.is_finite() && *r > 0.0)
+        .map(|r| 1.0 / r)
+        .or_else(|| items.iter().find(|i| i.name == "Divine Orb").map(|i| i.chaos_value))
+        .filter(|v| v.is_finite() && *v > 0.0)
+}
+
+/// Warning shown with a snapshot when some (non-Currency) categories failed.
+fn partial_failure_warning(failed_categories: &[String]) -> Option<String> {
+    if failed_categories.is_empty() {
+        None
+    } else {
+        Some(format!(
+            "Some categories failed to load ({}). Prices shown may be incomplete; they will be retried on the next refresh.",
+            failed_categories.join(", ")
+        ))
+    }
 }
 
 /// Fetch a single category from poe.ninja's Exchange API (PoE1 or PoE2).
@@ -777,7 +839,7 @@ async fn fetch_exchange_category(
         api_name
     );
 
-    let resp = PRICING_CLIENT.get(&url).send().await
+    let resp = pricing_client().get(&url).send().await
         .map_err(|e| format!("HTTP error: {}", e))?;
 
     if !resp.status().is_success() {
@@ -900,7 +962,7 @@ async fn fetch_poe1_scouting_reports(league: &str) -> Result<Vec<PricingItem>, S
         urlencoding::encode(league)
     );
 
-    let resp = PRICING_CLIENT.get(&url).send().await
+    let resp = pricing_client().get(&url).send().await
         .map_err(|e| format!("HTTP error: {}", e))?;
 
     if !resp.status().is_success() {
@@ -1029,7 +1091,7 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
             }
             // Without the Currency category the snapshot is useless (no exalted rate,
             // no core currencies) — fail so the caller can fall back / not cache it.
-            Err(e) if *api_name == "Currency" => {
+            Err(e) if is_required_category(api_name) => {
                 return Err(format!("Currency category failed: {}", e));
             }
             Err(e) => eprintln!("[NinjaPricing] PoE2 {} failed: {}", api_name, e),
@@ -1282,7 +1344,7 @@ pub async fn fetch_currency_history(
 
     println!("[NinjaPricing] Fetching history: type={}, details_id={}", api_type, details_id);
 
-    let resp = PRICING_CLIENT.get(&url).send().await
+    let resp = pricing_client().get(&url).send().await
         .map_err(|e| format!("HTTP error: {}", e))?;
 
     if !resp.status().is_success() {
@@ -1330,7 +1392,7 @@ async fn fetch_poe2_scout_category(league: &str, api_name: &str, display_name: &
             page
         );
 
-        let resp = PRICING_CLIENT.get(&url).send().await
+        let resp = pricing_client().get(&url).send().await
             .map_err(|e| format!("HTTP error: {}", e))?;
 
         if !resp.status().is_success() {
@@ -1387,4 +1449,75 @@ async fn fetch_poe2_scout_category(league: &str, api_name: &str, display_name: &
     }
 
     Ok(all_items)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(name: &str, chaos: f64) -> PricingItem {
+        PricingItem {
+            id: name.to_lowercase(),
+            name: name.to_string(),
+            icon: None,
+            category: "Currency".to_string(),
+            chaos_value: chaos,
+            high_tier_value: 0.0,
+            change_7d: None,
+            ninja_api_type: None,
+            details_id: None,
+            volume: None,
+            max_volume_currency: None,
+            max_volume_rate: None,
+            sparkline_data: None,
+        }
+    }
+
+    fn snapshot(items: Vec<PricingItem>, error: Option<String>) -> PricingSnapshot {
+        PricingSnapshot {
+            items,
+            high_tier_currency_name: "Divine Orb".to_string(),
+            categories: vec!["All".to_string()],
+            error_message: error,
+            data_timestamp: None,
+            data_source: None,
+            fetch_time: "2026-11-29 12:00:00".to_string(),
+            data_unchanged: false,
+            league: String::new(),
+            is_poe2: false,
+        }
+    }
+
+    #[test]
+    fn currency_category_failure_is_fatal() {
+        // PoE1 and PoE2 both abort the whole fetch when Currency fails
+        assert!(is_required_category("Currency"));
+        assert!(!is_required_category("Fragment"));
+        assert!(!is_required_category("Scarab"));
+    }
+
+    #[test]
+    fn missing_divine_rate_is_an_error_not_one_chaos() {
+        // Previously fell back to 1.0 -> every divine value == chaos value
+        assert_eq!(resolve_divine_chaos(None, &[item("Chaos Orb", 1.0)]), None);
+        assert_eq!(resolve_divine_chaos(Some(0.0), &[]), None);
+        assert_eq!(resolve_divine_chaos(Some(f64::NAN), &[]), None);
+        assert_eq!(resolve_divine_chaos(None, &[item("Divine Orb", 0.0)]), None);
+        // core.rates["divine"] = divines per chaos
+        assert_eq!(resolve_divine_chaos(Some(0.005), &[]), Some(200.0));
+        assert_eq!(resolve_divine_chaos(None, &[item("Divine Orb", 180.0)]), Some(180.0));
+    }
+
+    #[test]
+    fn partial_snapshot_is_shown_with_warning_but_not_cached() {
+        assert_eq!(partial_failure_warning(&[]), None);
+        let warning = partial_failure_warning(&["Scarabs".to_string(), "Oils".to_string()]);
+        assert!(warning.as_deref().unwrap().contains("Scarabs, Oils"));
+
+        let items = vec![item("Chaos Orb", 1.0), item("Divine Orb", 200.0)];
+        assert!(is_cacheable_snapshot(&snapshot(items.clone(), None)));
+        assert!(!is_cacheable_snapshot(&snapshot(items, warning)));
+        // Only the synthetic Chaos Orb row: never cached
+        assert!(!is_cacheable_snapshot(&snapshot(vec![item("Chaos Orb", 1.0)], None)));
+    }
 }

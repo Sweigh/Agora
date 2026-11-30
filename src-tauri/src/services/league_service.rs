@@ -7,19 +7,16 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::RwLock;
 use std::fs;
-use std::io::Write;
 
-/// Log to file for debugging (since we can't see console in production)
+/// Log to file for debugging (since we can't see console in production).
+/// Size-capped: `get_leagues` logs on every call, so an uncapped file grew forever.
 fn log_to_file(message: &str) {
+    if cfg!(test) {
+        return;
+    }
     if let Some(appdata) = dirs::config_dir() {
         let log_path = appdata.join("Agora").join("league_debug.txt");
-        if let Ok(mut file) = fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&log_path)
-        {
-            let _ = writeln!(file, "{}", message);
-        }
+        super::fs_util::append_capped_log(&log_path, message);
     }
 }
 
@@ -227,10 +224,8 @@ async fn download_league_data(is_poe2: bool) -> Result<LeagueData, String> {
 
     log_to_file(&format!("Downloading league data from: {}", url));
 
-    let client = reqwest::Client::new();
-    let response = client
+    let response = super::http::client()
         .get(url)
-        .header("User-Agent", "AgoraTauri/0.1")
         .send()
         .await
         .map_err(|e| format!("Failed to fetch league data: {}", e))?;
@@ -240,10 +235,12 @@ async fn download_league_data(is_poe2: bool) -> Result<LeagueData, String> {
         return Err(format!("API returned status: {}", status));
     }
 
-    let raw_data: LeagueData = response
-        .json()
+    let body = response
+        .text()
         .await
-        .map_err(|e| format!("Failed to parse league data: {}", e))?;
+        .map_err(|e| format!("Failed to read league data: {}", e))?;
+    // Validate before anything touches the disk cache
+    let raw_data = parse_league_response(&body)?;
 
     log_to_file(&format!("Downloaded {} leagues from API (before dedup)", raw_data.result.len()));
 
@@ -258,13 +255,12 @@ async fn download_league_data(is_poe2: bool) -> Result<LeagueData, String> {
 
     log_to_file(&format!("After dedup: {} unique leagues", data.result.len()));
 
-    // Save to AppData for future use
+    // Save to AppData for future use (atomic: a crash mid-write keeps the old file)
     if let Some(appdata) = get_appdata_path() {
-        let _ = fs::create_dir_all(&appdata);
         let filename = get_league_filename(is_poe2);
         let path = appdata.join(filename);
         if let Ok(json) = serde_json::to_string_pretty(&data) {
-            match fs::write(&path, json) {
+            match super::fs_util::write_atomic(&path, json.as_bytes()) {
                 Ok(_) => log_to_file(&format!("Saved league data to: {:?}", path)),
                 Err(e) => log_to_file(&format!("Failed to save league data: {}", e)),
             }
@@ -280,11 +276,23 @@ async fn download_league_data(is_poe2: bool) -> Result<LeagueData, String> {
     Ok(data)
 }
 
+/// Parse and validate a leagues API response. An empty list, or a 200 whose body
+/// is HTML/maintenance text, is rejected so it never replaces a good disk cache.
+fn parse_league_response(body: &str) -> Result<LeagueData, String> {
+    let data: LeagueData = serde_json::from_str(body.trim_start_matches('\u{feff}'))
+        .map_err(|e| format!("Failed to parse league data: {}", e))?;
+    if data.result.is_empty() {
+        return Err("League API returned an empty league list".to_string());
+    }
+    Ok(data)
+}
+
 /// Refresh league data from the PoE Trade API
 /// This always downloads fresh data, ignoring any cached version
 /// Called during startup to ensure we have the latest league list
 pub async fn refresh_leagues(is_poe2: bool) -> Result<(), String> {
-    // Clear existing cache first
+    // Clear existing cache first. On failure the next get_leagues() call lazily
+    // reloads the untouched disk cache.
     clear_league_cache(is_poe2);
 
     // Download fresh data from API
@@ -318,6 +326,14 @@ mod tests {
         assert_eq!(data.result.len(), 2);
         assert_eq!(data.result[0].id, "Standard");
         assert_eq!(data.result[1].id, "Hardcore");
+    }
+
+    #[test]
+    fn test_parse_league_response_rejects_bad_bodies() {
+        assert!(parse_league_response("<html>maintenance</html>").is_err());
+        assert!(parse_league_response(r#"{"result":[]}"#).is_err());
+        let body = format!("\u{feff}{}", r#"{"result":[{"id":"Standard","text":"Standard"}]}"#);
+        assert_eq!(parse_league_response(&body).unwrap().result.len(), 1);
     }
 
     #[test]
