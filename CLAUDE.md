@@ -279,61 +279,24 @@ if let (Some(x), Some(y)) = (saved_x, saved_y) {
 - `src-tauri/src/lib.rs` - Position restoration in setup, Tauri commands
 - `src/AppRefactored.tsx` - Move event listener with debounce
 
-### Pseudo-Mod Calculation (Implemented)
+### Pseudo-Mod Calculation (Implemented — restored Nov 2026)
 
-**Feature:** Pseudo-mods are calculated statistics that combine values from multiple individual mods on an item. They allow searching for items with total stat thresholds (e.g., "at least 80 total life from all sources").
+**Feature:** A "Pseudo Stats" list under the mods shows an item's calculated totals. Enabling a row searches GGG's server-computed pseudo stat, pre-filled with Agora's estimate as the minimum.
 
-**Pseudo-Mod Types:**
-| Pseudo-Mod | Trade API ID | Calculation |
-|------------|--------------|-------------|
-| Total Life | `pseudo.pseudo_total_life` | Sum of all +life mods + (Strength / 2) |
-| Total Resistance | `pseudo.pseudo_total_resistance` | Sum of Fire + Cold + Lightning + Chaos resistance |
-| Total Energy Shield | `pseudo.pseudo_total_energy_shield` | Sum of all +ES mods |
+| Row (label = trade site text) | Trade API ID | Calculation (`parser/pseudo_stats.rs`) |
+|---|---|---|
+| +# total maximum Life | `pseudo.pseudo_total_life` | flat "+X to maximum Life" + **Strength × 0.5 (PoE1) / × 2 (PoE2)**; Strength summed across mods first, incl. hybrid "+X to Strength and Y" and "+X to all Attributes" |
+| +#% total Elemental Resistance | `pseudo.pseudo_total_elemental_resistance` | fire + cold + lightning; "all Elemental" ×3; signed |
+| +#% total Resistance | `pseudo.pseudo_total_resistance` | elemental + chaos; signed (negative chaos lowers it) |
+| +# total maximum Energy Shield | `pseudo.pseudo_total_energy_shield` | flat "+X to maximum Energy Shield" |
 
-**Calculation Rules:**
-- **Total Life:** Explicit life mods get full value; Strength mods add value / 2 (truncated)
-- **Total Resistance:** "All resistances" mods count as value x 3; individual elements count x 1 each
-- **Total Energy Shield:** Direct sum of all flat ES mods
+**Strength → Life was verified against the live trade API:** rings with exactly 25 Str and no life mods match `pseudo_total_life` == **12.5** in PoE1 (fraction kept) and == **50** in PoE2. The old code used Str/2 truncated per mod for both games (4× too low for PoE2).
 
-**UI Behavior:**
-- Pseudo-mods section appears after the regular mods list
-- Hidden for unique items, jewels, waystones, and maps (fixed mods or not applicable)
-- Pre-populated with calculated values; user can adjust min/max thresholds
-- Toggle to include/exclude each pseudo-mod from search
-- Checkbox disabled by default; user enables to add to search
+**Excluded:** percent/increased/reduced mods, maximum resistance, minion/totem/ally/companion mods, "per X" mods, leech/regeneration/on-kill/on-hit. Hidden for uniques, jewels and unidentified items.
 
-**Backend (`pseudo_stats.rs`):**
-```rust
-pub struct PseudoStats {
-    pub total_life: f64,
-    pub total_resistance: i32,
-    pub total_energy_shield: i32,
-}
+**Wiring:** no dedicated backend parameter — `AppRefactored.buildPseudoFilters()` appends enabled rows to the additional stat filters sent to `search_trade` (both search paths). Row definitions: `PSEUDO_ROWS` in `src/components/mods/PseudoModList.tsx`.
 
-impl PseudoStats {
-    pub fn calculate(flag: &ItemFlag, modifiers: &[ItemModifier]) -> Option<Self> {
-        if flag.unique || flag.jewel { return None; }
-        // ... accumulation logic
-    }
-}
-```
-
-**Frontend (`App.tsx`):**
-- `pseudoFilters` signal tracks enabled state and min/max values
-- `hasPseudoStats()` helper checks if item has any non-zero pseudo values
-- `togglePseudoFilter()`, `updatePseudoMin()`, `updatePseudoMax()` for state updates
-- UI renders in "Pseudo Stats" section with same styling as regular mods
-
-**Trade API Integration:**
-- `PseudoModFilters` struct passed to `search_trade()` command
-- `build_pseudo_stat_filters()` creates `StatFilter` entries for enabled pseudo-mods
-- Filter IDs: `pseudo.pseudo_total_life`, `pseudo.pseudo_total_resistance`, `pseudo.pseudo_total_energy_shield`
-
-**Key Files:**
-- `src-tauri/src/parser/pseudo_stats.rs` - Calculation logic
-- `src-tauri/src/parser/item_data.rs` - `pseudo_stats` field on ItemData
-- `src-tauri/src/services/trade_api.rs` - `PseudoModFilters` and filter building
-- `src/AppRefactored.tsx` - Pseudo-mods UI section
+**History:** the section was lost when `App.tsx` was deleted (wiring lived there); `src/context/*` still holds a dead copy.
 
 ### Transparent Splash Screen (Implemented)
 

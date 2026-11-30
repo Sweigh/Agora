@@ -1,5 +1,13 @@
 // Pseudo-stat calculation for items
-// Calculates combined stats like Total Life, Total Resistance, Total ES
+// Calculates combined stats like Total Life, Total Resistance, Total ES.
+//
+// These values only PRE-FILL the minimum of GGG's own pseudo filters
+// (pseudo.pseudo_total_life etc.) — GGG computes the real totals server-side.
+// The rules below were verified against the live trade API (Nov 2026):
+//   * Strength → Life: PoE1 = Str × 0.5 (fraction kept: 25 Str → 12.5 Life),
+//     PoE2 = Str × 2 (25 Str → 50 Life). Strength is summed across mods first.
+//   * "+X to all Attributes" and hybrid "+X to Strength and Dexterity" add X Strength.
+//   * Resistances are signed (negative chaos res lowers the total).
 
 use serde::{Deserialize, Serialize};
 use super::item_modifier::ItemModifier;
@@ -8,164 +16,132 @@ use super::item_flag::ItemFlag;
 /// Calculated pseudo-stats for an item
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PseudoStats {
-    /// Total maximum life from all sources (life mods + strength/2)
+    /// Total maximum life: flat life mods + Strength contribution (game-specific)
     pub total_life: f64,
 
-    /// Total elemental + chaos resistance
+    /// Fire + Cold + Lightning resistance (pseudo.pseudo_total_elemental_resistance)
+    #[serde(default)]
+    pub total_elemental_resistance: i32,
+
+    /// Elemental + Chaos resistance (pseudo.pseudo_total_resistance)
     pub total_resistance: i32,
 
-    /// Total maximum energy shield from flat ES mods
+    /// Total flat maximum energy shield (pseudo.pseudo_total_energy_shield)
     pub total_energy_shield: i32,
 }
 
+/// Per-mod contributions (before game-specific Strength conversion)
+#[derive(Default)]
+struct Totals {
+    flat_life: f64,
+    strength: f64,
+    elemental_res: f64,
+    chaos_res: f64,
+    energy_shield: f64,
+}
+
 impl PseudoStats {
-    /// Calculate pseudo-stats from item modifiers
-    /// Returns None for unique items and jewels (they have fixed mods, no point searching by pseudo)
-    pub fn calculate(flag: &ItemFlag, modifiers: &[ItemModifier]) -> Option<Self> {
-        // Skip for unique items, jewels, and unidentified items
+    /// Calculate pseudo-stats from item modifiers.
+    /// Returns None for unique items, jewels and unidentified items (fixed mods / not useful),
+    /// or when nothing contributes.
+    pub fn calculate(flag: &ItemFlag, modifiers: &[ItemModifier], is_poe2: bool) -> Option<Self> {
         if flag.unique || flag.jewel || !flag.identified {
             return None;
         }
 
-        let mut stats = Self::default();
-
+        let mut t = Totals::default();
         for modifier in modifiers {
-            stats.accumulate_mod(&modifier.parsed_text, &modifier.values);
+            Self::accumulate_mod(&mut t, &modifier.parsed_text, &modifier.values);
         }
 
-        // Only return if we found any pseudo values
-        if stats.total_life > 0.0 || stats.total_resistance > 0 || stats.total_energy_shield > 0 {
+        let life_per_strength = if is_poe2 { 2.0 } else { 0.5 };
+        let stats = PseudoStats {
+            total_life: t.flat_life + t.strength * life_per_strength,
+            total_elemental_resistance: t.elemental_res.round() as i32,
+            total_resistance: (t.elemental_res + t.chaos_res).round() as i32,
+            total_energy_shield: t.energy_shield.round() as i32,
+        };
+
+        if stats.total_life != 0.0
+            || stats.total_elemental_resistance != 0
+            || stats.total_resistance != 0
+            || stats.total_energy_shield != 0
+        {
             Some(stats)
         } else {
             None
         }
     }
 
-    /// Accumulate values from a single mod into pseudo totals
-    fn accumulate_mod(&mut self, mod_text: &str, values: &[f64]) {
-        let mod_lower = mod_text.to_lowercase();
-
-        // Skip mods that shouldn't contribute to pseudo stats
-        if Self::is_excluded_mod(&mod_lower) {
+    /// Accumulate values from a single mod into the running totals
+    fn accumulate_mod(t: &mut Totals, mod_text: &str, values: &[f64]) {
+        let m = mod_text.to_lowercase();
+        if Self::is_excluded_mod(&m) {
             return;
         }
-
-        // Get the primary value (first numeric value in the mod)
-        let primary_value = values.first().copied().unwrap_or(0.0);
-        if primary_value == 0.0 {
+        // Signed primary value (the parser keeps the minus sign)
+        let v = values.first().copied().unwrap_or(0.0);
+        if v == 0.0 {
             return;
         }
+        let is_flat = !m.contains('%') && !m.contains("increased") && !m.contains("reduced");
 
-        // Life calculation
-        if Self::is_life_mod(&mod_lower) {
-            if mod_lower.contains("strength") {
-                // Strength grants life/2
-                self.total_life += (primary_value / 2.0).trunc();
+        // Flat life: "+X to maximum Life"
+        if is_flat && m.contains("to maximum life") {
+            t.flat_life += v;
+        }
+
+        // Strength: "+X to Strength", "+X to Strength and Dexterity", "+X to all Attributes"
+        if is_flat
+            && (m.contains("to strength") || m.contains("and strength") || m.contains("to all attributes"))
+        {
+            t.strength += v;
+        }
+
+        // Energy shield: "+X to maximum Energy Shield"
+        if is_flat && m.contains("to maximum energy shield") {
+            t.energy_shield += v;
+        }
+
+        // Resistances: "+X% to Fire Resistance", "+X% to Fire and Cold Resistances",
+        // "+X% to all Elemental Resistances", "+X% to Chaos Resistance"
+        if m.contains("resistance")
+            && !m.contains("maximum")
+            && !m.contains("increased")
+            && !m.contains("reduced")
+            && !m.contains("penetrat")
+        {
+            if m.contains("all elemental resistances") {
+                t.elemental_res += 3.0 * v;
+            } else if m.contains("all resistances") {
+                t.elemental_res += 3.0 * v;
+                t.chaos_res += v;
             } else {
-                self.total_life += primary_value;
+                let elements = ["fire", "cold", "lightning"]
+                    .iter()
+                    .filter(|e| m.contains(*e))
+                    .count() as f64;
+                t.elemental_res += elements * v;
+                if m.contains("chaos") {
+                    t.chaos_res += v;
+                }
             }
         }
-
-        // Resistance calculation
-        let resist_value = Self::calculate_resistance(&mod_lower, primary_value);
-        if resist_value > 0 {
-            self.total_resistance += resist_value;
-        }
-
-        // Energy Shield calculation
-        if Self::is_energy_shield_mod(&mod_lower) {
-            self.total_energy_shield += primary_value as i32;
-        }
     }
 
-    /// Check if mod text relates to life
-    fn is_life_mod(mod_lower: &str) -> bool {
-        // Must contain "life" or "strength" (for str -> life conversion)
-        if !mod_lower.contains("life") && !mod_lower.contains("strength") {
-            return false;
-        }
-
-        // Exclude percent-based mods (e.g., "10% increased maximum Life")
-        if mod_lower.contains("%") || mod_lower.contains("increased") {
-            // Exception: strength mods without % are still valid
-            if mod_lower.contains("strength") && !mod_lower.contains("%") {
-                return true;
-            }
-            return false;
-        }
-
-        // Must be a flat life grant
-        // Look for patterns like "+# to maximum life", "+# to life"
-        mod_lower.contains("maximum life")
-            || mod_lower.contains("to life")
-            || mod_lower.contains("strength")
-    }
-
-    /// Calculate resistance contribution from a mod
-    fn calculate_resistance(mod_lower: &str, value: f64) -> i32 {
-        // Must be a resistance mod
-        if !mod_lower.contains("resistance") {
-            return 0;
-        }
-
-        // Exclude percent increased resistance (e.g., "10% increased Fire Resistance")
-        // Exclude maximum resistance mods (e.g., "+2% to Maximum Lightning Resistance")
-        // Maximum resistance only raises the cap, it doesn't grant actual resistance
-        if mod_lower.contains("increased") || mod_lower.contains("maximum") {
-            return 0;
-        }
-
-        let int_value = value as i32;
-
-        // "All resistances" or "all elemental resistances" = 3x value
-        if mod_lower.contains("all resistance") || mod_lower.contains("all elemental") {
-            return int_value * 3;
-        }
-
-        // Count individual resistances
-        let mut total = 0;
-
-        if mod_lower.contains("fire") {
-            total += int_value;
-        }
-        if mod_lower.contains("cold") {
-            total += int_value;
-        }
-        if mod_lower.contains("lightning") {
-            total += int_value;
-        }
-        if mod_lower.contains("chaos") {
-            total += int_value;
-        }
-
-        total
-    }
-
-    /// Check if mod text relates to energy shield
-    fn is_energy_shield_mod(mod_lower: &str) -> bool {
-        // Must contain "energy shield"
-        if !mod_lower.contains("energy shield") {
-            return false;
-        }
-
-        // Must be flat ES, not percent based
-        // Look for patterns like "+# to maximum energy shield"
-        (mod_lower.contains("maximum energy shield") || mod_lower.contains("to energy shield"))
-            && !mod_lower.contains("%")
-            && !mod_lower.contains("increased")
-            && !mod_lower.contains("recharge")
-    }
-
-    /// Check if this mod should be excluded from pseudo calculations
-    fn is_excluded_mod(mod_lower: &str) -> bool {
-        // Exclude damage conversion, leech, etc.
-        mod_lower.contains("% of")
-            || mod_lower.contains("damage taken")
-            || mod_lower.contains("leech")
-            || mod_lower.contains("regenerate")
-            || mod_lower.contains("on kill")
-            || mod_lower.contains("on hit")
-            || mod_lower.contains("penetrate")
+    /// Mods that never count toward the player's pseudo totals
+    fn is_excluded_mod(m: &str) -> bool {
+        m.contains("% of")
+            || m.contains("damage taken")
+            || m.contains("leech")
+            || m.contains("regenerat")
+            || m.contains("on kill")
+            || m.contains("on hit")
+            || m.contains("per ")          // "+1 to maximum Life per Level", "... per Socket filled"
+            || m.contains("minion")        // minion stats aren't the player's
+            || m.contains("totem")
+            || m.contains("allies")
+            || m.contains("companion")
     }
 }
 
@@ -205,7 +181,7 @@ mod tests {
             make_mod("+30 to maximum Life", vec![30.0]),
         ];
         let flag = identified_flag();
-        let stats = PseudoStats::calculate(&flag, &mods).unwrap();
+        let stats = PseudoStats::calculate(&flag, &mods, false).unwrap();
         assert_eq!(stats.total_life, 80.0);
     }
 
@@ -216,7 +192,7 @@ mod tests {
             make_mod("+40 to Strength", vec![40.0]), // 40 str = 20 life
         ];
         let flag = identified_flag();
-        let stats = PseudoStats::calculate(&flag, &mods).unwrap();
+        let stats = PseudoStats::calculate(&flag, &mods, false).unwrap();
         assert_eq!(stats.total_life, 70.0); // 50 + 20
     }
 
@@ -228,7 +204,7 @@ mod tests {
             make_mod("+20% to Lightning Resistance", vec![20.0]),
         ];
         let flag = identified_flag();
-        let stats = PseudoStats::calculate(&flag, &mods).unwrap();
+        let stats = PseudoStats::calculate(&flag, &mods, false).unwrap();
         assert_eq!(stats.total_resistance, 75); // 30 + 25 + 20
     }
 
@@ -238,7 +214,7 @@ mod tests {
             make_mod("+15% to all Elemental Resistances", vec![15.0]),
         ];
         let flag = identified_flag();
-        let stats = PseudoStats::calculate(&flag, &mods).unwrap();
+        let stats = PseudoStats::calculate(&flag, &mods, false).unwrap();
         assert_eq!(stats.total_resistance, 45); // 15 * 3
     }
 
@@ -250,7 +226,7 @@ mod tests {
             make_mod("+15% to Chaos Resistance", vec![15.0]),          // 15
         ];
         let flag = identified_flag();
-        let stats = PseudoStats::calculate(&flag, &mods).unwrap();
+        let stats = PseudoStats::calculate(&flag, &mods, false).unwrap();
         assert_eq!(stats.total_resistance, 65); // 30 + 20 + 15
     }
 
@@ -261,7 +237,7 @@ mod tests {
             make_mod("+30 to maximum Energy Shield", vec![30.0]),
         ];
         let flag = identified_flag();
-        let stats = PseudoStats::calculate(&flag, &mods).unwrap();
+        let stats = PseudoStats::calculate(&flag, &mods, false).unwrap();
         assert_eq!(stats.total_energy_shield, 80);
     }
 
@@ -272,7 +248,7 @@ mod tests {
             make_mod("15% increased Energy Shield", vec![15.0]),
         ];
         let flag = identified_flag();
-        let stats = PseudoStats::calculate(&flag, &mods);
+        let stats = PseudoStats::calculate(&flag, &mods, false);
         assert!(stats.is_none()); // No flat mods, should be None
     }
 
@@ -284,8 +260,72 @@ mod tests {
             make_mod("+1% to Maximum Fire Resistance", vec![1.0]),
         ];
         let flag = identified_flag();
-        let stats = PseudoStats::calculate(&flag, &mods).unwrap();
+        let stats = PseudoStats::calculate(&flag, &mods, false).unwrap();
         assert_eq!(stats.total_resistance, 30); // Only flat fire res, not maximum mods
+    }
+
+    // Strength → Life ratios verified against the live trade API (Nov 2026):
+    // 25 Str rings with no life mods match pseudo_total_life == 12.5 (PoE1) / == 50 (PoE2)
+    #[test]
+    fn test_strength_life_ratio_per_game() {
+        let mods = vec![make_mod("+25 to Strength", vec![25.0])];
+        let flag = identified_flag();
+        assert_eq!(PseudoStats::calculate(&flag, &mods, false).unwrap().total_life, 12.5);
+        assert_eq!(PseudoStats::calculate(&flag, &mods, true).unwrap().total_life, 50.0);
+    }
+
+    #[test]
+    fn test_strength_summed_before_conversion() {
+        // 25 + 25 Str = 50 Str → 25 life (per-mod truncation would give 24)
+        let mods = vec![
+            make_mod("+25 to Strength", vec![25.0]),
+            make_mod("+25 to Strength and Dexterity", vec![25.0]),
+        ];
+        let stats = PseudoStats::calculate(&identified_flag(), &mods, false).unwrap();
+        assert_eq!(stats.total_life, 25.0);
+    }
+
+    #[test]
+    fn test_all_attributes_counts_as_strength() {
+        let mods = vec![
+            make_mod("+40 to maximum Life", vec![40.0]),
+            make_mod("+10 to all Attributes", vec![10.0]),
+        ];
+        assert_eq!(PseudoStats::calculate(&identified_flag(), &mods, false).unwrap().total_life, 45.0);
+        assert_eq!(PseudoStats::calculate(&identified_flag(), &mods, true).unwrap().total_life, 60.0);
+    }
+
+    #[test]
+    fn test_negative_resistance_subtracts() {
+        let mods = vec![
+            make_mod("+40% to Fire Resistance", vec![40.0]),
+            make_mod("-17% to Chaos Resistance", vec![-17.0]),
+        ];
+        let stats = PseudoStats::calculate(&identified_flag(), &mods, false).unwrap();
+        assert_eq!(stats.total_elemental_resistance, 40);
+        assert_eq!(stats.total_resistance, 23);
+    }
+
+    #[test]
+    fn test_elemental_vs_total_resistance() {
+        let mods = vec![
+            make_mod("+10% to all Elemental Resistances", vec![10.0]), // 30 ele
+            make_mod("+20% to Fire and Cold Resistances", vec![20.0]), // 40 ele
+            make_mod("+15% to Chaos Resistance", vec![15.0]),          // 15 chaos
+        ];
+        let stats = PseudoStats::calculate(&identified_flag(), &mods, false).unwrap();
+        assert_eq!(stats.total_elemental_resistance, 70);
+        assert_eq!(stats.total_resistance, 85);
+    }
+
+    #[test]
+    fn test_minion_and_per_level_mods_excluded() {
+        let mods = vec![
+            make_mod("Minions have +20% to all Elemental Resistances", vec![20.0]),
+            make_mod("Minions have +30 to maximum Life", vec![30.0]),
+            make_mod("+1 to maximum Life per Level", vec![1.0]),
+        ];
+        assert!(PseudoStats::calculate(&identified_flag(), &mods, false).is_none());
     }
 
     #[test]
@@ -295,7 +335,7 @@ mod tests {
         ];
         let mut flag = identified_flag();
         flag.unique = true;
-        let stats = PseudoStats::calculate(&flag, &mods);
+        let stats = PseudoStats::calculate(&flag, &mods, false);
         assert!(stats.is_none());
     }
 
@@ -306,7 +346,7 @@ mod tests {
         ];
         let mut flag = identified_flag();
         flag.jewel = true;
-        let stats = PseudoStats::calculate(&flag, &mods);
+        let stats = PseudoStats::calculate(&flag, &mods, false);
         assert!(stats.is_none());
     }
 }

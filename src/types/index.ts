@@ -19,6 +19,8 @@ export type {
 export type {
   ModAdjustment,
   PseudoModFilters,
+  PseudoKey,
+  PseudoFilterState,
   StatFilter,
   StatFilters,
   SearchResult,

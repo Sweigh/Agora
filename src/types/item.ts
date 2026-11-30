@@ -117,8 +117,9 @@ export interface ItemFlag {
 
 /** Calculated pseudo-stats from item mods */
 export interface PseudoStats {
-  total_life: number;
-  total_resistance: number;
+  total_life: number;                  // flat life + Strength (PoE1 ×0.5, PoE2 ×2)
+  total_elemental_resistance: number;  // fire + cold + lightning
+  total_resistance: number;            // elemental + chaos
   total_energy_shield: number;
 }
 

@@ -666,7 +666,7 @@ impl ItemData {
         }
 
         // Calculate pseudo-stats from all mods
-        item.pseudo_stats = PseudoStats::calculate(&item.flag, &item.all_mods);
+        item.pseudo_stats = PseudoStats::calculate(&item.flag, &item.all_mods, is_poe2);
 
         // Set post-parse flags that depend on parsed mods
         item.flag.crafted_mod = item.all_mods.iter().any(|m| m.affix_flag.crafted);

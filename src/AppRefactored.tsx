@@ -49,7 +49,8 @@ import { ModHighlightTier } from "./types";
 // Utils
 import { mapItemClassToCategory } from "./utils/itemCategoryMap";
 import { computeSmartDefaults } from "./utils/smartDefaults";
-import type { BaseSearchResult } from "./types/trade";
+import type { BaseSearchResult, PseudoKey, PseudoFilterState } from "./types/trade";
+import { PSEUDO_ROWS } from "./components/mods/PseudoModList";
 
 // Theme system
 import { applyThemeById } from "./themes";
@@ -225,6 +226,51 @@ function AppRefactored() {
 
   // Stat filter state signal
   const [statFilters, setStatFilters] = createSignal<StatFilters>(createDefaultStatFilters());
+
+  // Pseudo stat filters (Total Life / Resistances / ES). Pre-filled from the item's
+  // calculated totals, disabled by default; enabled rows are sent as pseudo.* stats
+  // with a minimum only (slider, like modifier rows — max is not offered).
+  const emptyPseudoFilters = (): Record<PseudoKey, PseudoFilterState> => ({
+    total_life: { enabled: false, min: null, max: null },
+    total_elemental_resistance: { enabled: false, min: null, max: null },
+    total_resistance: { enabled: false, min: null, max: null },
+    total_energy_shield: { enabled: false, min: null, max: null },
+  });
+  const pseudoFiltersFromItem = (item: ItemData): Record<PseudoKey, PseudoFilterState> => {
+    const f = emptyPseudoFilters();
+    const ps = item.pseudo_stats;
+    if (ps) {
+      for (const row of PSEUDO_ROWS) {
+        const v = ps[row.key];
+        if (v) f[row.key].min = v;
+      }
+    }
+    return f;
+  };
+  const [pseudoFilters, setPseudoFilters] = createSignal<Record<PseudoKey, PseudoFilterState>>(emptyPseudoFilters());
+  const togglePseudoFilter = (key: PseudoKey) => {
+    setPseudoFilters(prev => ({ ...prev, [key]: { ...prev[key], enabled: !prev[key].enabled } }));
+    setFiltersChanged(true);
+  };
+  const updatePseudoBound = (key: PseudoKey, bound: 'min' | 'max', value: string) => {
+    const n = value === '' ? null : parseFloat(value);
+    if (n !== null && isNaN(n)) return;
+    setPseudoFilters(prev => ({ ...prev, [key]: { ...prev[key], [bound]: n } }));
+    setFiltersChanged(true);
+  };
+  /** Enabled pseudo rows as additional stat filters for search_trade */
+  const buildPseudoFilters = () => {
+    const pf = pseudoFilters();
+    const ps = parsedItem()?.pseudo_stats;
+    return PSEUDO_ROWS
+      .filter(row => pf[row.key].enabled)
+      .map(row => ({
+        id: row.statId,
+        min: pf[row.key].min ?? (ps ? ps[row.key] : null),
+        max: pf[row.key].max,
+        option: null,
+      }));
+  };
 
   // Search toggles - which parameters to include in trade search
   // Boolean toggles for category/base/rarity; tri-state strings ("any"|"true"|"false") for misc filters
@@ -736,7 +782,10 @@ function AppRefactored() {
         }
       });
       const hasStats = Object.values(sf).some(f => f.enabled);
-      const enabledAdditionalMapped = enabledAdditional.map(f => ({ id: f.id, min: f.min, max: f.max, option: f.option ?? null }));
+      const enabledAdditionalMapped = [
+        ...enabledAdditional.map(f => ({ id: f.id, min: f.min, max: f.max, option: f.option ?? null })),
+        ...buildPseudoFilters(),
+      ];
 
       const fracturedOverrides = Array.from(fracturedAsExplicit()).sort((a, b) => a - b);
       const searchResult = await invoke<SearchResult>("search_trade", {
@@ -1461,8 +1510,10 @@ function AppRefactored() {
     // Initialize stat filters from item values
     if (item) {
       setStatFilters(initStatFiltersFromItem(item));
+      setPseudoFilters(pseudoFiltersFromItem(item));
     } else {
       setStatFilters(createDefaultStatFilters());
+      setPseudoFilters(emptyPseudoFilters());
     }
 
     // The remaining lookups are independent IPC calls — run them concurrently,
@@ -2016,7 +2067,10 @@ function AppRefactored() {
 
       // Check if any stat filters are enabled
       const hasStatFilters = Object.values(sf).some(f => f.enabled);
-      const enabledAdditionalMapped = enabledAdditional.map(f => ({ id: f.id, min: f.min, max: f.max, option: f.option ?? null }));
+      const enabledAdditionalMapped = [
+        ...enabledAdditional.map(f => ({ id: f.id, min: f.min, max: f.max, option: f.option ?? null })),
+        ...buildPseudoFilters(),
+      ];
 
       const fracturedOverrides = Array.from(fracturedAsExplicit()).sort((a, b) => a - b);
       const searchResult = await invoke<SearchResult>("search_trade", {
@@ -2080,6 +2134,7 @@ function AppRefactored() {
     setTradeViewActivated(true);
     setAdditionalFilters(reconcile([]));
     setStatFilters(createDefaultStatFilters());
+    setPseudoFilters(emptyPseudoFilters());
     setSearchToggles({ ...defaultTriStateToggles });
     setEnabledMods(new Set<number>());
     setModAdjustments(new Map());
@@ -2315,6 +2370,9 @@ function AppRefactored() {
                   onCycleTier={cycleTier}
                   onToggleFracturedAsExplicit={toggleFracturedAsExplicit}
                   onToggleStatFilter={toggleStatFilter}
+                  pseudoFilters={pseudoFilters()}
+                  onTogglePseudo={togglePseudoFilter}
+                  onUpdatePseudoMin={(k, v) => updatePseudoBound(k, 'min', v)}
                   onUpdateStatMin={updateStatMin}
                   onUpdateStatMax={updateStatMax}
                   searchToggles={searchToggles()}

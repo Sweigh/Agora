@@ -6,9 +6,9 @@
 import { Show, For, createSignal, createEffect, onCleanup } from "solid-js";
 import type { Accessor, JSX } from "solid-js";
 import type { ItemData, TradeResultItem, ModHighlightTierType, StatFilters, DescriptionLine, FilterSearchResult, AdditionalModFilter } from "../../types";
-import type { BaseSearchResult } from "../../types/trade";
+import type { BaseSearchResult, PseudoKey, PseudoFilterState } from "../../types/trade";
 import { ItemHeader } from "../item";
-import { ModList, AdditionalModFilters } from "../mods";
+import { ModList, AdditionalModFilters, PseudoModList } from "../mods";
 import { TradeResults } from "../results";
 import { searchCategories, getCategoryLabel } from "../../utils/itemCategoryMap";
 import type { CategoryEntry } from "../../utils/itemCategoryMap";
@@ -18,6 +18,10 @@ type TradeTab = 'filters' | 'results' | 'browser';
 interface TradeViewProps {
   // Item data
   item: ItemData | null;
+  // Pseudo stat rows (Total Life / Resistances / ES)
+  pseudoFilters: Record<PseudoKey, PseudoFilterState>;
+  onTogglePseudo: (key: PseudoKey) => void;
+  onUpdatePseudoMin: (key: PseudoKey, value: string) => void;
   // True once the user has pressed the lookup hotkey (even on blank space)
   tradeViewActivated?: boolean;
   // Current game version (needed in blank mode when item is null)
@@ -1223,6 +1227,16 @@ export function TradeView(props: TradeViewProps) {
                 onCycleTier={props.onCycleTier}
                 onToggleFracturedAsExplicit={props.onToggleFracturedAsExplicit}
                 onToggleSearchByTier={props.onToggleSearchByTier}
+              />
+            </Show>
+
+            {/* Pseudo Stats - calculated totals, searchable via GGG's pseudo.* stats */}
+            <Show when={props.item?.pseudo_stats}>
+              <PseudoModList
+                pseudoStats={props.item!.pseudo_stats!}
+                filters={props.pseudoFilters}
+                onToggle={props.onTogglePseudo}
+                onUpdateMin={props.onUpdatePseudoMin}
               />
             </Show>
 

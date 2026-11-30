@@ -1,138 +1,96 @@
 /**
- * PseudoModList - Displays calculated pseudo-mods (Total Life, Resistance, ES)
+ * PseudoModList - Calculated pseudo totals (life, resistances, energy shield).
+ *
+ * Each row maps to one of GGG's server-computed pseudo stats; enabling a row sends
+ * that pseudo.* stat id with the slider's minimum (see AppRefactored buildPseudoFilters).
+ * The value shown/pre-filled is Agora's estimate using GGG's rules (pseudo_stats.rs).
  */
 
-import { Show } from "solid-js";
-import type { PseudoStats, PseudoModFilters } from "../../types";
-import type { PseudoField } from "../../context";
+import { For, Show } from "solid-js";
+import type { PseudoStats, PseudoKey, PseudoFilterState } from "../../types";
+import { ModSlider } from "./ModSlider";
+
+/** Row definitions: label text mirrors the trade site's pseudo filter text */
+export const PSEUDO_ROWS: ReadonlyArray<{ key: PseudoKey; statId: string; label: (v: number) => string }> = [
+  { key: 'total_life', statId: 'pseudo.pseudo_total_life', label: (v) => `+${formatValue(v)} total maximum Life` },
+  { key: 'total_elemental_resistance', statId: 'pseudo.pseudo_total_elemental_resistance', label: (v) => `${signed(v)}% total Elemental Resistance` },
+  { key: 'total_resistance', statId: 'pseudo.pseudo_total_resistance', label: (v) => `${signed(v)}% total Resistance` },
+  { key: 'total_energy_shield', statId: 'pseudo.pseudo_total_energy_shield', label: (v) => `+${formatValue(v)} total maximum Energy Shield` },
+];
+
+function formatValue(v: number): string {
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
+}
+function signed(v: number): string {
+  return v >= 0 ? `+${formatValue(v)}` : formatValue(v);
+}
+
+/** Slider range for a pseudo total: 70%–100% of the item's value ("similar or better").
+ *  Pseudo totals have no tier data, so this stands in for the modifier rows' tier range.
+ *  The slider's value bubble stays editable for values outside the range. */
+export function pseudoSliderRange(value: number): [number, number] {
+  const scaled = Math.floor(value * 0.7);
+  return value >= 0 ? [scaled, value] : [value, scaled];
+}
 
 interface PseudoModListProps {
   pseudoStats: PseudoStats;
-  filters: PseudoModFilters;
-  onToggleFilter: (field: PseudoField) => void;
-  onUpdateMin: (field: PseudoField, value: string) => void;
-  onUpdateMax: (field: PseudoField, value: string) => void;
-}
-
-function PseudoModRow(props: {
-  label: string;
-  value: number;
-  enabled: boolean;
-  min: number | null;
-  max: number | null;
-  field: PseudoField;
-  onToggle: () => void;
-  onMinChange: (value: string) => void;
-  onMaxChange: (value: string) => void;
-}) {
-  const handleWheel = (e: WheelEvent, onChange: (value: string) => void, currentValue: number | null) => {
-    if (!props.enabled) return;
-    e.preventDefault();
-    const current = currentValue ?? props.value ?? 0;
-    const delta = e.deltaY < 0 ? 1 : -1;
-    const newVal = Math.min(9999, Math.max(-9999, Number(current) + delta));
-    onChange(String(newVal));
-  };
-
-  return (
-    <div
-      class="mod-row"
-      classList={{ 'mod-row--disabled': !props.enabled }}
-    >
-      <span class="tier-badge tier-badge--pseudo">Pseudo</span>
-      <span class="mod-row__text">{props.label}</span>
-
-      <div class="mod-row__inputs">
-        <input
-          type="number"
-          class="mod-value-input"
-          placeholder={Math.floor(props.value).toString()}
-          value={props.min ?? ''}
-          max={9999}
-          min={-9999}
-          onInput={(e) => props.onMinChange(e.currentTarget.value)}
-          onWheel={(e) => handleWheel(e, props.onMinChange, props.min)}
-          title={`Min ${props.label}`}
-        />
-        <span class="mod-row__inputs-separator">-</span>
-        <input
-          type="number"
-          class="mod-value-input"
-          placeholder=""
-          value={props.max ?? ''}
-          max={9999}
-          min={-9999}
-          onInput={(e) => props.onMaxChange(e.currentTarget.value)}
-          onWheel={(e) => handleWheel(e, props.onMaxChange, props.max)}
-          title={`Max ${props.label}`}
-        />
-      </div>
-
-      <label class="toggle-switch">
-        <input
-          type="checkbox"
-          checked={props.enabled}
-          onChange={props.onToggle}
-        />
-        <span class="toggle-slider"></span>
-      </label>
-    </div>
-  );
+  filters: Record<PseudoKey, PseudoFilterState>;
+  onToggle: (key: PseudoKey) => void;
+  onUpdateMin: (key: PseudoKey, value: string) => void;
 }
 
 export function PseudoModList(props: PseudoModListProps) {
+  // Only rows the item actually contributes to (non-zero; resistances may be negative)
+  const visibleRows = () => PSEUDO_ROWS.filter(r => (props.pseudoStats[r.key] ?? 0) !== 0);
+
   return (
-    <div class="mod-list">
-      <div class="mod-list__header">
-        <h3 class="mod-list__title">Pseudo Stats</h3>
+    <Show when={visibleRows().length > 0}>
+      <div class="mod-list">
+        <div class="mod-list__header">
+          <h3 class="mod-list__title">Pseudo Stats</h3>
+        </div>
+
+        <div class="mod-list__items">
+          <For each={visibleRows()}>
+            {(row) => {
+              const value = () => props.pseudoStats[row.key];
+              const state = () => props.filters[row.key];
+              const range = () => pseudoSliderRange(value());
+              // Same layout as modifier rows (ModRow/StatLine): slider when enabled
+              // (min only), the range in brackets when disabled.
+              return (
+                <div class="mod-row" classList={{ 'mod-row--disabled': !state().enabled }}>
+                  <div class="mod-row__badges">
+                    <span class="tier-badge tier-badge--pseudo">Pseudo</span>
+                  </div>
+                  <div class="mod-row__content">
+                    <div class="mod-row__stat-line">
+                      <span class="mod-row__text">{row.label(value())}</span>
+                      <Show when={state().enabled}>
+                        <ModSlider
+                          currentValue={state().min ?? value()}
+                          originalValue={value()}
+                          tierMin={range()[0]}
+                          tierMax={range()[1]}
+                          onValueChange={(v) => props.onUpdateMin(row.key, String(v))}
+                        />
+                      </Show>
+                      <Show when={!state().enabled}>
+                        <span class="mod-row__range">({formatValue(range()[0])}-{formatValue(range()[1])})</span>
+                      </Show>
+                    </div>
+                  </div>
+                  <label class="toggle-switch">
+                    <input type="checkbox" checked={state().enabled} onChange={() => props.onToggle(row.key)} />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+              );
+            }}
+          </For>
+        </div>
       </div>
-
-      <div class="mod-list__items">
-        {/* Total Life */}
-        <Show when={props.pseudoStats.total_life > 0}>
-          <PseudoModRow
-            label="Total Life"
-            value={props.pseudoStats.total_life}
-            enabled={props.filters.total_life_enabled}
-            min={props.filters.total_life_min}
-            max={props.filters.total_life_max}
-            field="total_life"
-            onToggle={() => props.onToggleFilter('total_life')}
-            onMinChange={(v) => props.onUpdateMin('total_life', v)}
-            onMaxChange={(v) => props.onUpdateMax('total_life', v)}
-          />
-        </Show>
-
-        {/* Total Resistance */}
-        <Show when={props.pseudoStats.total_resistance > 0}>
-          <PseudoModRow
-            label="Total Resistance"
-            value={props.pseudoStats.total_resistance}
-            enabled={props.filters.total_resistance_enabled}
-            min={props.filters.total_resistance_min}
-            max={props.filters.total_resistance_max}
-            field="total_resistance"
-            onToggle={() => props.onToggleFilter('total_resistance')}
-            onMinChange={(v) => props.onUpdateMin('total_resistance', v)}
-            onMaxChange={(v) => props.onUpdateMax('total_resistance', v)}
-          />
-        </Show>
-
-        {/* Total Energy Shield */}
-        <Show when={props.pseudoStats.total_energy_shield > 0}>
-          <PseudoModRow
-            label="Total Energy Shield"
-            value={props.pseudoStats.total_energy_shield}
-            enabled={props.filters.total_energy_shield_enabled}
-            min={props.filters.total_energy_shield_min}
-            max={props.filters.total_energy_shield_max}
-            field="total_energy_shield"
-            onToggle={() => props.onToggleFilter('total_energy_shield')}
-            onMinChange={(v) => props.onUpdateMin('total_energy_shield', v)}
-            onMaxChange={(v) => props.onUpdateMax('total_energy_shield', v)}
-          />
-        </Show>
-      </div>
-    </div>
+    </Show>
   );
 }

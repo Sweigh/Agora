@@ -16,6 +16,17 @@ export interface ModAdjustment {
   max: number | null;
 }
 
+/** Pseudo stat rows shown under the mod list (keys of PseudoStats) */
+export type PseudoKey = 'total_life' | 'total_elemental_resistance' | 'total_resistance' | 'total_energy_shield';
+
+/** Per-row pseudo filter state; sent as a stat filter with the row's pseudo.* id */
+export interface PseudoFilterState {
+  enabled: boolean;
+  min: number | null;
+  max: number | null;
+}
+
+/** @deprecated Used only by the dead context/ files; see PseudoKey / PseudoFilterState */
 /** Pseudo-mod filter settings for trade search */
 export interface PseudoModFilters {
   total_life_enabled: boolean;
