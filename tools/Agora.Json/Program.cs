@@ -14,6 +14,12 @@ bool exportCsv = false;
 bool exportDat = false;
 bool silent = false;
 bool isSteamClient = false; // True if using Steam/Epic Bundles2 folder
+// LibDat2 table definitions to use instead of the bundled DatDefinitions*.json.
+// Agora generates this from the community schema (poe-tool-dev/dat-schema)
+// after game patches change the .datc64 layouts.
+string? definitionsPath = null;
+// Tables the app can't work without: a failure here exits with code 2.
+var requiredFailed = new List<string>();
 
 if (cliMode)
 {
@@ -22,6 +28,13 @@ if (cliMode)
     inputGgpk = GetArgValue(args, "--ggpk") ?? string.Empty;
     outputDir = GetArgValue(args, "--output") ?? string.Empty;
     silent = HasArg(args, "--silent");
+    definitionsPath = GetArgValue(args, "--definitions");
+
+    if (definitionsPath is not null && !File.Exists(definitionsPath))
+    {
+        Console.Error.WriteLine($"Error: definitions file not found: {definitionsPath}");
+        Environment.Exit(1);
+    }
 
     if (string.IsNullOrEmpty(inputGgpk))
     {
@@ -111,6 +124,11 @@ try
 
     GameStrings game = new(isPoe2);
 
+    if (definitionsPath is not null)
+    {
+        DatContainer.ReloadDefinitions(definitionsPath);
+    }
+
     // In CLI mode, inputGgpk is already set from args
     if (!cliMode)
     {
@@ -184,7 +202,7 @@ try
         Console.WriteLine("POE version       : " + game.GetVersion());
         Console.WriteLine("Game exe version  : " + game.GameExeVersion);
         Console.WriteLine("GGPK path         : " + inputGgpk);
-        Console.WriteLine("DAT Schemas used  : " + Path.GetFullPath(game.GetDefinition()));
+        Console.WriteLine("DAT Schemas used  : " + Path.GetFullPath(definitionsPath ?? game.GetDefinition()));
         Console.WriteLine("DAT64 targets     : " + string.Join(" + ", game.Names.Keys));
         Console.WriteLine("Output directory  : " + outputDir);
         Console.WriteLine("Output JSON files : " + string.Join(" + ", game.Names.Values));
@@ -248,7 +266,9 @@ try
         {
             if (file.Path is null)
             {
-                break;
+                // Path not decodable: skip just this entry. (This used to `break`,
+                // which dropped every later file of the bundle - 18k files in PoE2.)
+                continue;
             }
             if (file.Path.StartsWith("data/"))
             {
@@ -256,6 +276,18 @@ try
             }
         }
     }
+
+    // Exact-path lookup. PoE2 keeps its tables under data/balance/ (and
+    // data/balance/<language>/); PoE1 under data/ (and data/<language>/).
+    var filesByPath = new Dictionary<string, LibBundle3.Records.FileRecord>(StringComparer.OrdinalIgnoreCase);
+    foreach (var f in lFiles)
+    {
+        filesByPath.TryAdd(f.Path, f);
+    }
+    LibBundle3.Records.FileRecord? FindDat(string relativePath) =>
+        filesByPath.TryGetValue("data/balance/" + relativePath, out var r) ? r
+        : filesByPath.TryGetValue("data/" + relativePath, out r) ? r
+        : null;
 
     bool tencentGgpk = lFiles.Any(x => x.Path.StartsWith("data/" + Strings.TencentLang[1].Key));
     var langs = tencentGgpk ? Strings.TencentLang : Strings.GlobalLang;
@@ -268,13 +300,7 @@ try
     // Uses raw binary parsing to avoid DatDefinitions schema dependency issues.
     {
         string statsDat = "stats" + game.GetDatExtension();
-        string statsDir = "data/" + statsDat;
-        var statsFileRecord = lFiles.Where(x => x.Path.Contains(statsDir)).FirstOrDefault();
-        if (statsFileRecord == null)
-        {
-            // Try case-insensitive search as fallback
-            statsFileRecord = lFiles.Where(x => x.Path.Contains(statsDir, StringComparison.OrdinalIgnoreCase)).FirstOrDefault();
-        }
+        var statsFileRecord = FindDat(statsDat);
         if (statsFileRecord != null)
         {
             FileLib statsFile = new(statsFileRecord, statsDat);
@@ -301,12 +327,7 @@ try
     // This must happen before Mods processing so SpawnWeight_TagsKeys foreign keys can be resolved.
     {
         string tagsDat = "tags" + game.GetDatExtension();
-        string tagsDir = "data/" + tagsDat;
-        var tagsFileRecord = lFiles.Where(x => x.Path.Contains(tagsDir)).FirstOrDefault();
-        if (tagsFileRecord == null)
-        {
-            tagsFileRecord = lFiles.Where(x => x.Path.Contains(tagsDir, StringComparison.OrdinalIgnoreCase)).FirstOrDefault();
-        }
+        var tagsFileRecord = FindDat(tagsDat);
         if (tagsFileRecord != null)
         {
             FileLib tagsFile = new(tagsFileRecord, tagsDat);
@@ -343,12 +364,13 @@ try
             string langDir = lang.Key is "english" ? string.Empty : lang.Key + "/";
             string datDir = "data/" + langDir + dat;
 
-            var fileRecord = lFiles.Where(x => x.Path.Contains(datDir)).FirstOrDefault();
+            var fileRecord = FindDat(langDir + dat);
             if (fileRecord is null)
             {
+                if (datName == game.BaseItemTypes || datName == game.Mods) requiredFailed.Add(datName);
                 if (!silent)
                 {
-                    Console.WriteLine("Not found in GGPK: " + datDir);
+                    Console.WriteLine("Not found in GGPK: " + datDir + " (also tried data/balance/)");
                     Console.WriteLine("Skipping file . . .");
                     Console.WriteLine();
                 }
@@ -397,7 +419,8 @@ try
                 }
                 catch (Exception e)
                 {
-                    Console.WriteLine($"[{e.Source} error] {e.Message}"); 
+                    Console.WriteLine($"[{e.Source} error] {e.Message}");
+                    if (datName == game.BaseItemTypes || datName == game.Mods) requiredFailed.Add(datName);
                     continue;
                 }
 
@@ -441,6 +464,10 @@ try
                     if (!silent) Console.WriteLine("JSON created  : " + dataDirectory + jsonFilePath.Replace(outputDir, string.Empty));
                     files++;
                 }
+                else if (datName == game.BaseItemTypes || datName == game.Mods)
+                {
+                    requiredFailed.Add(datName);
+                }
             }
             GC.Collect();
         }
@@ -458,10 +485,16 @@ try
         Console.WriteLine($"Execution time : {ts.Minutes}m {ts.Seconds}s");
     }
 
-    // Exit with success code for CLI mode
+    // Exit code for CLI mode: 2 = a table the app needs could not be read
+    // (game patch changed the .dat layout -> definitions out of date).
+    // Agora treats this as a failed update instead of keeping stale data.
+    if (requiredFailed.Count > 0)
+    {
+        Console.Error.WriteLine("Error: could not read required tables: " + string.Join(", ", requiredFailed));
+    }
     if (cliMode)
     {
-        Environment.Exit(0);
+        Environment.Exit(requiredFailed.Count > 0 ? 2 : 0);
     }
 }
 catch(Exception e)

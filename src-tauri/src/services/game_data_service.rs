@@ -370,6 +370,44 @@ pub struct DataFingerprint {
     pub tool_size: u64,
     #[serde(default)]
     pub tool_modified_secs: u64,
+    /// FNV-1a hash of the dat table definitions the extractor reads (the
+    /// schema-generated file, else the bundled DatDefinitions*.json), so new
+    /// definitions retry a failed extraction and regenerate the data once.
+    #[serde(default)]
+    pub defs_hash: u64,
+}
+
+/// FNV-1a 64 (stable across Rust versions, unlike DefaultHasher).
+fn fnv1a(bytes: &[u8], mut hash: u64) -> u64 {
+    for b in bytes {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+const FNV_OFFSET: u64 = 0xcbf29ce484222325;
+
+/// Definitions Agora.Json will use for `is_poe2`: the schema-generated file
+/// when present (see dat_schema_service), else None (bundled files).
+pub fn generated_definitions(is_poe2: bool) -> Option<PathBuf> {
+    super::dat_schema_service::definitions_path(is_poe2).filter(|p| p.exists())
+}
+
+/// Hash of the definitions in use: `defs` if given, else the bundled
+/// DatDefinitions*.json next to Agora.Json.exe.
+fn definitions_hash(defs: Option<&Path>) -> u64 {
+    match defs {
+        Some(p) => fs::read(p).map(|b| fnv1a(&b, FNV_OFFSET)).unwrap_or(0),
+        None => {
+            let Ok(exe) = get_agora_json_path() else { return 0 };
+            let Some(dir) = exe.parent() else { return 0 };
+            ["DatDefinitions.json", "DatDefinitions2.json"]
+                .iter()
+                .filter_map(|n| fs::read(dir.join(n)).ok())
+                .fold(FNV_OFFSET, |h, b| fnv1a(&b, h))
+        }
+    }
 }
 
 fn file_size_and_mtime(path: &Path) -> Option<(u64, u64)> {
@@ -383,8 +421,9 @@ fn file_size_and_mtime(path: &Path) -> Option<(u64, u64)> {
     Some((meta.len(), modified))
 }
 
-/// Compute the fingerprint of the game data source for an install directory.
-pub fn compute_data_fingerprint(install_path: &str) -> Option<DataFingerprint> {
+/// Compute the fingerprint of the game data source for an install directory,
+/// with the definitions `defs` (None = bundled) the extractor would use.
+pub fn compute_data_fingerprint(install_path: &str, defs: Option<&Path>) -> Option<DataFingerprint> {
     let source = get_ggpk_path(install_path)?;
     let (size, modified_secs) = file_size_and_mtime(Path::new(&source))?;
     let (tool_size, tool_modified_secs) = get_agora_json_path()
@@ -397,6 +436,7 @@ pub fn compute_data_fingerprint(install_path: &str) -> Option<DataFingerprint> {
         modified_secs,
         tool_size,
         tool_modified_secs,
+        defs_hash: definitions_hash(defs),
     })
 }
 
@@ -454,7 +494,7 @@ pub fn is_data_up_to_date(is_poe2: bool, install_path: &str) -> bool {
     let local_version = get_local_data_version(is_poe2);
     let installed_version = get_installed_game_version(is_poe2, install_path);
     let stored = load_stored_fingerprint(is_poe2);
-    let current = compute_data_fingerprint(install_path);
+    let current = compute_data_fingerprint(install_path, generated_definitions(is_poe2).as_deref());
     let fp_unchanged = fingerprint_matches(stored.as_ref(), current.as_ref());
 
     let up_to_date = decide_up_to_date(
@@ -467,6 +507,150 @@ pub fn is_data_up_to_date(is_poe2: bool, install_path: &str) -> bool {
         label, local_version, installed_version, fp_unchanged, up_to_date
     );
     up_to_date
+}
+
+// ============================================================================
+// Failed extractions (don't retry every launch)
+// ============================================================================
+
+/// A failed extraction is retried after this long even if nothing changed:
+/// covers transient failures (file locked) and gives the community schema time
+/// to catch up after a patch (each retry re-downloads it when > 1 h old).
+const FAILED_RETRY_SECS: u64 = 6 * 3600;
+
+/// Files a successful run MUST write (the app reads these). Agora.Json used to
+/// exit 0 even when it could not parse these tables (outdated dat definitions
+/// after a game patch), leaving the old files in place or none at all.
+pub fn required_outputs(is_poe2: bool) -> &'static [&'static str] {
+    if is_poe2 {
+        &["BasesTwo.json", "ModsTwo.json"]
+    } else {
+        &["Bases.json", "Mods.json"]
+    }
+}
+
+/// Last failed extraction: stored as `GameDataFailed[Two].json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FailedAttempt {
+    pub fingerprint: DataFingerprint,
+    pub failed_at_secs: u64,
+    pub error: String,
+}
+
+/// Result of the startup check.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DataStatus {
+    UpToDate,
+    NeedsUpdate,
+    /// Extraction already failed for exactly these game files / extractor /
+    /// definitions, recently: don't run it again, report the stored error.
+    FailedForThisVersion(String),
+}
+
+fn failed_file_path(is_poe2: bool) -> Option<PathBuf> {
+    let name = if is_poe2 { "GameDataFailedTwo.json" } else { "GameDataFailed.json" };
+    get_appdata_data_path().map(|p| p.join(name))
+}
+
+fn load_failed(is_poe2: bool) -> Option<FailedAttempt> {
+    let contents = fs::read_to_string(failed_file_path(is_poe2)?).ok()?;
+    serde_json::from_str(contents.trim_start_matches('\u{feff}')).ok()
+}
+
+fn save_failed(is_poe2: bool, fingerprint: &DataFingerprint, error: &str) {
+    let Some(path) = failed_file_path(is_poe2) else { return };
+    let attempt = FailedAttempt {
+        fingerprint: fingerprint.clone(),
+        failed_at_secs: now_secs(),
+        error: error.to_string(),
+    };
+    if let Ok(json) = serde_json::to_vec_pretty(&attempt) {
+        if let Err(e) = super::fs_util::write_atomic(&path, &json) {
+            println!("[GameData] Failed to save failed-attempt marker: {}", e);
+        }
+    }
+}
+
+fn clear_failed(is_poe2: bool) {
+    if let Some(path) = failed_file_path(is_poe2) {
+        let _ = fs::remove_file(path);
+    }
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Pure: skip a new attempt when the last one failed for the same fingerprint
+/// less than FAILED_RETRY_SECS ago.
+pub fn should_skip_after_failure(failed: Option<&FailedAttempt>, current: Option<&DataFingerprint>, now: u64) -> bool {
+    match (failed, current) {
+        (Some(f), Some(cur)) => f.fingerprint == *cur && now.saturating_sub(f.failed_at_secs) < FAILED_RETRY_SECS,
+        _ => false,
+    }
+}
+
+/// Startup decision: up to date, needs an extraction, or already failed for
+/// this exact version (don't retry yet).
+pub fn data_status(is_poe2: bool, install_path: &str) -> DataStatus {
+    if is_data_up_to_date(is_poe2, install_path) {
+        return DataStatus::UpToDate;
+    }
+    let failed = load_failed(is_poe2);
+    let current = compute_data_fingerprint(install_path, generated_definitions(is_poe2).as_deref());
+    if should_skip_after_failure(failed.as_ref(), current.as_ref(), now_secs()) {
+        let err = failed.map(|f| f.error).unwrap_or_default();
+        println!(
+            "[GameData] {} extraction already failed for this game version - not retrying: {}",
+            if is_poe2 { "PoE2" } else { "PoE1" },
+            err
+        );
+        return DataStatus::FailedForThisVersion(err);
+    }
+    DataStatus::NeedsUpdate
+}
+
+/// Required outputs not (re)written by a run that started at `started`.
+pub fn missing_outputs(dir: &Path, is_poe2: bool, started: std::time::SystemTime) -> Vec<String> {
+    required_outputs(is_poe2)
+        .iter()
+        .filter(|name| {
+            let written = fs::metadata(dir.join(name))
+                .and_then(|m| m.modified())
+                .map(|t| t >= started)
+                .unwrap_or(false);
+            !written
+        })
+        .map(|s| s.to_string())
+        .collect()
+}
+
+/// Table names the extractor could not read, from its output:
+/// - "[LibDat2 error] mods.datc64 : Actual record length: 692 is not equal to ..."
+///   (the NativeAOT build prints "[<unknown> error]": exception Source is lost)
+/// - "Error: could not read required tables: baseitemtypes, mods" (exit code 2)
+pub fn dat_table_errors(output: &str) -> Vec<String> {
+    let mut tables: Vec<String> = Vec::new();
+    for line in output.lines() {
+        if let Some(list) = line.split("could not read required tables:").nth(1) {
+            tables.extend(list.split(',').map(|t| t.trim().to_string()));
+        } else if line.trim_start().starts_with('[') {
+            if let Some(rest) = line.split(" error]").nth(1) {
+                if let Some(table) = rest.split(':').next() {
+                    let t = table.trim();
+                    if t.ends_with(".datc64") || t.ends_with(".dat64") || t.ends_with(".datc") {
+                        tables.push(t.split('.').next().unwrap_or(t).to_string());
+                    }
+                }
+            }
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    tables.retain(|t| !t.is_empty() && seen.insert(t.clone()));
+    tables
 }
 
 /// Spawn a command, wait up to `timeout`, kill it if exceeded.
@@ -521,8 +705,10 @@ fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Result<std::process:
 }
 
 /// Run Agora.Json.exe to regenerate game data
-/// Arguments: --silent --output "{appdata}" --ggpk "{path}" [--poe2]
-pub fn update_game_data(is_poe2: bool, install_path: &str) -> Result<String, String> {
+/// Arguments: --silent --output "{appdata}" --ggpk "{path}" [--poe2] [--definitions "{file}"]
+/// `definitions`: schema-generated LibDat2 definitions (dat_schema_service);
+/// None = the extractor's bundled DatDefinitions*.json.
+pub fn update_game_data(is_poe2: bool, install_path: &str, definitions: Option<PathBuf>) -> Result<String, String> {
     let ggpk_path = get_ggpk_path(install_path)
         .ok_or_else(|| format!(
             "Could not find Content.ggpk or Bundles2/_.index.bin in {}",
@@ -546,6 +732,9 @@ pub fn update_game_data(is_poe2: bool, install_path: &str) -> Result<String, Str
     if is_poe2 {
         cmd.arg("--poe2");
     }
+    if let Some(ref defs) = definitions {
+        cmd.arg("--definitions").arg(defs);
+    }
 
     // Hide console window on Windows
     #[cfg(windows)]
@@ -557,46 +746,82 @@ pub fn update_game_data(is_poe2: bool, install_path: &str) -> Result<String, Str
     }
 
     println!(
-        "[GameData] Running Agora.Json.exe: {:?} --silent --output {:?} --ggpk {:?} {}",
+        "[GameData] Running Agora.Json.exe: {:?} --silent --output {:?} --ggpk {:?} {} definitions={:?}",
         exe_path,
         output_dir_str,
         ggpk_path,
-        if is_poe2 { "--poe2" } else { "" }
+        if is_poe2 { "--poe2" } else { "" },
+        definitions.as_deref().map(|p| p.display().to_string()).unwrap_or_else(|| "bundled".into())
     );
 
     // Fingerprint the source BEFORE running, so a patch landing mid-extraction
     // still triggers a regeneration next launch.
-    let fingerprint = compute_data_fingerprint(install_path);
+    let fingerprint = compute_data_fingerprint(install_path, definitions.as_deref());
+    // Files must be newer than this to count as written by this run (2 s slack
+    // for coarse file-system timestamps).
+    let started = std::time::SystemTime::now() - Duration::from_secs(2);
+    let label = if is_poe2 { "PoE2" } else { "PoE1" };
 
     // Run with a hard timeout (a hung extractor used to block startup forever)
-    let output = run_with_timeout(cmd, AGORA_JSON_TIMEOUT)?;
-
-    if output.status.success() {
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        println!("[GameData] Agora.Json.exe succeeded: {}", stdout.trim());
-        if let Some(ref fp) = fingerprint {
-            save_fingerprint(is_poe2, fp);
+    let result: Result<String, String> = match run_with_timeout(cmd, AGORA_JSON_TIMEOUT) {
+        Err(e) => Err(e),
+        Ok(output) => {
+            let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+            let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+            let missing = missing_outputs(&output_dir, is_poe2, started);
+            // LibDat2 errors = a table's layout doesn't match the definitions.
+            // Old extractor builds exit 0 anyway; current ones exit 2.
+            let tables = dat_table_errors(&format!("{}\n{}", stdout, stderr));
+            let code = output.status.code();
+            if output.status.success() && missing.is_empty() {
+                println!("[GameData] Agora.Json.exe succeeded: {}", stdout.trim());
+                Ok(format!("{} game data updated successfully", label))
+            } else if output.status.success() || code == Some(2) {
+                println!(
+                    "[GameData] Agora.Json.exe (exit {:?}) did not write {:?}; table errors: {:?}\n{}\n{}",
+                    code, missing, tables, stdout.trim(), stderr.trim()
+                );
+                Err(if tables.is_empty() {
+                    format!("game data not generated ({} missing); base types and mod tiers may be out of date", missing.join(", "))
+                } else {
+                    format!(
+                        "game files changed format (could not read {}); base types and mod tiers may be out of date",
+                        tables.join(", ")
+                    )
+                })
+            } else {
+                let error_msg = if stderr.trim().is_empty() { stdout } else { stderr };
+                println!("[GameData] Agora.Json.exe failed: {}", error_msg.trim());
+                Err(format!("data update failed: {}", error_msg.trim()))
+            }
         }
-        Ok(format!(
-            "{} game data updated successfully",
-            if is_poe2 { "PoE2" } else { "PoE1" }
-        ))
-    } else {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let error_msg = if stderr.is_empty() { stdout.to_string() } else { stderr.to_string() };
-        println!("[GameData] Agora.Json.exe failed: {}", error_msg.trim());
-        Err(format!(
-            "{} data update failed: {}",
-            if is_poe2 { "PoE2" } else { "PoE1" },
-            error_msg.trim()
-        ))
+    };
+
+    match &result {
+        Ok(_) => {
+            if let Some(ref fp) = fingerprint {
+                save_fingerprint(is_poe2, fp);
+            }
+            clear_failed(is_poe2);
+        }
+        Err(e) => {
+            // Remember the failure for this exact version so the extractor isn't
+            // re-run (and failing) on every launch.
+            if let Some(ref fp) = fingerprint {
+                save_failed(is_poe2, fp, e);
+            }
+        }
     }
+    result
 }
 
 /// Async wrapper for update_game_data (runs in blocking thread)
-pub async fn update_game_data_async(is_poe2: bool, install_path: String) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || update_game_data(is_poe2, &install_path))
+pub async fn update_game_data_async(
+    is_poe2: bool,
+    install_path: String,
+    definitions: Option<PathBuf>,
+) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || update_game_data(is_poe2, &install_path, definitions))
         .await
         .map_err(|e| format!("Task panicked: {}", e))?
 }
@@ -604,6 +829,74 @@ pub async fn update_game_data_async(is_poe2: bool, install_path: String) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fps(size: u64) -> DataFingerprint {
+        DataFingerprint {
+            source: "c:\\poe\\bundles2\\_.index.bin".into(),
+            size,
+            modified_secs: 1,
+            tool_size: 2,
+            tool_modified_secs: 3,
+            defs_hash: 4,
+        }
+    }
+
+    #[test]
+    fn failed_extraction_is_not_retried_for_the_same_version() {
+        let failed = FailedAttempt { fingerprint: fps(100), failed_at_secs: 1_000, error: "x".into() };
+        // same version, recent -> skip
+        assert!(should_skip_after_failure(Some(&failed), Some(&fps(100)), 1_000 + 3600));
+        // after 24 h -> retry (transient failures)
+        assert!(!should_skip_after_failure(Some(&failed), Some(&fps(100)), 1_000 + FAILED_RETRY_SECS));
+        // game patched (or new extractor/definitions) -> retry
+        assert!(!should_skip_after_failure(Some(&failed), Some(&fps(101)), 1_000 + 60));
+        let mut new_defs = fps(100);
+        new_defs.defs_hash = 99;
+        assert!(!should_skip_after_failure(Some(&failed), Some(&new_defs), 1_000 + 60));
+        assert!(!should_skip_after_failure(None, Some(&fps(100)), 0));
+        assert!(!should_skip_after_failure(Some(&failed), None, 0));
+    }
+
+    #[test]
+    fn old_fingerprints_without_defs_fields_force_one_regeneration() {
+        let old = r#"{"source":"c:\\poe\\bundles2\\_.index.bin","size":100,"modified_secs":1,"tool_size":2,"tool_modified_secs":3}"#;
+        let parsed: DataFingerprint = serde_json::from_str(old).unwrap();
+        assert_eq!(parsed.defs_hash, 0);
+        assert!(!fingerprint_matches(Some(&parsed), Some(&fps(100))));
+    }
+
+    #[test]
+    fn dat_table_errors_are_extracted_from_extractor_output() {
+        // Real Agora.Json output after a PoE1 patch (Nov 2026)
+        let out = "[LibDat2 error] baseitemtypes.datc64 : Actual record length: 373 is not equal to that defined in DatDefinitions2.json: 310\n\
+                   [LibDat2 error] mods.datc64 : Actual record length: 692 is not equal to that defined in DatDefinitions2.json: 653\n\
+                   Wrote Words.json\n\
+                   [LibDat2 error] monstervarieties.datc64 : Actual record length: 794 is not equal to that defined in DatDefinitions2.json: 778";
+        assert_eq!(dat_table_errors(out), vec!["baseitemtypes", "mods", "monstervarieties"]);
+        assert!(dat_table_errors("all good").is_empty());
+        // NativeAOT build (exception Source lost) + the exit-code-2 summary line
+        let aot = "[<unknown> error] baseitemtypes.datc64 : Actual record length: 373 is not equal to that defined in DatDefinitions2.json: 310\n\
+                   [<unknown> error] mods.datc64 : Actual record length: 692 is not equal to ...\n\
+                   Error: could not read required tables: baseitemtypes, mods";
+        assert_eq!(dat_table_errors(aot), vec!["baseitemtypes", "mods"]);
+        assert!(dat_table_errors("[Settings] something error] x : y").is_empty(), "only .dat table errors");
+    }
+
+    #[test]
+    fn missing_outputs_requires_files_written_by_this_run() {
+        let dir = std::env::temp_dir().join(format!("agora_gamedata_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // Bases.json from an earlier run, Mods.json missing
+        fs::write(dir.join("Bases.json"), "{}").unwrap();
+        let started = std::time::SystemTime::now() + Duration::from_secs(60);
+        assert_eq!(missing_outputs(&dir, false, started), vec!["Bases.json", "Mods.json"], "stale + missing");
+        let started = std::time::SystemTime::now() - Duration::from_secs(60);
+        fs::write(dir.join("Mods.json"), "{}").unwrap();
+        assert!(missing_outputs(&dir, false, started).is_empty());
+        assert_eq!(missing_outputs(&dir, true, started), vec!["BasesTwo.json", "ModsTwo.json"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn test_get_ggpk_path_nonexistent() {
@@ -637,6 +930,7 @@ mod tests {
             modified_secs: mtime,
             tool_size: 10,
             tool_modified_secs: 20,
+            defs_hash: 30,
         }
     }
 

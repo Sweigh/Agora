@@ -103,6 +103,25 @@ async fn startup_step<T>(
     }
 }
 
+/// Current schema-generated dat definitions for an extraction (refreshes the
+/// community schema when the cached copy is > 1 h old). None = let Agora.Json
+/// use its bundled definitions (no schema available, e.g. first run offline).
+async fn current_dat_definitions(is_poe2: bool) -> Option<std::path::PathBuf> {
+    let label = if is_poe2 { "PoE2 dat schema" } else { "PoE1 dat schema" };
+    match startup_step(
+        label,
+        services::dat_schema_service::ensure_definitions(is_poe2, services::dat_schema_service::SCHEMA_MAX_AGE),
+    )
+    .await
+    {
+        Ok(path) => Some(path),
+        Err(e) => {
+            println!("[Startup] {} unavailable ({}); using bundled definitions", label, e);
+            None
+        }
+    }
+}
+
 /// Run `work` on a background thread so the main (UI/event-loop) thread is never
 /// blocked by the copy sequence's sleeps (~0.2-0.45s per press). global-hotkey
 /// delivers events on the main thread, so handlers must hand off immediately.
@@ -2956,19 +2975,28 @@ pub fn run() {
 
                 // Decide up front which games will regenerate game data, so their
                 // tier files are loaded only after regeneration.
-                // (is_game_running, needs_regen)
-                let game_state = |path: &Option<String>, is_poe2: bool| -> (bool, bool) {
+                // (is_game_running, needs_regen, earlier failure for this exact version)
+                let game_state = |path: &Option<String>, is_poe2: bool| -> (bool, bool, Option<String>) {
                     match path {
                         Some(p) => {
                             let running = game_data_service::is_game_running(is_poe2, p);
-                            let needs = !running && !game_data_service::is_data_up_to_date(is_poe2, p);
-                            (running, needs)
+                            if running {
+                                return (true, false, None);
+                            }
+                            match game_data_service::data_status(is_poe2, p) {
+                                game_data_service::DataStatus::UpToDate => (false, false, None),
+                                game_data_service::DataStatus::NeedsUpdate => (false, true, None),
+                                game_data_service::DataStatus::FailedForThisVersion(e) => (false, false, Some(e)),
+                            }
                         }
-                        None => (false, false),
+                        None => (false, false, None),
                     }
                 };
-                let (poe2_running, poe2_regen) = game_state(&config.poe2_install_path, true);
-                let (poe1_running, poe1_regen) = game_state(&config.poe1_install_path, false);
+                let (poe2_running, poe2_regen, poe2_failed) = game_state(&config.poe2_install_path, true);
+                let (poe1_running, poe1_regen, poe1_failed) = game_state(&config.poe1_install_path, false);
+                // Still out of date from an earlier failed extraction: keep warning
+                results.poe2_game_error = poe2_failed;
+                results.poe1_game_error = poe1_failed;
 
                 // ===== Phase 1: disk caches (no network) =====
                 // Hotkeys are live from the moment setup() returns; load whatever is
@@ -3096,7 +3124,8 @@ pub fn run() {
                         println!("[Startup] PoE2 game data skipped (game running)");
                     } else if poe2_regen {
                         emit_splash_status(&app_handle, "Updating PoE2 game data...");
-                        match game_data_service::update_game_data_async(true, poe2_path.clone()).await {
+                        let defs = current_dat_definitions(true).await;
+                        match game_data_service::update_game_data_async(true, poe2_path.clone(), defs).await {
                             Ok(msg) => {
                                 results.poe2_game_updated = true;
                                 any_game_updated = true;
@@ -3117,7 +3146,8 @@ pub fn run() {
                         println!("[Startup] PoE1 game data skipped (game running)");
                     } else if poe1_regen {
                         emit_splash_status(&app_handle, "Updating PoE1 game data...");
-                        match game_data_service::update_game_data_async(false, poe1_path.clone()).await {
+                        let defs = current_dat_definitions(false).await;
+                        match game_data_service::update_game_data_async(false, poe1_path.clone(), defs).await {
                             Ok(msg) => {
                                 results.poe1_game_updated = true;
                                 any_game_updated = true;
