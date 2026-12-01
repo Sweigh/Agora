@@ -49,7 +49,9 @@ pub struct TierValidationEvent {
     pub message: String,
 }
 
-/// Aggregate session summary — reset per item parse, accumulates across mods
+/// Aggregate session summary — reset per item parse, accumulates across mods.
+/// Not surfaced anywhere since the `get_tier_validation_summary` command was
+/// removed (Nov 2026, no frontend caller); the log file is the useful output.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct TierValidationSummary {
     pub total_mods_processed: u32,
@@ -172,14 +174,6 @@ pub fn reset_summary() {
     if let Ok(mut s) = VALIDATION_SUMMARY.write() {
         *s = TierValidationSummary::default();
     }
-}
-
-/// Get the current session summary
-pub fn get_summary() -> TierValidationSummary {
-    VALIDATION_SUMMARY
-        .read()
-        .map(|s| s.clone())
-        .unwrap_or_default()
 }
 
 /// Truncate the log file if it exceeds MAX_LOG_SIZE, keeping the newest

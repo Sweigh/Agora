@@ -1472,12 +1472,6 @@ async fn log_429(endpoint: EndpointType, response: reqwest::Response) {
     }
 }
 
-/// Get current rate limit status (for Tauri command).
-pub async fn get_status() -> RateLimitStatus {
-    let rl = RATE_LIMITER.lock().await;
-    rl.build_status()
-}
-
 // ============================================================
 // Header Parsing
 // ============================================================

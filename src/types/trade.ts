@@ -26,20 +26,6 @@ export interface PseudoFilterState {
   max: number | null;
 }
 
-/** @deprecated Used only by the dead context/ files; see PseudoKey / PseudoFilterState */
-/** Pseudo-mod filter settings for trade search */
-export interface PseudoModFilters {
-  total_life_enabled: boolean;
-  total_life_min: number | null;
-  total_life_max: number | null;
-  total_resistance_enabled: boolean;
-  total_resistance_min: number | null;
-  total_resistance_max: number | null;
-  total_energy_shield_enabled: boolean;
-  total_energy_shield_min: number | null;
-  total_energy_shield_max: number | null;
-}
-
 /** Single stat filter for trade search */
 export interface StatFilter {
   enabled: boolean;
@@ -164,19 +150,6 @@ export interface ModWithTier {
   is_prefix: boolean;
 }
 
-/** Position for popup placement */
-export interface PopupPosition {
-  x: number;
-  y: number;
-}
-
-/** Pinned popup state */
-export interface PinnedPopup {
-  id: string;
-  item: TradeResultItem;
-  position: PopupPosition;
-}
-
 // =============================================================================
 // Results Tab Types
 // =============================================================================
@@ -252,14 +225,6 @@ export interface ChartDataPoint {
   time: number;           // Unix seconds for lightweight-charts UTCTimestamp
   value: number;
   volume?: number | null; // Trade volume (only present for hourly data points)
-}
-
-/** Currency entry from Currency.json/CurrencyTwo.json */
-export interface CurrencyEntry {
-  id: string;
-  text: string;
-  image: string;
-  category: string;
 }
 
 /** A filter entry returned by the search_filters Tauri command */

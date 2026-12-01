@@ -217,8 +217,11 @@ pub struct AgoraTauriConfig {
     #[serde(default = "default_history_timeframe")]
     pub currency_history_timeframe: String,
 
-    /// POESESSID cookie value for stash tab API access
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// LEGACY: POESESSID used to be stored here in plain text. It now lives in
+    /// Windows Credential Manager (`credential_store`); a value still found here
+    /// is moved there by `migrate_legacy_session()` at startup and removed.
+    /// Never write a session id to this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poe_session_id: Option<String>,
 
     /// PoE account name (needed for character-window API)
@@ -670,16 +673,6 @@ pub fn set_mod_tier(
     })
 }
 
-/// Get all mod tiers for a game version
-pub fn get_all_mod_tiers(is_poe1_map: bool) -> Vec<TieredModConfig> {
-    let config = get_config();
-    if is_poe1_map {
-        config.dangerous_map_mods
-    } else {
-        config.poe2_waystone_mods
-    }
-}
-
 // ============================================
 // Hotkey Configuration Functions
 // ============================================
@@ -937,9 +930,48 @@ pub fn set_currency_history_timeframe(timeframe: &str) -> Result<(), String> {
 // PoE Session (POESESSID) Configuration Functions
 // ============================================
 
-/// Get the saved PoE session ID
+/// Get the saved PoE session ID (from Windows Credential Manager).
+/// Falls back to a legacy plain-text value only if migrating it failed.
 pub fn get_poe_session_id() -> Option<String> {
-    get_config().poe_session_id
+    match super::credential_store::read(super::credential_store::POESESSID_TARGET) {
+        Ok(Some(sid)) => Some(sid),
+        Ok(None) => legacy_session_id(),
+        Err(e) => {
+            eprintln!("[Config] {}", e);
+            legacy_session_id()
+        }
+    }
+}
+
+fn legacy_session_id() -> Option<String> {
+    get_config().poe_session_id.filter(|s| !s.trim().is_empty())
+}
+
+/// Move a plain-text POESESSID from AgoraTauri.json into Windows Credential
+/// Manager (called once at startup). The config copy is removed only after the
+/// credential is safely stored. If Credential Manager already holds a session
+/// (e.g. an old config was restored from backup), that newer value wins and the
+/// config copy is just dropped.
+pub fn migrate_legacy_session() {
+    use super::credential_store::{self, POESESSID_TARGET};
+    let Some(legacy) = legacy_session_id() else { return };
+    let stored = match credential_store::read(POESESSID_TARGET) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("[Config] POESESSID migration skipped (kept in config): {}", e);
+            return;
+        }
+    };
+    if stored.is_none() {
+        if let Err(e) = credential_store::write(POESESSID_TARGET, legacy.trim()) {
+            eprintln!("[Config] POESESSID migration failed (kept in config): {}", e);
+            return;
+        }
+    }
+    match update_config(|c| c.poe_session_id = None) {
+        Ok(()) => println!("[Config] POESESSID moved from AgoraTauri.json to Windows Credential Manager"),
+        Err(e) => eprintln!("[Config] POESESSID stored securely, but removing it from the config failed: {}", e),
+    }
 }
 
 /// Get the saved PoE account name
@@ -953,16 +985,18 @@ pub fn get_poe_account_name() -> Option<String> {
 pub fn set_poe_session(session_id: &str, account_name: &str) -> Result<(), String> {
     let session_id = session_id.trim().to_string();
     let account_name = account_name.trim().to_string();
+    if !session_id.is_empty() {
+        super::credential_store::write(super::credential_store::POESESSID_TARGET, &session_id)?;
+    }
     update_config(|config| {
-        if !session_id.is_empty() {
-            config.poe_session_id = Some(session_id);
-        }
+        config.poe_session_id = None; // never kept in the config file
         config.poe_account_name = Some(account_name);
     })
 }
 
 /// Clear the PoE session (logout)
 pub fn clear_poe_session() -> Result<(), String> {
+    super::credential_store::delete(super::credential_store::POESESSID_TARGET)?;
     update_config(|config| {
         config.poe_session_id = None;
         config.poe_account_name = None;

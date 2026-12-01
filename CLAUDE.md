@@ -35,7 +35,6 @@ Agora/
 ## Remaining Features (TODO)
 
 1. **Data file auto-update** - Auto-refresh game data files on startup
-2. **P3 audit cleanup** - dead code (`src/context/*`, popup subsystem, unused commands), dependency cleanup, CSP, POESESSID → Windows Credential Manager, untrack `.claude/settings.local.json`, `oo2core.dll` licence check
 
 **Backlog:** PoE2 stash analytics (see "PoE2 Stash View" — blocked by an undocumented trade API limit).
 
@@ -54,7 +53,7 @@ The Tauri app bundles a pre-compiled `Agora.Json.exe` in `src-tauri/resources/to
 ## Data Storage Architecture
 
 ### AppData Structure (`%APPDATA%\Agora\`)
-All user-specific and downloaded data is stored in AppData:
+All user-specific and downloaded data is stored in AppData. **Exception:** the POESESSID is in Windows Credential Manager (`Agora/POESESSID`), never in these files.
 
 ```
 %APPDATA%\Agora\
@@ -122,7 +121,6 @@ When reducing text opacity against a dark background, text appears **darker** (b
 **Important:** The main app component is `AppRefactored.tsx` (NOT `App.tsx`). It imports all CSS from `./styles/` directory.
 
 **Native Win32 API is ONLY used for:**
-- Window behavior (click-through mode via `WS_EX_TRANSPARENT`)
 - Focus management (`SetWindowPos` with `SWP_NOACTIVATE`)
 - Overlay mode (`WS_EX_TOOLWINDOW`, `WS_EX_LAYERED`)
 
@@ -248,8 +246,8 @@ When reducing text opacity against a dark background, text appears **darker** (b
 - `window_y: number | null` - Y coordinate (logical pixels)
 
 **Tauri Commands:**
-- `get_window_position()` - Returns `(Option<i32>, Option<i32>)` for saved x/y
 - `save_window_position(window)` - Reads current position from window and saves to config
+- (Restore happens in setup via `config_service::get_window_position()`; the `get_window_position` command was removed as unused in Nov 2026.)
 
 **Frontend (`App.tsx`):**
 ```typescript
@@ -936,6 +934,15 @@ The tests snapshot `GET /api/trade/data/filters` and `/api/trade2/data/filters` 
 | A bad 200 response corrupted data caches | Currency wrote the raw body before parsing; gem data only fell back on network errors | Validate (non-empty) then atomic write; fall back to disk on any failure (currency, gem, league, filter) | Validate, then write |
 | Currency chart showed a stale currency / never retried | No request guard; dedupe key kept on error; effect tracked pricing refreshes | Request token; clear key on error; reset range only `on(highlightedCurrency)` | Async effects need request guards |
 | Unique jewels/flasks got rare-style defaults | Flask/jewel branches ran before the unique branch | Unique branch first; `use_exact_value` mods (Timeless seeds) always enabled | — |
+
+### P3 Cleanup — Nov 2026 Audit (Done)
+
+- **Dead code removed:** 21 app commands with no frontend caller (popup x7, `greet`, `set_click_through`, `parse_item`, `load_filters`, `get_rate_limit_status`, `get_default_league`, `get_all_mod_tiers`, `get_window_position`/`get_window_size` (setup calls the `config_service` functions directly), `get_currency_trade_tag`, `get_currency_entries`, `save_hourly_price_history` (the backend's `capture_snapshot` persists history), `get_tier_validation_summary`, `get_stash_scan_status`) plus the service functions only they used. Also removed: the hover-popup window (it was created hidden at **every startup**), `public/popup.html`, the ITEM POPUP CSS section (51 unused classes), `src/context/*`, and the dead `PseudoModFilters`/`PopupPosition`/`PinnedPopup`/`CurrencyEntry` types. `cargo check` now has zero warnings.
+- **Dependencies removed:** npm `@tauri-apps/plugin-clipboard-manager`, `plugin-global-shortcut`, `plugin-opener`, `autoprefixer`; crates `tauri-plugin-opener` (links open via `open::that`), `strsim`, `dashmap`, `uuid`.
+- **CSP enabled** (`tauri.conf.json` `csp`/`devCsp`): `default-src 'self'`; images also `data: asset: https://web.poecdn.com` (the only external host, for currency icons); `connect-src ipc: http://ipc.localhost` (+ Vite HMR websocket in dev). `style-src 'unsafe-inline'` with `dangerousDisableAssetCspModification: ["style-src"]`: Tauri's injected style hashes would make browsers ignore `'unsafe-inline'` and break inline `style` attributes. Inline scripts in splash/toast HTML are hashed by Tauri. **When adding an external image/font/API host to the main window, add it to BOTH `csp` and `devCsp`.** The CSP doesn't apply to the remote trade webview.
+- **POESESSID moved to Windows Credential Manager** (`services/credential_store.rs`, target `Agora/POESESSID`, generic credential, DPAPI-protected per Windows user). `config_service::migrate_legacy_session()` runs at startup: it moves a plain-text value from `AgoraTauri.json` and removes it only after the credential write succeeds. If Credential Manager already has a value, that one wins. `get_poe_session_id()` falls back to the legacy field only if migration failed. **Never write a session id into `AppConfig.poe_session_id`.** The round-trip test is `#[ignore]` (touches the real store): `cargo test credential_store -- --ignored`.
+- **`.claude/settings.local.json` untracked:** it was committed before the `.gitignore` rule. Its history was checked: no secrets (only commit hashes matched a 32-hex pattern).
+- **`oo2core.dll` — DECIDED Nov 30 2026: keep bundling it (user's call, risk accepted).** Background: this is RAD Game Tools' / Epic's proprietary **Oodle** decompressor. LibGGPK3 (`LibGGPK3.LibBundledGGPK3` 2.6.5, used by Agora.Json) needs it to read PoE bundles. Agora redistributes it in the installer (`src-tauri/resources/tools/`, also `tools/Agora.Json/Resources/`) with no licence grant; the DLL has no version or copyright info, and neither PoE install folder ships its own copy. Other community tools commonly bundle it, but it is unlicensed redistribution. Options: keep bundling (accept the risk; fine for personal use, riskier for public releases); have users supply it; or switch to an open-source decoder if a newer LibGGPK3 supports one (unverified).
 
 ### PoE2 Stash Is Not Available (Investigated — Nov 2026)
 

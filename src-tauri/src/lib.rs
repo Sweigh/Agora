@@ -162,30 +162,6 @@ mod win32 {
     }
     use windows::Win32::System::Threading::{GetCurrentThreadId, AttachThreadInput};
 
-    /// Enable click-through mode (WS_EX_TRANSPARENT)
-    /// Mouse events pass through the window to whatever is below
-    pub fn enable_click_through(hwnd: isize) -> Result<(), String> {
-        unsafe {
-            let handle = HWND(hwnd as *mut core::ffi::c_void);
-            let style = GetWindowLongPtrW(handle, GWL_EXSTYLE);
-            let new_style = style | WS_EX_TRANSPARENT.0 as isize | WS_EX_LAYERED.0 as isize;
-            SetWindowLongPtrW(handle, GWL_EXSTYLE, new_style);
-        }
-        Ok(())
-    }
-
-    /// Disable click-through mode (remove WS_EX_TRANSPARENT)
-    /// Window captures mouse events normally
-    pub fn disable_click_through(hwnd: isize) -> Result<(), String> {
-        unsafe {
-            let handle = HWND(hwnd as *mut core::ffi::c_void);
-            let style = GetWindowLongPtrW(handle, GWL_EXSTYLE);
-            let new_style = (style & !(WS_EX_TRANSPARENT.0 as isize)) | WS_EX_LAYERED.0 as isize;
-            SetWindowLongPtrW(handle, GWL_EXSTYLE, new_style);
-        }
-        Ok(())
-    }
-
     /// Show window without stealing focus from other applications
     /// Note: This uses SetWindowPos which may not fully prevent activation
     pub fn show_without_focus(hwnd: isize) -> Result<(), String> {
@@ -242,29 +218,6 @@ mod win32 {
         }
         Ok(())
     }
-}
-
-/// Tauri command: Manual click-through toggle (for hotkey use)
-/// Note: Normally the MouseTracker handles this automatically via polling
-#[tauri::command]
-fn set_click_through(window: Window, enabled: bool) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
-
-        if enabled {
-            win32::enable_click_through(hwnd)?;
-        } else {
-            win32::disable_click_through(hwnd)?;
-        }
-    }
-
-    #[cfg(not(windows))]
-    {
-        window.set_ignore_cursor_events(enabled).map_err(|e| e.to_string())?;
-    }
-
-    Ok(())
 }
 
 /// Tauri command: Show window without stealing focus
@@ -763,12 +716,6 @@ fn get_click_through_state(state: tauri::State<AppState>) -> bool {
     true // Default to click-through enabled
 }
 
-/// Tauri command: Simple greet (for testing)
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
-}
-
 /// Result of attempting tier data augmentation for a single group.
 #[derive(PartialEq)]
 enum AugmentResult {
@@ -1137,25 +1084,6 @@ fn augment_parsed_item(item: &mut ItemData, is_poe2: bool) {
 
 }
 
-/// Tauri command: Parse clipboard item text
-#[tauri::command]
-fn parse_item(text: &str, is_poe2: bool) -> Option<ItemData> {
-    let mut item = ItemData::parse(text, is_poe2);
-    augment_parsed_item(&mut item, is_poe2);
-
-    if item.is_valid() {
-        Some(item)
-    } else {
-        None
-    }
-}
-
-/// Tauri command: Get tier validation summary for the current session
-#[tauri::command]
-fn get_tier_validation_summary() -> tier_validation_service::TierValidationSummary {
-    tier_validation_service::get_summary()
-}
-
 // ============================================================
 // Stash Tab Analyzer Commands
 // ============================================================
@@ -1182,12 +1110,6 @@ async fn fetch_stash_tab_items(
 #[tauri::command]
 async fn get_stash_cached_items(min_score: u32) -> Result<Vec<stash_service::StashItem>, String> {
     Ok(stash_service::get_cached_items(min_score).await)
-}
-
-/// Tauri command: Get current scan status
-#[tauri::command]
-async fn get_stash_scan_status() -> Result<stash_service::StashScanStatus, String> {
-    Ok(stash_service::get_scan_status().await)
 }
 
 /// Tauri command: Clear the stash item cache (e.g., on league change)
@@ -1313,17 +1235,6 @@ async fn get_cached_poe2_sold_history(
     league: String,
 ) -> Result<Option<poe2_listings_service::Poe2SoldHistoryCache>, String> {
     Ok(poe2_listings_service::get_cached_history(&league))
-}
-
-/// Tauri command: Load filter database (call on startup or when refreshing)
-#[tauri::command]
-async fn load_filters() -> Result<String, String> {
-    // Load both PoE1 and PoE2 filter databases
-    let _data_poe2 = filter_service::load_filter_data(true).await?;
-    let (cat2, ent2) = filter_service::get_filter_stats(true);
-    let _data_poe1 = filter_service::load_filter_data(false).await?;
-    let (cat1, ent1) = filter_service::get_filter_stats(false);
-    Ok(format!("Loaded PoE2: {} categories/{} entries, PoE1: {} categories/{} entries", cat2, ent2, cat1, ent1))
 }
 
 /// Tauri command: Search trade for an item
@@ -1913,12 +1824,6 @@ async fn initiate_purchase(
     Ok(())
 }
 
-/// Tauri command: Get current rate limit status
-#[tauri::command]
-async fn get_rate_limit_status() -> rate_limit_service::RateLimitStatus {
-    rate_limit_service::get_status().await
-}
-
 /// Tauri command: Get available leagues for a game version
 #[tauri::command]
 async fn get_leagues(is_poe2: bool) -> Result<Vec<league_service::LeagueResult>, String> {
@@ -1935,12 +1840,6 @@ fn get_selected_league(is_poe2: bool) -> Option<String> {
 #[tauri::command]
 fn set_selected_league(league: String, is_poe2: bool) -> Result<(), String> {
     config_service::set_selected_league(&league, is_poe2)
-}
-
-/// Tauri command: Get the default league (respects saved preference or first in list)
-#[tauri::command]
-fn get_default_league(is_poe2: bool) -> String {
-    league_service::get_default_league(is_poe2)
 }
 
 /// Tauri command: Get the highlight tier for a mod
@@ -1961,12 +1860,6 @@ fn set_mod_tier(stat_id: String, mod_text: String, tier: u8, is_poe1_map: bool) 
         _ => config_service::ModHighlightTier::None,
     };
     config_service::set_mod_tier(&stat_id, &mod_text, tier_enum, is_poe1_map)
-}
-
-/// Tauri command: Get all configured mod tiers for a game version
-#[tauri::command]
-fn get_all_mod_tiers(is_poe1_map: bool) -> Vec<config_service::TieredModConfig> {
-    config_service::get_all_mod_tiers(is_poe1_map)
 }
 
 /// Tauri command: Get all area mods matched against filter database with tier info
@@ -2099,25 +1992,11 @@ fn set_currency_history_timeframe(timeframe: String) -> Result<(), String> {
     config_service::set_currency_history_timeframe(&timeframe)
 }
 
-/// Tauri command: Get the saved window position
-/// Returns (x, y) or (null, null) if not previously saved
-#[tauri::command]
-fn get_window_position() -> (Option<i32>, Option<i32>) {
-    config_service::get_window_position()
-}
-
 /// Tauri command: Save the current window position
 #[tauri::command]
 fn save_window_position(window: Window) -> Result<(), String> {
     let position = window.outer_position().map_err(|e| e.to_string())?;
     config_service::set_window_position(position.x, position.y)
-}
-
-/// Tauri command: Get the saved window size
-/// Returns (width, height) or (null, null) if not previously saved
-#[tauri::command]
-fn get_window_size() -> (Option<u32>, Option<u32>) {
-    config_service::get_window_size()
 }
 
 /// Tauri command: Save the current window size
@@ -2213,18 +2092,6 @@ fn validate_install_path(path: String, is_poe2: bool) -> Result<bool, String> {
 // Currency Exchange & Pricing Commands
 // =============================================================================
 
-/// Tauri command: Get the trade tag for a currency item by display name
-#[tauri::command]
-fn get_currency_trade_tag(item_name: String, is_poe2: bool) -> Option<String> {
-    currency_service::find_trade_tag(&item_name, is_poe2)
-}
-
-/// Tauri command: Get all currency entries for a game version (for dropdowns, converter)
-#[tauri::command]
-fn get_currency_entries(is_poe2: bool) -> Vec<currency_service::CurrencyEntry> {
-    currency_service::get_all_currency_entries(is_poe2)
-}
-
 /// Tauri command: Detect which PoE game is currently running/focused
 #[tauri::command]
 fn detect_active_game() -> Option<u8> {
@@ -2291,243 +2158,7 @@ fn load_hourly_price_history(
     price_history_service::load_price_history(&league, is_poe2)
 }
 
-/// Tauri command: Save hourly price history for a league/game to disk.
-/// Called after each captureHourlySnapshot in the frontend.
-#[tauri::command]
-fn save_hourly_price_history(
-    league: String,
-    is_poe2: bool,
-    data: HashMap<String, Vec<price_history_service::HourlyPricePoint>>,
-) -> Result<(), String> {
-    price_history_service::save_price_history(&league, is_poe2, data)
-}
-
 // =============================================================================
-// Popup Window Management Commands
-// =============================================================================
-
-/// Tauri command: Show the item popup window at specified position
-/// Creates or reuses the hover-popup window and displays item data
-#[tauri::command]
-async fn show_popup(
-    app: tauri::AppHandle,
-    item_json: String,
-    x: i32,
-    y: i32,
-    is_pinned: bool,
-    label: Option<String>,  // Optional label - if not provided, uses default logic
-) -> Result<String, String> {
-    use tauri::WebviewWindowBuilder;
-    use tauri::WebviewUrl;
-
-    // Use provided label, or generate one based on pinned state
-    let popup_label = label.unwrap_or_else(|| {
-        if is_pinned {
-            format!("pinned-popup-{}", uuid::Uuid::new_v4())
-        } else {
-            "hover-popup".to_string()
-        }
-    });
-
-    // Get or create the popup window
-    let window = if let Some(w) = app.get_webview_window(&popup_label) {
-        w
-    } else {
-        // Build new popup window
-        let builder = WebviewWindowBuilder::new(
-            &app,
-            &popup_label,
-            WebviewUrl::App("popup.html".into())
-        )
-        .title("")
-        .inner_size(400.0, 500.0)
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .visible(false)
-        .resizable(false)
-        .focused(false);
-
-        builder.build().map_err(|e| format!("Failed to create popup window: {}", e))?
-    };
-
-    // Position the window
-    window.set_position(tauri::Position::Physical(
-        tauri::PhysicalPosition::new(x, y)
-    )).map_err(|e| format!("Failed to set popup position: {}", e))?;
-
-    // Show the window
-    window.show().map_err(|e| format!("Failed to show popup: {}", e))?;
-
-    // On Windows, ensure popup is on top and doesn't steal focus
-    #[cfg(windows)]
-    {
-        if let Ok(hwnd) = window.hwnd() {
-            use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SWP_SHOWWINDOW};
-            use windows::Win32::Foundation::HWND;
-            unsafe {
-                // Bring to topmost without activating
-                let _ = SetWindowPos(
-                    HWND(hwnd.0 as *mut _),
-                    HWND_TOPMOST,
-                    0, 0, 0, 0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW
-                );
-            }
-        }
-    }
-
-    // Evaluate JavaScript to populate and show the popup content
-    let js = format!(
-        "showPopup({}, {});",
-        item_json,  // Already JSON, pass directly
-        is_pinned
-    );
-    window.eval(&js).map_err(|e| format!("Failed to eval showPopup: {}", e))?;
-
-    Ok(popup_label)
-}
-
-/// Tauri command: Hide the popup window (for hover mode)
-/// Since pinning is now handled by the frontend (creating a new pinned window),
-/// this command always hides the hover popup window.
-#[tauri::command]
-async fn hide_popup(app: tauri::AppHandle, label: String) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window(&label) {
-        // Reset JavaScript state and hide the window
-        let _ = window.eval("isPinned = false; document.getElementById('item-popup').classList.remove('visible');");
-        // Actually hide the window
-        window.hide().map_err(|e| format!("Failed to hide popup: {}", e))?;
-    }
-    Ok(())
-}
-
-/// Tauri command: Pin the hover popup in place (triggers JS to create new pinned window)
-/// NOTE: This is the OLD approach - kept for backward compatibility with popup.html's pin button
-#[tauri::command]
-async fn pin_popup(app: tauri::AppHandle) -> Result<(), String> {
-    // Get the hover-popup window
-    if let Some(window) = app.get_webview_window("hover-popup") {
-        // Call pinPopup() in the window - this will call create_pinned_popup with item data
-        window.eval("pinPopup();").map_err(|e| format!("Failed to eval pinPopup: {}", e))?;
-        Ok(())
-    } else {
-        Err("No hover popup to pin".to_string())
-    }
-}
-
-/// Tauri command: Pin the popup in place by converting it to pinned mode (no new window)
-/// This just updates the UI to show pinned state - the window stays where it is
-#[tauri::command]
-async fn pin_popup_in_place(app: tauri::AppHandle, label: String) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window(&label) {
-        // First check if the popup has content (window.currentItem is set)
-        // This prevents pinning an empty/uninitialized popup
-        // The JS will only call setPinned if currentItem exists
-        window.eval(r#"
-            if (window.currentItem) {
-                window.setPinned(true);
-                console.log('[popup] Pinned in place via Rust');
-            } else {
-                console.error('[popup] Cannot pin - no currentItem set yet');
-            }
-        "#)
-            .map_err(|e| format!("Failed to eval pin_popup_in_place: {}", e))?;
-        Ok(())
-    } else {
-        Err(format!("No popup window with label: {}", label))
-    }
-}
-
-/// Tauri command: Create a new pinned popup window (called from popup.html when pinning)
-#[tauri::command]
-async fn create_pinned_popup(app: tauri::AppHandle, item_json: String, x: i32, y: i32) -> Result<String, String> {
-    use tauri::WebviewWindowBuilder;
-    use tauri::WebviewUrl;
-
-    // Generate unique label for this pinned popup
-    let popup_label = format!("pinned-popup-{}", uuid::Uuid::new_v4());
-
-    // Create a new window for the pinned popup
-    let window = WebviewWindowBuilder::new(
-        &app,
-        &popup_label,
-        WebviewUrl::App("popup.html".into())
-    )
-        .title("")
-        .inner_size(400.0, 500.0)
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .visible(false)
-        .resizable(false)
-        .focused(false)
-        .build()
-        .map_err(|e| format!("Failed to create pinned popup window: {}", e))?;
-
-    // Position the window at the same location as the hover popup was
-    window.set_position(tauri::Position::Physical(
-        tauri::PhysicalPosition::new(x, y)
-    )).map_err(|e| format!("Failed to set pinned popup position: {}", e))?;
-
-    // Show the window
-    window.show().map_err(|e| format!("Failed to show pinned popup: {}", e))?;
-
-    // On Windows, ensure popup is on top and doesn't steal focus
-    #[cfg(windows)]
-    {
-        if let Ok(hwnd) = window.hwnd() {
-            use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SWP_SHOWWINDOW};
-            use windows::Win32::Foundation::HWND;
-            unsafe {
-                let _ = SetWindowPos(
-                    HWND(hwnd.0 as *mut _),
-                    HWND_TOPMOST,
-                    0, 0, 0, 0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW
-                );
-            }
-        }
-    }
-
-    // Show the popup content in pinned mode (true = pinned)
-    let js = format!(
-        "showPopup({}, true);",
-        item_json
-    );
-    window.eval(&js).map_err(|e| format!("Failed to eval showPopup in pinned window: {}", e))?;
-
-    Ok(popup_label)
-}
-
-/// Tauri command: Move the popup window to a new position (for dragging)
-#[tauri::command]
-async fn move_popup(app: tauri::AppHandle, label: String, x: i32, y: i32) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window(&label) {
-        window.set_position(tauri::Position::Physical(
-            tauri::PhysicalPosition::new(x, y)
-        )).map_err(|e| format!("Failed to move popup: {}", e))?;
-    }
-    Ok(())
-}
-
-/// Tauri command: Close a popup window (for pinned popups)
-#[tauri::command]
-async fn close_popup(app: tauri::AppHandle, label: String) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window(&label) {
-        window.close().map_err(|e| format!("Failed to close popup: {}", e))?;
-    }
-    Ok(())
-}
-
-// =============================================================================
-// End Popup Window Management
-// =============================================================================
-
 /// Decide whether a configured hotkey should be globally registered right now.
 /// Returns Ok(false) to silently skip (disabled / unbound / close, which is
 /// registered dynamically with window visibility), Err(reason) for a binding
@@ -3251,7 +2882,6 @@ pub fn run() {
                 ).await;
             });
         }))
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
@@ -3394,6 +3024,9 @@ pub fn run() {
                     DATA_READY.store(true, Ordering::Release);
                     println!("[Startup] Cached data loaded — price checks enabled");
                 }
+
+                // Plain-text POESESSID from older versions -> Windows Credential Manager
+                config_service::migrate_legacy_session();
 
                 // Initialize tier validation service (truncate old log, reset counters)
                 tier_validation_service::truncate_if_large();
@@ -3727,13 +3360,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            greet,
-            set_click_through,
             show_without_focus,
             hide_window,
             get_click_through_state,
-            parse_item,
-            load_filters,
             search_trade,
             fetch_results,
             check_mod_searchability,
@@ -3747,14 +3376,11 @@ pub fn run() {
             navigate_trade_login,
             initiate_purchase,
             diagnose_trade_dom,
-            get_rate_limit_status,
             get_leagues,
             get_selected_league,
             set_selected_league,
-            get_default_league,
             get_mod_tier,
             set_mod_tier,
-            get_all_mod_tiers,
             get_area_mods,
             get_hotkeys,
             set_hotkey,
@@ -3768,9 +3394,7 @@ pub fn run() {
             set_auto_close_on_blur,
             get_descriptive_affix_labels,
             set_descriptive_affix_labels,
-            get_window_position,
             save_window_position,
-            get_window_size,
             save_window_size,
             get_poe1_install_path,
             set_poe1_install_path,
@@ -3781,8 +3405,6 @@ pub fn run() {
             get_currency_favorites,
             toggle_currency_favorite,
             validate_install_path,
-            get_currency_trade_tag,
-            get_currency_entries,
             detect_active_game,
             get_last_game_is_poe2,
             set_last_game_is_poe2,
@@ -3792,20 +3414,10 @@ pub fn run() {
             fetch_currency_history,
             convert_currency,
             load_hourly_price_history,
-            save_hourly_price_history,
-            show_popup,
-            hide_popup,
-            pin_popup,
-            pin_popup_in_place,
-            create_pinned_popup,
-            move_popup,
-            close_popup,
             show_desktop_toast,
-            get_tier_validation_summary,
             fetch_stash_tabs,
             fetch_stash_tab_items,
             get_stash_cached_items,
-            get_stash_scan_status,
             clear_stash_cache,
             load_stash_cache,
             save_stash_preferences,

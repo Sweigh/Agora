@@ -743,7 +743,9 @@ fn account_name() -> Result<String, String> {
 }
 
 /// Search body: every listing of `account`, any status, any sale type
-/// (includes unpriced public stash items), newest first.
+/// (includes unpriced public stash items), newest first. Test-only: the scan
+/// builds its bodies per partition (the root partition is this body).
+#[cfg(test)]
 pub(crate) fn build_search_body(account: &str) -> Value {
     build_partition_body(account, &Partition::default())
 }

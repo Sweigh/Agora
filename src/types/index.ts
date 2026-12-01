@@ -18,7 +18,6 @@ export type {
 // Trade types
 export type {
   ModAdjustment,
-  PseudoModFilters,
   PseudoKey,
   PseudoFilterState,
   StatFilter,
@@ -28,8 +27,6 @@ export type {
   ModWithTier,
   ItemProperty,
   ItemInfluences,
-  PopupPosition,
-  PinnedPopup,
   PricingSnapshot,
   PricingItem,
   CurrencyHistoryPoint,
@@ -37,7 +34,6 @@ export type {
   CurrencyHistoryResponse,
   HourlyPricePoint,
   ChartDataPoint,
-  CurrencyEntry,
   FilterSearchResult,
   AdditionalModFilter,
 } from './trade';

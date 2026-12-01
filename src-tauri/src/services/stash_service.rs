@@ -128,15 +128,6 @@ pub struct ModTierResult {
     pub max: Option<i32>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct StashScanStatus {
-    pub last_scan_time: Option<String>,
-    pub items_analyzed: u32,
-    pub items_flagged: u32,
-    pub is_scanning: bool,
-    pub next_scan_secs: u32,
-}
-
 // ============================================================
 // In-memory cache
 // ============================================================
@@ -152,16 +143,6 @@ static STASH_CACHE: Lazy<Arc<RwLock<HashMap<String, (String, HashMap<String, Sta
 /// fetch), so a tab reordered in game is fetched by its current index.
 static TAB_INDEX: Lazy<Arc<RwLock<HashMap<String, HashMap<String, (u32, String)>>>>> =
     Lazy::new(|| Arc::new(RwLock::new(HashMap::new())));
-
-/// Last scan status
-static SCAN_STATUS: Lazy<Arc<RwLock<StashScanStatus>>> =
-    Lazy::new(|| Arc::new(RwLock::new(StashScanStatus {
-        last_scan_time: None,
-        items_analyzed: 0,
-        items_flagged: 0,
-        is_scanning: false,
-        next_scan_secs: 0,
-    })));
 
 // ============================================================
 // Conversion helpers
@@ -689,22 +670,6 @@ pub async fn load_cache_from_disk(league: &str) -> Vec<StashItem> {
     all_items
 }
 
-// ============================================================
-// Scan status
-// ============================================================
-
-pub async fn get_scan_status() -> StashScanStatus {
-    let status = SCAN_STATUS.clone();
-    let guard = status.read().await;
-    guard.clone()
-}
-
-#[allow(dead_code)]
-pub async fn update_scan_status(f: impl FnOnce(&mut StashScanStatus)) {
-    let status = SCAN_STATUS.clone();
-    let mut guard = status.write().await;
-    f(&mut guard);
-}
 
 // ============================================================
 // Tier analysis

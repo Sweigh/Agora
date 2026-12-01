@@ -356,6 +356,24 @@ pub fn stat_id_in_db(id: &str, is_poe2: bool) -> bool {
 #[cfg(test)]
 pub(crate) static CACHE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// Test helper: clear the cached filter data for one game.
+#[cfg(test)]
+pub(crate) fn clear_cache(is_poe2: bool) {
+    let (filter_data, flat_entries) = get_statics(is_poe2);
+    if let Ok(mut guard) = filter_data.write() {
+        *guard = None;
+    }
+    if let Ok(mut guard) = flat_entries.write() {
+        guard.clear();
+    }
+    if let Ok(mut guard) = get_lookup_static(is_poe2).write() {
+        guard.clear();
+    }
+    if let Ok(mut guard) = get_ids_static(is_poe2).write() {
+        guard.clear();
+    }
+}
+
 /// Test helper: install an in-memory filter DB (callers must hold CACHE_TEST_LOCK).
 #[cfg(test)]
 pub(crate) fn install_test_filter_data(data: FilterData, is_poe2: bool) {
@@ -489,24 +507,6 @@ pub fn lookup_by_normalized_text(normalized_key: &str, is_poe2: bool) -> Vec<Fil
         .ok()
         .and_then(|guard| guard.get(normalized_key).cloned())
         .unwrap_or_default()
-}
-
-/// Clear cached filter data (for testing or when reloading)
-pub fn clear_cache(is_poe2: bool) {
-    let (filter_data, flat_entries) = get_statics(is_poe2);
-    let lookup_static = get_lookup_static(is_poe2);
-    if let Ok(mut guard) = filter_data.write() {
-        *guard = None;
-    }
-    if let Ok(mut guard) = flat_entries.write() {
-        guard.clear();
-    }
-    if let Ok(mut guard) = lookup_static.write() {
-        guard.clear();
-    }
-    if let Ok(mut guard) = get_ids_static(is_poe2).write() {
-        guard.clear();
-    }
 }
 
 /// Refresh filter data from the PoE Trade API

@@ -212,36 +212,6 @@ pub fn load_price_history(
     }
 }
 
-/// Save hourly price history for a specific league/game version.
-/// Replaces ALL currency data for the given league key with the provided map,
-/// prunes the whole store, then persists it to disk.
-pub fn save_price_history(
-    league: &str,
-    is_poe2: bool,
-    data: HashMap<String, Vec<HourlyPricePoint>>,
-) -> Result<(), String> {
-    let key = league_key(league, is_poe2);
-    let now = Utc::now().timestamp();
-    let _save = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-
-    let bytes = {
-        let mut guard = PRICE_HISTORY.write().unwrap_or_else(|e| e.into_inner());
-        let mut data = data;
-        for points in data.values_mut() {
-            points.sort_by_key(|p| p.timestamp);
-        }
-        guard.store.leagues.insert(key, LeaguePriceHistory { currencies: data });
-        prune_store(&mut guard.store, now);
-        if let Some(reason) = &guard.save_blocked {
-            return Err(reason.clone());
-        }
-        serde_json::to_vec(&guard.store)
-            .map_err(|e| format!("Failed to serialize price history: {}", e))?
-    };
-
-    write_store_bytes(&bytes)
-}
-
 /// Parse fetch_time string (local time, "%Y-%m-%d %H:%M:%S") into a Unix timestamp.
 fn parse_fetch_time(fetch_time: &str) -> Result<i64, String> {
     let naive = NaiveDateTime::parse_from_str(fetch_time, "%Y-%m-%d %H:%M:%S")
