@@ -76,6 +76,9 @@ const COMMANDS: &[&str] = &[
     "cancel_poe2_listings_scan",
     "get_cached_poe2_listings",
     "get_poe2_scan_progress",
+    "check_for_update",
+    "get_update_status",
+    "install_update",
     "fetch_poe2_sold_history",
     "get_cached_poe2_sold_history",
 ];

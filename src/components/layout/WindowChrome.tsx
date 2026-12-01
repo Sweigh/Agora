@@ -16,6 +16,9 @@ interface WindowChromeProps {
   selectedLeague?: string;
   onLeagueChange?: (league: string) => void;
   onCloseClick: () => void;
+  /** version of an available update (shows the Update pill) */
+  updateVersion?: string | null;
+  onUpdateClick?: () => void;
 }
 
 const formatTimestamp = (raw: string | null | undefined): string | null => {
@@ -53,6 +56,16 @@ export function WindowChrome(props: WindowChromeProps) {
         <span class="window-chrome__title">{props.title}</span>
       </div>
       <div class="window-chrome__right">
+        <Show when={props.updateVersion}>
+          <button
+            class="window-chrome__update"
+            style={{ "-webkit-app-region": "no-drag" }}
+            onClick={() => props.onUpdateClick?.()}
+            title={`Agora ${props.updateVersion} is available - click to update`}
+          >
+            Update {props.updateVersion}
+          </button>
+        </Show>
         <Show when={props.leagues && props.leagues!.length > 0}>
           <div class="window-chrome__league" style={{ "-webkit-app-region": "no-drag" }}>
             <select

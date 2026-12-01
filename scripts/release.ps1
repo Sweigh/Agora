@@ -1,0 +1,96 @@
+<#
+.SYNOPSIS
+  Build, sign and (optionally) publish an Agora release for the in-app updater.
+
+.DESCRIPTION
+  1. Builds the NSIS installer with updater artifacts, signed with your private
+     key (tauri.conf.json: bundle.createUpdaterArtifacts = true, so plain
+     `npm run tauri build` fails without the key - use this script).
+  2. Writes latest.json (what the updater in installed copies reads).
+  3. Copies installer, .sig, latest.json and a portable folder to the publish folder.
+  4. With -Publish: creates GitHub release v<version> on the public releases repo
+     and uploads the installer, signature and latest.json. Installed Agoras see
+     the update on their next start (endpoint: releases/latest/download/latest.json).
+
+  Bump the version first (package.json, src-tauri/Cargo.toml, src-tauri/tauri.conf.json)
+  and commit it.
+
+.EXAMPLE
+  .\scripts\release.ps1 -Notes "Fixes PoE2 tier badges"
+  .\scripts\release.ps1 -NotesFile notes.md -Publish
+#>
+param(
+    [string]$Notes = "",
+    [string]$NotesFile = "",
+    [switch]$Publish,
+    [string]$KeyPath = (Join-Path $env:USERPROFILE ".tauri\agora-updater.key"),
+    [string]$Repo = "Sweigh/Agora-releases",
+    [string]$PublishDir = "C:\Users\user\projects\New folder\Agora\publish"
+)
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path $PSScriptRoot -Parent
+Set-Location $root
+
+$conf = Get-Content "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json
+$version = $conf.version
+if ($NotesFile) { $Notes = Get-Content $NotesFile -Raw }
+if (-not $Notes) { $Notes = "Agora $version" }
+Write-Host "Agora $version -> $Repo" -ForegroundColor Cyan
+
+# ---- Signing key (never committed; see CLAUDE.md "In-App Updater") ----
+if (-not (Test-Path $KeyPath)) { throw "Signing key not found: $KeyPath (run: npx tauri signer generate -w `"$KeyPath`")" }
+$env:TAURI_SIGNING_PRIVATE_KEY = Get-Content $KeyPath -Raw
+if (-not $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) {
+    $secure = Read-Host "Signing key password" -AsSecureString
+    $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringAuto(
+        [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+}
+
+try {
+    npm run tauri build
+    if ($LASTEXITCODE -ne 0) { throw "tauri build failed ($LASTEXITCODE)" }
+}
+finally {
+    Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY -ErrorAction SilentlyContinue
+    Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
+}
+
+# ---- Artifacts ----
+$nsis = "src-tauri/target/release/bundle/nsis"
+$installerName = "Agora_${version}_x64-setup.exe"
+$installer = Join-Path $nsis $installerName
+$sig = "$installer.sig"
+foreach ($f in $installer, $sig) { if (-not (Test-Path $f)) { throw "Missing build output: $f" } }
+
+$latest = [ordered]@{
+    version   = $version
+    notes     = $Notes.Trim()
+    pub_date  = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+    platforms = [ordered]@{
+        "windows-x86_64" = [ordered]@{
+            signature = (Get-Content $sig -Raw).Trim()
+            url       = "https://github.com/$Repo/releases/download/v$version/$installerName"
+        }
+    }
+}
+$latestPath = Join-Path (Resolve-Path $nsis).Path "latest.json"
+[IO.File]::WriteAllText($latestPath, ($latest | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
+
+# ---- Publish folder (installer, sig, latest.json, portable) ----
+New-Item -ItemType Directory -Force $PublishDir | Out-Null
+Copy-Item $installer, $sig, $latestPath $PublishDir -Force
+$portable = Join-Path $PublishDir "Agora_${version}_portable"
+New-Item -ItemType Directory -Force (Join-Path $portable "resources\tools") | Out-Null
+Copy-Item "src-tauri/target/release/agoratauri.exe" (Join-Path $portable "Agora.exe") -Force
+Copy-Item "src-tauri/resources/tools/*" (Join-Path $portable "resources\tools") -Force
+Write-Host "Published to $PublishDir" -ForegroundColor Green
+
+# ---- GitHub release (public) ----
+if ($Publish) {
+    gh release create "v$version" --repo $Repo --title "Agora $version" --notes $Notes $installer $sig $latestPath
+    if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
+    Write-Host "Released v$version on https://github.com/$Repo/releases" -ForegroundColor Green
+} else {
+    Write-Host "Not uploaded. Re-run with -Publish to create the GitHub release." -ForegroundColor Yellow
+}

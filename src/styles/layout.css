@@ -258,6 +258,23 @@
   border-color: var(--color-accent);
 }
 
+/* In-app update available: opens Settings > Updates */
+.window-chrome__update {
+  padding: 2px 8px;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: #86efac;
+  background-color: rgba(22, 163, 74, 0.25);
+  border: 1px solid rgba(34, 197, 94, 0.6);
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.window-chrome__update:hover {
+  background-color: rgba(22, 163, 74, 0.4);
+}
+
 .window-chrome__league-select:focus {
   border-color: var(--color-accent);
   outline: none;

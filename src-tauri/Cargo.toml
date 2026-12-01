@@ -20,6 +20,9 @@ tauri-plugin-dialog = "2"
 # Prevent a second Agora process (would fail RegisterHotKey, add a 2nd tray icon,
 # and race on the same AppData files). Must be registered first in the builder.
 tauri-plugin-single-instance = "2"
+# In-app updates: checks latest.json on the public releases repo, verifies the
+# minisign signature with the pubkey in tauri.conf.json (services/updater_service.rs)
+tauri-plugin-updater = "2"
 
 # Global hotkey with proper key suppression (replaces tauri-plugin-global-shortcut)
 global-hotkey = "0.6"

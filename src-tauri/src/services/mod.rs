@@ -24,3 +24,4 @@ pub mod http;
 pub mod fs_util;
 pub mod credential_store;
 pub mod dat_schema_service;
+pub mod updater_service;

@@ -2,10 +2,12 @@ import { createSignal, createEffect, on, For, Show, onMount, onCleanup } from 's
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import type { ThemeId } from '../types';
+import type { UpdateInfo } from '../types/update';
 import { availableThemes } from '../themes';
+import { UpdatesSection } from './settings/UpdatesSection';
 
 // Settings section type
-type SettingsSection = 'hotkeys' | 'display' | 'paths' | 'search';
+export type SettingsSection = 'hotkeys' | 'display' | 'paths' | 'search' | 'updates';
 
 // Search defaults - which parameters to include in trade searches by default
 interface SearchDefaults {
@@ -29,6 +31,10 @@ interface Props {
   currentTheme?: ThemeId;
   onThemeChange?: (theme: ThemeId) => void;
   onDescriptiveAffixLabelsChange?: (enabled: boolean) => void;
+  /** section to open on (e.g. 'updates' from the header's Update pill) */
+  initialSection?: SettingsSection;
+  /** an update check found / cleared an update (keeps the header pill in sync) */
+  onUpdateAvailableChange?: (info: UpdateInfo | null) => void;
 }
 
 // Format modifier + keycode to display string
@@ -102,7 +108,9 @@ function applyOpacityCSS(backgroundOpacity: number, textOpacity: number) {
 }
 
 export function SettingsPanel(props: Props) {
-  const [activeSection, setActiveSection] = createSignal<SettingsSection>('hotkeys');
+  const [activeSection, setActiveSection] = createSignal<SettingsSection>(props.initialSection ?? 'hotkeys');
+  // Already open and the header's Update pill is clicked -> jump to Updates
+  createEffect(on(() => props.initialSection, (s) => { if (s) setActiveSection(s); }, { defer: true }));
   const [hotkeys, setHotkeys] = createSignal<HotkeyConfig[]>([]);
   const [capturingHotkey, setCapturingHotkey] = createSignal<string | null>(null);
   const [isSaving, setIsSaving] = createSignal(false);
@@ -475,10 +483,19 @@ export function SettingsPanel(props: Props) {
         >
           Search
         </button>
+        <button
+          class={`settings-tab ${activeSection() === 'updates' ? 'active' : ''}`}
+          onClick={() => setActiveSection('updates')}
+        >
+          Updates
+        </button>
       </div>
 
       {/* Content Area */}
       <div class="settings-content flex-1 p-4 overflow-auto">
+          <Show when={activeSection() === 'updates'}>
+            <UpdatesSection onAvailableChange={props.onUpdateAvailableChange} />
+          </Show>
           <Show when={activeSection() === 'hotkeys'}>
             <div>
               <h3 class="settings-section-title">Keyboard Shortcuts</h3>

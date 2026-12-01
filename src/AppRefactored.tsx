@@ -8,7 +8,7 @@
  * 2. Update App.css import to styles/index.css
  */
 
-import { createSignal, createMemo, onMount, onCleanup, Show, createEffect, untrack } from "solid-js";
+import { createSignal, createMemo, onMount, onCleanup, Show, createEffect, untrack, on } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
@@ -59,8 +59,9 @@ import { useThemeInit } from "./hooks";
 // Components
 import { WindowChrome, Navigation } from "./components/layout";
 import { TradeView, ModsView, CurrencyView, HistoryView, StashView } from "./components/views";
-import { SettingsPanel } from "./components/SettingsPanel";
+import { SettingsPanel, type SettingsSection } from "./components/SettingsPanel";
 import { ToastContainer } from "./components/Toast";
+import type { UpdateInfo, UpdateStatus } from "./types/update";
 
 function AppRefactored() {
   // Window state
@@ -69,6 +70,34 @@ function AppRefactored() {
   // View navigation
   const [currentView, setCurrentView] = createSignal<ViewType>('trade');
   const [showSettings, setShowSettings] = createSignal(false);
+  // Section Settings opens on (the header's Update pill opens 'updates'); reset on close
+  const [settingsSection, setSettingsSection] = createSignal<SettingsSection | undefined>(undefined);
+  createEffect(on(showSettings, (open) => { if (!open) setSettingsSection(undefined); }, { defer: true }));
+
+  // In-app updates: the header pill shows while a check (startup or manual) has found one
+  const [availableUpdate, setAvailableUpdate] = createSignal<UpdateInfo | null>(null);
+  let unlistenUpdateAvailable: UnlistenFn | null = null;
+  let updateListenerDisposed = false;
+  onMount(async () => {
+    const un = await listen<UpdateInfo>("update-available", (e) => setAvailableUpdate(e.payload));
+    if (updateListenerDisposed) un(); else unlistenUpdateAvailable = un;
+    // The startup check may have finished before this listener existed
+    try {
+      const status = await invoke<UpdateStatus>("get_update_status");
+      if (status.available) setAvailableUpdate(status.available);
+    } catch (e) {
+      console.error("[Updater] Failed to read update status:", e);
+    }
+  });
+  onCleanup(() => {
+    updateListenerDisposed = true;
+    unlistenUpdateAvailable?.();
+  });
+  const openUpdates = () => {
+    setSettingsSection('updates');
+    setShowSettings(true);
+  };
+
   type TradeTab = 'filters' | 'results' | 'browser';
   const [activeTradeTab, setActiveTradeTab] = createSignal<TradeTab>('filters');
   const [tradeUrl, setTradeUrl] = createSignal<string | null>(null);
@@ -2315,6 +2344,8 @@ function AppRefactored() {
         selectedLeague={selectedLeague()}
         onLeagueChange={handleLeagueChange}
         onCloseClick={() => invoke("hide_window")}
+        updateVersion={availableUpdate()?.version ?? null}
+        onUpdateClick={openUpdates}
       />
 
       {/* Settings Panel */}
@@ -2324,6 +2355,8 @@ function AppRefactored() {
           currentTheme={currentTheme()}
           onThemeChange={setCurrentTheme}
           onDescriptiveAffixLabelsChange={setDescriptiveAffixLabels}
+          initialSection={settingsSection()}
+          onUpdateAvailableChange={setAvailableUpdate}
         />
       </Show>
 

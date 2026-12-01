@@ -74,6 +74,9 @@ permissions = [
   "allow-cancel-poe2-listings-scan",
   "allow-get-cached-poe2-listings",
   "allow-get-poe2-scan-progress",
+  "allow-check-for-update",
+  "allow-get-update-status",
+  "allow-install-update",
   "allow-fetch-poe2-sold-history",
   "allow-get-cached-poe2-sold-history",
 ]

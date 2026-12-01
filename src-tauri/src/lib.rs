@@ -1217,6 +1217,27 @@ async fn scan_poe2_listings(
     result
 }
 
+/// Tauri command: check the releases endpoint for a newer Agora (manual
+/// "Check for updates"). Ok(None) = up to date.
+#[tauri::command]
+async fn check_for_update(app: tauri::AppHandle) -> Result<Option<services::updater_service::UpdateInfo>, String> {
+    services::updater_service::check(&app).await
+}
+
+/// Tauri command: current version, whether updates are configured, and the
+/// update found by the last check (startup or manual), if any.
+#[tauri::command]
+async fn get_update_status(app: tauri::AppHandle) -> Result<services::updater_service::UpdateStatus, String> {
+    Ok(services::updater_service::status(&app).await)
+}
+
+/// Tauri command: download, verify and install the pending update. On Windows
+/// Agora exits when the installer starts (it relaunches Agora when done).
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    services::updater_service::install(&app).await
+}
+
 /// Tauri command: progress of the PoE2 listings scan currently running (None if idle)
 #[tauri::command]
 async fn get_poe2_scan_progress() -> Result<Option<poe2_listings_service::Poe2ScanProgress>, String> {
@@ -2883,7 +2904,14 @@ fn load_tier_data_for(is_poe2: bool) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let context = tauri::generate_context!();
+    // The updater plugin needs `plugins.updater` (pubkey + endpoints) in
+    // tauri.conf.json. Without it Agora runs without in-app updates instead of
+    // failing to start (the plugin's config is mandatory once registered).
+    let updater_configured = context.config().plugins.0.contains_key("updater");
+    services::updater_service::set_configured(updater_configured);
+
+    let builder = tauri::Builder::default()
         // MUST be the first plugin registered (per tauri-plugin-single-instance docs).
         // A second instance would fail RegisterHotKey silently, add a second tray
         // icon and race on the same data files — it exits immediately and this
@@ -2902,7 +2930,14 @@ pub fn run() {
             });
         }))
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_dialog::init());
+    let builder = if updater_configured {
+        builder.plugin(tauri_plugin_updater::Builder::new().build())
+    } else {
+        println!("[Updater] No plugins.updater config - in-app updates disabled");
+        builder
+    };
+    builder
         .manage(AppState {
             mouse_tracker: Mutex::new(None),
         })
@@ -3251,6 +3286,31 @@ pub fn run() {
                 let notification = results.build_notification();
                 emit_startup_notification(&app_handle, notification);
 
+                // In-app updates: one check per launch, after the startup toast
+                // has had its turn. Release builds only (a dev build would offer
+                // to "update" itself to the installed release).
+                if services::updater_service::is_configured() && !cfg!(debug_assertions) {
+                    let update_app = app_handle.clone();
+                    tokio::spawn(async move {
+                        tokio::time::sleep(Duration::from_secs(8)).await;
+                        match services::updater_service::check(&update_app).await {
+                            Ok(Some(info)) => {
+                                let _ = update_app.emit("update-available", &info);
+                                show_toast_window(
+                                    &update_app,
+                                    format!("Agora {} is available", info.version),
+                                    "Open Agora → Settings → Updates to install it.".to_string(),
+                                    "success".to_string(),
+                                    10000,
+                                )
+                                .await;
+                            }
+                            Ok(None) => {}
+                            Err(e) => println!("[Updater] Startup check failed: {}", e),
+                        }
+                    });
+                }
+
                 // Spawn background pricing refresh task (every 60 minutes, matching poe.ninja update cycle)
                 // Fetches immediately on startup (T=0) then every 60 minutes after.
                 // Captures hourly snapshots directly in the backend so persistence
@@ -3459,10 +3519,13 @@ pub fn run() {
             cancel_poe2_listings_scan,
             get_cached_poe2_listings,
             get_poe2_scan_progress,
+            check_for_update,
+            get_update_status,
+            install_update,
             fetch_poe2_sold_history,
             get_cached_poe2_sold_history
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 }
 
