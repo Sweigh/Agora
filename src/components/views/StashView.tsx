@@ -1,40 +1,40 @@
 /**
  * StashView - Stash Tab Analyzer
- * Monitors stash tabs for identified rare items and flags those with high-tier mods.
+ * PoE1: monitors stash tabs for identified rare items and flags those with high-tier mods.
  * Uses POESESSID cookie authentication with the character-window API.
+ * PoE2: there is no stash API — renders Poe2StashView (account listings via trade search).
  */
 
 import { createSignal, createEffect, on, onCleanup, For, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
-import type { StashItem, StashTab, StashScanStatus, StashPreferences, ModTierResult } from "../../types/stash";
+import type { StashItem, StashTab, StashScanStatus, StashPreferences } from "../../types/stash";
+import { ModTierBadge } from "./stashShared";
+import { Poe2StashView } from "./Poe2StashView";
+
+/**
+ * PoE2 stash analytics is on the BACKLOG (Nov 30 2026): full listing scans hit
+ * an undocumented GGG trade limit (429 + Retry-After 600, no X-Rate-Limit
+ * headers) twice in two attempts, blocking price checks for 10 min each time.
+ * The view and backend are kept intact — see CLAUDE.md "PoE2 Stash View".
+ * Flip to true only once that limit is understood or GGG offers a PoE2 stash API.
+ */
+const POE2_STASH_ENABLED = false;
+
+function Poe2StashBacklogNotice() {
+  return (
+    <div class="stash-view">
+      <div class="poe2-note" style={{ padding: "16px" }}>
+        PoE2 stash analytics is on hold. GGG has no PoE2 stash API, and scanning an account's trade
+        listings ran into an unpublished trade rate limit that also blocked price checks for 10 minutes.
+        It will return when the API supports it better. Price checks are not affected.
+      </div>
+    </div>
+  );
+}
 
 interface StashViewProps {
   league: string;
   isPoe2: boolean;
-}
-
-function getTierClass(tier: number | null): string {
-  if (tier === null) return "tier-unknown";
-  if (tier === 1) return "tier-1";
-  if (tier === 2) return "tier-2";
-  return "tier-low";
-}
-
-function getTierLabel(tier: number | null): string {
-  if (tier === null) return "T?";
-  return `T${tier}`;
-}
-
-function ModTierBadge(props: { result: ModTierResult }) {
-  return (
-    <div class={`stash-mod ${getTierClass(props.result.tier)}`}>
-      <span class="stash-mod__badge">{getTierLabel(props.result.tier)}</span>
-      <span class="stash-mod__text">{props.result.mod_text}</span>
-      <Show when={props.result.min !== null && props.result.max !== null}>
-        <span class="stash-mod__range">({props.result.min}–{props.result.max})</span>
-      </Show>
-    </div>
-  );
 }
 
 function isJewelItem(item: StashItem): boolean {
@@ -42,6 +42,18 @@ function isJewelItem(item: StashItem): boolean {
 }
 
 export function StashView(props: StashViewProps) {
+  // PoE2 has no stash API: its view is built on the account's trade listings.
+  // <Show> unmounts the PoE1 view (stopping its polling) when the game switches.
+  return (
+    <Show when={props.isPoe2} fallback={<Poe1StashView league={props.league} isPoe2={false} />}>
+      <Show when={POE2_STASH_ENABLED} fallback={<Poe2StashBacklogNotice />}>
+        <Poe2StashView league={props.league} />
+      </Show>
+    </Show>
+  );
+}
+
+function Poe1StashView(props: StashViewProps) {
   // Session state
   const [hasSession, setHasSession] = createSignal(false);
   const [accountName, setAccountName] = createSignal("");

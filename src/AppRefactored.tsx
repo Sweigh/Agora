@@ -2468,7 +2468,7 @@ function AppRefactored() {
 
               {/* Stash View */}
               <Show when={currentView() === 'stash'}>
-                <StashView league={selectedLeague()} isPoe2={false} />
+                <StashView league={selectedLeague()} isPoe2={currentGameIsPoe2()} />
               </Show>
             </div>
           </div>

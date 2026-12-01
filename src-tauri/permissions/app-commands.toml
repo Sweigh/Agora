@@ -91,4 +91,10 @@ permissions = [
   "allow-set-poe-session",
   "allow-get-poe-session",
   "allow-clear-poe-session",
+  "allow-scan-poe2-listings",
+  "allow-cancel-poe2-listings-scan",
+  "allow-get-cached-poe2-listings",
+  "allow-get-poe2-scan-progress",
+  "allow-fetch-poe2-sold-history",
+  "allow-get-cached-poe2-sold-history",
 ]

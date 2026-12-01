@@ -34,8 +34,10 @@ Agora/
 
 ## Remaining Features (TODO)
 
-1. **Currency tab view** - Display currency prices and rates
-2. **Data file auto-update** - Auto-refresh game data files on startup
+1. **Data file auto-update** - Auto-refresh game data files on startup
+2. **P3 audit cleanup** - dead code (`src/context/*`, popup subsystem, unused commands), dependency cleanup, CSP, POESESSID → Windows Credential Manager, untrack `.claude/settings.local.json`, `oo2core.dll` licence check
+
+**Backlog:** PoE2 stash analytics (see "PoE2 Stash View" — blocked by an undocumented trade API limit).
 
 ## Agora.Json Data Generation Tool
 
@@ -297,6 +299,28 @@ if let (Some(x), Some(y)) = (saved_x, saved_y) {
 **Wiring:** no dedicated backend parameter — `AppRefactored.buildPseudoFilters()` appends enabled rows to the additional stat filters sent to `search_trade` (both search paths). Row definitions: `PSEUDO_ROWS` in `src/components/mods/PseudoModList.tsx`.
 
 **History:** the section was lost when `App.tsx` was deleted (wiring lived there); `src/context/*` still holds a dead copy.
+
+### PoE2 Stash View — Listings & Sold History (BACKLOGGED Nov 30 2026 — code kept, UI disabled)
+
+**Status:** `POE2_STASH_ENABLED = false` in `StashView.tsx` shows a notice instead of this view. Why it was shelved:
+- Full listing scans hit an **undocumented GGG limit twice in two attempts**: 429, error code 3, Retry-After 600, and **no X-Rate-Limit headers** (published-rule 429s always carry them). Both times it was the first fetches right after a long run of account-filtered searches, while every published rule had room (search 17/30 per 300 s; 1 fetch in 40 min). Each one blocked price checks for 10 min.
+- The split scan cost 58 searches for 447 listings: dense dumps cluster at ilvl 79–82.
+- The trade site shows 324 listings for the account where the API search reports 447 (Status "Any" on both). Unexplained.
+- Goal was dump-tab value analysis (quad tabs, ~100–500 items each). Tier data itself is reliable (see Tiers below).
+
+**Before re-enabling:** understand the hidden limit (`rate_limit_log.txt` logs every 429), or use a real PoE2 stash API if GGG ships one. A cheap fallback that was proposed and not built: scan only the newest 100 listings (1 search + 10 fetches) and work in batches of ≤100 dumped items.
+
+PoE2 has no stash API, so the Stash tab for PoE2 (`src/components/views/Poe2StashView.tsx`) is built on the trade API (`src-tauri/src/services/poe2_listings_service.rs`). PoE1 keeps the character-window stash view (`Poe1StashView` in `StashView.tsx`).
+
+- **Scan (manual button):** `POST /api/trade2/search/poe2/{league}` with `trade_filters.account.input`, `status: any`, `sale_type: any`, `sort.indexed desc` matches ALL of the account's listings, incl. **unpriced** public-tab items — **but a search returns at most 100 ids in `result` however large `total` is.** So the scan splits (`Partition::split`): all → rarity → item-level range halved (1–74 / 75–100, then halves) until it fits → at a single item level, top category → leaf subcategory. Items without a rarity (gems, currency, fragments) are searched via `NO_RARITY_CATEGORIES` (category only) only if the rarity split leaves listings missing. ids are de-duplicated, each fetched with its own search's query id (`GET /api/trade2/fetch/{10 ids}?query=`). Found < total → `truncated` + UI note. Capped at 1000 items. **Split by dense dimensions first:** the original category-first order cost ~45 searches for 447 listings, mostly empty (19 weapon subcategories), and found 0 listings in its first 7 searches. Progress event `poe2-listings-progress`; `cancel_poe2_listings_scan` (or a new scan / league change) stops a running scan.
+- **Kinds:** all listings are `method: "psapi"`; a listing with `fee` (gold) = **Market** (Instant Buyout), without = **Public stash tab** (price may be null). Every listing has `stash {name, x, y}` → grouped by tab name.
+- **Tiers:** from the item's mod objects (`mods[].tier` "P1"/"S3", best tier per line; `extended` fallback for string mods); markup `[Key|Display]` stripped. `tier_score` = explicit **mods** (not lines) at T1/T2. PoE2 entries are per stat line, so a hybrid mod (e.g. Cerberus' = % Armour and Evasion + Mana, verified in game: T1 of its own ladder) appears under 2 lines and is deduped by affix name (`top_tier_mod_count`); it was counted twice until Nov 30 2026. T1 = best, as in PoE1. Identified rares without API tiers fall back to `stash_service::analyze_item_tiers(item, true)`.
+- **Sold:** `GET /api/trade2/history/poe2/{league}` with POESESSID → 100 most recent sales (`time`, `price`, full item, **no tier data** → text-based tiers). Limit is per ACCOUNT: `5:60:60,10:600:120,15:10800:3600`. `EndpointType::TradeHistory`; refuses instead of waiting when `peek_wait_ms` > 3s; 10-min cache unless forced. **Explicit user action only — never auto-poll.**
+- **Rate limits:** all requests via `rate_limit_service::send_limited()` (acquire → HTTP → record/clear/429). StashFetch and TradeHistory have **isolated stops** (`is_isolated_endpoint`): their 429s/penalties pause only that endpoint, never price checks. Trade search/fetch keep the global emergency stop. A scan costs its searches + 1 fetch per 10 items from the same IP budget as price checks, so **scans use `send_limited_background()`** (see "Split Scan Hit the 60s Search Limit" below). Accepted partitions are saved in `Poe2ListingsCache.partitions` and seed the next scan (full split only if they miss listings).
+- **Partial scans:** a scan that stops during the fetch phase (429, Stop, error) saves what it fetched with `partial: true` (shown as "Partial scan: X of Y"), and the view reloads the cache on failure. A scan within 1 h (`RESUME_MAX_AGE_SECS`) re-uses those items when their `listing_id` (the fetch result id, not `item.id`) is still found by its searches, and fetches only the rest (`resumable_items`). Complete caches are never resumed, so prices stay fresh. Partitions are saved before fetching starts. **Note:** `tauri dev` restarts the app when a Rust file changes, which kills a running scan silently.
+- **Caches:** `Data/Poe2Listings_<league>.json`, `Data/Poe2SoldHistory_<league>.json` (`fs_util::write_atomic`, league-checked, corrupt file ignored).
+- **Needs:** Market/Public — account name only (Name#1234); Sold — also POESESSID. `set_poe_session` with an empty session id keeps the saved one.
+- **Commands:** `scan_poe2_listings`, `cancel_poe2_listings_scan`, `get_cached_poe2_listings`, `fetch_poe2_sold_history`, `get_cached_poe2_sold_history`.
 
 ### Transparent Splash Screen (Implemented)
 
@@ -915,7 +939,26 @@ The tests snapshot `GET /api/trade/data/filters` and `/api/trade2/data/filters` 
 
 ### PoE2 Stash Is Not Available (Investigated — Nov 2026)
 
-The official API's stash endpoints are documented "PoE1 only". The legacy `character-window/get-stash-items` endpoint was probed live: `realm=poe2` with a PoE2 league → **400 Invalid query**; `realm=poe2` with Standard → **200 but PoE1 data** (PoE1 tabs and items, all icons PoE1). There is currently no way to read a PoE2 stash. Do not "fix" this by passing `realm=poe2`. Account rate limits on this endpoint: `30:60:60,100:1800:600` (Account), `45:60:120,180:1800:600` (Ip).
+The official API's stash endpoints are documented "PoE1 only". The legacy `character-window/get-stash-items` endpoint was probed live: `realm=poe2` with a PoE2 league → **400 Invalid query**; `realm=poe2` with Standard → **200 but PoE1 data** (PoE1 tabs and items, all icons PoE1). There is no way to read a PoE2 stash directly — the PoE2 Stash tab uses the account's trade listings and sale history instead (see "PoE2 Stash View" under Features). Do not "fix" this by passing `realm=poe2`. Account rate limits on this endpoint: `30:60:60,100:1800:600` (Account), `45:60:120,180:1800:600` (Ip).
+
+### Split Scan Hit the 60s Search Limit (429, 600s Penalty) (Fixed)
+
+**Issue:** A PoE2 listings scan ran trade searches up to 13/15 on the 60 s rule (PoE2 search IP rules: `5:10`, `15:60`, `30:300`, `600:21600`). Other traffic on the same IP (the user's browser on the trade site, the webview) took the last slots → 429 and a 600 s emergency stop on **all** price checks. After an app restart the limiter started empty and didn't know about the earlier usage.
+
+**Root Cause:** Scans used foreground headroom (1 slot free per rule). Limiter state was in memory only. Every scan re-ran the whole split from scratch.
+
+**Fix Applied:**
+- `rate_limit_service::send_limited_background()` keeps `max(1, ceil(max × 0.4))` slots free per rule (`BACKGROUND_RESERVE_FRACTION`; 15:60 → 9 usable, 30:300 → 18). It never holds in-flight while waiting, and only goes when the endpoint is idle and no foreground caller is queued, so a price check waits behind at most one scan request. A background wait over `max_wait_ms` errors instead of waiting. Foreground (`send_limited`) behaviour is unchanged (`reserve_fraction = 0.0`).
+- Limiter state is persisted to `%APPDATA%\Agora\RateLimitState.json` (at most once a second; immediately when a stop changes) and restored synchronously in `init`. Expired snapshots and stops are dropped; times that can't be mapped back (clock skew, reboot) become "now" (the conservative direction); stops are never shortened.
+- Scans seed from the remembered partitions; the full split runs only if they miss listings.
+- Pre-scan check (`background_budget` + `budget_refusal`): refuses with "try again in about X min" only for rules whose window is longer than the 10-minute scan wait cap (the 6 h rule). Shorter rules can't stall a scan beyond their window, so the scan paces itself through them. A wait over 10 minutes mid-scan stops the scan with a message.
+
+**Open (Nov 30):** a later scan found all 447 listings in 25 searches, then got **429 + Retry-After 600 on its 6th fetch with NO X-Rate-Limit headers**, while GGG's last reported fetch state was 5/12 per 4 s (rules `12:4`, `16:12`, `50:300`, `1000:21600`). So a limit not in the published headers fired. Possibly burst-related: 6 fetches were sent in 1.2 s. Mitigations: `BACKGROUND_MIN_GAP` (1.5 s between background requests on an endpoint); partitions saved right after the search phase, so a failed fetch phase doesn't repeat the searches; every 429 is logged with headers and body to `%APPDATA%\Agora\rate_limit_log.txt` (`log_429`). Check that log before changing limiter logic again.
+
+**Prevention:**
+- Long-running or automatic work must use background priority, never `send_limited`.
+- Never assume the limiter starts empty: GGG's windows outlive the process.
+- Leave room for traffic the limiter can't see (the user's browser shares the IP).
 
 ### JS Escaping in `webview.eval()` (Fixed)
 

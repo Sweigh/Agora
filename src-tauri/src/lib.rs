@@ -20,7 +20,7 @@ use overlay::MouseTracker;
 use parser::ItemData;
 use services::game_detection::detect_games;
 use services::input_service::{send_ctrl_alt_c, send_alt_release, send_key_release, send_chat_command, wait_for_modifiers_released};
-use services::{filter_service, trade_api, league_service, config_service, game_data_service, base_service, rate_limit_service, currency_service, ninja_pricing_service, price_history_service, area_mod_service, gem_data_service, mod_tier_service, stash_service, stat_tier_service, tier_validation_service};
+use services::{filter_service, trade_api, league_service, config_service, game_data_service, base_service, rate_limit_service, currency_service, ninja_pricing_service, price_history_service, area_mod_service, gem_data_service, mod_tier_service, stash_service, poe2_listings_service, stat_tier_service, tier_validation_service};
 
 /// Wrapper for GlobalHotKeyManager that implements Sync
 /// SAFETY: The GlobalHotKeyManager is only accessed from the main thread during setup
@@ -1246,6 +1246,73 @@ async fn get_poe_session() -> Result<(bool, Option<String>), String> {
 #[tauri::command]
 async fn clear_poe_session() -> Result<(), String> {
     config_service::clear_poe_session()
+}
+
+// ============================================================
+// PoE2 Listings Commands (PoE2 has no stash API — see poe2_listings_service)
+// ============================================================
+
+/// Tauri command: Scan all of the account's PoE2 trade listings for a league.
+/// Emits `poe2-listings-progress` events while fetching.
+#[tauri::command]
+async fn scan_poe2_listings(
+    app: tauri::AppHandle,
+    league: String,
+) -> Result<poe2_listings_service::Poe2ListingsCache, String> {
+    let emitter = app.clone();
+    let result = poe2_listings_service::scan_listings(&league, move |p| {
+        poe2_listings_service::set_current_progress(Some(p.clone()));
+        let _ = emitter.emit("poe2-listings-progress", &p);
+    })
+    .await;
+    // A re-mounted Stash view isn't the caller awaiting this result, so announce
+    // completion (success or error) as an event too.
+    poe2_listings_service::set_current_progress(None);
+    let _ = app.emit("poe2-listings-done", serde_json::json!({
+        "league": league,
+        "ok": result.is_ok(),
+        "error": result.as_ref().err(),
+    }));
+    result
+}
+
+/// Tauri command: progress of the PoE2 listings scan currently running (None if idle)
+#[tauri::command]
+async fn get_poe2_scan_progress() -> Result<Option<poe2_listings_service::Poe2ScanProgress>, String> {
+    Ok(poe2_listings_service::current_progress())
+}
+
+/// Tauri command: Stop a running PoE2 listings scan before its next request
+#[tauri::command]
+async fn cancel_poe2_listings_scan() -> Result<(), String> {
+    poe2_listings_service::cancel_scan();
+    Ok(())
+}
+
+/// Tauri command: Last PoE2 listings scan for a league (from disk), if any
+#[tauri::command]
+async fn get_cached_poe2_listings(
+    league: String,
+) -> Result<Option<poe2_listings_service::Poe2ListingsCache>, String> {
+    Ok(poe2_listings_service::get_cached_listings(&league))
+}
+
+/// Tauri command: Fetch PoE2 sold history (needs POESESSID). Without `force`,
+/// a cache younger than 10 minutes is returned without a request.
+#[tauri::command]
+async fn fetch_poe2_sold_history(
+    league: String,
+    force: bool,
+) -> Result<poe2_listings_service::Poe2SoldHistoryCache, String> {
+    poe2_listings_service::fetch_sold_history(&league, force).await
+}
+
+/// Tauri command: Cached PoE2 sold history for a league (from disk), if any
+#[tauri::command]
+async fn get_cached_poe2_sold_history(
+    league: String,
+) -> Result<Option<poe2_listings_service::Poe2SoldHistoryCache>, String> {
+    Ok(poe2_listings_service::get_cached_history(&league))
 }
 
 /// Tauri command: Load filter database (call on startup or when refreshing)
@@ -3745,7 +3812,13 @@ pub fn run() {
             get_stash_preferences,
             set_poe_session,
             get_poe_session,
-            clear_poe_session
+            clear_poe_session,
+            scan_poe2_listings,
+            cancel_poe2_listings_scan,
+            get_cached_poe2_listings,
+            get_poe2_scan_progress,
+            fetch_poe2_sold_history,
+            get_cached_poe2_sold_history
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

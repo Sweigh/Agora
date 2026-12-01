@@ -93,6 +93,12 @@ const COMMANDS: &[&str] = &[
     "set_poe_session",
     "get_poe_session",
     "clear_poe_session",
+    "scan_poe2_listings",
+    "cancel_poe2_listings_scan",
+    "get_cached_poe2_listings",
+    "get_poe2_scan_progress",
+    "fetch_poe2_sold_history",
+    "get_cached_poe2_sold_history",
 ];
 
 fn main() {

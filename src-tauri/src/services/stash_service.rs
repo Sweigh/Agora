@@ -305,7 +305,7 @@ fn convert_api_item(api: &CharWindowItem, tab_id: &str, tab_name: &str) -> Stash
 /// Build the POESESSID cookie header. It is set per request on the shared
 /// client (which has no cookie store and no default auth headers), and marked
 /// sensitive to keep it out of Debug output / logs.
-fn session_cookie(session_id: &str) -> Result<reqwest::header::HeaderValue, String> {
+pub(crate) fn session_cookie(session_id: &str) -> Result<reqwest::header::HeaderValue, String> {
     let mut cookie_header = reqwest::header::HeaderValue::from_str(&format!("POESESSID={}", session_id))
         .map_err(|e| format!("Invalid session ID: {}", e))?;
     cookie_header.set_sensitive(true);
@@ -713,7 +713,7 @@ pub async fn update_scan_status(f: impl FnOnce(&mut StashScanStatus)) {
 /// Extract numeric values from a mod text string.
 /// E.g., "+120 to maximum Life" -> [120.0]
 /// E.g., "Adds 10 to 15 Cold Damage" -> [10.0, 15.0]
-fn extract_mod_values(mod_text: &str) -> Vec<f64> {
+pub(crate) fn extract_mod_values(mod_text: &str) -> Vec<f64> {
     let mut values = Vec::new();
     let mut chars = mod_text.chars().peekable();
     while let Some(&c) = chars.peek() {
@@ -772,7 +772,7 @@ fn item_tag_to_item_class(tag: &str) -> &'static str {
 /// Uses the trade_api matching pipeline (normalize → filter lookup → fallback chain →
 /// select_best_candidate → bridge tier lookup) for accurate tier detection,
 /// falling back to stat_tier_service::determine_tier() if the pipeline fails.
-fn analyze_item_tiers(item: &mut StashItem, is_poe2: bool) {
+pub(crate) fn analyze_item_tiers(item: &mut StashItem, is_poe2: bool) {
     // Derive weapon/armour flags from base_service for candidate selection
     let item_tag = base_service::get_item_tag(&item.base_type);
     let is_weapon = matches!(

@@ -17,6 +17,7 @@ pub mod stat_ids;
 pub mod gem_data_service;
 pub mod mod_tier_service;
 pub mod stash_service;
+pub mod poe2_listings_service;
 pub mod stat_tier_service;
 pub mod tier_validation_service;
 pub mod http;

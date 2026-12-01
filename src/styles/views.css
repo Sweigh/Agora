@@ -1906,6 +1906,112 @@
   border-color: rgba(150, 60, 60, 0.5);
 }
 
+/* ---- PoE2 listings view (Poe2StashView.tsx) — reuses the stash-* classes above ---- */
+
+.poe2-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.poe2-scan {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  flex: 1;
+  min-width: 0;
+}
+
+.poe2-scan__row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  font-size: var(--font-size-xs);
+  color: rgba(120, 120, 120, var(--opacity-text));
+}
+
+.poe2-note {
+  font-size: 10px;
+  line-height: 1.4;
+  color: rgba(100, 100, 100, var(--opacity-text));
+}
+
+.poe2-note--padded {
+  padding: 0 var(--spacing-md);
+}
+
+.poe2-form-actions {
+  display: flex;
+  gap: var(--spacing-sm);
+}
+
+.poe2-link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: inherit;
+  color: rgba(175, 96, 37, var(--opacity-text));
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.poe2-price {
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: rgba(220, 200, 170, var(--opacity-text));
+  background: rgba(175, 96, 37, 0.12);
+  padding: 1px 8px;
+  border-radius: var(--radius-sm);
+}
+
+.poe2-price--push {
+  margin-left: auto;
+}
+
+.poe2-price--none {
+  font-weight: 400;
+  color: rgba(120, 120, 120, var(--opacity-text));
+  background: rgba(80, 80, 80, 0.15);
+}
+
+.poe2-corrupted {
+  font-size: var(--font-size-xs);
+  color: rgba(210, 0, 0, var(--opacity-text));
+}
+
+.stash-item__name--unique {
+  color: rgba(175, 96, 37, var(--opacity-text));
+}
+
+.stash-item__name--magic {
+  color: rgba(136, 136, 255, var(--opacity-text));
+}
+
+.stash-item__name--normal {
+  color: rgba(200, 200, 200, var(--opacity-text));
+}
+
+.poe2-mod--implicit .stash-mod__text {
+  color: rgba(140, 140, 180, var(--opacity-text));
+}
+
+.poe2-mod--rune .stash-mod__text {
+  color: rgba(184, 218, 242, var(--opacity-text));
+}
+
+.poe2-mod--fractured .stash-mod__text {
+  color: rgba(167, 151, 105, var(--opacity-text));
+}
+
+.poe2-mod--desecrated .stash-mod__text {
+  color: rgba(180, 120, 200, var(--opacity-text));
+}
+
+.poe2-mod-separator {
+  height: 1px;
+  margin: 2px 0;
+  background: rgba(50, 50, 50, var(--opacity-background));
+}
+
 /* =========================================
    ITEM DESCRIPTION (Currency details, div card text, unsearchable mods)
    ========================================= */

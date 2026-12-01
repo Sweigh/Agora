@@ -57,3 +57,70 @@ export interface StashPreferences {
   auto_poll: boolean | null;
   item_filter: string | null;
 }
+
+// ============================================================
+// PoE2 listings (trade-search based — PoE2 has no stash API)
+// ============================================================
+
+export interface Poe2Price {
+  type: string | null; // "~b/o" | "~price" | ...
+  amount: number;
+  currency: string;
+}
+
+/** PoE2 item in the StashItem shape plus PoE2-only mod lists. */
+export interface Poe2Item extends StashItem {
+  rune_mods: string[];
+  enchant_mods: string[];
+  desecrated_mods: string[];
+  corrupted: boolean;
+  /** "api" = tiers from the trade API, "text" = text-based fallback, "none" */
+  tier_source: string;
+}
+
+export interface Poe2ListedItem extends Poe2Item {
+  /** market = Instant Buyout (listing has a gold fee); public = public stash tab (in person) */
+  kind: "market" | "public";
+  price: Poe2Price | null;
+  listed_at: string | null; // RFC 3339
+  stash_x: number | null;
+  stash_y: number | null;
+  /** trade listing id (empty in caches from before Nov 30 2026) */
+  listing_id?: string;
+}
+
+export interface Poe2SoldItem {
+  sold_at: string; // RFC 3339
+  price: Poe2Price | null;
+  item: Poe2Item;
+}
+
+export interface Poe2ListingsCache {
+  league: string;
+  scanned_at: string; // RFC 3339
+  total: number;
+  truncated: boolean;
+  items: Poe2ListedItem[];
+  /** scan stopped while fetching: items are only those fetched so far (the next scan resumes) */
+  partial?: boolean;
+}
+
+export interface Poe2SoldHistoryCache {
+  league: string;
+  fetched_at: string; // RFC 3339
+  items: Poe2SoldItem[];
+  from_cache: boolean;
+}
+
+export interface Poe2ScanProgress {
+  league: string;
+  phase: "search" | "fetch";
+  /** search: unique listings found so far; fetch: items fetched */
+  fetched: number;
+  /** search: account's total listings; fetch: items to fetch */
+  total: number;
+  /** trade searches made so far (the scan splits searches: GGG returns max 100 ids each) */
+  searches: number;
+  /** seconds the scan is waiting for the rate limiter (background priority); 0 = not waiting */
+  wait_secs?: number;
+}

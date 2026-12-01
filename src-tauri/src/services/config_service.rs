@@ -947,11 +947,17 @@ pub fn get_poe_account_name() -> Option<String> {
     get_config().poe_account_name
 }
 
-/// Set the PoE session ID and account name
+/// Set the PoE session ID and account name.
+/// An empty `session_id` keeps the saved POESESSID (the PoE2 listings view lets
+/// the user change only the account name; the PoE1 form always sends both).
 pub fn set_poe_session(session_id: &str, account_name: &str) -> Result<(), String> {
+    let session_id = session_id.trim().to_string();
+    let account_name = account_name.trim().to_string();
     update_config(|config| {
-        config.poe_session_id = Some(session_id.to_string());
-        config.poe_account_name = Some(account_name.to_string());
+        if !session_id.is_empty() {
+            config.poe_session_id = Some(session_id);
+        }
+        config.poe_account_name = Some(account_name);
     })
 }
 
