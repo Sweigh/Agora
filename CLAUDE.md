@@ -971,6 +971,19 @@ The tests snapshot `GET /api/trade/data/filters` and `/api/trade2/data/filters` 
 - Don't hand-maintain dat layouts; use the community schema.
 - After a big patch, if the toast says "game files changed format", the schema probably hasn't caught up yet. It retries automatically within 6 h (or immediately once the game updates again).
 
+### Installer Asked to Uninstall Instead of Updating (Fixed — Nov 30 2026)
+
+**Issue:** Running a newer Agora installer over an older install showed Tauri's "Already Installed" page with "Uninstall before installing" pre-selected, instead of simply updating.
+
+**Root cause:** This is the standard behaviour of Tauri's built-in NSIS template (`PageReinstall`), and there is no config option to change it. Only the updater's `/UPDATE` flag skips the page.
+
+**Fix:** A custom template, `src-tauri/windows/installer.nsi` (`bundle.windows.nsis.template` in `tauri.conf.json`), based on the built-in template of **Tauri CLI 2.9.6**:
+- An older Agora installed: skip the page and update in place, exactly like "Do not uninstall" / the updater's `/UPDATE`. The install-folder page is skipped too (`SkipIfPassiveOrUpgrade`; the previous location is restored by `RestorePreviousInstallLocation`).
+- Same-version reinstall, downgrade, and WiX (MSI) migration still show the page.
+- User data is never at risk either way. The uninstaller only deletes `%APPDATA%\com.agora.poe-overlay`, and only if its checkbox is ticked; Agora's data lives in `%APPDATA%\Agora` and the POESESSID in Credential Manager.
+
+**When upgrading the Tauri CLI:** the template must match the CLI's version, because the CLI fills in its `{{handlebars}}` variables. Re-extract the built-in template from `node_modules/@tauri-apps/cli-win32-x64-msvc/cli.win32-x64-msvc.node`: the text from `Unicode true` through the `FunctionEnd` after the desktop shortcut's `SetLnkAppUserModelId`. Then re-apply the changes with `python -I src-tauri/windows/customize_nsis.py <extracted> src-tauri/windows/installer.nsi`. Each replacement asserts a single match, so template changes fail loudly. The generated script for each build is at `src-tauri/target/release/nsis/x64/installer.nsi`.
+
 ### P3 Cleanup — Nov 2026 Audit (Done)
 
 - **Dead code removed:** 21 app commands with no frontend caller (popup x7, `greet`, `set_click_through`, `parse_item`, `load_filters`, `get_rate_limit_status`, `get_default_league`, `get_all_mod_tiers`, `get_window_position`/`get_window_size` (setup calls the `config_service` functions directly), `get_currency_trade_tag`, `get_currency_entries`, `save_hourly_price_history` (the backend's `capture_snapshot` persists history), `get_tier_validation_summary`, `get_stash_scan_status`) plus the service functions only they used. Also removed: the hover-popup window (it was created hidden at **every startup**), `public/popup.html`, the ITEM POPUP CSS section (51 unused classes), `src/context/*`, and the dead `PseudoModFilters`/`PopupPosition`/`PinnedPopup`/`CurrencyEntry` types. `cargo check` now has zero warnings.
