@@ -24,7 +24,7 @@ interface AdditionalModFiltersProps {
 }
 
 /** Map category label to a short badge text and CSS class */
-function categoryBadge(category: string): { text: string; cssClass: string } {
+export function categoryBadge(category: string): { text: string; cssClass: string } {
   const cat = category.toLowerCase();
   if (cat === 'pseudo') return { text: 'Pseudo', cssClass: 'tier-badge--pseudo' };
   if (cat === 'implicit') return { text: 'Imp', cssClass: 'tier-badge--implicit' };

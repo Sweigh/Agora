@@ -36,6 +36,8 @@ export type {
   ChartDataPoint,
   FilterSearchResult,
   AdditionalModFilter,
+  LiveSearchInfo,
+  LiveFeedEntry,
 } from './trade';
 
 // Config types
@@ -68,4 +70,4 @@ export type {
 } from './stash';
 
 // View types for navigation
-export type ViewType = 'trade' | 'mods' | 'currency' | 'stash' | 'settings';
+export type ViewType = 'trade' | 'live' | 'mods' | 'currency' | 'searches' | 'stash' | 'settings';

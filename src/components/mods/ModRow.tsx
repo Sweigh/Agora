@@ -6,6 +6,7 @@
  * Badges and toggle are vertically centered; stat lines stack vertically.
  */
 
+import { ROW_CONTROLS } from "./rowToggle";
 import { Index, Show } from "solid-js";
 import type { ItemModifier, ModHighlightTierType } from "../../types";
 import { ModHighlightTier } from "../../types";
@@ -170,7 +171,7 @@ export function ModRow(props: ModRowProps) {
   // A press that starts on an interactive element (slider zone, toggle, clickable
   // badge) must not toggle the row even if the mouse is released elsewhere: the
   // click then fires on the row itself (e.g. a slider drag ending on the text).
-  const INTERACTIVE = 'input, button, select, label, a, .tier-badge--clickable, .mod-row__slider-zone';
+  const INTERACTIVE = ROW_CONTROLS;
   let pressStartedOnControl = false;
   const handleMouseDown = (e: MouseEvent) => {
     pressStartedOnControl = !!(e.target as HTMLElement | null)?.closest(INTERACTIVE);

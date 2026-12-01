@@ -1,0 +1,134 @@
+/**
+ * Human-readable summary of a GGG trade query (what a live or saved search
+ * looks for): item, category, rarity, stat filters and other filters.
+ */
+
+import { getCategoryLabel } from "./itemCategoryMap";
+
+type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+const RARITY: Record<string, string> = {
+  normal: "Normal",
+  magic: "Magic",
+  rare: "Rare",
+  unique: "Unique",
+  uniquefoil: "Foil unique",
+  nonunique: "Any non-unique",
+};
+
+const STATUS: Record<string, string> = {
+  securable: "Instant buyout",
+  online: "Online sellers",
+  onlineleague: "Online in league",
+  available: "In person",
+  any: "Any listing",
+};
+
+const GROUP_LABEL: Record<string, string> = {
+  not: "Not",
+  if: "If",
+  count: "Count",
+  weight: "Weighted",
+  weight2: "Weighted v2",
+};
+
+export interface QueryStat {
+  id: string;
+  min?: number | null;
+  max?: number | null;
+  /** "" for the main "and" group, else e.g. "Not", "Count ≥ 2" */
+  group: string;
+}
+
+export interface QuerySummary {
+  /** Short line: "Breach Ring · Rare · 3 stat filters · Instant buyout" */
+  line: string;
+  stats: QueryStat[];
+  /** Other filters, e.g. "Item level ≥ 75" */
+  others: string[];
+}
+
+const optionOf = (v: Json): string | null =>
+  typeof v === "string" ? v : v && typeof v === "object" && typeof v.option === "string" ? v.option : null;
+
+/** "≥ 60", "≤ 10", "60–80", "" */
+export function formatRange(min?: number | null, max?: number | null): string {
+  const hasMin = min !== undefined && min !== null;
+  const hasMax = max !== undefined && max !== null;
+  if (hasMin && hasMax) return min === max ? `= ${min}` : `${min}–${max}`;
+  if (hasMin) return `≥ ${min}`;
+  if (hasMax) return `≤ ${max}`;
+  return "";
+}
+
+const pretty = (id: string) => {
+  const s = id.replace(/_/g, " ").trim();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+
+/** A short name for what the query looks for: "Breach Ring", "Ingenuity Utility
+ *  Belt", "Rare Ring"; null when it names no item, category or rarity. */
+export function queryTitle(query: Json, isPoe2: boolean): string | null {
+  const q = query && typeof query === "object" ? query : {};
+  const item = [optionOf(q.name), optionOf(q.type)].filter(Boolean).join(" ");
+  if (item) return item;
+  const tf = q.filters?.type_filters?.disabled ? {} : q.filters?.type_filters?.filters ?? {};
+  const category = optionOf(tf.category);
+  const rarity = optionOf(tf.rarity);
+  const rarityLabel = rarity ? RARITY[rarity] ?? pretty(rarity) : "";
+  if (category) return [rarityLabel, getCategoryLabel(category, isPoe2)].filter(Boolean).join(" ");
+  return rarityLabel ? `${rarityLabel} items` : null;
+}
+
+export function summarizeQuery(query: Json, isPoe2: boolean): QuerySummary {
+  const q = query && typeof query === "object" ? query : {};
+  const parts: string[] = [];
+
+  const name = optionOf(q.name);
+  const type = optionOf(q.type);
+  const item = [name, type].filter(Boolean).join(" ");
+  if (item) parts.push(item);
+
+  const typeFilters = q.filters?.type_filters?.disabled ? {} : q.filters?.type_filters?.filters ?? {};
+  const category = optionOf(typeFilters.category);
+  if (category && !type) parts.push(getCategoryLabel(category, isPoe2));
+  const rarity = optionOf(typeFilters.rarity);
+  if (rarity) parts.push(RARITY[rarity] ?? pretty(rarity));
+  if (!item && !category && !rarity) parts.push("Any item");
+
+  // Stat filters (enabled ones of enabled groups)
+  const stats: QueryStat[] = [];
+  for (const g of Array.isArray(q.stats) ? q.stats : []) {
+    if (!g || g.disabled) continue;
+    let label = GROUP_LABEL[g.type] ?? "";
+    const range = formatRange(g.value?.min, g.value?.max);
+    if (label && range && (g.type === "count" || g.type?.startsWith("weight"))) label = `${label} ${range}`;
+    for (const f of Array.isArray(g.filters) ? g.filters : []) {
+      if (!f?.id || f.disabled) continue;
+      stats.push({ id: f.id, min: f.value?.min, max: f.value?.max, group: label });
+    }
+  }
+  if (stats.length > 0) parts.push(`${stats.length} stat filter${stats.length === 1 ? "" : "s"}`);
+
+  // Other filters (category/rarity are already in the line)
+  const others: string[] = [];
+  const groups = q.filters && typeof q.filters === "object" && !Array.isArray(q.filters) ? q.filters : {};
+  for (const [groupId, group] of Object.entries<Json>(groups)) {
+    if (!group || group.disabled) continue;
+    for (const [id, v] of Object.entries<Json>(group.filters ?? {})) {
+      if (groupId === "type_filters" && (id === "category" || id === "rarity")) continue;
+      if (v === null || v === undefined) continue;
+      const opt = optionOf(v);
+      const range = typeof v === "object" ? formatRange(v.min, v.max) : "";
+      const input = typeof v === "object" && typeof v.input === "string" ? v.input : "";
+      const value = [opt && opt !== "" ? pretty(String(opt)) : "", range, input].filter(Boolean).join(" ");
+      others.push(value ? `${pretty(id)}: ${value}` : pretty(id));
+    }
+  }
+  if (others.length > 0) parts.push(`${others.length} other filter${others.length === 1 ? "" : "s"}`);
+
+  const status = optionOf(q.status);
+  if (status) parts.push(STATUS[status] ?? pretty(status));
+
+  return { line: parts.join(" · "), stats, others };
+}

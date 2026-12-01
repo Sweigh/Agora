@@ -271,8 +271,18 @@
         dismissToast();
       });
 
-      // Click on toast to dismiss
+      // Click on toast: open what it's about (e.g. a live search alert opens
+      // the Live tab; the backend decides, see toast_clicked), then dismiss
       toast.addEventListener('click', function() {
+        try {
+          var internals = window.__TAURI_INTERNALS__;
+          if (internals && typeof internals.invoke === 'function') {
+            var p = internals.invoke('toast_clicked');
+            if (p && typeof p.catch === 'function') p.catch(function() {});
+          }
+        } catch (e) {
+          // Ignore
+        }
         dismissToast();
       });
     });

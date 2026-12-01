@@ -82,18 +82,49 @@ export function ModsView(props: ModsViewProps) {
     }
   };
 
-  // Generate stash tab regex from categorized mods
-  const stashRegex = createMemo(() => {
+  // Generate stash tab regex from categorized mods (self-checked; see stashRegex.ts)
+  const regexResult = createMemo(() => {
     const mods = props.areaMods ?? [];
-    if (!mods.some(m => m.tier === 1 || m.tier === 2 || m.tier === 3)) return "";
+    if (!mods.some(m => m.tier === 1 || m.tier === 2 || m.tier === 3)) return null;
     return generateStashRegex(mods, regexMode());
   });
+  const stashRegex = () => regexResult()?.regex ?? "";
+  /** A self-check failure: the regex would miss a marked mod. Never let it be copied. */
+  const regexBroken = () => (regexResult()?.problems.length ?? 0) > 0;
+  const names = (ms: { text: string }[]) => ms.map(m => `"${m.text}"`).join(", ");
+  /** Everything the user must know before relying on the regex */
+  const regexWarnings = () => {
+    const r = regexResult();
+    if (!r) return [];
+    const w: { level: "danger" | "info"; text: string }[] = [];
+    if (r.problems.length > 0) {
+      w.push({ level: "danger", text: `Self-check failed, so Copy is disabled: ${r.problems.join("; ")}` });
+    }
+    if (r.droppedExcluded.length > 0) {
+      w.push({ level: "danger", text: `${r.droppedExcluded.length} marked mod(s) don't fit in PoE's 250-character search and are NOT filtered out: ${names(r.droppedExcluded)}. Unmark some, or use "Dangerous" mode.` });
+    }
+    if (r.unmatchable.length > 0) {
+      w.push({ level: "danger", text: `No safe search text exists for ${names(r.unmatchable)}: NOT filtered.` });
+    }
+    if (r.unrequirable.length > 0) {
+      w.push({ level: "info", text: `Can't be required as a Good mod (its text also appears in other mods): ${names(r.unrequirable)}` });
+    }
+    if (r.droppedGood.length > 0) {
+      w.push({ level: "info", text: `Good mods left out for length (maps may still be shown): ${names(r.droppedGood)}` });
+    }
+    for (const o of r.overlaps) {
+      if (o.alsoMatches.length > 0) {
+        w.push({ level: "info", text: `${names([o.mod])} shares its wording with ${names(o.alsoMatches.map(t => ({ text: t })))}, which is filtered out too.` });
+      }
+    }
+    return w;
+  };
 
   const [copied, setCopied] = createSignal(false);
 
   const copyRegex = async () => {
     const text = stashRegex();
-    if (!text) return;
+    if (!text || regexBroken()) return;
     await navigator.clipboard.writeText(text);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
@@ -217,11 +248,19 @@ export function ModsView(props: ModsViewProps) {
                 <button
                   class="mods-view__regex-copy"
                   onClick={copyRegex}
-                  title="Copy stash tab regex to clipboard"
+                  disabled={regexBroken()}
+                  title={regexBroken() ? "The regex failed its self-check (see below)" : "Copy stash tab regex to clipboard"}
                 >
                   {copied() ? "Copied!" : "Copy"}
                 </button>
               </div>
+            </Show>
+            <Show when={regexWarnings().length > 0}>
+              <ul class="mods-view__regex-warnings" role="alert">
+                <For each={regexWarnings()}>
+                  {(w) => <li class={`mods-view__regex-warning mods-view__regex-warning--${w.level}`}>{w.text}</li>}
+                </For>
+              </ul>
             </Show>
           </div>
 
@@ -378,6 +417,30 @@ function AreaModRow(props: { mod: AreaModEntry; onCycleTier: () => void }) {
       <span class="mod-row__text">
         {props.mod.text}
       </span>
+      <Show when={props.mod.kind === "delirium"}>
+        <span
+          class="tier-badge tier-badge--delirium"
+          title="Not a natural waystone roll: added by Delirium instilling, together with a &quot;Players in Area are #% Delirious&quot; line."
+        >
+          Delirium
+        </span>
+      </Show>
+      <Show when={props.mod.kind === "desecrated"}>
+        <span
+          class="tier-badge tier-badge--desecrated"
+          title="Desecrated waystone mod (Preserved Vertebrae / Abyss)."
+        >
+          Desecrated
+        </span>
+      </Show>
+      <Show when={props.mod.seen}>
+        <span
+          class="tier-badge tier-badge--seen"
+          title="Seen on one of your maps/waystones but not in the known mod list yet (e.g. new this league). It is replaced by the official entry once the list updates; your highlight carries over."
+        >
+          New
+        </span>
+      </Show>
     </div>
   );
 }

@@ -9,6 +9,7 @@
 import { For, Show } from "solid-js";
 import type { PseudoStats, PseudoKey, PseudoFilterState } from "../../types";
 import { ModSlider } from "./ModSlider";
+import { rowToggleHandlers } from "./rowToggle";
 
 /** Row definitions: label text mirrors the trade site's pseudo filter text */
 export const PSEUDO_ROWS: ReadonlyArray<{ key: PseudoKey; statId: string; label: (v: number) => string }> = [
@@ -57,10 +58,17 @@ export function PseudoModList(props: PseudoModListProps) {
               const value = () => props.pseudoStats[row.key];
               const state = () => props.filters[row.key];
               const range = () => pseudoSliderRange(value());
+              // Click anywhere on the row toggles it, like modifier rows
+              const rowClick = rowToggleHandlers(() => props.onToggle(row.key));
               // Same layout as modifier rows (ModRow/StatLine): slider when enabled
               // (min only), the range in brackets when disabled.
               return (
-                <div class="mod-row" classList={{ 'mod-row--disabled': !state().enabled }}>
+                <div
+                  class="mod-row mod-row--clickable"
+                  classList={{ 'mod-row--disabled': !state().enabled }}
+                  onMouseDown={rowClick.onMouseDown}
+                  onClick={rowClick.onClick}
+                >
                   <div class="mod-row__badges">
                     <span class="tier-badge tier-badge--pseudo">Pseudo</span>
                   </div>
@@ -68,6 +76,7 @@ export function PseudoModList(props: PseudoModListProps) {
                     <div class="mod-row__stat-line">
                       <span class="mod-row__text">{row.label(value())}</span>
                       <Show when={state().enabled}>
+                        <div class="mod-row__slider-zone" onClick={(e) => e.stopPropagation()}>
                         <ModSlider
                           currentValue={state().min ?? value()}
                           originalValue={value()}
@@ -75,14 +84,20 @@ export function PseudoModList(props: PseudoModListProps) {
                           tierMax={range()[1]}
                           onValueChange={(v) => props.onUpdateMin(row.key, String(v))}
                         />
+                        </div>
                       </Show>
                       <Show when={!state().enabled}>
                         <span class="mod-row__range">({formatValue(range()[0])}-{formatValue(range()[1])})</span>
                       </Show>
                     </div>
                   </div>
-                  <label class="toggle-switch">
-                    <input type="checkbox" checked={state().enabled} onChange={() => props.onToggle(row.key)} />
+                  <label class="toggle-switch" onClick={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      checked={state().enabled}
+                      onChange={() => props.onToggle(row.key)}
+                      aria-label={`Search ${row.label(value())}`}
+                    />
                     <span class="toggle-slider"></span>
                   </label>
                 </div>

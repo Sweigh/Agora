@@ -78,6 +78,10 @@ static COPY_WORKER_BUSY: AtomicBool = AtomicBool::new(false);
 /// Incremented by every toast. A toast only hides the shared toast window if it
 /// is still the latest one when its timer expires.
 static TOAST_GENERATION: AtomicU64 = AtomicU64::new(0);
+/// What clicking the current toast opens: (toast generation, action). Only
+/// "live" (the Live searches tab) exists.
+static TOAST_ACTION: once_cell::sync::Lazy<Mutex<Option<(u64, String)>>> =
+    once_cell::sync::Lazy::new(|| Mutex::new(None));
 
 /// Hotkey registration failures from the startup registration pass, reported in
 /// the startup toast.
@@ -163,7 +167,7 @@ mod win32 {
         GWL_EXSTYLE, WS_EX_TRANSPARENT, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
         HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
         GetForegroundWindow, GetWindowThreadProcessId,
-        SetForegroundWindow, BringWindowToTop, ShowWindow, SW_SHOWNOACTIVATE,
+        SetForegroundWindow, BringWindowToTop, ShowWindow, SW_SHOWNA, FindWindowW,
     };
 
     /// Make the window visible WITHOUT activating it.
@@ -173,10 +177,30 @@ mod win32 {
     /// non-activated; the subsequent `window.show()` (needed to keep tao's internal
     /// VISIBLE flag in sync, otherwise a later `hide()` is a no-op) then finds the
     /// window already visible and SW_SHOW does nothing.
+    ///
+    /// SW_SHOWNA ("in its current state"), NOT SW_SHOWNOACTIVATE: the latter
+    /// shows the window RESTORED, which un-maximized a maximized (e.g. pinned on
+    /// a second monitor) window on every price check and moved it (Dec 1 2026).
     pub fn show_no_activate(hwnd: isize) {
         unsafe {
             let handle = HWND(hwnd as *mut core::ffi::c_void);
-            let _ = ShowWindow(handle, SW_SHOWNOACTIVATE);
+            let _ = ShowWindow(handle, SW_SHOWNA);
+        }
+    }
+
+    /// Whether this window has the keyboard focus (is the foreground window)
+    pub fn is_foreground(hwnd: isize) -> bool {
+        unsafe { GetForegroundWindow().0 as isize == hwnd }
+    }
+
+    /// Give the focus to PoE's window (PoE1 and PoE2 share the class name).
+    /// Only works while our process owns the foreground, i.e. Agora has focus.
+    pub fn focus_poe() -> bool {
+        unsafe {
+            match FindWindowW(windows::core::w!("POEWindowClass"), windows::core::PCWSTR::null()) {
+                Ok(h) if !h.0.is_null() => SetForegroundWindow(h).as_bool(),
+                _ => false,
+            }
         }
     }
     use windows::Win32::System::Threading::{GetCurrentThreadId, AttachThreadInput};
@@ -300,10 +324,14 @@ fn show_window_internal(app: &tauri::AppHandle, window: &Window, mode: ShowMode)
 
     // Register close hotkey on main thread (where GlobalHotKeyManager was created).
     // Deferred via run_on_main_thread so it never runs inside a hotkey callback.
-    let app_for_register = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        register_close_hotkey_internal(&app_for_register);
-    });
+    // Not while pinned: the window stays open, and the hotkey (Escape) is taken
+    // from every other app, PoE included, for as long as it's registered.
+    if !config_service::get_window_pinned() {
+        let app_for_register = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            register_close_hotkey_internal(&app_for_register);
+        });
+    }
 
     Ok(())
 }
@@ -454,8 +482,23 @@ async fn show_toast_window(
     toast_type: String,
     duration_ms: u64,
 ) {
+    show_toast_window_with_action(app, title, message, toast_type, duration_ms, None).await
+}
+
+/// A toast that opens something when clicked (`action`, see TOAST_ACTION)
+async fn show_toast_window_with_action(
+    app: &tauri::AppHandle,
+    title: String,
+    message: String,
+    toast_type: String,
+    duration_ms: u64,
+    action: Option<String>,
+) {
     // Each toast takes a generation number; only the latest toast may hide the window
     let generation = TOAST_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    if let Ok(mut a) = TOAST_ACTION.lock() {
+        *a = action.map(|act| (generation, act));
+    }
 
     if let Some(toast_window) = app.get_webview_window("toast") {
         // Position at bottom-right of primary monitor
@@ -530,12 +573,32 @@ async fn show_desktop_toast(
     message: String,
     toast_type: String,
     duration_ms: Option<u64>,
+    action: Option<String>,
 ) -> Result<(), String> {
     let duration = duration_ms.unwrap_or(5000);
+    let action = action.filter(|a| a == "live");
     tauri::async_runtime::spawn(async move {
-        show_toast_window(&app, title, message, toast_type, duration).await;
+        show_toast_window_with_action(&app, title, message, toast_type, duration, action).await;
     });
     Ok(())
+}
+
+/// Tauri command (toast window only): the user clicked the toast. Opens what
+/// it was about, if anything (only the newest toast counts).
+#[tauri::command]
+fn toast_clicked(app: tauri::AppHandle) {
+    let action = TOAST_ACTION.lock().ok().and_then(|a| a.clone());
+    if let Some((generation, action)) = action {
+        if generation == TOAST_GENERATION.load(Ordering::SeqCst) && action == "live" {
+            open_live_view(&app, ShowMode::Focus);
+        }
+    }
+}
+
+/// Show Agora on the Live searches tab
+fn open_live_view(app: &tauri::AppHandle, mode: ShowMode) {
+    show_main_window(app, mode);
+    let _ = app.emit_to("main", "open-live", ());
 }
 
 /// Results of startup data loading
@@ -671,9 +734,10 @@ async fn close_splash_with_fade(app: tauri::AppHandle) {
 /// Internal: Setup system tray icon with menu
 fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // Create menu items
+    let live_item = MenuItem::with_id(app, "live", "Live Searches", true, None::<&str>)?;
     let settings_item = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Exit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&settings_item, &quit_item])?;
+    let menu = Menu::with_items(app, &[&live_item, &settings_item, &quit_item])?;
 
     // Load tray icon - embedded at compile time from icons/icon.ico
     let icon_bytes = include_bytes!("../icons/icon.ico");
@@ -688,6 +752,7 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .tooltip("Agora - PoE Overlay")
         .on_menu_event(|app, event| {
             match event.id.as_ref() {
+                "live" => open_live_view(app, ShowMode::Focus),
                 "settings" => {
                     // Show window (shared path registers the close hotkey) and open settings
                     show_main_window(app, ShowMode::Focus);
@@ -1296,6 +1361,8 @@ async fn search_trade(
     stat_filters: Option<trade_api::ItemStatFilters>,
     search_toggles: Option<trade_api::SearchToggles>,
     fractured_as_explicit_indices: Option<Vec<usize>>,
+    filter_selections: Option<trade_api::FilterSelections>,
+    stat_groups: Option<Vec<trade_api::StatGroupInput>>,
 ) -> Result<trade_api::SearchResult, String> {
     // Ensure filters are loaded for the correct game version
     if filter_service::get_cached_filter_data(is_poe2).is_none() {
@@ -1313,7 +1380,174 @@ async fn search_trade(
         stat_filters.as_ref(),
         search_toggles.as_ref(),
         fractured_as_explicit_indices.as_deref(),
+        filter_selections.as_ref(),
+        stat_groups.as_deref(),
     ).await
+}
+
+/// Tauri command: the trade query a search with these inputs would send, without
+/// sending it (used to save a search). Same parameters as `search_trade`.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn build_trade_query(
+    item: Option<ItemData>,
+    is_poe2: bool,
+    league: String,
+    enabled_mod_indices: Option<Vec<usize>>,
+    mod_adjustments: Option<Vec<trade_api::ModAdjustment>>,
+    additional_filters: Option<Vec<trade_api::AdditionalFilter>>,
+    stat_filters: Option<trade_api::ItemStatFilters>,
+    search_toggles: Option<trade_api::SearchToggles>,
+    fractured_as_explicit_indices: Option<Vec<usize>>,
+    filter_selections: Option<trade_api::FilterSelections>,
+    stat_groups: Option<Vec<trade_api::StatGroupInput>>,
+) -> Result<serde_json::Value, String> {
+    if filter_service::get_cached_filter_data(is_poe2).is_none() {
+        filter_service::load_filter_data(is_poe2).await?;
+    }
+    let request = trade_api::build_full_request(
+        item.as_ref(), is_poe2, &league, enabled_mod_indices.as_deref(), mod_adjustments.as_deref(),
+        additional_filters.as_deref(), stat_filters.as_ref(), search_toggles.as_ref(),
+        fractured_as_explicit_indices.as_deref(), filter_selections.as_ref(), stat_groups.as_deref(),
+    );
+    Ok(request["query"].clone())
+}
+
+/// Tauri command: run a stored trade query (saved search / imported URL) as-is,
+/// sorted by price like Agora's own searches.
+#[tauri::command]
+async fn search_trade_query(
+    query: serde_json::Value,
+    is_poe2: bool,
+    league: String,
+) -> Result<trade_api::SearchResult, String> {
+    if !query.is_object() {
+        return Err("Not a trade query".into());
+    }
+    let request = serde_json::json!({ "query": query, "sort": { "price": "asc" } });
+    trade_api::send_search_json(request, is_poe2, &league).await
+}
+
+/// Tauri command: saved searches
+#[tauri::command]
+fn list_saved_searches() -> Vec<services::saved_search_service::SavedSearch> {
+    services::saved_search_service::list()
+}
+
+#[tauri::command]
+fn save_search(search: services::saved_search_service::SavedSearch) -> Result<services::saved_search_service::SavedSearch, String> {
+    services::saved_search_service::upsert(search)
+}
+
+#[tauri::command]
+fn delete_saved_search(id: String) -> Result<(), String> {
+    services::saved_search_service::delete(&id)
+}
+
+/// Rename a saved-search group (to = "" ungroups its searches)
+#[tauri::command]
+fn rename_saved_search_group(from: String, to: String) -> Result<(), String> {
+    services::saved_search_service::rename_group(&from, &to)
+}
+
+/// Tauri command: start a live search for a trade query (see live_search_service)
+#[tauri::command]
+async fn start_live_search(
+    app: tauri::AppHandle,
+    name: String,
+    query: serde_json::Value,
+    is_poe2: bool,
+    league: String,
+    saved_search_id: Option<String>,
+) -> Result<services::live_search_service::LiveSearchInfo, String> {
+    services::live_search_service::start(app, name, query, is_poe2, league, saved_search_id).await
+}
+
+/// Tauri command: change a live search's filters (Edit → Update live search)
+#[tauri::command]
+async fn update_live_search(
+    app: tauri::AppHandle,
+    id: String,
+    name: Option<String>,
+    query: serde_json::Value,
+) -> Result<services::live_search_service::LiveSearchInfo, String> {
+    services::live_search_service::update(app, &id, name, query).await
+}
+
+#[tauri::command]
+fn stop_live_search(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    services::live_search_service::stop(&app, &id)
+}
+
+#[tauri::command]
+fn restart_live_search(app: tauri::AppHandle, id: String) -> Result<services::live_search_service::LiveSearchInfo, String> {
+    services::live_search_service::restart(app, &id)
+}
+
+#[tauri::command]
+fn remove_live_search(id: String) -> Result<(), String> {
+    services::live_search_service::remove(&id)
+}
+
+#[tauri::command]
+fn list_live_searches() -> Vec<services::live_search_service::LiveSearchInfo> {
+    services::live_search_service::list()
+}
+
+/// Tauri command: Cloudflare check state for the banner ("native" | "needed" |
+/// "active"; see browser_bridge). Changes arrive as `cloudflare-check` events.
+#[tauri::command]
+fn get_cloudflare_check_state() -> &'static str {
+    services::browser_bridge::state_name()
+}
+
+/// Tauri commands: the user's own live-search alert sounds (alert_sound_service)
+#[tauri::command]
+fn list_alert_sounds() -> Vec<String> {
+    services::alert_sound_service::list()
+}
+
+#[tauri::command]
+fn import_alert_sound(path: String) -> Result<String, String> {
+    services::alert_sound_service::import(&path)
+}
+
+/// The sound's bytes (raw, not JSON) for WebAudio to decode
+#[tauri::command]
+fn read_alert_sound(name: String) -> Result<tauri::ipc::Response, String> {
+    services::alert_sound_service::read(&name).map(tauri::ipc::Response::new)
+}
+
+#[tauri::command]
+fn delete_alert_sound(name: String) -> Result<(), String> {
+    services::alert_sound_service::delete(&name)
+}
+
+/// Tauri command: decode a trade-site search URL into its query (offline)
+#[tauri::command]
+fn decode_trade_url(url: String) -> Result<services::saved_search_service::DecodedTradeUrl, String> {
+    services::saved_search_service::decode_trade_url(&url)
+}
+
+/// Text + category for stat ids, to label stats when a stored query is loaded
+/// into the filter editor. Unknown ids are returned with the id as text.
+#[tauri::command]
+async fn get_stat_texts(ids: Vec<String>, is_poe2: bool) -> Result<Vec<filter_service::FilterSearchResult>, String> {
+    if filter_service::get_cached_filter_data(is_poe2).is_none() {
+        filter_service::load_filter_data(is_poe2).await?;
+    }
+    Ok(ids
+        .into_iter()
+        .take(500)
+        .map(|id| match filter_service::find_entry_by_id(&id, is_poe2) {
+            Some(e) => {
+                let mut cat = e.entry_type.clone();
+                if let Some(first) = cat.get_mut(0..1) { first.make_ascii_uppercase(); }
+                filter_service::FilterSearchResult { id, text: e.text, category: cat }
+            }
+            None => filter_service::FilterSearchResult { text: id.clone(), id, category: String::new() },
+        })
+        .collect())
 }
 
 /// Tauri command: Fetch item details for trade results
@@ -1377,6 +1611,30 @@ async fn search_bases(
     let limit = if category_filter.is_empty() { 50 } else { 500 };
     let results = base_service::search_base_entries(&query, &category_filter, is_poe2, limit);
     Ok(results)
+}
+
+/// One "Search Items" result: a unique (name + base type) or a base type.
+#[derive(serde::Serialize)]
+struct ItemSearchResult {
+    /// Unique name; None for a base type
+    name: Option<String>,
+    #[serde(rename = "type")]
+    item_type: String,
+    category: String,
+}
+
+/// Tauri command: the in-game style "Search Items" box. Uniques (by name or
+/// base) first, then base types.
+#[tauri::command]
+async fn search_items(query: String, category_filter: String, is_poe2: bool) -> Vec<ItemSearchResult> {
+    let uniques = services::gem_data_service::search_uniques(&query, &category_filter, is_poe2, 25);
+    let bases = base_service::search_base_entries(&query, &category_filter, is_poe2, 50);
+    uniques
+        .into_iter()
+        .map(|u| ItemSearchResult { name: Some(u.name), item_type: u.item_type, category: u.category })
+        .chain(bases.into_iter().map(|b| ItemSearchResult { name: None, item_type: b.name, category: b.category }))
+        .take(60)
+        .collect()
 }
 
 /// Trade site home page (no search query, so loading it makes no search/fetch API calls).
@@ -1701,6 +1959,9 @@ struct PurchaseCtx {
     is_poe2: bool,
     seller_account: String,
     league: String,
+    /// The listing's search request when it isn't the Trade tab's last search
+    /// (a live search); the click fallback searches by seller with it.
+    base_request: Option<serde_json::Value>,
 }
 
 /// Set while a direct hideout request is in flight: the context to fall back to
@@ -2047,10 +2308,12 @@ async fn initiate_purchase(
     seller_account: String,
     league: String,
     hideout_token: Option<String>,
+    live_search_id: Option<String>,
 ) -> Result<(), String> {
     let known_token = hideout_token.filter(|t| !t.is_empty());
     let query_id = query_id_from_trade_url(&trade_url);
-    let ctx = PurchaseCtx { trade_url, listing_id, is_poe2, seller_account, league };
+    let base_request = live_search_id.as_deref().and_then(services::live_search_service::request_of);
+    let ctx = PurchaseCtx { trade_url, listing_id, is_poe2, seller_account, league, base_request };
 
     if let Some(query_id) = query_id {
         let webview = app.get_webview("trade-browser").filter(|w| {
@@ -2100,7 +2363,7 @@ async fn initiate_purchase(
 /// page), load that search page in the hidden trade webview, click the
 /// listing's "Travel to Hideout" button.
 async fn run_click_purchase(app: tauri::AppHandle, ctx: PurchaseCtx) -> Result<(), String> {
-    let PurchaseCtx { trade_url, listing_id, is_poe2, seller_account, league } = ctx;
+    let PurchaseCtx { trade_url, listing_id, is_poe2, seller_account, league, base_request } = ctx;
     // Make a targeted search reusing the last search's filters + seller account
     let _ = app.emit("trade-diag", format!("PURCHASE_PARAMS:seller={},league={},poe2={}", seller_account, league, is_poe2));
 
@@ -2108,6 +2371,7 @@ async fn run_click_purchase(app: tauri::AppHandle, ctx: PurchaseCtx) -> Result<(
         &seller_account,
         &league,
         is_poe2,
+        base_request,
     ).await {
         Ok(result) => {
             println!("[Purchase] Using targeted search URL: {}", result.trade_url);
@@ -2198,6 +2462,22 @@ fn set_mod_tier(stat_id: String, mod_text: String, tier: u8, is_poe1_map: bool) 
         _ => config_service::ModHighlightTier::None,
     };
     config_service::set_mod_tier(&stat_id, &mod_text, tier_enum, is_poe1_map)
+}
+
+/// Tauri command: remember a checked map/waystone's mod lines that the mod
+/// pool doesn't know yet (new league mods before RePoE has them). Returns true
+/// when the pool list changed.
+#[tauri::command]
+fn record_area_mod_lines(lines: Vec<String>, is_poe2: bool) -> bool {
+    let lines: Vec<String> = lines.into_iter().take(40).collect();
+    area_mod_service::record_seen_lines(&lines, is_poe2)
+}
+
+/// Tauri command: GGG's trade filter definitions (groups → filters with labels,
+/// Min/Max flags and dropdown options) for the data-driven filter UI.
+#[tauri::command]
+fn get_trade_filter_defs(is_poe2: bool) -> Option<serde_json::Value> {
+    services::trade_filter_defs_service::get(is_poe2)
 }
 
 /// Tauri command: Get all area mods matched against filter database with tier info
@@ -2314,6 +2594,29 @@ fn set_auto_close_on_blur(enabled: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn get_window_pinned() -> bool {
+    config_service::get_window_pinned()
+}
+
+/// Pin / unpin the window (title-bar pin, see AgoraTauriConfig::window_pinned).
+/// Pinned: the global close hotkey is released so Escape reaches PoE; unpinned
+/// while visible: it's registered again, as for any shown window.
+#[tauri::command]
+fn set_window_pinned(app: tauri::AppHandle, pinned: bool) -> Result<(), String> {
+    config_service::set_window_pinned(pinned)?;
+    let visible = is_main_window_visible(&app);
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if pinned {
+            unregister_close_hotkey_internal(&app2);
+        } else if visible {
+            register_close_hotkey_internal(&app2);
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
 fn get_descriptive_affix_labels() -> bool {
     config_service::get_descriptive_affix_labels()
 }
@@ -2346,6 +2649,11 @@ fn set_currency_history_timeframe(timeframe: String) -> Result<(), String> {
 /// Tauri command: Save the current window position
 #[tauri::command]
 fn save_window_position(window: Window) -> Result<(), String> {
+    // A minimized window sits at (-32000, -32000): never save that
+    if window.is_minimized().unwrap_or(false) {
+        return Ok(());
+    }
+    // (Maximized: the position still tells which monitor to maximize on)
     let position = window.outer_position().map_err(|e| e.to_string())?;
     config_service::set_window_position(position.x, position.y)
 }
@@ -2353,8 +2661,16 @@ fn save_window_position(window: Window) -> Result<(), String> {
 /// Tauri command: Save the current window size
 #[tauri::command]
 fn save_window_size(window: Window) -> Result<(), String> {
+    if window.is_minimized().unwrap_or(false) {
+        return Ok(());
+    }
+    // Maximized: remember that, but keep the normal size for un-maximizing
+    if window.is_maximized().unwrap_or(false) {
+        return config_service::set_window_maximized(true);
+    }
     let size = window.outer_size().map_err(|e| e.to_string())?;
-    config_service::set_window_size(size.width, size.height)
+    config_service::set_window_size(size.width, size.height)?;
+    config_service::set_window_maximized(false)
 }
 
 /// Tauri command: Get PoE1 install path
@@ -2837,6 +3153,11 @@ fn dispatch_hotkey(app_handle: &tauri::AppHandle, fonction: &str) {
         "signal_summary" => {
             let _ = app_handle.emit("signal-summary-requested", ());
         }
+        "live" => {
+            // Main thread (like "config"): forcing the foreground needs it. Works
+            // outside PoE too, since the hotkey is registered system-wide.
+            open_live_view(app_handle, ShowMode::ForceForeground);
+        }
         "close" => {
             // Hide via the shared path; it defers the close-hotkey
             // unregistration to run_on_main_thread (never inside this callback).
@@ -2964,8 +3285,24 @@ fn handle_item_lookup(app: tauri::AppHandle, hotkey: &'static str) {
     // Runs on a worker thread (see spawn_copy_worker): hide() is dispatched to the
     // event loop, and the sleep gives it time to apply before we check focus.
     if is_main_window_visible(&app) {
-        hide_main_window(&app);
-        thread::sleep(Duration::from_millis(50));
+        if config_service::get_window_pinned() {
+            // Pinned: the window stays where it is (e.g. maximized on a second
+            // monitor). Only if Agora has the focus (the user clicked into it),
+            // hand the focus back to PoE so the copy reaches the game.
+            #[cfg(windows)]
+            {
+                let agora_focused = app
+                    .get_window("main")
+                    .and_then(|w| w.hwnd().ok())
+                    .is_some_and(|h| win32::is_foreground(h.0 as isize));
+                if agora_focused && win32::focus_poe() {
+                    thread::sleep(Duration::from_millis(50));
+                }
+            }
+        } else {
+            hide_main_window(&app);
+            thread::sleep(Duration::from_millis(50));
+        }
     }
 
     let (game_version, copied) = match copy_item_from_game(hotkey_vk) {
@@ -3279,6 +3616,7 @@ pub fn run() {
         .setup(|app| {
             // Initialize rate limiter with app handle for event emission
             rate_limit_service::init(app.handle().clone());
+            services::browser_bridge::init(app.handle());
 
             // Position splash screen at bottom-center of primary monitor, then show it
             if let Some(splash) = app.get_webview_window("splashscreen") {
@@ -3406,6 +3744,11 @@ pub fn run() {
                     let _ = currency_service::load_currency_data(is_poe2);
                 }
 
+                // Trade filter definitions (data-driven filter UI): disk or bundled copy
+                for is_poe2 in [true, false] {
+                    services::trade_filter_defs_service::load_from_disk(is_poe2);
+                }
+
                 // Area mods (needs filter data for matching; uses its own disk cache)
                 let mut area_mods_loaded = [false, false];
                 for is_poe2 in [true, false] {
@@ -3432,10 +3775,18 @@ pub fn run() {
 
                 // ===== Phase 2: network refreshes (each step time-boxed) =====
                 emit_splash_status(&app_handle, "Updating trade filters...");
-                let (poe2_filters, poe1_filters) = tokio::join!(
+                let (poe2_filters, poe1_filters, poe2_defs, poe1_defs) = tokio::join!(
                     startup_step("PoE2 filters", filter_service::refresh_filter_data(true)),
                     startup_step("PoE1 filters", filter_service::refresh_filter_data(false)),
+                    startup_step("PoE2 filter definitions", services::trade_filter_defs_service::refresh(true)),
+                    startup_step("PoE1 filter definitions", services::trade_filter_defs_service::refresh(false)),
                 );
+                // Definitions keep the disk/bundled copy on failure; nothing else depends on them
+                for result in [poe2_defs, poe1_defs] {
+                    if let Err(e) = result {
+                        println!("[Startup] {}", e);
+                    }
+                }
                 for (is_poe2, result) in [(true, poe2_filters), (false, poe1_filters)] {
                     let label = if is_poe2 { "PoE2" } else { "PoE1" };
                     match result {
@@ -3611,6 +3962,21 @@ pub fn run() {
                     load_area(false, area_mods_loaded[0]),
                 );
 
+                // Keep re-checking the map/waystone mod pool while Agora runs, so a
+                // new league's mods arrive without a restart. Conditional requests:
+                // an unchanged pool costs a "304 Not Modified", not a download.
+                let app_for_area_loop = app_handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    loop {
+                        tokio::time::sleep(Duration::from_secs(area_mod_service::MAX_CACHE_AGE_SECS)).await;
+                        for is_poe2 in [true, false] {
+                            if area_mod_service::refresh_map_mod_data_if_stale(is_poe2).await {
+                                let _ = app_for_area_loop.emit("area-mods-updated", is_poe2);
+                            }
+                        }
+                    }
+                });
+
                 // Status: Ready
                 emit_splash_status(&app_handle, "Ready!");
 
@@ -3623,6 +3989,12 @@ pub fn run() {
 
                 // Close splash with fade animation (no-op if the watchdog already did)
                 close_splash_with_fade(app_handle.clone()).await;
+
+                // A pinned window is meant to stay on screen: show it again
+                if config_service::get_window_pinned() {
+                    let app_for_show = app_handle.clone();
+                    let _ = app_handle.run_on_main_thread(move || show_main_window(&app_for_show, ShowMode::NoActivate));
+                }
 
                 // Small delay to let the toast window initialize its JS
                 tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
@@ -3657,13 +4029,20 @@ pub fn run() {
                     });
                 }
 
-                // Spawn background pricing refresh task (every 60 minutes, matching poe.ninja update cycle)
-                // Fetches immediately on startup (T=0) then every 60 minutes after.
-                // Captures hourly snapshots directly in the backend so persistence
-                // doesn't depend on the frontend WebView processing events.
+                // Background pricing refresh. Fetches at startup (T=0), then
+                // checks poe.ninja every 10 minutes with a conditional request
+                // (a 304 when nothing changed) and refetches as soon as it has
+                // published new data; a full refresh also runs every hour
+                // regardless. (Was a blind hourly refresh: rates could be up to an
+                // hour behind poe.ninja.) Captures snapshots directly in the
+                // backend so persistence doesn't depend on the frontend.
                 let pricing_app_handle = app_handle.clone();
                 tokio::spawn(async move {
+                    const CHECK_EVERY: Duration = Duration::from_secs(600);
+                    const FULL_EVERY: Duration = Duration::from_secs(3600);
+                    let mut last_full: Option<std::time::Instant> = None;
                     loop {
+                        let full_due = last_full.is_none_or(|t| t.elapsed() >= FULL_EVERY);
                         // Fetch pricing for each game version and capture snapshots
                         for is_poe2 in [true, false] {
                             let league = config_service::get_selected_league(is_poe2)
@@ -3673,7 +4052,19 @@ pub fn run() {
                                 continue;
                             }
 
-                            ninja_pricing_service::clear_pricing_cache(&league, is_poe2).await;
+                            let changed = ninja_pricing_service::currency_data_changed(&league, is_poe2)
+                                .await
+                                .unwrap_or(false);
+                            if !full_due && !changed {
+                                continue;
+                            }
+                            if changed {
+                                // New data upstream: skip the disk cache too
+                                println!("[PricingRefresh] poe.ninja has new data for {} ({})", league, if is_poe2 { "PoE2" } else { "PoE1" });
+                                ninja_pricing_service::force_clear_pricing_cache(&league, is_poe2).await;
+                            } else {
+                                ninja_pricing_service::clear_pricing_cache(&league, is_poe2).await;
+                            }
                             match ninja_pricing_service::fetch_pricing(&league, is_poe2).await {
                                 Ok(snapshot) => {
                                     println!("[PricingRefresh] Updated pricing for {} ({})", league, if is_poe2 { "PoE2" } else { "PoE1" });
@@ -3693,8 +4084,11 @@ pub fn run() {
                             }
                         }
 
+                        if full_due {
+                            last_full = Some(std::time::Instant::now());
+                        }
                         // Sleep after fetching so the first snapshot is captured at startup
-                        tokio::time::sleep(tokio::time::Duration::from_secs(3600)).await;
+                        tokio::time::sleep(CHECK_EVERY).await;
                     }
                 });
             });
@@ -3786,6 +4180,17 @@ pub fn run() {
                     }
                 }
 
+                // Maximized last time: maximize on the restored position's monitor.
+                // maximize() also shows the window, so hide it again unless pinned
+                // (a pinned window is shown after the splash anyway). Later shows
+                // use SW_SHOWNA ("current state"), which keeps it maximized.
+                if config_service::get_window_maximized() {
+                    let _ = window.maximize();
+                    if !config_service::get_window_pinned() {
+                        let _ = window.hide();
+                    }
+                }
+
                 // Note: Opacity is now CSS-based - frontend loads and applies via CSS variables
                 // Window stays hidden - will be shown via hotkey (show_without_focus)
             }
@@ -3818,6 +4223,31 @@ pub fn run() {
             get_mod_tier,
             set_mod_tier,
             get_area_mods,
+            get_trade_filter_defs,
+            record_area_mod_lines,
+            search_items,
+            build_trade_query,
+            search_trade_query,
+            list_saved_searches,
+            save_search,
+            delete_saved_search,
+            rename_saved_search_group,
+            decode_trade_url,
+            update_live_search,
+            list_alert_sounds,
+            import_alert_sound,
+            read_alert_sound,
+            delete_alert_sound,
+            get_window_pinned,
+            set_window_pinned,
+            get_cloudflare_check_state,
+            toast_clicked,
+            start_live_search,
+            stop_live_search,
+            restart_live_search,
+            remove_live_search,
+            list_live_searches,
+            get_stat_texts,
             get_hotkeys,
             set_hotkey,
             apply_hotkeys,

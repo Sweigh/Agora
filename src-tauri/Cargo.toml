@@ -42,11 +42,19 @@ tokio = { version = "1", features = ["full"] }
 # HTTP client for trade API
 reqwest = { version = "0.12", features = ["json"] }
 
+# Live search websocket (wss, same native TLS as reqwest)
+tokio-tungstenite = { version = "0.24", features = ["native-tls"] }
+futures-util = "0.3"
+
 # Caching with TTL (lock-free concurrent cache)
 moka = { version = "0.12", features = ["future"] }
 
 # URL encoding for API requests
 urlencoding = "2"
+
+# Trade-site search ids are base64url(gzip(query JSON)) (saved search import)
+base64 = "0.22"
+flate2 = "1"
 
 # Utilities
 open = "5"              # Open URLs in default browser
@@ -56,6 +64,10 @@ sysinfo = "0.32"        # Process enumeration for game detection
 
 # Win32 API for click-through and window management
 [target.'cfg(windows)'.dependencies]
+# Cloudflare fallback (services/browser_bridge.rs): WebView2 ExecuteScript with a
+# result. Same versions Tauri/wry already use (no new crates are built).
+webview2-com = "0.38"
+windows-core = "0.61"
 windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_UI_WindowsAndMessaging",

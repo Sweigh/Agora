@@ -11,5 +11,7 @@
 @import './views.css';
 @import './settings.css';
 @import './toast.css';
+/* Agora theme (texture, architecture, inscriptions): must stay LAST */
+@import './theme-agora.css';
 
 /* Tailwind is set up in variables.css (theme + utilities, no preflight). */

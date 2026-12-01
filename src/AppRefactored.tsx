@@ -22,6 +22,8 @@ import "./styles/components.css";
 import "./styles/views.css";
 import "./styles/settings.css";
 import "./styles/toast.css";
+// Agora theme (texture, architecture, inscriptions): must stay LAST
+import "./styles/theme-agora.css";
 
 // Types
 import type {
@@ -49,7 +51,11 @@ import { ModHighlightTier } from "./types";
 // Utils
 import { mapItemClassToCategory } from "./utils/itemCategoryMap";
 import { computeSmartDefaults } from "./utils/smartDefaults";
-import type { BaseSearchResult, PseudoKey, PseudoFilterState } from "./types/trade";
+import { emptySelections, initialSelections, toApiSelections, typedStatFiltersForSend } from "./utils/tradeFilters";
+import type { FilterGroupDef, FilterSelectionState } from "./utils/tradeFilters";
+import { toApiStatGroups } from "./utils/statGroups";
+import type { StatGroupState } from "./utils/statGroups";
+import type { ItemSearchResult, PseudoKey, PseudoFilterState } from "./types/trade";
 import { PSEUDO_ROWS } from "./components/mods/PseudoModList";
 
 // Theme system
@@ -59,6 +65,15 @@ import { useThemeInit } from "./hooks";
 // Components
 import { WindowChrome, Navigation } from "./components/layout";
 import { TradeView, ModsView, CurrencyView, StashView } from "./components/views";
+import { SearchesView } from "./components/views/SearchesView";
+import { LiveView } from "./components/views/LiveView";
+import { initLiveSearch, liveUnseen, setLiveViewVisible, startLiveSearch, updateLiveSearch } from "./utils/liveSearch";
+import { queryTitle } from "./utils/querySummary";
+import type { LiveSearchInfo } from "./types";
+import { showToast } from "./components/Toast";
+import { CURRENCY_NAMES } from "./utils/tradeResultUtils";
+import { queryStatIds, queryToEditorState } from "./utils/savedSearches";
+import type { DecodedTradeUrl, SavedSearch } from "./utils/savedSearches";
 import { SettingsPanel, type SettingsSection } from "./components/SettingsPanel";
 import { ToastContainer } from "./components/Toast";
 import type { UpdateInfo, UpdateStatus } from "./types/update";
@@ -379,6 +394,38 @@ function AppRefactored() {
   // no-item (manual) searches never mix PoE1 and PoE2 (league prefix vs isPoe2).
   const activeIsPoe2 = () => parsedItem()?.is_poe2 ?? currentGameIsPoe2();
 
+  // ---- Data-driven trade filters (GGG definitions + generic selections) ----
+  const [filterDefsByGame, setFilterDefsByGame] = createSignal<{ poe1: FilterGroupDef[] | null; poe2: FilterGroupDef[] | null }>({ poe1: null, poe2: null });
+  const filterDefs = () => (activeIsPoe2() ? filterDefsByGame().poe2 : filterDefsByGame().poe1);
+  const [filterSelections, setFilterSelections] = createSignal<FilterSelectionState>(emptySelections());
+  const [showAllFilters, setShowAllFilters] = createSignal(false);
+  const loadFilterDefs = async () => {
+    try {
+      const [poe1, poe2] = await Promise.all([
+        invoke<FilterGroupDef[] | null>("get_trade_filter_defs", { isPoe2: false }),
+        invoke<FilterGroupDef[] | null>("get_trade_filter_defs", { isPoe2: true }),
+      ]);
+      setFilterDefsByGame({ poe1, poe2 });
+    } catch (e) {
+      console.error("Failed to load trade filter definitions:", e);
+    }
+  };
+  /** New item / Clear: fresh generic filters, but keep the Listing choice for the session */
+  const resetFilterSelections = (item: ItemData | null) => {
+    const keepStatus = filterSelections().status;
+    setFilterSelections({ ...initialSelections(item, item?.is_poe2 ?? currentGameIsPoe2()), status: keepStatus });
+  };
+  const updateFilterSelections = (update: (s: FilterSelectionState) => FilterSelectionState) => {
+    setFilterSelections(update);
+    setFiltersChanged(true);
+  };
+  // Extra stat groups (Not / If / Count / Weighted Sum); reset with each item, like Add Stat Filters
+  const [statGroups, setStatGroups] = createSignal<StatGroupState[]>([]);
+  const updateStatGroups = (update: (groups: StatGroupState[]) => StatGroupState[]) => {
+    setStatGroups(update);
+    setFiltersChanged(true);
+  };
+
   // Trade state
   const [isSearching, setIsSearching] = createSignal(false);
   const [searchError, setSearchError] = createSignal<string | null>(null);
@@ -559,6 +606,8 @@ function AppRefactored() {
   let unlistenClickThrough: UnlistenFn | null = null;
   let unlistenItemCopied: UnlistenFn | null = null;
   let unlistenOpenSettings: UnlistenFn | null = null;
+  let unlistenOpenLive: UnlistenFn | null = null;
+  let unlistenCloudflare: UnlistenFn | null = null;
   let unlistenWindowMove: UnlistenFn | null = null;
   let unlistenWindowResize: UnlistenFn | null = null;
   let unlistenStartupNotification: UnlistenFn | null = null;
@@ -571,7 +620,41 @@ function AppRefactored() {
   let unlistenPurchaseResult: UnlistenFn | null = null;
   let unlistenTradeAuthStatus: UnlistenFn | null = null;
   let unlistenTradeDiag: UnlistenFn | null = null;
+  let unlistenLiveSearch: (() => void) | null = null;
   let blurTimeout: ReturnType<typeof setTimeout> | null = null;
+
+  // Title-bar pin: the window stays open (no auto-close on blur, Escape doesn't
+  // hide it; the backend also releases the global close hotkey). Persisted.
+  const [windowPinned, setWindowPinned] = createSignal(false);
+  invoke<boolean>("get_window_pinned").then(setWindowPinned).catch(() => {});
+  // Maximize / restore: the overlay has no native frame, so the title bar has
+  // its own button (double-clicking the title bar also works). The state
+  // follows the window, however it was maximized (button, Win+Up, snapping).
+  const [windowMaximized, setWindowMaximized] = createSignal(false);
+  const syncMaximized = () => {
+    getCurrentWindow().isMaximized().then(setWindowMaximized).catch(() => {});
+  };
+  syncMaximized();
+  const toggleWindowMaximized = async () => {
+    try {
+      await getCurrentWindow().toggleMaximize();
+    } catch (e) {
+      console.error("Maximize failed:", e);
+    }
+    syncMaximized();
+  };
+
+  const toggleWindowPinned = async () => {
+    const next = !windowPinned();
+    setWindowPinned(next);
+    if (next && blurTimeout) { clearTimeout(blurTimeout); blurTimeout = null; }
+    try {
+      await invoke("set_window_pinned", { pinned: next });
+    } catch (e) {
+      setWindowPinned(!next);
+      showToast({ title: "Couldn't change the pin", message: String(e), type: "error" });
+    }
+  };
   let savePositionTimeout: ReturnType<typeof setTimeout> | null = null;
   let saveSizeTimeout: ReturnType<typeof setTimeout> | null = null;
 
@@ -846,9 +929,11 @@ function AppRefactored() {
         enabledModIndices,
         modAdjustments: adjustmentsArray,
         additionalFilters: enabledAdditionalMapped.length > 0 ? enabledAdditionalMapped : null,
-        statFilters: hasStats ? sf : null,
+        statFilters: hasStats ? typedStatFiltersForSend(sf, isPoe2) : null,
         searchToggles: searchToggles(),
         fracturedAsExplicitIndices: fracturedOverrides.length > 0 ? fracturedOverrides : null,
+        filterSelections: toApiSelections(filterSelections()),
+        statGroups: toApiStatGroups(statGroups()),
       });
       // Item / league changed while this search waited (e.g. in the rate limiter):
       // drop the response — never apply it to the new lookup or switch tabs.
@@ -872,7 +957,10 @@ function AppRefactored() {
       await showTradeWebview(url);
     } catch (e) {
       console.error("Trade search for browser failed:", e);
-      if (gen === tradeGen) setSearchError(String(e));
+      if (gen === tradeGen) {
+        const queued = resumeAfterCheck(e, () => { if (gen === tradeGen) void handleOpenBrowser(); });
+        setSearchError(queued ? "Waiting for the pathofexile.com browser check (see the banner); the search runs once it is passed." : String(e));
+      }
     } finally {
       if (seq === searchSeq) setIsSearching(false);
     }
@@ -907,8 +995,11 @@ function AppRefactored() {
   // The trade webview is a NATIVE child webview layered above the whole page, so
   // CSS/<Show> can't hide it — it must be moved off-screen explicitly whenever the
   // Trade Site tab isn't what the user is looking at (incl. when Settings is open).
+  // The header's rate breakdown pops up over the content: the native webview
+  // would hide it, so the webview steps aside while it's open (no reload).
+  const [ratesPopupOpen, setRatesPopupOpen] = createSignal(false);
   const webviewShouldBeVisible = () =>
-    !showSettings() && currentView() === 'trade' && activeTradeTab() === 'browser' && !!tradeUrl();
+    !showSettings() && !ratesPopupOpen() && currentView() === 'trade' && activeTradeTab() === 'browser' && !!tradeUrl();
 
   const showTradeWebview = async (url: string) => {
     if (!browserContainerEl) return;
@@ -944,6 +1035,63 @@ function AppRefactored() {
 
   // Track the URL that the webview has already navigated to (avoid redundant reloads)
   let webviewNavigatedUrl: string | null = null;
+
+  // ---- Cloudflare browser check -------------------------------------------
+  // pathofexile.com's Cloudflare sometimes wants a browser check that Agora's
+  // own requests can't pass. The user passes it in the Trade Site tab; Agora
+  // then sends trade requests through a cleared browser view until Cloudflare
+  // stops checking (backend: services/browser_bridge.rs).
+  const [cfState, setCfState] = createSignal<'native' | 'needed' | 'active'>('native');
+  const [cfJustPassed, setCfJustPassed] = createSignal(false);
+  let cfPassedTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Where the user was when they opened the check (restored once it's passed) */
+  let cfReturnTo: { view: ViewType; tab: TradeTab; settings: boolean; url: string | null } | null = null;
+  /** The action the check interrupted (latest only): run again once it's passed */
+  let cfResume: (() => void) | null = null;
+  /** If `e` is the "browser check needed" error, queue `retry` for after the
+   *  check and return true (the banner explains it; no other error needed). */
+  const resumeAfterCheck = (e: unknown, retry: () => void): boolean => {
+    if (!String(e).includes("browser check")) return false;
+    cfResume = retry;
+    return true;
+  };
+  const applyCloudflareState = (raw: string) => {
+    const next = raw === 'needed' || raw === 'active' ? raw : 'native';
+    const passed = next === 'active' && cfState() === 'needed';
+    if (passed) {
+      setCfJustPassed(true);
+      clearTimeout(cfPassedTimer);
+      cfPassedTimer = setTimeout(() => setCfJustPassed(false), 5000);
+    }
+    if (next !== 'active') setCfJustPassed(false);
+    setCfState(next);
+    if (passed) {
+      // Back to where the user was, then finish what they started
+      const back = cfReturnTo;
+      cfReturnTo = null;
+      if (back) {
+        webviewNavigatedUrl = null;
+        setTradeUrl(back.url);
+        setActiveTradeTab(back.tab);
+        setCurrentView(back.view);
+        setShowSettings(back.settings);
+      }
+      const resume = cfResume;
+      cfResume = null;
+      resume?.();
+    }
+  };
+  /** Show the check: the trade site in the Trade Site tab (reloaded, so the check appears) */
+  const openCloudflareCheck = () => {
+    cfReturnTo ??= { view: currentView(), tab: activeTradeTab(), settings: showSettings(), url: tradeUrl() };
+    setShowSettings(false);
+    setCurrentView('trade');
+    webviewNavigatedUrl = null;
+    setTradeUrl(activeIsPoe2() ? "https://www.pathofexile.com/trade2" : "https://www.pathofexile.com/trade");
+    setActiveTradeTab('browser');
+  };
+  // The banner changes the content height: keep the native webview aligned
+  createEffect(on([cfState, cfJustPassed], () => { setTimeout(() => void resizeTradeWebview(), 0); }, { defer: true }));
 
   // React to tab/view changes: show/hide the native webview
   createEffect(() => {
@@ -991,15 +1139,16 @@ function AppRefactored() {
   };
 
   // Purchase: initiate purchase for a listing
-  const handlePurchaseClick = async (result: TradeResultItem) => {
+  const handlePurchaseClick = async (result: TradeResultItem, live?: LiveSearchInfo) => {
     // If not authenticated, trigger login flow
     if (isTradeAuthed() === false) {
       handleTradeLogin();
       return;
     }
 
-    const info = searchInfo();
-    if (!info?.tradeUrl) return;
+    // A live listing belongs to its live search, not to the Trade tab's search
+    const tradeUrl = live ? live.trade_url : searchInfo()?.tradeUrl;
+    if (!tradeUrl) return;
 
     // Only one purchase at a time: it drives the single trade webview and the
     // purchase-result event has no listing id, so a second purchase would orphan the
@@ -1015,13 +1164,15 @@ function AppRefactored() {
 
     try {
       await invoke("initiate_purchase", {
-        tradeUrl: info.tradeUrl,
+        tradeUrl,
         listingId: result.id,
-        isPoe2: activeIsPoe2(),
+        isPoe2: live ? live.is_poe2 : activeIsPoe2(),
         sellerAccount: result.seller,
-        league: selectedLeague(),
+        league: live ? live.league : selectedLeague(),
         // Lets the backend send the hideout request directly (no search/page load)
         hideoutToken: result.hideout_token ?? null,
+        // The click fallback searches by seller with this live search's filters
+        liveSearchId: live?.id ?? null,
       });
 
       // Fallback timeout: if no purchase-result event received in 30s, mark as error.
@@ -1176,6 +1327,9 @@ function AppRefactored() {
         // Fallback: default PoE1
       }
       await loadLeagues(startupIsPoe2);
+      // Header rates need prices from the start (not only once the Currency tab
+      // opens). Uses the backend's price cache when it's fresh.
+      void fetchPricing();
 
       // Load persisted hourly price history for the current league/game
       try {
@@ -1215,6 +1369,16 @@ function AppRefactored() {
         setShowSettings(true);
       });
 
+      // Live searches hotkey / tray item / clicked live alert
+      unlistenOpenLive = await listen("open-live", () => {
+        setShowSettings(false);
+        setCurrentView('live');
+      });
+
+      // Cloudflare browser check (services/browser_bridge.rs)
+      unlistenCloudflare = await listen<string>("cloudflare-check", (e) => applyCloudflareState(e.payload));
+      invoke<string>("get_cloudflare_check_state").then(applyCloudflareState).catch(() => {});
+
       // Window events are emitted per window. A global `listen("tauri://move")`
       // (target Any) also receives move/resize/focus/blur events from the toast,
       // splash and popup windows, so always scope them to THIS window.
@@ -1232,6 +1396,7 @@ function AppRefactored() {
       });
 
       unlistenWindowResize = await appWindow.onResized(() => {
+        syncMaximized();
         if (saveSizeTimeout) clearTimeout(saveSizeTimeout);
         saveSizeTimeout = setTimeout(async () => {
           try {
@@ -1248,6 +1413,8 @@ function AppRefactored() {
         // Desktop toast is already shown by the Rust backend via the toast window
         // Load area mods now that startup data (filters) is ready
         loadAreaMods();
+        // Filter definitions were refreshed from the API during startup
+        loadFilterDefs();
       });
 
       // The backend re-downloaded a stale map/waystone mod pool in the background
@@ -1283,6 +1450,9 @@ function AppRefactored() {
       unlistenTradeDiag = await listen<string>("trade-diag", (event) => {
         console.log("[TradeDiag]", event.payload);
       });
+
+      // Live searches (status + new listings; see utils/liveSearch.ts)
+      unlistenLiveSearch = await initLiveSearch();
 
       // Listen for pricing loading status updates from backend
       unlistenPricingStatus = await listen<string>("pricing-loading-status", (event) => {
@@ -1394,7 +1564,7 @@ function AppRefactored() {
       // window losing focus can't hide the main window.
       unlistenFocusChanged = await appWindow.onFocusChanged(async ({ payload: focused }) => {
         if (!focused) {
-          if (!autoCloseOnBlur()) return;
+          if (!autoCloseOnBlur() || windowPinned()) return;
           if (blurTimeout) clearTimeout(blurTimeout);
           blurTimeout = setTimeout(async () => {
             try {
@@ -1423,6 +1593,9 @@ function AppRefactored() {
 
       // Initial load of area mods (will refresh on startup-notification when filters are ready)
       loadAreaMods();
+      // Trade filter definitions (disk/bundled copy now; refreshed after startup)
+      loadFilterDefs();
+      loadSavedSearches();
 
     } catch (e) {
       console.error("Failed to initialize:", e);
@@ -1430,7 +1603,7 @@ function AppRefactored() {
 
     // ESC key closes the window when focused (but not when settings panel is open)
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !showSettings()) {
+      if (e.key === "Escape" && !showSettings() && !windowPinned()) {
         e.preventDefault();
         invoke("hide_window").catch((err) => console.error('Failed to hide on ESC:', err));
       }
@@ -1447,6 +1620,8 @@ function AppRefactored() {
     unlistenClickThrough?.();
     unlistenItemCopied?.();
     unlistenOpenSettings?.();
+    unlistenOpenLive?.();
+    unlistenCloudflare?.();
     unlistenWindowMove?.();
     unlistenWindowResize?.();
     unlistenStartupNotification?.();
@@ -1456,6 +1631,7 @@ function AppRefactored() {
     unlistenPurchaseResult?.();
     unlistenTradeAuthStatus?.();
     unlistenTradeDiag?.();
+    unlistenLiveSearch?.();
     unlistenPricingUpdate?.();
     unlistenPricingStatus?.();
     unlistenSignalSummary?.();
@@ -1589,6 +1765,10 @@ function AppRefactored() {
       setStatFilters(createDefaultStatFilters());
       setPseudoFilters(emptyPseudoFilters());
     }
+    resetFilterSelections(item);
+    setStatGroups([]);
+    setEditingSaved(null);
+    setEditingLive(null);
 
     // The remaining lookups are independent IPC calls — run them concurrently,
     // then apply each result only if this lookup is still the current one.
@@ -1602,6 +1782,7 @@ function AppRefactored() {
       .then(d => ({ ok: true as const, defaults: d }))
       .catch(e => ({ ok: false as const, error: e }));
     const tiersPromise = item ? fetchModTiers(item) : Promise.resolve(new Map<number, ModHighlightTierType>());
+    if (item) recordUnknownAreaLines(item);
 
     // Auto-populate temple room filters for Chronicle of Atzoatl
     const resolved = await templePromise;
@@ -1635,7 +1816,7 @@ function AppRefactored() {
         if (item.flag.vaal_gem) toggles.vaal_gem = "true";
         if (item.flag.crucible) toggles.crucible = "true";
         if (item.flag.scourged) toggles.scourged = "true";
-        if (item.flag.imbued && item.built_in_support) toggles.built_in_support = item.built_in_support;
+        // Imbued gems: sent as the generic gem_imbued filter (initialSelections), shown in its dropdown
         // Only set influence chips to "yes" if at least one mod of that type is enabled
         if (item.flag.searing_exarch && hasEnabledModOfKind(item, 'searingexarch')) toggles.searing = "true";
         if (item.flag.eater_of_worlds && hasEnabledModOfKind(item, 'eaterofworlds')) toggles.tangled = "true";
@@ -1710,6 +1891,22 @@ function AppRefactored() {
     } catch (e) {
       console.error("Failed to show window:", e);
     }
+  };
+
+  /** A checked map/waystone's own mod lines go to the backend, which remembers
+   *  the ones the mod pool doesn't know yet (new league mods before RePoE has
+   *  them), so they appear in the pool list and the stash regex. Augmented
+   *  property lines (Pack Size, …), implicits and enchants are not pool mods. */
+  const recordUnknownAreaLines = (item: ItemData) => {
+    if (!item.flag.waystones && !item.flag.map) return;
+    const lines = item.all_mods
+      .filter(m => !m.affix_flag.augmented && !m.affix_flag.implicit && !m.affix_flag.enchant && !m.affix_flag.rune)
+      .map(m => m.parsed_text || m.raw_text)
+      .filter(t => t && t.trim().length > 0);
+    if (lines.length === 0) return;
+    invoke<boolean>("record_area_mod_lines", { lines, isPoe2: item.is_poe2 })
+      .then(changed => { if (changed && item.is_poe2 === currentGameIsPoe2()) loadAreaMods(); })
+      .catch(e => console.error("Failed to record map mod lines:", e));
   };
 
   /** Fetch highlight tiers for every mod of a waystone/map (empty map otherwise).
@@ -2047,30 +2244,33 @@ function AppRefactored() {
   // Category / base type / rarity handlers
   const handleSetCategory = (value: string) => {
     setSearchToggles(prev => ({ ...prev, category_value: value, base_type_value: "" }));
+    setFilterSelections(s => ({ ...s, name: null })); // a picked unique belongs to the old category
     setFiltersChanged(true);
   };
-  const handleSetBaseType = (value: string) => {
-    setSearchToggles(prev => ({ ...prev, base_type_value: value }));
+  /** "Search Items": unique → name + base; base → base only; null → clear both */
+  const handleSelectItem = (r: ItemSearchResult | null) => {
+    setSearchToggles(prev => ({ ...prev, base_type_value: r?.type ?? "" }));
+    setFilterSelections(s => ({ ...s, name: r?.name ?? null }));
     setFiltersChanged(true);
   };
   const handleCycleRarity = (direction: 1 | -1) => {
-    const seq = ["any", "normal", "magic", "rare", "unique", "foil", "nonunique"] as const;
+    const seq = ["any", "normal", "magic", "rare", "unique", "uniquefoil", "nonunique"] as const;
     const cur = searchToggles().rarity_value;
     const idx = seq.indexOf(cur as typeof seq[number]);
     const next = seq[(idx + direction + seq.length) % seq.length];
     setSearchToggles(prev => ({ ...prev, rarity_value: next }));
     setFiltersChanged(true);
   };
-  const handleSearchBases = async (query: string, categoryFilter: string): Promise<BaseSearchResult[]> => {
+  const handleSearchItems = async (query: string, categoryFilter: string): Promise<ItemSearchResult[]> => {
     try {
-      const results = await invoke<BaseSearchResult[]>("search_bases", {
+      const results = await invoke<ItemSearchResult[]>("search_items", {
         query,
         categoryFilter,
         isPoe2: activeIsPoe2(),
       });
       return results;
     } catch (e) {
-      console.error("[handleSearchBases] invoke failed:", e);
+      console.error("[handleSearchItems] invoke failed:", e);
       return [];
     }
   };
@@ -2085,6 +2285,16 @@ function AppRefactored() {
     setFiltersChanged(true);
   };
 
+  // Set a tri-state toggle directly (filter dropdowns): "any" | "true" | "false"
+  const setFilterState = (field: string, value: string) => {
+    setSearchToggles(prev => ({ ...prev, [field]: value }));
+    setFiltersChanged(true);
+  };
+  const handleSetRarity = (value: string) => {
+    setSearchToggles(prev => ({ ...prev, rarity_value: value || "any" }));
+    setFiltersChanged(true);
+  };
+
   // Binary toggle for imbued gem built-in support: "any" ↔ support name
   const toggleImbuedSupport = () => {
     const item = parsedItem();
@@ -2094,6 +2304,405 @@ function AppRefactored() {
       built_in_support: prev.built_in_support === "any" ? item.built_in_support ?? "any" : "any",
     }));
     setFiltersChanged(true);
+  };
+
+  /** Arguments of search_trade / build_trade_query for the current editor state. */
+  const searchArgs = () => {
+    const item = parsedItem();
+    const sf = statFilters();
+    const isPoe2 = activeIsPoe2();
+    const league = formatLeagueForApi();
+    const enabledModIndices = Array.from(enabledMods()).sort((a, b) => a - b);
+    const adjustmentsArray: ModAdjustment[] = [];
+    modAdjustments().forEach((adj, modIndex) => {
+      if (adj.min !== undefined || adj.max !== undefined) {
+        adjustmentsArray.push({ mod_index: modIndex, min: adj.min ?? null, max: adj.max ?? null });
+      }
+    });
+    const hasStatFilters = Object.values(sf).some(f => f.enabled);
+    const enabledAdditionalMapped = [
+      ...additionalFilters.filter(f => f.enabled).map(f => ({ id: f.id, min: f.min, max: f.max, option: f.option ?? null })),
+      ...buildPseudoFilters(),
+    ];
+    const fracturedOverrides = Array.from(fracturedAsExplicit()).sort((a, b) => a - b);
+    return {
+      item: item ?? null,
+      isPoe2,
+      league,
+      enabledModIndices,
+      modAdjustments: adjustmentsArray,
+      additionalFilters: enabledAdditionalMapped.length > 0 ? enabledAdditionalMapped : null,
+      statFilters: hasStatFilters ? typedStatFiltersForSend(sf, isPoe2) : null,
+      searchToggles: searchToggles(),
+      fracturedAsExplicitIndices: fracturedOverrides.length > 0 ? fracturedOverrides : null,
+      filterSelections: toApiSelections(filterSelections()),
+      statGroups: toApiStatGroups(statGroups()),
+    };
+  };
+
+  /** Clear the previous search's results before a new search starts. */
+  const resetResultsForSearch = () => {
+    setIsSearching(true);
+    setSearchError(null);
+    setTradeResults([]);
+    setTotalResults(0);
+    // First search of the session: check the trade-site login in parallel with
+    // the search, so "Purchase now" is ready when the results appear
+    if (isTradeAuthed() === null) triggerAuthCheck();
+    // Reset pagination state
+    setAllResultIds([]);
+    setLoadedCount(0);
+    setSearchInfo(null);
+    // Reset results interaction state
+    setExpandedResultId(null);
+    setStarredItems(new Map());
+
+  };
+
+  /** Show a search's results: pagination info, first page, Results tab.
+   *  Shared by handleSearch and saved searches. */
+  const applySearchResult = async (searchResult: SearchResult, league: string, isPoe2: boolean, stale: () => boolean) => {
+    setTotalResults(searchResult.total);
+    // Store search info and ALL result IDs for pagination
+    setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: searchResult.trade_url });
+    setAllResultIds(searchResult.result_ids);
+    setHasSearched(true);
+    setHasSearchedResults(true);
+    setFiltersChanged(false);
+    setTradeUrl(searchResult.trade_url);
+
+    // Fetch first batch of results (10 items)
+    if (searchResult.result_ids.length > 0) {
+      const firstBatch = searchResult.result_ids.slice(0, 10);
+      const results = await invoke<TradeResultItem[]>("fetch_results", {
+        queryId: searchResult.query_id,
+        resultIds: firstBatch,
+        league,
+        isPoe2,
+      });
+      if (stale()) return;
+      setTradeResults(results);
+      setLoadedCount(results.length);
+    }
+
+    // Auto-switch to results tab after successful search
+    setActiveTradeTab('results');
+
+    // Trigger auth check in background (for Purchase Now button)
+    triggerAuthCheck();
+  };
+
+  // ---- Saved searches (stored as GGG queries; see utils/savedSearches.ts) ----
+  const [savedSearches, setSavedSearches] = createSignal<SavedSearch[]>([]);
+  /** The saved search loaded in the editor (Save offers to update it) */
+  const [editingSaved, setEditingSaved] = createSignal<{ id: string; name: string; group: string } | null>(null);
+  /** Group last saved into: the default for the next save (session) */
+  const [lastSaveGroup, setLastSaveGroup] = createSignal("");
+  const savedSearchGroups = () =>
+    [...new Set(savedSearches().map(s => s.group).filter(g => g))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  const loadSavedSearches = async () => {
+    try {
+      setSavedSearches(await invoke<SavedSearch[]>("list_saved_searches"));
+    } catch (e) {
+      console.error("Failed to load saved searches:", e);
+    }
+  };
+  /** A listing price in the game's base unit (PoE2: exalted, PoE1: chaos) from the
+   *  live currency rates, for comparing listings priced in different currencies.
+   *  null when the price already is in the base unit or a rate is missing. */
+  const priceInBase = (amount: number, currency: string): { value: number; unit: string } | null => {
+    const isPoe2 = activeIsPoe2();
+    const baseName = isPoe2 ? "Exalted Orb" : "Chaos Orb";
+    const name = CURRENCY_NAMES[currency.toLowerCase()];
+    if (!name || name === baseName) return null;
+    const chaosValue = (n: string) =>
+      n === "Chaos Orb" ? 1 : pricingStore.items.find(i => i.name === n)?.chaos_value ?? 0;
+    const c = chaosValue(name);
+    const b = chaosValue(baseName);
+    if (!(c > 0 && b > 0)) return null;
+    return { value: (amount * c) / b, unit: isPoe2 ? "ex" : "c" };
+  };
+
+  // ---- Live search -------------------------------------------------------
+  const [isStartingLive, setIsStartingLive] = createSignal(false);
+  /** The live search whose filters are in the editor (Edit in the Live tab) */
+  const [editingLive, setEditingLive] = createSignal<LiveSearchInfo | null>(null);
+
+  /** Edit: load a live search's filters into the Trade editor; "Update live
+   *  search" there applies them to it */
+  const editLiveSearch = async (s: LiveSearchInfo) => {
+    try {
+      const st = await loadQueryIntoEditor({ query: s.query as Record<string, unknown>, is_poe2: s.is_poe2 });
+      setEditingLive(s);
+      setCurrentView('trade');
+      setActiveTradeTab('filters');
+      if (st.unmapped.length > 0) {
+        showToast({
+          title: "Some parts can't be edited",
+          message: `${st.unmapped.join(", ")}: updating the live search drops them.`,
+          type: "warning",
+        });
+      }
+    } catch (e) {
+      showToast({ title: "Couldn't load the live search", message: String(e), type: "error" });
+    }
+  };
+
+  /** Start a live search and show the Live tab (also checks the trade login,
+   *  which the live search and its Purchase buttons need). */
+  const beginLive = async (args: Parameters<typeof startLiveSearch>[0]) => {
+    if (isStartingLive()) return;
+    setIsStartingLive(true);
+    try {
+      if (isTradeAuthed() !== true) void triggerAuthCheck();
+      await startLiveSearch(args);
+      setCurrentView('live');
+    } catch (e) {
+      // Cloudflare check: started (and shown) as soon as it's passed
+      if (!resumeAfterCheck(e, () => void beginLive(args))) {
+        showToast({ title: "Couldn't start the live search", message: String(e), type: "error" });
+      }
+    } finally {
+      setIsStartingLive(false);
+    }
+  };
+
+  /** Live search with the Trade tab's current filters (exactly what Search would send) */
+  const goLiveWithCurrentSearch = async () => {
+    const live = editingLive();
+    if (live) return applyLiveEdit(live);
+    try {
+      const args = searchArgs();
+      const query = await invoke<unknown>("build_trade_query", args);
+      const ed = editingSaved();
+      // Named after what the query really searches (the item's base type is
+      // only in it when "Base type" is on), unless it's a saved search
+      const name = ed?.name ?? queryTitle(query, args.isPoe2) ?? defaultSaveName();
+      await beginLive({ name, query, isPoe2: args.isPoe2, league: args.league, savedSearchId: ed?.id ?? null });
+    } catch (e) {
+      showToast({ title: "Couldn't start the live search", message: String(e), type: "error" });
+    }
+  };
+
+  /** Update live search: the edited filters replace the live search's query */
+  const applyLiveEdit = async (live: LiveSearchInfo) => {
+    if (isStartingLive()) return;
+    setIsStartingLive(true);
+    try {
+      const args = searchArgs();
+      const query = await invoke<unknown>("build_trade_query", args);
+      // A saved search keeps its name; otherwise it's named after the new query
+      const name = live.saved_search_id ? live.name : queryTitle(query, args.isPoe2) ?? live.name;
+      await updateLiveSearch(live, name, query);
+      setEditingLive(null);
+      setCurrentView('live');
+    } catch (e) {
+      if (!resumeAfterCheck(e, () => void applyLiveEdit(live))) {
+        showToast({ title: "Couldn't update the live search", message: String(e), type: "error" });
+      }
+    } finally {
+      setIsStartingLive(false);
+    }
+  };
+
+  /** Live search for a saved search, in the selected league of its game */
+  const goLiveWithSavedSearch = async (s: SavedSearch) => {
+    try {
+      let league: string;
+      if (s.is_poe2 === activeIsPoe2()) {
+        league = formatLeagueForApi();
+      } else {
+        const name = (await invoke<string | null>("get_selected_league", { isPoe2: s.is_poe2 })) || "Standard";
+        league = s.is_poe2 ? `poe2/${name}` : name;
+      }
+      await beginLive({ name: s.name, query: s.query, isPoe2: s.is_poe2, league, savedSearchId: s.id });
+    } catch (e) {
+      showToast({ title: "Couldn't start the live search", message: String(e), type: "error" });
+    }
+  };
+
+  // The Live tab on screen clears its unseen badge; its Purchase buttons need the login status
+  createEffect(() => {
+    const visible = currentView() === 'live' && !showSettings();
+    setLiveViewVisible(visible);
+    if (visible && isTradeAuthed() === null) void triggerAuthCheck();
+  });
+
+  const defaultSaveName = () => {
+    const item = parsedItem();
+    // A rare's name is random: name searches after the base type ("Breach Ring");
+    // only uniques are named after the item
+    const itemName = item
+      ? (item.rarity?.toLowerCase() === "unique" ? item.name || item.type_line : item.type_line || item.name)
+      : "";
+    return itemName || filterSelections().name || searchToggles().base_type_value || "Search";
+  };
+
+  /** Save the editor's search (exactly what Search would send). Returns an error or null. */
+  const saveCurrentSearch = async (name: string, group: string, asNew: boolean): Promise<string | null> => {
+    try {
+      const args = searchArgs();
+      const query = await invoke<Record<string, unknown>>("build_trade_query", args);
+      const editing = editingSaved();
+      const saved = await invoke<SavedSearch>("save_search", {
+        search: {
+          id: asNew || !editing ? "" : editing.id,
+          name,
+          group,
+          is_poe2: args.isPoe2,
+          league: selectedLeague(),
+          query,
+          created_at: 0,
+          updated_at: 0,
+        },
+      });
+      setEditingSaved({ id: saved.id, name: saved.name, group: saved.group });
+      setLastSaveGroup(saved.group);
+      await loadSavedSearches();
+      showToast({ title: "Search saved", message: saved.group ? `${saved.group} › ${saved.name}` : saved.name, type: "success", duration: 2500 });
+      return null;
+    } catch (e) {
+      return String(e);
+    }
+  };
+
+  /** Load a stored query into the Trade editor (manual mode, no item). */
+  const loadQueryIntoEditor = async (s: { query: Record<string, unknown>; is_poe2: boolean }) => {
+    if (currentGameIsPoe2() !== s.is_poe2) await loadLeagues(s.is_poe2, true);
+    handleClear();
+    let texts = new Map<string, FilterSearchResult>();
+    const ids = queryStatIds(s.query);
+    if (ids.length > 0) {
+      try {
+        const r = await invoke<FilterSearchResult[]>("get_stat_texts", { ids, isPoe2: s.is_poe2 });
+        texts = new Map(r.map(x => [x.id, x]));
+      } catch (e) {
+        console.error("Failed to look up stat texts:", e);
+      }
+    }
+    const st = queryToEditorState(s.query, s.is_poe2, texts);
+    setSearchToggles(prev => ({ ...prev, ...st.toggles, base_type_value: st.baseType }));
+    setStatFilters(prev => {
+      const next = { ...prev };
+      for (const [k, v] of Object.entries(st.stats)) if (v) next[k as keyof StatFilters] = v;
+      return next;
+    });
+    setFilterSelections(prev => ({ status: st.status ?? prev.status, name: st.name, groups: st.selections }));
+    setAdditionalFilters(reconcile(st.additional));
+    setStatGroups(st.groups);
+    setFiltersChanged(false);
+    return st;
+  };
+
+  const editSavedSearch = async (s: SavedSearch) => {
+    const st = await loadQueryIntoEditor(s);
+    setEditingSaved({ id: s.id, name: s.name, group: s.group });
+    setCurrentView('trade');
+    setActiveTradeTab('filters');
+    if (st.unmapped.length > 0) {
+      showToast({
+        title: "Some parts can't be edited",
+        message: `${st.unmapped.join(", ")}: Run keeps them, saving changes drops them.`,
+        type: "warning",
+      });
+    }
+  };
+
+  /** Run a saved search exactly as stored (its filters are shown in the editor too). */
+  const runSavedSearch = async (s: SavedSearch) => {
+    await loadQueryIntoEditor(s);
+    setEditingSaved({ id: s.id, name: s.name, group: s.group });
+    setCurrentView('trade');
+    const gen = tradeGen;
+    const seq = ++searchSeq;
+    const stale = () => gen !== tradeGen;
+    resetResultsForSearch();
+    try {
+      const league = formatLeagueForApi();
+      const res = await invoke<SearchResult>("search_trade_query", { query: s.query, isPoe2: s.is_poe2, league });
+      if (stale()) return;
+      await applySearchResult(res, league, s.is_poe2, stale);
+    } catch (e) {
+      console.error("Saved search failed:", e);
+      if (!stale()) {
+        const queued = resumeAfterCheck(e, () => { if (!stale()) void runSavedSearch(s); });
+        setSearchError(queued ? "Waiting for the pathofexile.com browser check (see the banner); the search runs once it is passed." : String(e));
+      }
+    } finally {
+      if (seq === searchSeq) setIsSearching(false);
+    }
+  };
+
+  const renameSavedSearch = async (s: SavedSearch, name: string) => {
+    const n = name.trim();
+    if (!n || n === s.name) return;
+    try {
+      await invoke("save_search", { search: { ...s, name: n } });
+      if (editingSaved()?.id === s.id) setEditingSaved({ id: s.id, name: n, group: s.group });
+      await loadSavedSearches();
+    } catch (e) {
+      showToast({ title: "Rename failed", message: String(e), type: "error" });
+    }
+  };
+
+  const moveSavedSearch = async (s: SavedSearch, group: string) => {
+    try {
+      const saved = await invoke<SavedSearch>("save_search", { search: { ...s, group } });
+      if (editingSaved()?.id === s.id) setEditingSaved({ id: s.id, name: s.name, group: saved.group });
+      await loadSavedSearches();
+    } catch (e) {
+      showToast({ title: "Move failed", message: String(e), type: "error" });
+    }
+  };
+
+  const renameSavedSearchGroup = async (from: string, to: string) => {
+    try {
+      await invoke("rename_saved_search_group", { from, to });
+      const ed = editingSaved();
+      if (ed && ed.group.toLowerCase() === from.toLowerCase()) setEditingSaved({ ...ed, group: to });
+      if (lastSaveGroup().toLowerCase() === from.toLowerCase()) setLastSaveGroup(to);
+      await loadSavedSearches();
+    } catch (e) {
+      showToast({ title: "Group change failed", message: String(e), type: "error" });
+    }
+  };
+
+  const duplicateSavedSearch = async (s: SavedSearch) => {
+    try {
+      await invoke("save_search", { search: { ...s, id: "", name: `${s.name} (copy)`.slice(0, 100) } });
+      await loadSavedSearches();
+    } catch (e) {
+      showToast({ title: "Duplicate failed", message: String(e), type: "error" });
+    }
+  };
+
+  const deleteSavedSearch = async (s: SavedSearch) => {
+    try {
+      await invoke("delete_saved_search", { id: s.id });
+      if (editingSaved()?.id === s.id) setEditingSaved(null);
+      await loadSavedSearches();
+    } catch (e) {
+      showToast({ title: "Delete failed", message: String(e), type: "error" });
+    }
+  };
+
+  /** Import a trade-site link as a saved search. Returns an error or null. */
+  const importSavedSearch = async (url: string): Promise<string | null> => {
+    try {
+      const d = await invoke<DecodedTradeUrl>("decode_trade_url", { url });
+      const q = d.query;
+      const name = (typeof q.name === "string" && q.name)
+        || (typeof q.type === "string" && q.type)
+        || `Imported search (${d.is_poe2 ? "PoE2" : "PoE1"})`;
+      const saved = await invoke<SavedSearch>("save_search", {
+        search: { id: "", name, group: "", is_poe2: d.is_poe2, league: d.league, query: q, created_at: 0, updated_at: 0 },
+      });
+      await loadSavedSearches();
+      showToast({ title: "Search imported", message: saved.name, type: "success", duration: 2500 });
+      return null;
+    } catch (e) {
+      return String(e);
+    }
   };
 
   // Search trade (without opening browser)
@@ -2110,93 +2719,22 @@ function AppRefactored() {
     const seq = ++searchSeq;
     const stale = () => gen !== tradeGen;
 
-    setIsSearching(true);
-    setSearchError(null);
-    setTradeResults([]);
-    setTotalResults(0);
-    // First search of the session: check the trade-site login in parallel with
-    // the search, so "Purchase now" is ready when the results appear
-    if (isTradeAuthed() === null) triggerAuthCheck();
-    // Reset pagination state
-    setAllResultIds([]);
-    setLoadedCount(0);
-    setSearchInfo(null);
-    // Reset results interaction state
-    setExpandedResultId(null);
-    setStarredItems(new Map());
+    resetResultsForSearch();
 
     try {
-      const league = formatLeagueForApi();
-      const isPoe2 = activeIsPoe2();
-
-      const enabledModIndices = Array.from(enabledMods()).sort((a, b) => a - b);
-
-      const adjustmentsArray: ModAdjustment[] = [];
-      modAdjustments().forEach((adj, modIndex) => {
-        if (adj.min !== undefined || adj.max !== undefined) {
-          adjustmentsArray.push({
-            mod_index: modIndex,
-            min: adj.min ?? null,
-            max: adj.max ?? null,
-          });
-        }
-      });
-
-      // Check if any stat filters are enabled
-      const hasStatFilters = Object.values(sf).some(f => f.enabled);
-      const enabledAdditionalMapped = [
-        ...enabledAdditional.map(f => ({ id: f.id, min: f.min, max: f.max, option: f.option ?? null })),
-        ...buildPseudoFilters(),
-      ];
-
-      const fracturedOverrides = Array.from(fracturedAsExplicit()).sort((a, b) => a - b);
-      const searchResult = await invoke<SearchResult>("search_trade", {
-        item: item ?? null,
-        isPoe2,
-        league,
-        enabledModIndices,
-        modAdjustments: adjustmentsArray,
-        additionalFilters: enabledAdditionalMapped.length > 0 ? enabledAdditionalMapped : null,
-        statFilters: hasStatFilters ? sf : null,
-        searchToggles: searchToggles(),
-        fracturedAsExplicitIndices: fracturedOverrides.length > 0 ? fracturedOverrides : null,
-      });
+      const args = searchArgs();
+      const searchResult = await invoke<SearchResult>("search_trade", args);
       // The search may have waited minutes in the rate limiter: if the user looked
       // up another item / changed league meanwhile, drop it (no tab auto-switch).
       if (stale()) return;
-
-      setTotalResults(searchResult.total);
-      // Store search info and ALL result IDs for pagination
-      setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: searchResult.trade_url });
-      setAllResultIds(searchResult.result_ids);
-      setHasSearched(true);
-      setHasSearchedResults(true);
-      setFiltersChanged(false);
-      setTradeUrl(searchResult.trade_url);
-
-      // Fetch first batch of results (10 items)
-      if (searchResult.result_ids.length > 0) {
-        const firstBatch = searchResult.result_ids.slice(0, 10);
-        const results = await invoke<TradeResultItem[]>("fetch_results", {
-          queryId: searchResult.query_id,
-          resultIds: firstBatch,
-          league,
-          isPoe2,
-        });
-        if (stale()) return;
-        setTradeResults(results);
-        setLoadedCount(results.length);
-      }
-
-      // Auto-switch to results tab after successful search
-      setActiveTradeTab('results');
-
-      // Trigger auth check in background (for Purchase Now button)
-      triggerAuthCheck();
+      await applySearchResult(searchResult, args.league, args.isPoe2, stale);
 
     } catch (e) {
       console.error("Trade search failed:", e);
-      if (!stale()) setSearchError(String(e));
+      if (!stale()) {
+        const queued = resumeAfterCheck(e, () => { if (!stale()) void handleSearch(); });
+        setSearchError(queued ? "Waiting for the pathofexile.com browser check (see the banner); the search runs once it is passed." : String(e));
+      }
     } finally {
       if (seq === searchSeq) setIsSearching(false);
     }
@@ -2213,6 +2751,10 @@ function AppRefactored() {
     setStatFilters(createDefaultStatFilters());
     setPseudoFilters(emptyPseudoFilters());
     setSearchToggles({ ...defaultTriStateToggles });
+    resetFilterSelections(null);
+    setStatGroups([]);
+    setEditingSaved(null);
+    setEditingLive(null);
     setEnabledMods(new Set<number>());
     setModAdjustments(new Map());
     setFracturedAsExplicit(new Set<number>());
@@ -2341,6 +2883,8 @@ function AppRefactored() {
     if (view === 'settings') {
       setShowSettings(true);
     } else {
+      // The rail stays visible in Settings: picking a view leaves Settings
+      setShowSettings(false);
       setMapCheckMode(false);
       setCurrentView(view);
     }
@@ -2388,36 +2932,61 @@ function AppRefactored() {
         selectedLeague={selectedLeague()}
         onLeagueChange={handleLeagueChange}
         onCloseClick={() => invoke("hide_window")}
+        pinned={windowPinned()}
+        onPinClick={toggleWindowPinned}
+        maximized={windowMaximized()}
+        onMaximizeClick={toggleWindowMaximized}
+        onRatesPopup={setRatesPopupOpen}
         updateVersion={availableUpdate()?.version ?? null}
         onUpdateClick={openUpdates}
       />
 
-      {/* Settings Panel */}
-      <Show when={showSettings()}>
-        <SettingsPanel
-          onClose={() => setShowSettings(false)}
-          currentTheme={currentTheme()}
-          onThemeChange={setCurrentTheme}
-          onDescriptiveAffixLabelsChange={setDescriptiveAffixLabels}
-          initialSection={settingsSection()}
-          onUpdateAvailableChange={setAvailableUpdate}
-        />
+      {/* Cloudflare browser check (see openCloudflareCheck) */}
+      <Show when={cfState() === 'needed'}>
+        <div class="cf-banner" role="alert">
+          <span class="cf-banner__text">
+            pathofexile.com wants a quick browser check before Agora can continue (Cloudflare, not GGG's rate limit).
+            Trade requests are paused until it's done.
+          </span>
+          <button class="cf-banner__btn" onClick={openCloudflareCheck}>Open the check</button>
+        </div>
+      </Show>
+      <Show when={cfState() === 'active' && cfJustPassed()}>
+        <div class="cf-banner cf-banner--ok" role="status">
+          <span class="cf-banner__text">
+            Check passed. Agora sends trade requests through the browser view until Cloudflare stops checking.
+          </span>
+          <button class="cf-banner__btn" aria-label="Dismiss" onClick={() => setCfJustPassed(false)}>OK</button>
+        </div>
       </Show>
 
-      {/* Main Content */}
-      <Show when={!showSettings()}>
+      {/* Main Content: the navigation rail is always visible (also in Settings) */}
         <div class="app-shell__main">
           {/* Navigation Rail */}
           <Navigation
-            currentView={currentView()}
+            currentView={showSettings() ? 'settings' : currentView()}
             onViewChange={handleNavChange}
             disabledItems={new Set<ViewType>()}
             hiddenItems={hiddenNavItems()}
+            counts={{ live: liveUnseen() }}
           />
 
           {/* View Content */}
           <div class="app-shell__content">
-            <div class="app-shell__view">
+            {/* Settings Panel: shown in the content area, next to the rail */}
+            <Show when={showSettings()}>
+              <SettingsPanel
+                onClose={() => setShowSettings(false)}
+                currentTheme={currentTheme()}
+                onThemeChange={setCurrentTheme}
+                onDescriptiveAffixLabelsChange={setDescriptiveAffixLabels}
+                initialSection={settingsSection()}
+                onUpdateAvailableChange={setAvailableUpdate}
+              />
+            </Show>
+            {/* Views stay mounted (hidden) while Settings is open, so they keep
+                their state and scroll position */}
+            <div class="app-shell__view" classList={{ 'app-shell__view--hidden': showSettings() }}>
               {/* Trade View */}
               <Show when={currentView() === 'trade' && !mapCheckMode()}>
                 <TradeView
@@ -2460,10 +3029,29 @@ function AppRefactored() {
                   onUpdateStatMax={updateStatMax}
                   searchToggles={searchToggles()}
                   onSetCategory={handleSetCategory}
-                  onSetBaseType={handleSetBaseType}
+                  onSelectItem={handleSelectItem}
                   onCycleRarity={handleCycleRarity}
-                  onSearchBases={handleSearchBases}
+                  onSearchItems={handleSearchItems}
                   onCycleFilterState={cycleFilterState}
+                  onSetFilterState={setFilterState}
+                  onSetRarity={handleSetRarity}
+                  filterDefs={filterDefs()}
+                  filterSelections={filterSelections()}
+                  onFilterSelectionsChange={updateFilterSelections}
+                  showAllFilters={showAllFilters()}
+                  onShowAllFiltersChange={setShowAllFilters}
+                  statGroups={statGroups()}
+                  onStatGroupsChange={updateStatGroups}
+                  priceInBase={priceInBase}
+                  defaultSaveName={defaultSaveName()}
+                  defaultSaveGroup={lastSaveGroup()}
+                  savedSearchGroups={savedSearchGroups()}
+                  editingSaved={editingSaved()}
+                  onSaveSearch={saveCurrentSearch}
+                  onGoLive={goLiveWithCurrentSearch}
+                  isStartingLive={isStartingLive()}
+                  editingLiveName={editingLive()?.name ?? null}
+                  onCancelLiveEdit={() => setEditingLive(null)}
                   onToggleImbuedSupport={toggleImbuedSupport}
                   hasSearched={hasSearched()}
                   loadedCount={loadedCount()}
@@ -2480,6 +3068,7 @@ function AppRefactored() {
                   searchByTier={searchByTier()}
                   onToggleSearchByTier={() => setSearchByTier(prev => !prev)}
                   browserContainerRef={(el: HTMLDivElement) => { browserContainerEl = el; }}
+                  browserCovered={ratesPopupOpen()}
                   isRateLimited={isRateLimited()}
                   isRateWaiting={isRateWaiting()}
                   rateLimitCountdown={rateLimitCountdown()}
@@ -2539,6 +3128,35 @@ function AppRefactored() {
                 />
               </Show>
 
+              {/* Live searches */}
+              <Show when={currentView() === 'live'}>
+                <LiveView
+                  onPurchaseClick={handlePurchaseClick}
+                  onEdit={editLiveSearch}
+                  purchaseStates={purchaseStates()}
+                  isTradeAuthed={isTradeAuthed()}
+                  priceInBase={priceInBase}
+                />
+              </Show>
+
+              {/* Saved Searches */}
+              <Show when={currentView() === 'searches'}>
+                <SearchesView
+                  searches={savedSearches()}
+                  isPoe2={currentGameIsPoe2()}
+                  editingId={editingSaved()?.id ?? null}
+                  onRun={runSavedSearch}
+                  onLive={goLiveWithSavedSearch}
+                  onEdit={editSavedSearch}
+                  onRename={renameSavedSearch}
+                  onMove={moveSavedSearch}
+                  onRenameGroup={renameSavedSearchGroup}
+                  onDuplicate={duplicateSavedSearch}
+                  onDelete={deleteSavedSearch}
+                  onImport={importSavedSearch}
+                />
+              </Show>
+
               {/* Stash View */}
               <Show when={currentView() === 'stash'}>
                 <StashView league={selectedLeague()} isPoe2={currentGameIsPoe2()} />
@@ -2546,7 +3164,6 @@ function AppRefactored() {
             </div>
           </div>
         </div>
-      </Show>
 
       {/* Toast Container */}
       <ToastContainer />

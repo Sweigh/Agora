@@ -1129,7 +1129,7 @@ fn format_minutes(ms: u64) -> String {
 /// the endpoint is idle, no foreground caller is queued, and the
 /// reserve-aware wait is 0. Errs on stop, cancel, or a wait > max_wait_ms.
 /// On Ok, in_flight is set — caller MUST call record_response()/clear_in_flight().
-async fn acquire_background(endpoint: EndpointType, opts: &BackgroundOptions<'_>) -> Result<(), String> {
+pub async fn acquire_background(endpoint: EndpointType, opts: &BackgroundOptions<'_>) -> Result<(), String> {
     enum Step {
         Go,
         Busy(Arc<Notify>),
@@ -1232,7 +1232,13 @@ pub async fn reserve_slot(endpoint: EndpointType) -> Result<(), String> {
 /// Record a completed response and update rate limit state from API headers.
 /// Always clears in_flight for the endpoint.
 pub async fn record_response(endpoint: EndpointType, response: &reqwest::Response) {
-    let parsed = parse_rate_limit_headers(response.headers());
+    record_response_headers(endpoint, response.headers()).await;
+}
+
+/// `record_response` from the headers alone (responses received through the
+/// browser view, see browser_bridge)
+pub async fn record_response_headers(endpoint: EndpointType, headers: &reqwest::header::HeaderMap) {
+    let parsed = parse_rate_limit_headers(headers);
     record_parsed_response(endpoint, parsed).await;
     persist_soon().await;
 }
@@ -1408,6 +1414,19 @@ pub async fn send_limited_background(
 
 /// HTTP -> record_response / clear_in_flight / 429 handling, for a request
 /// whose slot (and in_flight) is already held.
+/// pathofexile.com's Cloudflare wants a browser check ("Just a moment...",
+/// header `cf-mitigated: challenge`, status 429 or 403). It is NOT a GGG rate
+/// limit, and a non-browser client can't pass it (and must not try: GGG asks
+/// tools to identify themselves honestly). Seen Dec 1 2026 after a day of heavy
+/// live-search testing from one IP.
+pub fn is_challenge_header(value: Option<&str>) -> bool {
+    value.is_some_and(|v| v.trim().eq_ignore_ascii_case("challenge"))
+}
+
+pub fn is_cloudflare_challenge(headers: &reqwest::header::HeaderMap) -> bool {
+    is_challenge_header(headers.get("cf-mitigated").and_then(|v| v.to_str().ok()))
+}
+
 async fn send_acquired(
     endpoint: EndpointType,
     request: reqwest::RequestBuilder,
@@ -1421,6 +1440,16 @@ async fn send_acquired(
     };
 
     record_response(endpoint, &response).await;
+
+    if is_cloudflare_challenge(response.headers()) {
+        log_429(endpoint, response).await;
+        // (Stash and scan requests don't use the browser view: while trade
+        // requests go through it, this must not flip the state back)
+        if !super::browser_bridge::is_active() {
+            super::browser_bridge::on_challenge();
+        }
+        return Err(super::browser_bridge::needed_message());
+    }
 
     if response.status().as_u16() == 429 {
         let retry_after = response
@@ -1445,10 +1474,18 @@ async fn send_acquired(
 /// the body. GGG has returned 429 + Retry-After 600 WITHOUT any X-Rate-Limit
 /// headers while its published rules were far from full - this log is how we
 /// find out which (undocumented) limit fired.
-async fn log_429(endpoint: EndpointType, response: reqwest::Response) {
+/// Returns the (full) body for the caller's error message.
+pub async fn log_429(endpoint: EndpointType, response: reqwest::Response) -> String {
     let url = response.url().path().to_string();
-    let headers: Vec<String> = response
-        .headers()
+    let headers = response.headers().clone();
+    let full_body = response.text().await.unwrap_or_default();
+    log_429_parts(endpoint, &url, &headers, &full_body);
+    full_body
+}
+
+/// `log_429` from its parts (also for responses received through the browser view)
+pub fn log_429_parts(endpoint: EndpointType, url: &str, headers: &reqwest::header::HeaderMap, full_body: &str) {
+    let headers: Vec<String> = headers
         .iter()
         .filter(|(k, _)| {
             let k = k.as_str();
@@ -1456,8 +1493,7 @@ async fn log_429(endpoint: EndpointType, response: reqwest::Response) {
         })
         .map(|(k, v)| format!("    {}: {}", k, v.to_str().unwrap_or("<binary>")))
         .collect();
-    let body = response.text().await.unwrap_or_default();
-    let body: String = body.chars().take(1500).collect();
+    let body: String = full_body.chars().take(1500).collect();
     let line = format!(
         "[{}] 429 on {} ({})\n  headers:\n{}\n  body: {}\n",
         chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"),

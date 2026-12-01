@@ -114,6 +114,12 @@ export interface TradeResultItem {
   listed_time: string;
   /** Token the trade site's "Travel to Hideout" button sends (instant-buyout listings) */
   hideout_token?: string;
+  /** Per explicit line: domain when not plain "explicit" (PoE2 sends desecrated
+   *  mods inside the explicit list, marked only by this) */
+  explicit_mod_domains?: string[];
+  is_poe2?: boolean;
+  /** Lines matching the searched stats: text, tier label, kind ("explicit", "desecrated", "pseudo", ...) */
+  matched_mods?: { text: string; tier: string; kind: string }[];
   frame_type: number;
   // Enhanced item fields
   ilvl?: number;
@@ -230,6 +236,13 @@ export interface ChartDataPoint {
 }
 
 /** A filter entry returned by the search_filters Tauri command */
+/** "Search Items" result: a unique (name + base) or a base type (name null) */
+export interface ItemSearchResult {
+  name: string | null;
+  type: string;
+  category: string;
+}
+
 export interface FilterSearchResult {
   id: string;
   text: string;
@@ -245,4 +258,31 @@ export interface AdditionalModFilter {
   min: number | null;
   max: number | null;
   option?: string;  // e.g., "1" for Open Room (temple filters)
+}
+
+/** A live search (backend live_search_service::LiveSearchInfo) */
+export interface LiveSearchInfo {
+  id: string;
+  name: string;
+  is_poe2: boolean;
+  /** API form: "poe2/<league>" for PoE2 */
+  league: string;
+  trade_url: string;
+  saved_search_id: string | null;
+  status: 'connecting' | 'live' | 'reconnecting' | 'error' | 'stopped';
+  message: string | null;
+  started_at: number;
+  item_count: number;
+  /** The trade query it watches (see utils/querySummary.ts) */
+  query: unknown;
+}
+
+/** One listing in the live feed */
+export interface LiveFeedEntry {
+  /** unique per arrival (a relisted item arrives again) */
+  key: string;
+  searchId: string;
+  /** ms since epoch */
+  receivedAt: number;
+  item: TradeResultItem;
 }

@@ -41,6 +41,9 @@ export function TradeInfluenceChips(props: TradeInfluenceChipsProps) {
       <Show when={props.item.influences?.warlord}>
         <span class="influence-chip influence-chip--warlord">Warlord</span>
       </Show>
+      <Show when={(props.item.desecrated_mods?.length ?? 0) > 0 || props.item.explicit_mod_domains?.includes('desecrated')}>
+        <span class="influence-chip influence-chip--desecrated" title="Has desecrated mods">Desecrated</span>
+      </Show>
       <Show when={props.item.corrupted}>
         <span class="influence-chip influence-chip--corrupted">Corrupted</span>
       </Show>

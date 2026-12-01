@@ -34,7 +34,13 @@ Agora/
 
 ## Remaining Features (TODO)
 
-(None open. Data file auto-update was done Nov 30 2026: see "Game Data Extraction Silently Failed After Patches".)
+Open items (Dec 1 2026):
+- **PoE1 pricing for "Covens" stopped refreshing.** `Data/PricingCache_Covens_poe1.json` was last fetched Nov 29 while PoE2 refreshes fine. The league may have ended or been renamed: check `league_service` / poe.ninja for the PoE1 league and the `[PricingRefresh]` console output.
+- **Purchase Now from the Live feed is untested.** Live listings are fetched logged in, so they should carry the hideout token and use the direct purchase path.
+- **Live searches don't survive a restart** (session-only). Offered to the user: restart them automatically at startup.
+- `src/assets/logo.svg` is the SolidJS template logo, unused. It can be deleted. `src/styles/index.css` is not loaded (see the Agora theme notes).
+
+(Data file auto-update was done Nov 30 2026: see "Game Data Extraction Silently Failed After Patches".)
 
 **Backlog:** PoE2 stash analytics (see "PoE2 Stash View" — blocked by an undocumented trade API limit).
 
@@ -65,7 +71,11 @@ All user-specific and downloaded data is stored in AppData. **Exception:** the P
 ├── api_trade_log.txt    (API debug log)
 ├── league_debug.txt     (League loading debug log)
 ├── RateLimitState.json  (rate limiter state, restored at startup so limits survive restarts)
-├── rate_limit_log.txt   (full details of every 429 response)
+├── SavedSearches.json   (saved trade searches as GGG query JSON; user data: atomic writes, .bak on corrupt)
+├── purchase_log.txt     (purchase path diagnostics)
+├── live_search_log.txt  (live search connects, drops, reasons)
+├── Sounds\             (the user's own live-search alert sounds, copied in on import)
+├── rate_limit_log.txt   (full details of every 429 response: searches, fetches, scans; since Dec 1 2026 also price-check searches and result fetches, which weren't logged before)
 └── Data\
     ├── FiltersTwo.json   (API downloaded - refreshed on startup)
     ├── LeaguesTwo.json   (API downloaded - refreshed on startup)
@@ -115,6 +125,37 @@ All user-specific and downloaded data is stored in AppData. **Exception:** the P
 - **Keyboard:** anything clickable that isn't a `<button>`/`<input>` gets `{...pressable(handler)}` from `src/utils/a11y.ts` (role, tab stop, Enter/Space). Icon-only buttons need `aria-label` (or `title`); selects/inputs without a visible `<label>` need `aria-label`.
 - **Focus:** the global `:focus-visible` ring is `--color-accent-bright`. Never add `outline: none` without a visible replacement (e.g. accent border on focus).
 - **Motion:** `prefers-reduced-motion` disables animations and transitions globally (`base.css`).
+
+**Agora theme ("The Stoa at Night", Dec 1 2026):** `src/styles/theme-agora.css`, imported LAST in `AppRefactored.tsx`. **The app imports each stylesheet directly in `AppRefactored.tsx`; `styles/index.css` is NOT loaded.** A new stylesheet only takes effect once it's imported there (the theme was invisible at first because it was only added to `index.css`). It's a stone colonnade lit by bronze braziers: Ancient Greece's agora in PoE's dark-and-gold language.
+- **Artwork, not generated shapes** (reworked Dec 1 2026 after the first, code-drawn version looked "system generated" and its small tiles repeated visibly). Everything is in `src/assets/agora/` with sources and licences in `CREDITS.md`:
+  - `stone.jpg`: real black marble with gold veins (ambientCG **Marble016**, CC0). It's one large image (`cover`) behind the whole window, so nothing visibly repeats. It sits in `.app-shell::before` with `opacity: var(--opacity-background)`, dimmed behind text.
+  - Engravings from Speltz, *Styles of Ornament* (1910), Greek Ornament plate 21 (public domain), tinted gold at @2x:
+    - Greek key frieze under the title bar and under view headers;
+    - egg-and-dart cornice along the top edge;
+    - Ionic capital, fluted shaft (seamless repeat-y, faint behind the icons) and guilloche base for the nav column;
+    - antefix palmettes as heading bullets.
+  - **From the Agora logo** (`tools/theme-assets/build_logo_assets.py`):
+    - the medallion (`public/splash.png`), as the nav Settings icon;
+    - the **winged hourglass** (the taskbar icon, `icon.ico`), once, to the right of "AGORA", in its own colours: it's the brand mark.
+    - Tried and replaced: engraved palmettes (not recognisable at that size) and the logo's scale (user preferred the hourglass).
+  - **Readability rule:** data never sits on the veins.
+    - `.app-shell__content` dims the marble behind every view and Settings; the frame (title bar, nav) keeps the full stone.
+    - Tables and lists sit on solid panels (`--agora-panel`): the Currency table (inscribed sticky header, alternating rows), the Mods header and the settings content.
+    - The base surface tokens (`--color-bg-*`, `--color-border*`) are re-toned warm at the *same luminance* (muted text ≥ 4.55:1, gold ≥ 7.8:1 on all of them).
+    - New views with text on the background need a panel too.
+  - `granite-grain.webp`: the speckle of a real granite (ambientCG **Granite001A**, CC0), as a transparent light/dark overlay (`--agora-granite`). **Only on the filter section headers, and subtly:** the header's bronze tone sits *over* it and lets about 15% of the grain through, with bevel shadows for a carved look. On every row, card, tab and mod row it was "way too much" (user, Dec 1 2026).
+  - **Nav = a carved stele, not a pillar.** It must still read as a nav bar. A full-height column behind the icons made them look like they were floating (user feedback). Now:
+    - a distinct stone panel (72 px; at 64 px the band crowded "Searches"/"Currency") with a bronze frame;
+    - a thin upright Greek key band down its outer edge (`frieze-key-v@2x.png`, `--agora-nav-band` 6 px; the rail's right padding keeps the items clear of it);
+    - moulding lines at the top and bottom (no ornament above the first item: a palmette there read as out of place), and engraved dividers between items;
+    - **the Agora logo medallion as the Settings icon** (`LogoIcon` in `Navigation.tsx`, `logo-medallion@2x.png`).
+    - The active item is a radial glow fading on every side, with a bronze inlay that fades at both ends. No hard left bar or edge lines. `.nav-item--active:hover` must repeat the glow, because the base `.nav-item:hover` is more specific.
+  - **Engraving clean-up:** the plate's figure numbers, stray marks and border slivers are erased in `build_assets.py` (coordinates are plate pixels; mind the offset when reading a cropped grid).
+  - `tools/theme-assets/build_assets.py` (+ `engrave.py`, needs Pillow + NumPy) rebuilds them from the downloaded sources: it removes the paper, finds each band's exact repeat by autocorrelation, and tints.
+  - **Only public-domain or CC0 art, recorded in CREDITS.md.** For a public domain scan, check the Commons licence field ("No restrictions" / "Public domain") and that the work is 1929 or older.
+- **Architecture:** cornice + inscription + frieze form the entablature (title bar); the nav rail is the column; the active nav item is a lit brazier (gentle glow animation, off with reduced motion). Headings are inscriptions in Fontin SmallCaps, `--agora-gold-leaf` (#dcb86c, 9.6:1). Cards, rows and sections are stone tablets (bevel shadows, bronze-toned borders); primary buttons are bronze plates (#fff3dc text, ≥ 7:1).
+- **Rule:** on elements whose state sets a background colour (`.mod-row` tiers/disabled, active tabs), the theme only adds `background-image`, borders and shadows, **never a background colour**. That keeps tier highlights working.
+- To tune or remove the look, edit that one file; the base styles still work without it.
 
 **CRITICAL - Using Opacity with Colors:**
 ```css
@@ -217,6 +258,7 @@ When reducing text opacity against a dark background, text appears **darker** (b
 | `run` | Ctrl+D | Price Check - copies item and searches trade API |
 | `mapcheck` | Ctrl+X | Map/Waystone Check - shows dangerous mod highlighting |
 | `config` | Ctrl+O | Open Settings panel |
+| `live` | Ctrl+Alt+L | Show Agora on the Live searches tab (works outside PoE too) |
 | `close` | Escape | Close/hide the overlay window |
 
 **Modifier Encoding:**
@@ -254,6 +296,15 @@ When reducing text opacity against a dark background, text appears **darker** (b
 - `src-tauri/src/lib.rs` - Hotkey commands and registration
 - `src-tauri/src/services/config_service.rs` - HotkeyConfig persistence
 - `src/styles/settings.css` - Settings panel styling
+
+### Pinned Window (Implemented Dec 1 2026)
+
+The title-bar pin (next to ×, `WindowChrome` `pinned`/`onPinClick`) keeps Agora open, e.g. on a second monitor. Config `window_pinned` (commands `get_window_pinned` / `set_window_pinned`). While pinned:
+- No auto-close on blur, and Escape inside the window doesn't hide it. The × button still hides it.
+- **The global close hotkey is not registered** (`show_window_internal` skips it, `set_window_pinned` unregisters it). Otherwise Escape would be taken from PoE for as long as the window stays open.
+- The window is shown again at startup (after the splash).
+- **Price checks don't hide it** (`handle_item_lookup`). If Agora has the focus (the user clicked into it last), the focus is handed to PoE's window (`win32::focus_poe`, class `POEWindowClass`) instead, so the copy reaches the game.
+- **Showing never un-maximizes** (fixed Dec 1 2026): `win32::show_no_activate` uses `SW_SHOWNA` ("current state"). `SW_SHOWNOACTIVATE` shows the window *restored*, which un-maximized and moved a maximized window on every price check.
 
 ### Window Position Memory (Implemented)
 
@@ -294,6 +345,10 @@ if let (Some(x), Some(y)) = (saved_x, saved_y) {
 }
 ```
 
+**Maximize button (Dec 1 2026):** the window has no native frame, so the title bar has a maximize/restore button next to the pin (`WindowChrome` `maximized`/`onMaximizeClick`; needs `core:window:allow-toggle-maximize` in `capabilities/default.json`). Its icon follows the real state (`isMaximized` on every resize), however the window was maximized (button, title-bar double-click, Win+Up).
+
+**Maximized (Dec 1 2026):** config `window_maximized`. `save_window_size` records the flag but keeps the normal size, and neither saver runs while minimized (the position would be −32000). At startup the normal geometry is restored, then `maximize()` on that monitor. `maximize()` shows the window, so it's hidden again unless pinned. Later shows use `SW_SHOWNA`, which keeps the maximized state.
+
 **Important:** Use `PhysicalPosition` for both save and restore. Using `LogicalPosition` causes position drift on high-DPI displays because `outer_position()` returns physical pixels.
 
 **Key Files:**
@@ -320,6 +375,50 @@ if let (Some(x), Some(y)) = (saved_x, saved_y) {
 
 **History:** the section was lost when `App.tsx` was deleted (wiring lived there); `src/context/*` still holds a dead copy.
 
+### Trade Filters (Data-Driven) (Implemented Nov 30 2026)
+
+**Goal:** match or exceed the trade site / in-game Market. Every filter GGG offers is available, including the ones future leagues add.
+
+- **Definitions:** `services/trade_filter_defs_service.rs` loads `GET /api/trade2/data/filters` / `/api/trade/data/filters` (section titles, labels, `minMax`, `option.options`, `input`, `tip`, `fullSpan`). Startup order: disk cache `Data/TradeFilterDefs[Two].json` → API refresh (accepted only if it validates) → bundled copy `services/data/trade_filter_defs_poe{1,2}.json` (Nov 2026) when nothing else exists. Command `get_trade_filter_defs(is_poe2)`. Filter ids are unique per game (tested), so a filter's group is found by id.
+- **UI:** `components/trade/TradeFilterSections.tsx` renders the definitions in the in-game layout:
+  - sections with an on/off checkbox (→ `disabled: true` for the group);
+  - "Label | Min | Max" rows in two columns (`minmax(320px, 1fr)`);
+  - dropdowns for option filters, and a Listing dropdown (`query.status`: Instant Buyout = `securable`, the default);
+  - Agora extras: values pre-filled from the item (item value as the Min placeholder), row checkboxes, scroll-wheel steps, active counts, and relevant sections/filters only unless "Show all filters" is on (`isGroupRelevant` / `isFilterRelevant` in `utils/tradeFilters.ts`; unknown future sections appear only under "Show all").
+- **Bindings** (`bindingFor` in `utils/tradeFilters.ts`): a GGG filter id is bound to Agora's typed, item-aware state only where the backend's typed builder actually emits it for that game. `STAT_BINDINGS` maps to `StatFilters` (ilvl, defences, DPS, map stats, requirements, sockets…), `TOGGLE_BINDINGS` to tri-state `SearchToggles`, plus rarity and category. Everything else is **generic**: `FilterSelectionState` → `toApiSelections()` → backend `FilterSelections`, keyed by GGG ids. `TradeRequest::to_json()` merges selections over the typed filters (a selection wins), and `search_for_purchase` strips the user's status/seller from them.
+- **Rules:**
+  - A filter rendered as generic must never also be sent by the typed path invisibly. Imbued gems were moved to generic (`initialSelections` pre-sets `gem_imbued`) for that reason, and `initialSelections` also mirrors the item-implied PoE1 blighted/scourge values.
+  - The Listing choice persists for the session; other generic filters reset with each item and on Clear.
+  - Rarity ids are GGG's (`uniquefoil`, not the old invalid `foil`, which the backend now maps).
+- **Tests:** `every_trade_api_filter_is_reachable_through_selections` (snapshot `POE1/POE2_API_FILTERS`; refresh it when a league adds filters), plus merge/override/disabled/status and invalid-id tests, and defs parsing/uniqueness tests.
+- **Stat groups** (`components/trade/StatGroupsEditor.tsx`, `utils/statGroups.ts`): the item's mods, pseudo rows and Add Stat Filters form the main "and" group. Extra groups of GGG's types `and`/`not`/`if`/`count`/`weight`/`weight2` (Weighted Sum / v2) go as `StatGroupInput` (`stat_groups` param), validated (type whitelist, stat-id charset; empty groups dropped) and appended to `query.stats` by `to_json()`. Count/Weighted groups carry `value {min,max}`; Weighted stats carry `value.weight`. Lists use `<Index>` so edits don't remount inputs (focus loss).
+- **PoE1 Sockets / Link Groups** are generic (they take R/G/B/W colour counts, `FilterValue.r/g/b/w`). `initialSelections` pre-fills them from the item (on at 5+). `typedStatFiltersForSend()` switches the typed `sockets`/`links` off so they are never sent twice. Selections merge **field-wise** over typed values (`apply_selections`).
+- **Search Items** (TradeView `ItemSearch`, command `search_items`): uniques first (name or base matches, `gem_data_service::search_uniques`, from the trade items data `uniques` cache field), then base types. A unique sets `FilterSelections.name` (`query.name`) + `base_type_value`.
+- **Number inputs** use `components/trade/NumberBox.tsx`: wheel only while focused; uncontrolled while focused, because a controlled `type=number` wipes "1." mid-typing.
+- **Saved searches** and **live search**: see their own sections below.
+
+### Result Cards (Implemented Nov 30 2026)
+
+Trade results are compact cards (`components/results/TradeResultRow.tsx`), built so listings can be compared without expanding:
+- name and base;
+- key facts from the listing's own properties (`keyFacts`: DPS/pDPS/eDPS, defences, Spirit, quality, item level) plus status chips (incl. Desecrated);
+- tier counts and listing age;
+- the **matched mods**: the listing's lines for the stats you searched, with tiers;
+- the price, with **≈ value in the game's base unit** (PoE2 ex, PoE1 c, `priceInBase` from the live currency rates, `CURRENCY_NAMES` maps trade currency ids).
+
+**Matched mods** (`trade_api::matched_mods`): searched keys come from the cached last request (`searched_stat_keys`: enabled stats of enabled, non-`not` groups). They are compared by the part after the category (`stat_key`), so an explicit search matches desecrated/fractured rolls. Line stat ids come from the object `hash`, or for plain strings from `extended.hashes.<category>[i][0]` (display order). `pseudoMods` are included.
+
+### Saved Searches (Implemented Nov 30 2026)
+
+- **Format:** GGG's own trade `query` object, so a saved search runs exactly as saved and matches the trade site. `services/saved_search_service.rs` stores `SavedSearches.json` (`id`, `name`, `is_poe2`, `league` (informational), `query`, timestamps). Writes are atomic; an unreadable file is backed up and saves are refused if the backup failed. Limits: 500 searches, name ≤ 100 chars, query ≤ 256 KB.
+- **Save** (Trade tab bar, `SaveSearchButton`): `build_trade_query` builds the exact request a Search would send (`trade_api::build_full_request`), so the item's enabled mods are stored as stat filters and the search no longer needs the item. When a saved search is loaded via Edit, Save offers Update or "Save as a new search".
+- **Run** (`search_trade_query`): sends the stored query as-is (sorted by price) through `trade_api::send_search_json` (shared with normal searches; rate-limited, cached for the purchase flow), in the currently selected league; it switches game first (`loadLeagues(isPoe2, true)`) if needed. Results use the same `applySearchResult` path as Search.
+- **Edit:** `utils/savedSearches.ts` `queryToEditorState` maps the query back into the editor. Filters use the same bindings as the UI; the first `and` stat group becomes Add Stat Filters and the other groups become stat groups. Stat texts come from `get_stat_texts`. What can't be shown (gem discriminators, unknown group types) is listed in a toast and dropped when saving changes.
+- **Import:** `decode_trade_url`: trade-site query ids `H4sI…` are **base64url(gzip(query JSON))**, decoded offline (`base64` + `flate2`). Older short ids are server-side; `GET /api/trade2/search/<league>/<id>` returns 404, so they can't be imported (clear message).
+- **Purchase flow:** `LAST_TRADE_REQUEST` holds the request **JSON** (not `TradeRequest`); `set_purchase_target` sets status `any` + the seller account on it (handles GGG's `"filters": []`).
+- **Saved view** (nav 🔖 "Saved"; was "Searches"): import box, current-game / both-games filter, Run / Edit / Rename / Duplicate / Delete (inline confirm).
+- **Groups** (e.g. per build): `SavedSearch.group` ("" = ungrouped; `#[serde(default)]`, so older files load). Normalised (whitespace collapsed, ≤ 60 chars). The Save form has a Group field with suggestions from existing groups; the default is the edited search's group or the last group saved into. The Searches view lists collapsible sections (named groups A–Z, then Ungrouped; collapsed state in `localStorage` `agora.savedSearchGroups.collapsed`), a per-search "Move to…" menu (existing groups / New group… / Ungrouped), and group Rename / Ungroup (`rename_saved_search_group(from, to)`, case-insensitive; renaming onto an existing group merges; `to = ""` ungroups, nothing is deleted). Searches can also be **dragged** onto a group; while dragging, "+ New group" (then type the name inline) and "Ungrouped" drop zones appear. **This needs `"dragDropEnabled": false` on the main window** (`tauri.conf.json`): Tauri's default OS file-drop handling swallows HTML5 drag & drop inside the webview on Windows. Agora uses no file drops; if one is ever needed, use the webview's own events instead of re-enabling it.
+
 ### PoE2 Stash View — Listings & Sold History (BACKLOGGED Nov 30 2026 — code kept, UI disabled)
 
 **Status:** the Stash nav item is hidden in PoE2 (`hiddenNavItems` in `AppRefactored.tsx`; switching to PoE2 while on Stash goes to Trade). `POE2_STASH_ENABLED = false` in `StashView.tsx` would show a notice instead of this view. To re-enable, do both. (The History nav item, a "Soon" placeholder with no implementation, was removed Nov 30 2026.) Why it was shelved:
@@ -341,6 +440,78 @@ PoE2 has no stash API, so the Stash tab for PoE2 (`src/components/views/Poe2Stas
 - **Caches:** `Data/Poe2Listings_<league>.json`, `Data/Poe2SoldHistory_<league>.json` (`fs_util::write_atomic`, league-checked, corrupt file ignored).
 - **Needs:** Market/Public — account name only (Name#1234); Sold — also POESESSID. `set_poe_session` with an empty session id keeps the saved one.
 - **Commands:** `scan_poe2_listings`, `cancel_poe2_listings_scan`, `get_cached_poe2_listings`, `fetch_poe2_sold_history`, `get_cached_poe2_sold_history`.
+
+### Live Search (Implemented Dec 1 2026; verified live with a PoE2 account)
+
+The trade site's "Live search": new listings matching a search appear the moment they are listed.
+
+- **Protocol** (`services/live_search_service.rs`; from current community clients, not GGG docs):
+  - `wss://www.pathofexile.com/api/trade2/live/<league>/<query id>` (PoE2 league = `poe2/<name>`, each path segment URL-encoded); PoE1 `/api/trade/live/…`.
+  - Handshake headers: `Cookie: POESESSID=…`, `Origin: https://www.pathofexile.com`, Agora's `USER_AGENT`.
+  - Server messages: `{"auth":true}` (accepted), `{"new":[listing ids]}`, `{"error":{"message"}}`.
+  - **Speed first** (user's requirement: timing matters for high-value items). New listings are fetched **immediately at foreground priority**, like a price check; the limiter still keeps every request within GGG's limits. Background priority (idle-only, 1.5 s gaps, 40% headroom; `fetch_items_as` still accepts it) was tried and rejected because it delayed listings by seconds. Don't run the same live search on the trade site at the same time: both fetch every listing.
+  - Fetches reuse the session the live connection was accepted with (`Entry.session`), so there is no webview cookie lookup per listing.
+  - **Never send websocket pings.** The server closes the socket with **1008 (policy violation)** when the client pings (browsers can't). Seen Dec 1 2026: every connection died exactly at Agora's 25 s ping. Server pings are answered automatically while reading. If nothing at all arrives for 10 min (`IDLE_RECONNECT`), Agora reconnects quietly.
+- **Session:** the hidden `trade-browser` webview's POESESSID cookie (`cookies_for_url`, the session used for purchases) first, then the one saved in Settings. It is never stored or sent anywhere but pathofexile.com.
+- **Connection outcomes:**
+  - closed before `auth:true`, or 401/403: try the next session, else error "not logged in";
+  - 429 on connect, or close code **1013** ("try again later"): wait (Retry-After / 60 s);
+  - refused (401/403/closed before auth) **after this search was accepted once**: GGG throttling, not a logout. Seen Dec 1 2026: a burst → 429s → 1013 → 401 on reconnect while logged in. It retries with a ≥ 30 s backoff (8 tries); only a refusal on the very first connect is "not logged in";
+  - 400/404/410: the query id expired, so search again once (1 search) and reconnect;
+  - other drops: backoff 2, 4, 8 … 60 s, error after 8 attempts (Restart button).
+  - Everything is logged to `live_search_log.txt`.
+- **Limits:**
+  - at most `MAX_LIVE_SEARCHES` = 10 running (GGG publishes no number);
+  - 50 ids per message;
+  - **batching without delay:** new listings go into a per-search queue (`enqueue`/`drain`). The first is fetched at once; arrivals during an in-flight fetch go together in the next request (up to 10), one fetch at a time per search. Whether several tokens per request work is checked on the first burst and remembered (`TOKEN_BATCH`; a 400 means one at a time).
+  - at most 40 queued listings (`MAX_QUEUED`). Beyond that a search drops listings and says "narrow the search".
+- **Starting** (`start_live_search`, 1 search via `trade_api::post_search`, which does NOT replace `LAST_TRADE_REQUEST`, so the Trade tab's pagination/purchase stay on its own search):
+  - Trade tab bar "⚡ Live" (current filters via `build_trade_query`);
+  - Searches view "⚡ Live" (the stored query, in the selected league of its game).
+  - The same query+league is never opened twice (a running one is returned, a stopped one restarted).
+- **Other commands:** `stop_live_search`, `restart_live_search` (same query id), `remove_live_search`, `list_live_searches`.
+- **Events:** `live-search-status` (`LiveSearchInfo`) and `live-search-items` (`{search_id, items}`), sent to `main` only (`emit_to`).
+- **Frontend:** `utils/liveSearch.ts` (state, feed of up to 200 listings with relists replacing their older entry, unseen count for the nav badge, alerts, desktop toast via `show_desktop_toast` only while Agora is hidden) and `components/views/LiveView.tsx` (nav item ⚡ Live; search list with status dot + text, Stop/Restart/Remove, click a search to filter the feed; result cards with Purchase).
+- **Getting to the Live tab while playing:**
+  - the `live` hotkey (Ctrl+Alt+L, `open_live_view`);
+  - the tray menu "Live Searches";
+  - clicking a desktop alert. `show_desktop_toast` takes `action: "live"`; `TOAST_ACTION` holds (toast generation, action), and the toast page calls `toast_clicked`, which only acts for the newest toast. The toast capability grants just `allow-toast-clicked` plus hide.
+
+  All three emit `open-live` to `main`.
+- **Alerts** ("Alert settings" in the Live tab, all in `localStorage` `agora.live.*`):
+  - sound on/off, default sound, volume 0–100, "only while Agora is hidden", desktop notification while hidden;
+  - per-search sound (Default / None = muted / a specific sound), remembered by `searchSettingsKey` (saved-search id, else game + league + FNV of the query JSON), so it survives restarts;
+  - sounds are synthesized with WebAudio (`utils/liveSounds.ts`, no audio files); at most one sound per second.
+  - **The sounds are original retro / chiptune designs** (pulse waves at 12.5%/25% duty, triangle bass, noise, arpeggios, sweeps, vibrato, echo): Treasure Chest (default), Level Up, Power-Up, Loot Sparkle, Quest Complete, Crystal Chime, Menu Blip, Soft Bell, Retro Alarm. **Never recreate a specific game's sound or jingle** (copyrighted). The first set's "Coin" was too close to a famous coin sound and was dropped. Old stored ids are mapped by `toSoundId`.
+  - **Your own sounds** (`services/alert_sound_service.rs`):
+    - "Add sound file…" copies a WAV/MP3/OGG/M4A file (≤ 5 MB, ≤ 50 files) into `%APPDATA%\Agora\Sounds\` (sanitized, unique name). It appears as `custom:<file name>` in the default and per-search pickers.
+    - `read_alert_sound` returns raw bytes (`tauri::ipc::Response`); WebAudio decodes them, and at most 5 s are played (fade-out).
+    - A file that can't be played falls back to the default built-in sound. Removing one resets the default/searches that used it.
+    - Names are validated, so nothing outside the Sounds folder can be read.
+    - Agora ships no such files; that is how users can use any sound without Agora distributing it.
+- **Previews:** ▶ buttons become ■ while playing. There is one preview at a time (`playPreview`/`togglePreview`/`livePreviewKey` in `liveSearch.ts`), and `playSound`/`playAlertSound` return a stoppable `Playback`, so clicks can't stack overlapping sounds. Live alerts themselves aren't previews.
+- **Edit** (Live tab):
+  - `loadQueryIntoEditor` fills the Trade editor and sets `editingLive`. The tab bar's Live button becomes "⚡ Update live search" (✕ cancels). A new lookup or Clear also ends the edit.
+  - Update calls `update_live_search(id, name, query)`, which searches again (1 search), keeps the id and its listings, and reconnects.
+  - The per-search sound setting moves to the new query's key. Saved-search live searches keep their name; others are renamed after the new query (`queryTitle`).
+- **Feed sort/filter** (`LiveView`):
+  - Sort: Newest (default, remembered in `agora.live.feedSort`) / Cheapest / Best tiers (T1, then T2, then price).
+  - Filters: Max price in the base unit (`priceInBase`), minimum T1 mods, Deals only. "Showing X of Y" and Reset.
+  - **Deal** = at least 25% below the median price of the same search's listings in the feed, once it has ≥ 5 priced listings. It's shown as a "−N% vs. median" badge. It's a sample of recent listings, not the whole market.
+- **Purchase** of a live listing passes `liveSearchId`: the direct path uses the live search's trade URL (query id), and the click fallback searches by seller with that live search's request (`PurchaseCtx.base_request`).
+- **The search is created logged in** (`trade_api::post_search_as` with the first session candidate), as the trade site does.
+- **Actual format (verified Dec 1 2026, PoE2):** new listings arrive as `{"result": "<JWT>"}`, **not** `{"new": [ids]}`.
+  - The token's claims are `d` (opaque), `exp` and `iss` (the gzipped query JSON). There is no listing id in it.
+  - Fetch with **`fetch/<token>?query=<search id>`, logged in** (`fetch_token`, one token per request). The same request without the POESESSID fails with 400 "Invalid query; Token is invalid". That was the bug.
+  - Logged-in fetches also return the `hideout_token`, so live listings use the fast direct purchase.
+  - `{"new": [...]}` (plain ids, fetched 10 per request) is still accepted.
+- **Diagnostics:** the first 3 messages of each connection, every unrecognised message and binary frames are written to `live_search_log.txt` (truncated, ≤ 25 per connection).
+- **Live tab:** each search shows a summary of its query (`utils/querySummary.ts`: item, category, rarity, stat/other filter counts, listing type). "Details" lists the stat filters in trade wording (`get_stat_texts`) and the other filters.
+- **Default names** (live and Save) use the base type for non-uniques. A rare's own name is random.
+- **Bug history (Dec 1 2026):** (1) closed with 1008 every 25 s: client pings. (2) Connected but no listings: messages were `{"result": JWT}`, which were ignored, and the search was created anonymously. (3) "Token is invalid": the token was fetched without the session.
+- **Live names** come from the query (`queryTitle`: item name/base, else e.g. "Rare Ring"), not from the price-checked item: the base type is only in the query when "Base type" is on.
+
+**Fixed alongside:** the purchase click fallback (`search_for_purchase`) got the bare league name, so PoE2 targeted searches went to `/api/trade2/search/<league>` without `poe2/`. It now adds the prefix itself.
 
 ### In-App Updater (Implemented — Nov 30 2026)
 
@@ -905,6 +1076,8 @@ Secondary bug: `acquire_slot` sets `in_flight = true`, but these phantom webview
 - Manual refresh uses `force_clear_pricing_cache()` (memory + disk). The hourly background refresh still uses memory-only `clear_pricing_cache()` so startup can reuse a < 45 min disk cache.
 - PoE2 items leave `ninja_api_type`/`details_id` unset: `fetch_currency_history` only supports the PoE1 details endpoint, so PoE2 history stays hidden.
 
+**Refresh cadence (Dec 1 2026):** the background loop (lib.rs) checks poe.ninja **every 10 min** with `ninja_pricing_service::currency_data_changed`: a conditional GET of the Currency category with the last ETag. Unchanged data comes back as a body-less **304** (verified). On a change it does a full refetch that also bypasses the disk cache (`force_clear_pricing_cache`) and emits `currency-pricing-updated`. A full refresh also runs every 60 min regardless. Before this it was a blind hourly refresh, and the header rates could be up to an hour behind poe.ninja (whose CDN keeps responses `max-age=1800`; data updates about hourly). The frontend also fetches at startup, from the cache when it's fresh, so the header rates appear without opening the Currency tab.
+
 **Known gap:** the Poe2Scout fallback is still broken (its API moved; new location unknown).
 
 **Prevention:**
@@ -920,7 +1093,7 @@ Secondary bug: `acquire_slot` sets `in_flight = true`, but these phantom webview
 
 **Fix Applied:** `webviewShouldBeVisible()` (settings closed + trade view + browser tab + url) drives the effect and `resizeTradeWebview`; `showTradeWebview` re-hides after its await if visibility no longer applies.
 
-**Prevention:** Any new overlay/panel/view that can cover the Trade view must be added to `webviewShouldBeVisible()`.
+**Prevention:** Any new overlay/panel/view that can cover the Trade view must be added to `webviewShouldBeVisible()`. Popups too: the header's rate breakdown (hover) hides the webview via `ratesPopupOpen` (`WindowChrome` `onRatesPopup`), and the browser placeholder then explains why (`TradeView` `browserCovered`). HTML can never be drawn above the native webview.
 
 ### Search Correctness Batch — Nov 2026 Audit P1 (Fixed)
 
@@ -955,7 +1128,7 @@ All in `src-tauri/src/services/trade_api.rs` unless noted; regression tests live
 
 The tests snapshot `GET /api/trade/data/filters` and `/api/trade2/data/filters` (`POE1_API_FILTERS`/`POE2_API_FILTERS` in `search_correctness_tests`), enable every stat filter and toggle via JSON, and assert every emitted key exists. **Refresh the snapshot when a league adds filters.**
 
-**Filters tab layout mirrors each game's trade site** (`TradeView.tsx`): PoE2 Type (incl. Item Level / Item Quality) → Equipment (weapon + defences + Spirit + Total Augment Sockets) → Requirements → Endgame → Miscellaneous; PoE1 Type → Weapon → Armour → Socket → Requirements → Map → Miscellaneous (+ Influence). Labels are GGG's filter texts.
+**Filters tab layout:** since Nov 30 2026 the sections are rendered from GGG's own definitions (see "Trade Filters (Data-Driven)" under Features), so section order and labels match each game's trade site automatically.
 
 **Frontend (`AppRefactored.tsx` and components):**
 - Hybrid-mod 2nd-line slider wrote the 1st line's min → each `StatLine` reports its own index; continuations rendered with `<Index>` so the slider isn't remounted mid-drag
@@ -1070,6 +1243,76 @@ The official API's stash endpoints are documented "PoE1 only". The legacy `chara
 - Never assume the limiter starts empty: GGG's windows outlive the process.
 - Leave room for traffic the limiter can't see (the user's browser shares the IP).
 
+### Trade Results Showed "No mods" (Fixed — external API change, Nov 30 2026)
+
+**Issue:** Expanded PoE2 trade results showed "No mods" for every item, and the Tiers column was empty.
+
+**Root Cause:** GGG changed the PoE2 fetch format. `explicitMods` / `implicitMods` / `runeMods` / … used to be arrays of strings, and are now arrays of objects: `{"description": "+85 to maximum [EnergyShield|Energy Shield]", "domain": "desecrated", "hash": "stat.desecrated.stat_…", "mods": [{"name": "Dazzling", "tier": "P4", …}, {"name": "Archon's", "tier": "P2", …}]}`. `fetch_trade_results` kept only strings, so it got nothing. Tiers are now inline per mod, not in `extended`.
+
+**Fix (`trade_api.rs`):** `parse_mod_array` accepts both formats (strips markup, one row per description line, tier label `"P4 + P2"` for hybrids). `inline_tier_data` builds the per-line labels and the T1/T2/T3+ counts from the inline tiers, counting affixes rather than lines (a hybrid affix on two lines counts once), and falls back to `parse_tier_data` (`extended`) for string responses. The frontend `getTierBadgeClass` colours hybrid labels by their best tier.
+
+**Desecrated mods** arrive inside `explicitMods` and are marked only by the entry's `domain: "desecrated"` (or `flags.desecrated`). `ModLine.domain` keeps it, and `TradeResultItem.explicit_mod_domains` (set only when a line isn't plain explicit) drives a "Desec" badge and a green row tint in the detail view, as on the trade site. The detail view orders sections like the site (augments above explicits) and labels runes "Augment" for PoE2 (`TradeResultItem.is_poe2`).
+
+**Prevention:** Fetch item fields can change shape without notice. Parse leniently (accept strings and objects) and log the parsed result (`[TierDiag] explicitMods`) so an empty parse shows up in `api_trade_log.txt`. `poe2_listings_service` already handled the object form (`parse_mod_entry`); share helpers rather than writing a second parser.
+
+### Dropdowns Opened on the Wrong Option / "Move to" Did Nothing (Fixed — Nov 30 2026)
+
+**Issue:** The saved-search "Move to…" dropdown showed "New group…" and choosing it did nothing.
+
+**Root Cause:** Solid applies `<select value={…}>` **before** the `<For>` options exist, so nothing matches and the browser selects the first enabled option. The placeholder was `disabled`, so "New group…" became the selected value, and picking an already-selected option fires no `change` event. The same mechanism can show the wrong initial option in any select whose options come from `<For>`.
+
+**Fix:** set `selected={…}` on each `<option>`, which is applied as each option is created. A placeholder is `selected hidden`, not `disabled`. Applied to the trade filter dropdowns and Listing type, the stat-group type, the "Add stat group" and Move to menus, the league picker and the currency category.
+
+**Prevention:** Never rely on `<select value>` alone when options are rendered with `<For>`/`<Show>`; also mark the option `selected`. Action menus built on a select need a hidden, selected placeholder so every real choice is a change.
+
+### Stash Regex Could Miss Dangerous Waystone Mods (Fixed — Nov 30 2026)
+
+The Mods-view "Copy" regex (`utils/stashRegex.ts`) is what players rely on to keep dangerous maps/waystones out of their stash search, so a miss gets people killed. An audit found four ways it could miss a marked mod:
+1. **Silent truncation:** over PoE's 250-character limit, Dangerous entries were dropped without telling anyone.
+2. **Wrong text source:** snippets came from the list text, which for filter-matched mods was the **trade-site wording**. Two PoE2 lines read "more" on the trade site but "**less**" in game (Cooldown Recovery Rate; Movement and Skill Speed), so a snippet containing "more" never matches.
+3. **Snippets spanning a line break:** joined continuation lines ("…Marked for Death for # seconds" / "after killing a Rare or Unique monster" are two tooltip lines), and search doesn't span lines.
+4. **Regex specials:** PoE's search is a real regex (`. + * ? ( ) [ ] …`), and snippets weren't restricted.
+
+**Fix:**
+- **Backend:** `CachedAreaLine.parts` keeps each joined line's physical tooltip lines (cache v9). `AreaModEntry.game_lines` lists every game wording that maps to the entry (e.g. increased and reduced), each as its physical lines. The list now shows the game's wording.
+- **Snippets:** chosen per game wording, inside one physical line, only `[a-z ',%-]`, no leading or trailing space, and unique against every other entry's lines plus PoE1/PoE2 property and flavour text (`ITEM_METADATA_STRINGS`). An excluded mod with no unique snippet falls back to its longest safe run (over-filtering is safe, and it is reported as an overlap). Good mods never fall back: they are reported as `unrequirable`.
+- **Nothing silent:** `generateStashRegex` returns `{ regex, droppedExcluded, droppedGood, unmatchable, unrequirable, overlaps, problems }`. The view lists every item, and `verifyRegex` re-checks the finished regex against every known line. Any self-check problem disables Copy.
+
+**Verified Nov 30 2026** with a harness: the compiled `stashRegex.ts` against the 73 real PoE2 waystone lines, evaluated with a real regex engine (`#` replaced by real numbers):
+- 1,874 runs (600 random markings × 3 modes, every mod alone, all marked): **0 misses, 0 unreported over-exclusions**, metadata never matched.
+- All 73 marked Dangerous fit in 164 characters.
+- A forced overflow (70 Dangerous + 20 Good, random words) dropped Good first and reported every dropped Dangerous mod.
+
+**Known limit:** rare item names aren't in the uniqueness corpus. A short snippet can occur in a random rare name and exclude a safe map (over-filtering, never a miss).
+
+**Prevention:** build stash-search text only from game text (`game_lines`), never from trade wording. Keep snippets within a line and free of regex specials. Never drop anything without reporting it.
+
+### Cloudflare Challenge Treated as a Rate Limit (Fixed — Dec 1 2026)
+
+**Issue:** After a day of heavy live-search testing from one IP, every search failed at once with "Rate limited (429)" and a 60 s pause, which then repeated.
+
+**Root cause:** It wasn't GGG. The 429 carried `cf-mitigated: challenge` and Cloudflare's "Just a moment..." HTML: pathofexile.com's Cloudflare wanted a browser check. A browser passes it by running JavaScript; a native client can't. Agora treated it as a GGG 429 with no Retry-After (60 s default) and kept retrying, which can prolong the challenge.
+
+**Fix (Dec 1 2026): pass the check in the UI, then go through the browser** (`services/browser_bridge.rs`).
+- **Detection:** `rate_limit_service::is_cloudflare_challenge` (header `cf-mitigated: challenge`, any status) is checked in `trade_api::trade_request` (all searches, fetches and purchase searches) and in `send_acquired` (stash and scans).
+- **States:**
+  - **Native** (default): direct requests.
+  - **Needed:** a request was checked. Event `cloudflare-check` makes the UI show a banner ("Open the check" opens the trade site in the Trade Site tab, where the user passes it). Trade requests send nothing directly meanwhile; they wait up to 5 s for the browser view, then fail with `needed_message()`.
+  - **Active:** a hidden `trade-bridge` webview on `https://www.pathofexile.com/robots.txt` (same WebView2 profile, so it shares the cleared session; probed every 3 s with `/api/trade2/data/leagues`) got through. Searches and fetches then run as same-origin `fetch()` in it (`browser_bridge::send`), and live searches open their websocket there (`open_socket`/`poll_socket`, polled every 100 ms; `live_search_service::listen_via_browser`).
+  - Every 10 min a direct request is tried. If it gets through: back to **Native**. The view stays open; if a direct request is checked again, the probe gets through at once and `trade_request` resends it through the view (no banner unless the clearance ran out as well).
+- **No new attack surface:** results come back through WebView2 `ExecuteScript` (the page stores them in `window.__agora`, Rust polls them; `webview2-com`/`windows-core` 0.61, the versions wry already uses). The page has no IPC access; the trade webviews' ACL lockdown is unchanged. Only `/api/` paths and `wss://www.pathofexile.com/api/` sockets go through it (`api_path`).
+- **Rate limits:** requests through the view still use Agora's limiter (`record_response_headers`, `log_429_parts`).
+- **Command:** `get_cloudflare_check_state` (banner state at startup).
+- **Back to where the user was** (`AppRefactored`):
+  - "Open the check" remembers the view, Trade sub-tab, Settings and trade URL (`cfReturnTo`), and they are restored when the check passes.
+  - The action the check interrupted is queued with `resumeAfterCheck(e, retry)` and run afterwards (latest only). It covers Live start, Search, open-on-trade-site and saved-search Run; searches are skipped if the user has moved on (`tradeGen`).
+  - **Any new action that can hit the check should call `resumeAfterCheck` in its catch.** The error is recognised by "browser check" in `needed_message()`.
+- **Verified Dec 1 2026:** a real check appeared after pressing Live, the user passed it in the Trade Site tab, and trade requests continued through the browser view (the return-and-resume behaviour was added after that test). Log lines go to `rate_limit_log.txt`, prefixed `[Cloudflare]`.
+
+**Prevention:**
+- **Never fake a browser to get past a Cloudflare challenge** (browser user agents, copying `cf_clearance` into Agora's own client): that is bot-detection evasion, and GGG asks tools to identify themselves honestly. The legitimate route is the one above: the user passes the check in a real browser view, and requests are made BY that browser view.
+- When a 429 looks wrong, check `rate_limit_log.txt` for `cf-mitigated` / `server: cloudflare` with an HTML body before touching limiter logic.
+
 ### JS Escaping in `webview.eval()` (Fixed)
 
 **Issue:** Splash status, toast text and the purchase `listing_id` were interpolated into eval'd JS with hand-rolled `'` escaping. Backslashes (Windows paths in error messages) or `\r` produced a SyntaxError, so error toasts silently never appeared; `listing_id` (from the trade API) was injected unescaped into pathofexile.com.
@@ -1086,9 +1329,29 @@ The official API's stash endpoints are documented "PoE1 only". The legacy `chara
 
 **Root Cause:** `area_mod_service` loaded `MapModTexts.json` whenever it existed and never re-downloaded it. Only a `CACHE_VERSION` bump refreshed it.
 
-**Fix:** The cache stores `poe1_fetched`/`poe2_fetched`. After startup, a cache older than 24 h is re-downloaded in the background (`refresh_map_mod_data_if_stale`), so it never holds up the splash. The old pool is kept on failure. On success the backend emits `area-mods-updated` and the UI reloads the list. Cache v7 also includes `instilled` (Delirium) area mods. Cache writes are atomic.
+**Fix:** The cache stores `poe1_fetched`/`poe2_fetched` (last check) and the HTTP validators (`ETag` / `Last-Modified`). The pool is re-checked when the last check is over 3 h old (`MAX_CACHE_AGE_SECS`): at startup in the background (never holding up the splash), and by a **background loop every 3 h while Agora runs**. Checks are conditional, so an unchanged pool costs a `304 Not Modified` (`touch_cache` only updates the check time), not a 9–20 MB download. The old pool is kept on failure. On success the backend emits `area-mods-updated` and the UI reloads the list. Cache v7 also includes `instilled` (Delirium) area mods. Cache writes are atomic.
+
+**Desecrated waystone mods (cache v8):** PoE2 desecrated waystone mods (applied with Preserved Vertebrae: the Abyss mods, Grasping Vines, Mana Siphoning Ground, Marked for Death, …) are domain **`desecrated`**, not `area`, in RePoE, so they were missing. `RePoEMod::is_map_pool_mod` takes `area` prefix/suffix/instilled, plus `desecrated` prefix/suffix that **spawn on maps** (`spawn_weights` tag `map` / `map_key*` with weight > 0). The spawn check matters because desecrated equipment mods share the domain.
+
+**Verified Nov 30 2026 against poe2db (v0.5):**
+- 35 regular waystone mods = 45 distinct stat lines (threat lines + shared reward lines like "#% more Waystones found in Area"), which matches RePoE exactly.
+- 19 desecrated waystone mods = 17 with visible text (2 "of Union" mods carry only hidden stats) = 20 lines.
+- 8 instilled lines.
+- Pool: **73** lines.
+
+**Line kinds (cache v10, Dec 1 2026):** not every pool line is a natural threat roll. `CachedAreaLine.kind`:
+- `reward`: PoE2 waystone **reward lines** ("#% more Pack size", "#% more Waystones found in Area", "#% more Rarity of Items found in this Area", "Monsters have #% more Effectiveness", "#% more Magic and Rare Monsters", "Rare Monsters have #% more chance of Monster Modifiers"). Every waystone mod carries one of these `*_final_from_map` stats; the game sums them into the waystone's **properties** and never shows them as mod lines. Detected as lines shared by ≥ `REWARD_MIN_GROUPS` (3) mod groups among mods with `_final_from_map` stats (real data: 5–32 groups; threat lines: 1). **Hidden** from the list and the regex, but kept in the pool so seeing one doesn't make it "New".
+- `delirium`: instilled mods (Delirium instilling adds "Players in Area are #% Delirious" plus a reward such as "#% increased Tablets found in Area" or Simulacrum Splinters). Badge "Delirium". They are **not** natural rolls and don't come from tablets.
+- `desecrated`: badge "Desecrated".
+PoE2 Nov 2026: 39 regular + 21 desecrated + 8 delirium listed, 6 reward hidden.
+
+**Negative roll ranges (fixed Dec 1 2026):** advanced copy shows `-7(-8--6)% maximum Player Resistances`. `INLINE_TIER_RANGE_REGEX`/`INLINE_TIER_SINGLE_REGEX` (`item_modifier.rs`) and the area normalisers (`VALUE_RANGE_RE` in `normalize_for_matching` / `clean_line_for_display`) didn't accept negative bounds, so the line became a bogus "New" entry `#(#-#)% maximum Player Resistances`. Seen lines are re-normalised on load, so old bogus entries merge back into the pool. **Every value/range regex must accept a leading `-` on each bound.**
 
 **Also fixed:** `config_service::get_mod_tier` matched saved tiers with `id.contains(stat_id)`, so `explicit.stat_123` picked up the tier saved for `explicit.stat_1234567`. It is now an exact match.
+
+**Tier text matching (fixed Nov 30 2026):** a tier set on a waystone line ("Monsters have +21% Critical Damage Bonus") didn't highlight the pool entry ("Monsters have #% Critical Damage Bonus"): the pool's display text drops the sign, and the tier comparison kept it. Tier functions in `config_service` now use `normalize_tier_text` (sign before a number dropped, whitespace collapsed). **Don't change `normalize_mod_text` for this:** trade_api uses it for stat matching, where the sign matters.
+
+**New-league mods before RePoE has them:** when a map/waystone is checked, the frontend sends its own mod lines (not augmented, implicit, enchant or rune lines) to `record_area_mod_lines`. `area_mod_service::record_seen_lines` keeps the ones the pool doesn't know (same normalisation and fuzzy variants as the pool; capped at 300 per game) in `Data/SeenAreaMods.json`. `get_area_mods` lists them with `seen: true` (key `seen.<FNV-1a>`), so they show in the list with a "New" badge, can be tiered, and are part of the stash regex. `prune_seen` drops them once a refreshed pool contains them. Tiers carry over because tier matching is by normalised text. Pure helpers `new_seen_lines` / `pool_has` are unit-tested.
 
 **Note:** highlight tiers are saved by stat id (or text-hash id) **and** text. A tier set on a mod that no longer exists stays in the config, but its line no longer appears in the list.
 

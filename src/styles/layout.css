@@ -59,6 +59,44 @@
   border-radius: 0 var(--radius-xl) 0 0;
 }
 
+/* Cloudflare browser-check banner (above the nav rail and content) */
+.cf-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding: 6px 12px;
+  background: rgba(120, 78, 20, 0.92);
+  border-bottom: 1px solid #c88a2e;
+  color: #fff4e0;
+  font-size: var(--font-size-sm);
+}
+
+.cf-banner--ok {
+  background: rgba(30, 90, 45, 0.92);
+  border-bottom-color: #4caf50;
+  color: #eafbe9;
+}
+
+.cf-banner__text {
+  flex: 1;
+  line-height: var(--line-height-relaxed);
+}
+
+.cf-banner__btn {
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.25);
+  color: #fff;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.cf-banner__btn:hover {
+  background: rgba(0, 0, 0, 0.45);
+}
+
 .app-shell__main {
   display: flex;
   flex: 1;
@@ -259,9 +297,24 @@
 }
 
 .window-chrome__exchange-rate-lines {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: auto auto auto;
+  column-gap: 0.4em;
+  align-items: baseline;
   line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.window-chrome__rate-lhs {
+  text-align: right;
+}
+
+.window-chrome__rate-eq {
+  text-align: center;
+}
+
+.window-chrome__rate-rhs {
+  text-align: left;
 }
 
 .window-chrome__exchange-rate-timestamp {
@@ -348,7 +401,18 @@
   color: var(--color-accent-text);
 }
 
+/* Pinned: accent colour, so the state is visible without hovering */
+.window-chrome__btn--pinned {
+  color: var(--color-accent-text);
+  background: rgba(175, 96, 37, 0.18);
+}
+
 .window-chrome__btn--close:hover {
   background: var(--color-error);
   color: white;
+}
+
+/* A view hidden while Settings is open (kept mounted to preserve its state) */
+.app-shell__view--hidden {
+  display: none;
 }

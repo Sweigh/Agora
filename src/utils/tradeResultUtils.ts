@@ -110,7 +110,9 @@ export function getModBadgeLabel(modType: string): string {
 
 /** Get tier-colored badge class from a tier label like "P1", "S2", "P4", etc. */
 export function getTierBadgeClass(tierLabel: string): string {
-  const num = parseInt(tierLabel.slice(1), 10);
+  // "P1", "S3", or a hybrid "P4 + P2": colour by the best (lowest) tier
+  const nums = [...tierLabel.matchAll(/[PS](\d+)/g)].map(m => parseInt(m[1], 10));
+  const num = nums.length > 0 ? Math.min(...nums) : NaN;
   if (num === 1) return 'tier-badge--t1';
   if (num === 2) return 'tier-badge--t2';
   return 'tier-badge--t3plus';
@@ -158,4 +160,78 @@ export function countMods(item: TradeResultItem, type: 'explicit' | 'implicit' |
 export function formatPriceForCompare(item: TradeResultItem): string {
   if (item.price_amount === null) return '-';
   return `${formatPrice(item.price_amount)} ${getCurrencyAbbrev(item.price_currency!)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Result cards: key properties and a common-unit price
+// ---------------------------------------------------------------------------
+
+export interface KeyFact {
+  label: string;
+  value: string;
+  title: string;
+}
+
+/** Average of every "a-b" range (or plain number) in a property value string. */
+function rangeAvgSum(values: [string, number][]): number {
+  let sum = 0;
+  for (const [v] of values) {
+    for (const part of v.split(",")) {
+      const nums = part.match(/\d+(?:\.\d+)?/g)?.map(Number) ?? [];
+      if (nums.length >= 2) sum += (nums[0] + nums[1]) / 2;
+      else if (nums.length === 1) sum += nums[0];
+    }
+  }
+  return sum;
+}
+
+/** The properties that decide a purchase, from the listing's own properties:
+ *  defences / Spirit, weapon DPS (total + physical), quality, item level. */
+export function keyFacts(item: TradeResultItem): KeyFact[] {
+  const props = new Map<string, [string, number][]>();
+  for (const p of item.properties ?? []) props.set(stripMarkup(p.name).toLowerCase(), p.values);
+  const first = (name: string) => props.get(name)?.[0]?.[0];
+  const facts: KeyFact[] = [];
+
+  const aps = parseFloat(first("attacks per second") ?? "");
+  if (Number.isFinite(aps) && aps > 0) {
+    const phys = rangeAvgSum(props.get("physical damage") ?? []);
+    const ele = rangeAvgSum(props.get("elemental damage") ?? []) + rangeAvgSum(props.get("fire damage") ?? [])
+      + rangeAvgSum(props.get("cold damage") ?? []) + rangeAvgSum(props.get("lightning damage") ?? []);
+    const chaos = rangeAvgSum(props.get("chaos damage") ?? []);
+    const total = (phys + ele + chaos) * aps;
+    if (total > 0) facts.push({ label: "DPS", value: String(Math.round(total)), title: "Total damage per second" });
+    if (phys > 0) facts.push({ label: "pDPS", value: String(Math.round(phys * aps)), title: "Physical damage per second" });
+    if (ele > 0) facts.push({ label: "eDPS", value: String(Math.round(ele * aps)), title: "Elemental damage per second" });
+  }
+  const defences: [string, string, string][] = [
+    ["armour", "AR", "Armour"], ["evasion rating", "EV", "Evasion"], ["evasion", "EV", "Evasion"],
+    ["energy shield", "ES", "Energy Shield"], ["ward", "Ward", "Ward"], ["runic ward", "Ward", "Runic Ward"],
+    ["block chance", "Block", "Block chance"], ["chance to block", "Block", "Block chance"], ["spirit", "Spirit", "Spirit"],
+  ];
+  for (const [name, label, title] of defences) {
+    const v = first(name);
+    if (v && !facts.some(f => f.label === label)) facts.push({ label, value: v, title });
+  }
+  const q = getQuality(item);
+  if (q) facts.push({ label: "Q", value: `${q}%`, title: "Quality" });
+  if (item.ilvl) facts.push({ label: "iLvl", value: String(item.ilvl), title: "Item level" });
+  return facts;
+}
+
+/** Trade API price currency ids → currency names in Agora's pricing data. */
+export const CURRENCY_NAMES: Record<string, string> = {
+  chaos: "Chaos Orb", divine: "Divine Orb", exalted: "Exalted Orb", mirror: "Mirror of Kalandra",
+  alch: "Orb of Alchemy", alchemy: "Orb of Alchemy", annul: "Orb of Annulment", annulment: "Orb of Annulment",
+  regal: "Regal Orb", vaal: "Vaal Orb", aug: "Orb of Augmentation", transmute: "Orb of Transmutation",
+  chance: "Orb of Chance", fusing: "Orb of Fusing", jewellers: "Jeweller's Orb", chrome: "Chromatic Orb",
+  alt: "Orb of Alteration", gcp: "Gemcutter's Prism", scour: "Orb of Scouring", blessed: "Blessed Orb",
+  chisel: "Cartographer's Chisel", regret: "Orb of Regret",
+};
+
+/** "812", "32.4", "0.53" */
+export function formatAmount(v: number): string {
+  if (v >= 100) return Math.round(v).toLocaleString();
+  if (v >= 10) return v.toFixed(1);
+  return v.toFixed(2);
 }

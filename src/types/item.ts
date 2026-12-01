@@ -69,6 +69,9 @@ export interface ItemModifier {
 
 /** Item type/state flags */
 export interface ItemFlag {
+  /** PoE1 "Blighted" / "Blight-ravaged" map (prefix stripped from type_line) */
+  blighted?: boolean;
+  blight_ravaged?: boolean;
   normal: boolean;
   magic: boolean;
   rare: boolean;

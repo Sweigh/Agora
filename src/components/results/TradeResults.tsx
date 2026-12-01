@@ -22,6 +22,8 @@ interface TradeResultsProps {
   onPurchaseClick?: (result: TradeResultItem) => void;
   purchaseStates?: Map<string, 'idle' | 'loading' | 'success' | 'error'>;
   isTradeAuthed?: boolean | null;
+  /** Price in the game's base unit from live rates (result cards) */
+  priceInBase?: (amount: number, currency: string) => { value: number; unit: string } | null;
 }
 
 export function TradeResults(props: TradeResultsProps) {
@@ -61,17 +63,7 @@ export function TradeResults(props: TradeResultsProps) {
 
       {/* Results List */}
       <Show when={!props.isLoading && props.results.length > 0}>
-        <div class="trade-results__list">
-          {/* Column headers */}
-          <div class="trade-results__header-row">
-            <span></span>
-            <span></span>
-            <span>Name</span>
-            <span>Tiers</span>
-            <span>Badges</span>
-            <span style="text-align: right">Price</span>
-            <span></span>
-          </div>
+        <div class="trade-results__list rc-list">
           <For each={props.results}>
             {(result) => (
               <TradeResultRow
@@ -84,6 +76,7 @@ export function TradeResults(props: TradeResultsProps) {
                 purchaseState={props.purchaseStates?.get(result.id) ?? 'idle'}
                 purchaseBlocked={purchasePending() && props.purchaseStates?.get(result.id) !== 'loading'}
                 isTradeAuthed={props.isTradeAuthed}
+                priceInBase={props.priceInBase}
               />
             )}
           </For>

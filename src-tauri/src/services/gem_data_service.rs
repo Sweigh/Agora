@@ -52,6 +52,77 @@ struct GemDataCache {
     /// BasesTwo.json is missing; PoE1 map bases, which Bases.json lacks).
     #[serde(default)]
     base_types: Vec<String>,
+    /// Unique items (name, base type, items-data category) for the
+    /// "Search Items" box. Missing in caches written before Nov 30 2026.
+    #[serde(default)]
+    uniques: Vec<UniqueEntry>,
+}
+
+/// A unique item from the trade items data
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct UniqueEntry {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub item_type: String,
+    /// items-data category id ("accessory", "armour", "weapon", ...)
+    pub category: String,
+}
+
+static UNIQUES_POE1: Lazy<RwLock<Vec<UniqueEntry>>> = Lazy::new(|| RwLock::new(Vec::new()));
+static UNIQUES_POE2: Lazy<RwLock<Vec<UniqueEntry>>> = Lazy::new(|| RwLock::new(Vec::new()));
+
+fn set_uniques(is_poe2: bool, uniques: Vec<UniqueEntry>) {
+    let slot = if is_poe2 { &UNIQUES_POE2 } else { &UNIQUES_POE1 };
+    if let Ok(mut g) = slot.write() {
+        *g = uniques;
+    }
+}
+
+/// Unique entries (name + base type) from the trade items data
+fn extract_uniques(file_data: &ItemsFileData) -> Vec<UniqueEntry> {
+    let mut out: Vec<UniqueEntry> = file_data
+        .result
+        .iter()
+        .flat_map(|c| c.entries.iter().map(move |e| (c, e)))
+        .filter_map(|(c, e)| {
+            let name = e.name.as_ref()?.trim();
+            (!name.is_empty() && !e.item_type.is_empty()).then(|| UniqueEntry {
+                name: name.to_string(),
+                item_type: e.item_type.clone(),
+                category: c.id.clone(),
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.item_type.cmp(&b.item_type)));
+    out.dedup();
+    out
+}
+
+/// Search unique names (all query words must appear in "name type").
+/// Score: 0 exact name, 1 name starts with query, 2 all words present.
+pub fn search_uniques(query: &str, category_filter: &str, is_poe2: bool, limit: usize) -> Vec<UniqueEntry> {
+    let slot = if is_poe2 { &UNIQUES_POE2 } else { &UNIQUES_POE1 };
+    let Ok(list) = slot.read() else { return Vec::new() };
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let words: Vec<&str> = q.split_whitespace().collect();
+    let mut scored: Vec<(u8, &UniqueEntry)> = list
+        .iter()
+        // trade categories are "armour.chest" etc.; items-data categories are the prefix
+        .filter(|u| category_filter.is_empty() || category_filter.starts_with(&u.category))
+        .filter_map(|u| {
+            let hay = format!("{} {}", u.name, u.item_type).to_lowercase();
+            if !words.iter().all(|w| hay.contains(w)) {
+                return None;
+            }
+            let name = u.name.to_lowercase();
+            Some((if name == q { 0 } else if name.starts_with(&q) { 1 } else { 2 }, u))
+        })
+        .collect();
+    scored.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.name.cmp(&b.1.name)));
+    scored.into_iter().take(limit).map(|(_, u)| u.clone()).collect()
 }
 
 /// Cached gem disc data for PoE1
@@ -156,14 +227,17 @@ fn load_gem_data_from_disk(is_poe2: bool) -> Option<HashMap<String, GemDiscInfo>
     if !cache_data.base_types.is_empty() {
         crate::services::base_service::set_api_base_names(is_poe2, cache_data.base_types);
     }
+    if !cache_data.uniques.is_empty() {
+        set_uniques(is_poe2, cache_data.uniques);
+    }
     Some(cache_data.entries)
 }
 
 /// Save gem disc data to disk cache
-fn save_gem_data_to_disk(entries: &HashMap<String, GemDiscInfo>, base_types: &[String], is_poe2: bool) {
+fn save_gem_data_to_disk(entries: &HashMap<String, GemDiscInfo>, base_types: &[String], uniques: &[UniqueEntry], is_poe2: bool) {
     if let Some(appdata_path) = get_appdata_path() {
         let file_path = appdata_path.join(get_gem_data_filename(is_poe2));
-        let cache_data = GemDataCache { entries: entries.clone(), base_types: base_types.to_vec() };
+        let cache_data = GemDataCache { entries: entries.clone(), base_types: base_types.to_vec(), uniques: uniques.to_vec() };
         match serde_json::to_string_pretty(&cache_data) {
             Ok(json) => {
                 match super::fs_util::write_atomic(&file_path, json.as_bytes()) {
@@ -238,8 +312,13 @@ pub async fn refresh_gem_data(is_poe2: bool) -> Result<(), String> {
     println!("[GemDataService] Extracted {} base type names for {}", base_types.len(), game_label);
     crate::services::base_service::set_api_base_names(is_poe2, base_types.clone());
 
+    // Unique names for the "Search Items" box
+    let uniques = extract_uniques(&file_data);
+    println!("[GemDataService] Extracted {} unique items for {}", uniques.len(), game_label);
+    set_uniques(is_poe2, uniques.clone());
+
     // Save extracted data to disk (much smaller than full items data)
-    save_gem_data_to_disk(&entries, &base_types, is_poe2);
+    save_gem_data_to_disk(&entries, &base_types, &uniques, is_poe2);
 
     // Cache in memory
     let cache = if is_poe2 { &GEM_DATA_POE2 } else { &GEM_DATA_POE1 };
@@ -301,4 +380,26 @@ mod tests {
         let cache: GemDataCache = serde_json::from_str(r#"{"entries":{}}"#).unwrap();
         assert!(cache.base_types.is_empty());
     }
+
+    #[test]
+    fn uniques_are_extracted_and_searchable() {
+        let data: ItemsFileData = serde_json::from_str(r#"{"result":[
+            {"id":"accessory","label":"Accessories","entries":[
+                {"type":"Gold Ring","text":"Gold Ring"},
+                {"name":"Andvarius","type":"Gold Ring","text":"Andvarius Gold Ring","flags":{"unique":true}}
+            ]},
+            {"id":"armour","label":"Armour","entries":[
+                {"name":"Tabula Rasa","type":"Simple Robe","text":"Tabula Rasa Simple Robe","flags":{"unique":true}}
+            ]}
+        ]}"#).unwrap();
+        let uniques = extract_uniques(&data);
+        assert_eq!(uniques.len(), 2);
+        set_uniques(false, uniques);
+        assert_eq!(search_uniques("andv", "", false, 10)[0].name, "Andvarius");
+        assert_eq!(search_uniques("robe", "", false, 10)[0].name, "Tabula Rasa"); // matches the base type too
+        assert!(search_uniques("andv", "armour.chest", false, 10).is_empty()); // category filter
+        assert_eq!(search_uniques("tabula", "armour.chest", false, 10).len(), 1);
+        assert!(search_uniques("   ", "", false, 10).is_empty());
+    }
+
 }

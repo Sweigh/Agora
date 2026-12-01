@@ -1368,7 +1368,7 @@ export function CurrencyView(props: CurrencyViewProps) {
             on:change={(e) => props.onCategoryChange((e.currentTarget as HTMLSelectElement).value)}
           >
             <For each={props.pricingCategories}>
-              {(cat) => <option value={cat}>{cat}</option>}
+              {(cat) => <option value={cat} selected={cat === props.selectedCategory}>{cat}</option>}
             </For>
           </select>
           <span class="currency-view__data-info">

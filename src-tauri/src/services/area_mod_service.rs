@@ -4,7 +4,7 @@
 // 1. Download mods.min.json from RePoE (has domain + text fields)
 // 2. Filter: domain=area, generation_type=prefix|suffix
 // 3. For each mod: split into individual stat LINES (not one entry per mod)
-// 4. Cache to MapModTexts.json (re-downloaded in the background when > 1 day old,
+// 4. Cache to MapModTexts.json (re-checked every 3 h with conditional requests,
 //    so waystone/map mod pools follow game patches; the cache once stayed on a
 //    March 2026 pool for months and listed 17 waystone lines that no longer exist)
 // 5. At query time: match against Filters.json for stat IDs using fuzzy variants
@@ -32,20 +32,71 @@ struct RePoEMod {
     generation_type: String,
     #[serde(default)]
     text: String,
+    #[serde(default)]
+    spawn_weights: Vec<SpawnWeight>,
+    #[serde(default)]
+    groups: Vec<String>,
+    #[serde(default)]
+    stats: Vec<RePoEStat>,
+}
+
+#[derive(Deserialize)]
+struct RePoEStat {
+    #[serde(default)]
+    id: String,
+}
+
+#[derive(Deserialize)]
+struct SpawnWeight {
+    #[serde(default)]
+    tag: String,
+    #[serde(default)]
+    weight: i64,
+}
+
+impl RePoEMod {
+    /// Can this mod roll on a map / waystone? ("map", "map_key_low" ... with weight > 0)
+    fn spawns_on_maps(&self) -> bool {
+        self.spawn_weights
+            .iter()
+            .any(|w| w.weight > 0 && (w.tag == "map" || w.tag.starts_with("map_key")))
+    }
+
+    /// Mods listed in the map / waystone pool:
+    /// - domain "area": regular prefixes/suffixes, plus Delirium-instilled lines;
+    /// - domain "desecrated" (PoE2): desecrated waystone mods (Preserved
+    ///   Vertebrae, the Abyss mods) — the same domain also holds desecrated
+    ///   EQUIPMENT mods, so only those that spawn on maps count.
+    fn is_map_pool_mod(&self) -> bool {
+        match self.domain.as_str() {
+            "area" => AREA_GENERATION_TYPES.contains(&self.generation_type.as_str()),
+            "desecrated" => matches!(self.generation_type.as_str(), "prefix" | "suffix") && self.spawns_on_maps(),
+            _ => false,
+        }
+    }
 }
 
 // ===== Disk Cache =====
 
 /// Cache version — increment when normalization/format changes to force re-download
 /// 7: adds fetch timestamps + `instilled` (Delirium-instilled map/waystone) mods
-const CACHE_VERSION: u32 = 7;
+/// 8: adds PoE2 desecrated waystone mods (domain "desecrated", map spawn tags)
+/// 9: keeps each line's physical tooltip lines (`parts`) for the stash regex
+/// 10: classifies lines (`kind`: reward / delirium / desecrated); negative ranges
+const CACHE_VERSION: u32 = 10;
 
-/// Re-download the RePoE pool when the cached copy is older than this.
-const MAX_CACHE_AGE_SECS: u64 = 24 * 60 * 60;
+/// How often the RePoE pool is re-checked (startup + a background loop while
+/// Agora runs). Checks are conditional (ETag / Last-Modified): an unchanged
+/// pool costs one tiny "304 Not Modified" response, not a 9-20 MB download.
+pub const MAX_CACHE_AGE_SECS: u64 = 3 * 60 * 60;
 
 /// RePoE generation types that roll on maps/waystones (domain = area).
 /// `instilled` = the extra lines Delirium instilling adds.
 const AREA_GENERATION_TYPES: &[&str] = &["prefix", "suffix", "instilled"];
+
+/// A line shared by this many unrelated waystone mod groups is a reward line
+/// (Nov 2026: the 6 reward lines are shared by 4-24 groups; threat lines by 1).
+const REWARD_MIN_GROUPS: usize = 3;
 
 /// A single stat line from an area mod
 #[derive(Serialize, Deserialize, Clone)]
@@ -54,6 +105,17 @@ struct CachedAreaLine {
     display: String,
     /// Normalized text for filter matching (lowercase, # placeholders)
     normalized: String,
+    /// The tooltip lines as the game shows them (a continuation line such as
+    /// "after killing a Rare or Unique monster" is its own line in game). The
+    /// stash regex must stay within one of these: search doesn't span lines.
+    #[serde(default)]
+    parts: Vec<String>,
+    /// "" = a regular map/waystone mod line; "reward" = a PoE2 waystone reward
+    /// line (shown only as the Pack Size / Monster Rarity / Effectiveness /
+    /// Drop Chance properties, never as a mod line); "delirium" = from Delirium
+    /// instilling; "desecrated" = a desecrated waystone mod.
+    #[serde(default)]
+    kind: String,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -62,11 +124,30 @@ struct AreaModCache {
     version: u32,
     poe1: Vec<CachedAreaLine>,
     poe2: Vec<CachedAreaLine>,
-    /// Unix seconds of each game's last successful download (0 = unknown)
+    /// Unix seconds of each game's last successful check (download or 304; 0 = unknown)
     #[serde(default)]
     poe1_fetched: u64,
     #[serde(default)]
     poe2_fetched: u64,
+    /// HTTP validators of the downloaded file, for conditional re-checks
+    #[serde(default)]
+    poe1_validators: Validators,
+    #[serde(default)]
+    poe2_validators: Validators,
+}
+
+#[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
+struct Validators {
+    #[serde(default)]
+    etag: Option<String>,
+    #[serde(default)]
+    last_modified: Option<String>,
+}
+
+/// Result of a (conditional) RePoE download
+enum Download {
+    NotModified,
+    Fresh { lines: Vec<CachedAreaLine>, validators: Validators },
 }
 
 fn now_secs() -> u64 {
@@ -90,6 +171,18 @@ pub struct AreaModEntry {
     pub stat_id: String,
     pub text: String,
     pub tier: u8,
+    /// Seen on a map/waystone but not (yet) in RePoE's pool
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub seen: bool,
+    /// The game's tooltip text for this entry: one inner list per game line that
+    /// maps here (e.g. an "increased" and a "reduced" wording of one stat), each
+    /// split into its physical tooltip lines. The stash regex is built from
+    /// these, never from the (trade-site) wording, which can differ ("more" vs
+    /// the game's "less").
+    pub game_lines: Vec<Vec<String>>,
+    /// "" (regular), "delirium" or "desecrated" (reward lines aren't listed)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub kind: String,
 }
 
 // ===== Static Caches =====
@@ -137,7 +230,11 @@ fn normalize_for_matching(text: &str) -> String {
             regex::Regex::new(r"\[(?:[^\]\|]*\|)?([^\]]+)\]").unwrap();
         // Match (N-N) ranges: (20-50), (0.5-1.0), etc.
         static ref RANGE_RE: regex::Regex =
-            regex::Regex::new(r"\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\)").unwrap();
+            regex::Regex::new(r"\(-?\d+(?:\.\d+)?\s*[-–—]\s*-?\d+(?:\.\d+)?\)").unwrap();
+        // Advanced-copy value with its roll range: "-7(-8--6)" → "-7"; also an
+        // already-placeholdered "#(#-#)" from older saved lines → "#"
+        static ref VALUE_RANGE_RE: regex::Regex =
+            regex::Regex::new(r"(-?\d+(?:\.\d+)?|#)\s*\((?:-?\d+(?:\.\d+)?|#)\s*[-–—]\s*(?:-?\d+(?:\.\d+)?|#)\)").unwrap();
         // Match standalone numbers: 12, 0.5, 150, etc.
         static ref NUM_RE: regex::Regex =
             regex::Regex::new(r"\d+(?:\.\d+)?").unwrap();
@@ -149,6 +246,7 @@ fn normalize_for_matching(text: &str) -> String {
             regex::Regex::new(r"\s+").unwrap();
     }
     let text = BRACKET_RE.replace_all(text, "$1");
+    let text = VALUE_RANGE_RE.replace_all(&text, "$1");
     let text = RANGE_RE.replace_all(&text, "#");
     let text = NUM_RE.replace_all(&text, "#");
     let text = SIGN_HASH_RE.replace_all(&text, "#");
@@ -162,7 +260,11 @@ fn clean_line_for_display(text: &str) -> String {
         static ref BRACKET_RE: regex::Regex =
             regex::Regex::new(r"\[(?:[^\]\|]*\|)?([^\]]+)\]").unwrap();
         static ref RANGE_RE: regex::Regex =
-            regex::Regex::new(r"\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\)").unwrap();
+            regex::Regex::new(r"\(-?\d+(?:\.\d+)?\s*[-–—]\s*-?\d+(?:\.\d+)?\)").unwrap();
+        // Advanced-copy value with its roll range: "-7(-8--6)" → "-7"; also an
+        // already-placeholdered "#(#-#)" from older saved lines → "#"
+        static ref VALUE_RANGE_RE: regex::Regex =
+            regex::Regex::new(r"(-?\d+(?:\.\d+)?|#)\s*\((?:-?\d+(?:\.\d+)?|#)\s*[-–—]\s*(?:-?\d+(?:\.\d+)?|#)\)").unwrap();
         static ref NUM_RE: regex::Regex =
             regex::Regex::new(r"\d+(?:\.\d+)?").unwrap();
         static ref SIGN_HASH_RE: regex::Regex =
@@ -170,6 +272,7 @@ fn clean_line_for_display(text: &str) -> String {
     }
     let text = text.trim();
     let text = BRACKET_RE.replace_all(text, "$1");
+    let text = VALUE_RANGE_RE.replace_all(&text, "$1");
     let text = RANGE_RE.replace_all(&text, "#");
     let text = NUM_RE.replace_all(&text, "#");
     let text = SIGN_HASH_RE.replace_all(&text, "#");
@@ -201,10 +304,11 @@ pub async fn load_map_mod_data(is_poe2: bool) {
     }
 
     // Download from RePoE
-    match download_and_process(is_poe2).await {
-        Ok(lines) => {
+    match download_and_process(is_poe2, None).await {
+        Ok(Download::NotModified) => {} // can't happen without validators
+        Ok(Download::Fresh { lines, validators }) => {
             let count = lines.len();
-            save_to_cache(is_poe2, &lines);
+            save_to_cache(is_poe2, &lines, &validators);
             if let Ok(mut guard) = get_mods_static(is_poe2).write() {
                 *guard = lines;
             }
@@ -224,21 +328,27 @@ pub async fn load_map_mod_data(is_poe2: bool) {
 /// Meant to run in the background after startup, never on the splash path.
 pub async fn refresh_map_mod_data_if_stale(is_poe2: bool) -> bool {
     let label = if is_poe2 { "PoE2" } else { "PoE1" };
-    let fetched = load_from_cache(is_poe2).map(|(_, f)| f).unwrap_or(0);
+    let (fetched, validators) = load_cache_meta(is_poe2);
     if !is_stale(fetched, now_secs()) {
         return false;
     }
-    match download_and_process(is_poe2).await {
-        Ok(lines) if !lines.is_empty() => {
+    match download_and_process(is_poe2, Some(&validators)).await {
+        Ok(Download::NotModified) => {
+            touch_cache(is_poe2);
+            println!("[AreaMods] {} pool unchanged on RePoE", label);
+            false
+        }
+        Ok(Download::Fresh { lines, validators }) if !lines.is_empty() => {
             let count = lines.len();
-            save_to_cache(is_poe2, &lines);
+            save_to_cache(is_poe2, &lines, &validators);
             if let Ok(mut guard) = get_mods_static(is_poe2).write() {
                 *guard = lines;
             }
+            prune_seen(is_poe2);
             println!("[AreaMods] Refreshed {} {} area mod lines from RePoE", count, label);
             true
         }
-        Ok(_) => {
+        Ok(Download::Fresh { .. }) => {
             println!("[AreaMods] RePoE returned no {} area mods; keeping cached pool", label);
             false
         }
@@ -285,21 +395,35 @@ pub fn get_area_mods(is_poe2: bool) -> Vec<AreaModEntry> {
     let mut matched_count = 0usize;
     let mut unmatched_count = 0usize;
 
-    for cached_line in &cached_lines {
+    for cached_line in cached_lines.iter().filter(|l| l.kind != "reward") {
         // Try direct match first, then fuzzy variants
         let variants = mod_matching::generate_match_variants(&cached_line.normalized);
         let mut matched = false;
 
+        let parts = if cached_line.parts.is_empty() { vec![cached_line.display.clone()] } else { cached_line.parts.clone() };
         for variant in &variants {
             if let Some((stat_id, filter_text)) = filter_map.get(variant) {
                 if seen.insert(stat_id.clone()) {
-                    let tier = config_service::get_mod_tier(stat_id, filter_text, is_poe1_map) as u8;
+                    // Tier: by stat id, then by the game's or the trade site's wording
+                    let mut tier = config_service::get_mod_tier(stat_id, &cached_line.display, is_poe1_map) as u8;
+                    if tier == 0 {
+                        tier = config_service::get_mod_tier(stat_id, filter_text, is_poe1_map) as u8;
+                    }
                     results.push(AreaModEntry {
                         stat_id: stat_id.clone(),
-                        text: filter_text.clone(),
+                        // Show the game's wording (what the waystone says)
+                        text: cached_line.display.clone(),
                         tier,
+                        seen: false,
+                        game_lines: vec![parts.clone()],
+                        kind: cached_line.kind.clone(),
                     });
                     matched_count += 1;
+                } else if let Some(e) = results.iter_mut().find(|e| &e.stat_id == stat_id) {
+                    // Another game wording of the same stat: the regex must match it too
+                    if !e.game_lines.contains(&parts) {
+                        e.game_lines.push(parts.clone());
+                    }
                 }
                 matched = true;
                 break;
@@ -315,10 +439,23 @@ pub fn get_area_mods(is_poe2: bool) -> Vec<AreaModEntry> {
                     stat_id: key,
                     text: cached_line.display.clone(),
                     tier,
+                    seen: false,
+                    game_lines: vec![parts.clone()],
+                    kind: cached_line.kind.clone(),
                 });
                 unmatched_count += 1;
             }
         }
+    }
+
+    // Lines seen on maps/waystones that the pool doesn't have (yet)
+    let pool_set: HashSet<&str> = cached_lines.iter().map(|l| l.normalized.as_str()).collect();
+    let seen_lines = with_seen(|f| if is_poe2 { f.poe2.clone() } else { f.poe1.clone() }).unwrap_or_default();
+    for s in seen_lines.iter().filter(|s| !pool_has(&s.normalized, &pool_set)) {
+        let key = seen_key(&s.normalized);
+        let tier = config_service::get_mod_tier(&key, &s.display, is_poe1_map) as u8;
+        // A seen line is the tooltip text itself (one physical line)
+        results.push(AreaModEntry { stat_id: key, text: s.display.clone(), tier, seen: true, game_lines: vec![vec![s.display.clone()]], kind: String::new() });
     }
 
     results.sort_by(|a, b| a.text.cmp(&b.text));
@@ -337,6 +474,142 @@ pub fn get_area_mods(is_poe2: bool) -> Vec<AreaModEntry> {
     results
 }
 
+// ===== Lines seen on maps/waystones but not in the pool =====
+//
+// A new league can add waystone mods before RePoE publishes them. Lines Agora
+// sees on a checked map/waystone that the pool doesn't know are remembered in
+// `Data/SeenAreaMods.json` and listed (marked "seen") so they can be tiered and
+// are included in the stash regex. They are dropped once the pool has them.
+
+/// Cap per game: a runaway (e.g. a parser change sending non-mod lines) can't grow the file forever.
+const MAX_SEEN_PER_GAME: usize = 300;
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+struct SeenLine {
+    display: String,
+    normalized: String,
+    #[serde(default)]
+    first_seen: u64,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct SeenFile {
+    #[serde(default)]
+    poe1: Vec<SeenLine>,
+    #[serde(default)]
+    poe2: Vec<SeenLine>,
+}
+
+static SEEN: Lazy<RwLock<Option<SeenFile>>> = Lazy::new(|| RwLock::new(None));
+
+fn seen_path() -> Option<PathBuf> {
+    dirs::config_dir().map(|p| p.join("Agora").join("Data").join("SeenAreaMods.json"))
+}
+
+fn with_seen<R>(f: impl FnOnce(&mut SeenFile) -> R) -> Option<R> {
+    let mut guard = SEEN.write().ok()?;
+    if guard.is_none() {
+        let mut loaded = seen_path()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|c| serde_json::from_str::<SeenFile>(&c).ok())
+            .unwrap_or_default();
+        // Normalisation can improve between versions (e.g. negative ranges)
+        for l in loaded.poe1.iter_mut().chain(loaded.poe2.iter_mut()) {
+            l.display = clean_line_for_display(&l.display);
+            l.normalized = normalize_for_matching(&l.display);
+        }
+        *guard = Some(loaded);
+    }
+    guard.as_mut().map(f)
+}
+
+fn save_seen(file: &SeenFile) {
+    if let (Some(path), Ok(json)) = (seen_path(), serde_json::to_string_pretty(file)) {
+        if let Err(e) = super::fs_util::write_atomic(&path, json.as_bytes()) {
+            println!("[AreaMods] Failed to save seen lines: {}", e);
+        }
+    }
+}
+
+/// Is this (normalized) line in the pool? Same fuzzy variants as filter matching.
+fn pool_has(normalized: &str, pool: &HashSet<&str>) -> bool {
+    // (`pool` includes reward lines: a reward line seen on an item isn't new)
+    mod_matching::generate_match_variants(normalized).iter().any(|v| pool.contains(v.as_str()))
+}
+
+/// Pure merge step: the lines of `incoming` that are neither in the pool nor
+/// already seen, as new SeenLines (capped). Returns them in input order.
+fn new_seen_lines(incoming: &[String], pool: &[CachedAreaLine], seen: &[SeenLine], now: u64) -> Vec<SeenLine> {
+    let pool_set: HashSet<&str> = pool.iter().map(|l| l.normalized.as_str()).collect();
+    let mut known: HashSet<String> = seen.iter().map(|s| s.normalized.clone()).collect();
+    let room = MAX_SEEN_PER_GAME.saturating_sub(seen.len());
+    let mut out = Vec::new();
+    for line in incoming {
+        if out.len() >= room {
+            break;
+        }
+        let display = clean_line_for_display(line);
+        let normalized = normalize_for_matching(line);
+        // Need some text, not just a number ("#") or punctuation
+        if normalized.chars().filter(|c| c.is_alphabetic()).count() < 4 || display.len() > 200 {
+            continue;
+        }
+        if pool_has(&normalized, &pool_set) || !known.insert(normalized.clone()) {
+            continue;
+        }
+        out.push(SeenLine { display, normalized, first_seen: now });
+    }
+    out
+}
+
+/// Remember the lines of a checked map/waystone that the pool doesn't know.
+/// Returns true when the list changed (the UI then reloads it).
+pub fn record_seen_lines(lines: &[String], is_poe2: bool) -> bool {
+    let pool = get_mods_static(is_poe2).read().map(|g| g.clone()).unwrap_or_default();
+    if pool.is_empty() {
+        return false; // pool not loaded yet: everything would look new
+    }
+    with_seen(|file| {
+        let list = if is_poe2 { &mut file.poe2 } else { &mut file.poe1 };
+        let new = new_seen_lines(lines, &pool, list, now_secs());
+        if new.is_empty() {
+            return false;
+        }
+        for s in &new {
+            println!("[AreaMods] New {} map/waystone line not in the pool: {}", if is_poe2 { "PoE2" } else { "PoE1" }, s.display);
+        }
+        list.extend(new);
+        save_seen(file);
+        true
+    })
+    .unwrap_or(false)
+}
+
+/// After a pool refresh: forget seen lines the pool now has.
+fn prune_seen(is_poe2: bool) {
+    let pool = get_mods_static(is_poe2).read().map(|g| g.clone()).unwrap_or_default();
+    let pool_set: HashSet<&str> = pool.iter().map(|l| l.normalized.as_str()).collect();
+    with_seen(|file| {
+        let list = if is_poe2 { &mut file.poe2 } else { &mut file.poe1 };
+        let before = list.len();
+        list.retain(|s| !pool_has(&s.normalized, &pool_set));
+        if list.len() != before {
+            println!("[AreaMods] {} seen line(s) are now in the pool", before - list.len());
+            save_seen(file);
+        }
+    });
+}
+
+/// Stable key for a seen line (FNV-1a; DefaultHasher isn't stable across Rust versions)
+fn seen_key(normalized: &str) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in normalized.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("seen.{:016x}", h)
+}
+
 // ===== Internal Functions =====
 
 /// Simple hash for generating stable text-based keys
@@ -348,19 +621,36 @@ fn hash_text(text: &str) -> u64 {
 }
 
 /// Download mods.min.json from RePoE and extract individual stat lines from area mods
-async fn download_and_process(is_poe2: bool) -> Result<Vec<CachedAreaLine>, String> {
+async fn download_and_process(is_poe2: bool, validators: Option<&Validators>) -> Result<Download, String> {
     let url = get_repoe_mods_url(is_poe2);
     let label = if is_poe2 { "PoE2" } else { "PoE1" };
 
-    println!("[AreaMods] Downloading {} mods from {}", label, url);
+    println!("[AreaMods] Checking {} mods at {}", label, url);
 
     // Shared client; mods.min.json is large, so allow longer than the 30s default
-    let response = super::http::client()
+    let mut request = super::http::client()
         .get(url)
-        .timeout(std::time::Duration::from_secs(120))
+        .timeout(std::time::Duration::from_secs(120));
+    if let Some(v) = validators {
+        if let Some(etag) = &v.etag {
+            request = request.header("If-None-Match", etag);
+        }
+        if let Some(lm) = &v.last_modified {
+            request = request.header("If-Modified-Since", lm);
+        }
+    }
+    let response = request
         .send()
         .await
         .map_err(|e| format!("Failed to download mods: {}", e))?;
+
+    if response.status() == reqwest::StatusCode::NOT_MODIFIED {
+        return Ok(Download::NotModified);
+    }
+    let header = |name: &str| {
+        response.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_string)
+    };
+    let new_validators = Validators { etag: header("etag"), last_modified: header("last-modified") };
 
     if !response.status().is_success() {
         return Err(format!(
@@ -390,10 +680,12 @@ async fn download_and_process(is_poe2: bool) -> Result<Vec<CachedAreaLine>, Stri
     let mut area_lines: Vec<CachedAreaLine> = Vec::new();
     let mut seen_normalized: HashSet<String> = HashSet::new();
     let mut raw_mod_count = 0u32;
+    // normalized line → mod groups it appears in (mods with *_final_from_map stats)
+    let mut reward_groups: HashMap<String, HashSet<String>> = HashMap::new();
     let mut raw_line_count = 0u32;
 
     for (_name, m) in &mods {
-        if m.domain == "area" && AREA_GENERATION_TYPES.contains(&m.generation_type.as_str()) {
+        if m.is_map_pool_mod() {
             raw_mod_count += 1;
 
             // Split into individual stat lines.
@@ -402,8 +694,10 @@ async fn download_and_process(is_poe2: bool) -> Result<Vec<CachedAreaLine>, Stri
             //   - This line starts with a lowercase letter (e.g., "multiplied by...", "and their...")
             // New stats start with uppercase or numbers (e.g., "Monsters Maim on Hit").
             let raw_lines: Vec<&str> = m.text.split('\n').collect();
-            let mut joined_lines: Vec<String> = Vec::new();
+            // (joined line, its physical tooltip lines)
+            let mut joined_lines: Vec<(String, Vec<String>)> = Vec::new();
             let mut current = String::new();
+            let mut current_parts: Vec<String> = Vec::new();
 
             for raw_line in &raw_lines {
                 let trimmed = raw_line.trim();
@@ -419,18 +713,29 @@ async fn download_and_process(is_poe2: bool) -> Result<Vec<CachedAreaLine>, Stri
                 if should_join {
                     current.push(' ');
                     current.push_str(trimmed);
+                    current_parts.push(trimmed.to_string());
                 } else {
                     if !current.is_empty() {
-                        joined_lines.push(current.clone());
+                        joined_lines.push((current.clone(), std::mem::take(&mut current_parts)));
                     }
                     current = trimmed.to_string();
+                    current_parts = vec![trimmed.to_string()];
                 }
             }
             if !current.is_empty() {
-                joined_lines.push(current);
+                joined_lines.push((current, current_parts));
             }
 
-            for line in &joined_lines {
+            // Line kind (see CachedAreaLine::kind). Reward lines are found after
+            // the loop: they are the lines many unrelated waystone mods share.
+            let kind = match (m.domain.as_str(), m.generation_type.as_str()) {
+                ("desecrated", _) => "desecrated",
+                (_, "instilled") => "delirium",
+                _ => "",
+            };
+            let has_final_stats = m.stats.iter().any(|st| st.id.ends_with("_final_from_map"));
+            let group = m.groups.first().cloned().unwrap_or_else(|| _name.clone());
+            for (line, raw_parts) in &joined_lines {
                 raw_line_count += 1;
                 let display = clean_line_for_display(line);
                 let normalized = normalize_for_matching(line);
@@ -438,12 +743,27 @@ async fn download_and_process(is_poe2: bool) -> Result<Vec<CachedAreaLine>, Stri
                 if display.is_empty() || normalized.is_empty() {
                     continue;
                 }
+                let parts: Vec<String> = raw_parts.iter().map(|p| clean_line_for_display(p)).filter(|p| !p.is_empty()).collect();
 
+                if kind.is_empty() && has_final_stats {
+                    reward_groups.entry(normalized.clone()).or_default().insert(group.clone());
+                }
                 // Dedup by normalized text
                 if seen_normalized.insert(normalized.clone()) {
-                    area_lines.push(CachedAreaLine { display, normalized });
+                    area_lines.push(CachedAreaLine { display, normalized, parts, kind: kind.to_string() });
                 }
             }
+        }
+    }
+
+    // PoE2 waystone reward lines ("#% more Pack size", "#% more Waystones found
+    // in Area", "Monsters have #% more Effectiveness", ...) come from
+    // *_final_from_map stats that the game sums into the waystone's properties;
+    // they are never shown as mod lines. They are the lines shared by many
+    // unrelated mod groups (threat lines belong to one group).
+    for line in area_lines.iter_mut() {
+        if line.kind.is_empty() && reward_groups.get(&line.normalized).is_some_and(|g| g.len() >= REWARD_MIN_GROUPS) {
+            line.kind = "reward".to_string();
         }
     }
 
@@ -455,7 +775,7 @@ async fn download_and_process(is_poe2: bool) -> Result<Vec<CachedAreaLine>, Stri
         label
     );
 
-    Ok(area_lines)
+    Ok(Download::Fresh { lines: area_lines, validators: new_validators })
 }
 
 /// Load cached area mod lines (and their download time) from disk
@@ -490,7 +810,36 @@ fn load_from_cache(is_poe2: bool) -> Option<(Vec<CachedAreaLine>, u64)> {
 }
 
 /// Save area mod lines to disk cache (preserves other game version's data)
-fn save_to_cache(is_poe2: bool, lines: &[CachedAreaLine]) {
+/// Last check time + validators of a game's cached pool (0 / none if no cache)
+fn load_cache_meta(is_poe2: bool) -> (u64, Validators) {
+    let cache = get_cache_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|c| serde_json::from_str::<AreaModCache>(&c).ok())
+        .filter(|c| c.version == CACHE_VERSION);
+    match cache {
+        Some(c) if is_poe2 && !c.poe2.is_empty() => (c.poe2_fetched, c.poe2_validators),
+        Some(c) if !is_poe2 && !c.poe1.is_empty() => (c.poe1_fetched, c.poe1_validators),
+        _ => (0, Validators::default()),
+    }
+}
+
+/// RePoE answered "not modified": record the check time only.
+fn touch_cache(is_poe2: bool) {
+    let Some(path) = get_cache_path() else { return };
+    let Some(mut cache) = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|c| serde_json::from_str::<AreaModCache>(&c).ok())
+        .filter(|c| c.version == CACHE_VERSION)
+    else {
+        return;
+    };
+    if is_poe2 { cache.poe2_fetched = now_secs(); } else { cache.poe1_fetched = now_secs(); }
+    if let Ok(json) = serde_json::to_string_pretty(&cache) {
+        let _ = super::fs_util::write_atomic(&path, json.as_bytes());
+    }
+}
+
+fn save_to_cache(is_poe2: bool, lines: &[CachedAreaLine], validators: &Validators) {
     let Some(path) = get_cache_path() else {
         return;
     };
@@ -516,9 +865,11 @@ fn save_to_cache(is_poe2: bool, lines: &[CachedAreaLine]) {
     if is_poe2 {
         cache.poe2 = lines.to_vec();
         cache.poe2_fetched = now_secs();
+        cache.poe2_validators = validators.clone();
     } else {
         cache.poe1 = lines.to_vec();
         cache.poe1_fetched = now_secs();
+        cache.poe1_validators = validators.clone();
     }
 
     if let Ok(json) = serde_json::to_string_pretty(&cache) {
@@ -730,4 +1081,66 @@ mod tests {
         assert_eq!(result[1], "Area contains many Totems");
         assert_eq!(result[2], "Monsters Maim on Hit with Attacks");
     }
+
+    #[test]
+    fn map_pool_includes_desecrated_waystone_mods_but_not_desecrated_equipment() {
+        let mods: std::collections::HashMap<String, RePoEMod> = serde_json::from_str(r#"{
+            "MapMonsterFire": {"domain": "area", "generation_type": "prefix", "text": "x",
+                "spawn_weights": [{"tag": "map_key_low", "weight": 1000}]},
+            "MapAbyssModManaSiphonGround": {"domain": "desecrated", "generation_type": "suffix", "text": "x",
+                "spawn_weights": [{"tag": "map", "weight": 1000}, {"tag": "default", "weight": 0}]},
+            "DesecratedLife": {"domain": "desecrated", "generation_type": "prefix", "text": "x",
+                "spawn_weights": [{"tag": "body_armour", "weight": 1000}, {"tag": "map", "weight": 0}]},
+            "UniqueBoss": {"domain": "area", "generation_type": "unique", "text": "x", "spawn_weights": []}
+        }"#).unwrap();
+        assert!(mods["MapMonsterFire"].is_map_pool_mod());
+        assert!(mods["MapAbyssModManaSiphonGround"].is_map_pool_mod());
+        assert!(!mods["DesecratedLife"].is_map_pool_mod(), "desecrated equipment mods stay out");
+        assert!(!mods["UniqueBoss"].is_map_pool_mod());
+    }
+
+
+    fn pool(lines: &[&str]) -> Vec<CachedAreaLine> {
+        lines.iter().map(|l| CachedAreaLine { display: clean_line_for_display(l), normalized: normalize_for_matching(l), parts: vec![clean_line_for_display(l)], kind: String::new() }).collect()
+    }
+
+    #[test]
+    fn only_unknown_waystone_lines_are_remembered() {
+        let p = pool(&["Monsters have (20-30)% increased Critical Hit Chance", "Monsters have +(21-25)% Critical Damage Bonus"]);
+        let incoming = vec![
+            "Monsters have 210% increased Critical Hit Chance".to_string(), // known
+            "Monsters have +22% Critical Damage Bonus".to_string(),          // known (sign ignored)
+            "Monsters summon 3 Brand New Things".to_string(),               // new
+            "Monsters summon 5 Brand New Things".to_string(),               // same line, other roll
+            "15".to_string(),                                                // not a mod line
+        ];
+        let new = new_seen_lines(&incoming, &p, &[], 1);
+        assert_eq!(new.len(), 1);
+        assert_eq!(new[0].display, "Monsters summon # Brand New Things");
+        // already seen → nothing new
+        assert!(new_seen_lines(&incoming, &p, &new, 2).is_empty());
+        // once the pool has it, it counts as known
+        let p2 = pool(&["Monsters summon (2-4) Brand New Things"]);
+        let set: HashSet<&str> = p2.iter().map(|l| l.normalized.as_str()).collect();
+        assert!(pool_has(&new[0].normalized, &set));
+    }
+
+    #[test]
+    fn seen_keys_are_stable() {
+        assert_eq!(seen_key("monsters summon # brand new things"), seen_key("monsters summon # brand new things"));
+        assert!(seen_key("a").starts_with("seen."));
+    }
+
+
+    #[test]
+    fn negative_value_ranges_normalise_like_the_pool() {
+        let pool_line = normalize_for_matching("(-10--5)% maximum Player Resistances");
+        assert_eq!(normalize_for_matching("-7(-8--6)% maximum Player Resistances"), pool_line);
+        assert_eq!(clean_line_for_display("-7(-8--6)% maximum Player Resistances"), "#% maximum Player Resistances");
+        // a line saved with the old normalisation cleans up too
+        assert_eq!(clean_line_for_display("#(#-#)% maximum Player Resistances"), "#% maximum Player Resistances");
+        assert_eq!(normalize_for_matching("Monsters have 209(200-240)% increased Critical Hit Chance"),
+                   normalize_for_matching("Monsters have (200-240)% increased Critical Hit Chance"));
+    }
+
 }

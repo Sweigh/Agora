@@ -146,13 +146,14 @@ static NUMERIC_VALUE_REGEX: LazyLock<Regex> = LazyLock::new(|| {
 static INLINE_TIER_RANGE_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     // Match: number followed by (number-number) where number can have decimals
     // Captures the number before the parentheses
-    Regex::new(r"(-?\d+(?:\.\d+)?)\s*\([\d.]+\s*[-–—]\s*[\d.]+\)").unwrap()
+    // Bounds may be negative: "-7(-8--6)%" → "-7%"
+    Regex::new(r"(-?\d+(?:\.\d+)?)\s*\(-?[\d.]+\s*[-–—]\s*-?[\d.]+\)").unwrap()
 });
 
 /// Regex to strip single-value inline tiers: "10(10)" → "10"
 static INLINE_TIER_SINGLE_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     // Match: number followed by (same number) - single value, not a range
-    Regex::new(r"(-?\d+(?:\.\d+)?)\s*\([\d.]+\)").unwrap()
+    Regex::new(r"(-?\d+(?:\.\d+)?)\s*\(-?[\d.]+\)").unwrap()
 });
 
 /// Parsed modifier from clipboard
@@ -812,6 +813,14 @@ fn is_property_line(line: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn negative_inline_ranges_are_stripped() {
+        assert_eq!(INLINE_TIER_RANGE_REGEX.replace_all("-7(-8--6)% maximum Player Resistances", "$1"), "-7% maximum Player Resistances");
+        assert_eq!(INLINE_TIER_RANGE_REGEX.replace_all("Monsters have 209(200-240)% increased Critical Hit Chance", "$1"), "Monsters have 209% increased Critical Hit Chance");
+        assert_eq!(INLINE_TIER_SINGLE_REGEX.replace_all("-5(-5)% to all Elemental Resistances", "$1"), "-5% to all Elemental Resistances");
+    }
+
     use super::*;
 
     #[test]

@@ -40,6 +40,13 @@ export interface AreaModEntry {
   stat_id: string;
   text: string;
   tier: number;
+  /** Seen on a checked map/waystone but not (yet) in the known mod pool */
+  seen?: boolean;
+  /** The game's tooltip text: one list per game wording of this stat, each
+   *  split into its physical tooltip lines. The stash regex uses these. */
+  game_lines?: string[][];
+  /** "delirium" (from instilling) or "desecrated"; absent for regular mods */
+  kind?: string;
 }
 
 /** Startup notification payload from Rust */

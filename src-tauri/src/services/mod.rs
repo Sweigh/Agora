@@ -26,3 +26,8 @@ pub mod credential_store;
 pub mod dat_schema_service;
 pub mod updater_service;
 pub mod key_guard;
+pub mod trade_filter_defs_service;
+pub mod saved_search_service;
+pub mod live_search_service;
+pub mod browser_bridge;
+pub mod alert_sound_service;

@@ -81,6 +81,7 @@ function getHotkeyLabel(fonction: string): string {
     'coe': 'Craft of Exile',
     'hideout': 'Hideout',
     'signal_summary': 'Signal Summary',
+    'live': 'Open Live Searches',
   };
   return labels[fonction] || fonction;
 }
@@ -97,6 +98,7 @@ function getHotkeyDescription(fonction: string): string {
     'coe': 'Opens Craft of Exile with the item data imported',
     'hideout': 'Sends /hideout command to the game chat',
     'signal_summary': 'Shows a summary of current currency buy/sell signals',
+    'live': 'Shows Agora on the Live tab (new listings from your live searches)',
   };
   return descriptions[fonction] || '';
 }

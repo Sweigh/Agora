@@ -186,6 +186,49 @@ fn pricing_client() -> &'static reqwest::Client {
 // Moka cache (5-minute TTL, lock-free concurrent access)
 // ============================================================================
 
+/// The Currency category's ETag at the last check, per league+game (see
+/// `currency_data_changed`)
+static CURRENCY_ETAGS: Lazy<std::sync::Mutex<std::collections::HashMap<String, String>>> =
+    Lazy::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+/// Has poe.ninja published new currency data since the last check?
+///
+/// A conditional GET of the Currency category (`If-None-Match` with the last
+/// ETag): an unchanged answer is a body-less 304, so this can run every few
+/// minutes (poe.ninja's CDN keeps responses up to 30 min, `max-age=1800`; it
+/// updates roughly hourly). The first check of a league only records the ETag
+/// and answers false (the startup refresh fetches anyway).
+pub async fn currency_data_changed(league: &str, is_poe2: bool) -> Result<bool, String> {
+    let key = format!("{}_{}", league, if is_poe2 { "poe2" } else { "poe1" });
+    let url = format!(
+        "https://poe.ninja/{}/api/economy/exchange/current/overview?league={}&type=Currency",
+        if is_poe2 { "poe2" } else { "poe1" },
+        urlencoding::encode(league)
+    );
+    let known = CURRENCY_ETAGS.lock().ok().and_then(|m| m.get(&key).cloned());
+    let mut req = pricing_client().get(&url);
+    if let Some(ref etag) = known {
+        req = req.header(reqwest::header::IF_NONE_MATCH, etag.as_str());
+    }
+    let resp = req.send().await.map_err(|e| format!("HTTP error: {}", e))?;
+    if resp.status() == reqwest::StatusCode::NOT_MODIFIED {
+        return Ok(false);
+    }
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+    let etag = resp
+        .headers()
+        .get(reqwest::header::ETAG)
+        .and_then(|v| v.to_str().ok())
+        .map(String::from);
+    let Some(etag) = etag else { return Ok(false) }; // no ETag: rely on the hourly refresh
+    if let Ok(mut m) = CURRENCY_ETAGS.lock() {
+        m.insert(key, etag.clone());
+    }
+    Ok(known.is_some_and(|k| k != etag))
+}
+
 static PRICING_CACHE: Lazy<Cache<String, PricingSnapshot>> = Lazy::new(|| {
     Cache::builder()
         .max_capacity(50)

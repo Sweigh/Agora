@@ -66,6 +66,7 @@ fn default_hotkeys() -> Vec<HotkeyConfig> {
         HotkeyConfig { enabled: false, modifier: 0x4, keycode: 84, fonction: "coe".into(), value: None },     // Shift+T (disabled)
         HotkeyConfig { enabled: false, modifier: 0, keycode: 116, fonction: "hideout".into(), value: None },  // F5 (disabled)
         HotkeyConfig { enabled: false, modifier: 0x6, keycode: 67, fonction: "signal_summary".into(), value: None }, // Ctrl+Shift+C (disabled)
+        HotkeyConfig { enabled: true, modifier: 0x3, keycode: 76, fonction: "live".into(), value: None },     // Ctrl+Alt+L: open Live searches
     ]
 }
 
@@ -207,6 +208,16 @@ pub struct AgoraTauriConfig {
     #[serde(default = "default_true")]
     pub auto_close_on_blur: bool,
 
+    /// Window maximized when last saved (restored at startup; the saved size
+    /// stays the normal, un-maximized size)
+    #[serde(default)]
+    pub window_maximized: bool,
+
+    /// Window pinned (title-bar pin): stays open (no auto-close, Escape doesn't
+    /// hide it, the global close hotkey isn't held) and is shown at startup
+    #[serde(default)]
+    pub window_pinned: bool,
+
     /// Use descriptive (full word) affix labels instead of abbreviated
     /// When false (default): "P5", "S2", "Imp", "Craft"
     /// When true: "T5 Prefix", "T2 Suffix", "Implicit", "Crafted"
@@ -282,6 +293,8 @@ impl Default for AgoraTauriConfig {
             poe2_install_path: None,
             search_defaults: SearchDefaults::default(),
             auto_close_on_blur: true,
+            window_pinned: false,
+            window_maximized: false,
             descriptive_affix_labels: false,
             last_game_is_poe2: None,
             currency_favorites_poe1: Vec::new(),
@@ -597,7 +610,8 @@ pub fn toggle_currency_favorite(name: &str, is_poe2: bool) -> Result<Vec<String>
     })
 }
 
-/// Normalize mod text for comparison (replace numbers with #)
+/// Normalize mod text for comparison (replace numbers with #). Also used by
+/// trade_api for stat matching, where the sign matters ("+#%" filter texts).
 pub(crate) fn normalize_mod_text(text: &str) -> String {
     lazy_static::lazy_static! {
         static ref NUM_RE: Regex = Regex::new(r"\d+(\.\d+)?").unwrap();
@@ -605,9 +619,25 @@ pub(crate) fn normalize_mod_text(text: &str) -> String {
     NUM_RE.replace_all(text, "#").to_lowercase()
 }
 
+/// Map/waystone highlight tiers: like normalize_mod_text, but the sign in front
+/// of a number is dropped ("+21%", "-10%" → "#%") and whitespace collapsed, as
+/// in area_mod_service. A tier set on a waystone line ("Monsters have +21%
+/// Critical Damage Bonus") then also highlights the mod-pool entry ("Monsters
+/// have #% Critical Damage Bonus"), and vice versa: the same stat line only
+/// differs in its rolled value.
+fn normalize_tier_text(text: &str) -> String {
+    lazy_static::lazy_static! {
+        static ref SIGN_HASH_RE: Regex = Regex::new(r"[+-]#").unwrap();
+        static ref WS_RE: Regex = Regex::new(r"\s+").unwrap();
+    }
+    let t = normalize_mod_text(text);
+    let t = SIGN_HASH_RE.replace_all(&t, "#");
+    WS_RE.replace_all(t.trim(), " ").into_owned()
+}
+
 /// Generate a text-based ID for mods without stat IDs
 fn generate_text_id(mod_text: &str) -> String {
-    let normalized = normalize_mod_text(mod_text);
+    let normalized = normalize_tier_text(mod_text);
     let mut hasher = DefaultHasher::new();
     normalized.hash(&mut hasher);
     format!("text_{:x}", hasher.finish())
@@ -634,8 +664,8 @@ pub fn get_mod_tier(stat_id: &str, mod_text: &str, is_poe1_map: bool) -> ModHigh
     }
 
     // Direct text match (normalized)
-    let normalized = normalize_mod_text(mod_text);
-    if let Some(found) = mods.iter().find(|m| normalize_mod_text(&m.text) == normalized) {
+    let normalized = normalize_tier_text(mod_text);
+    if let Some(found) = mods.iter().find(|m| normalize_tier_text(&m.text) == normalized) {
         return found.tier;
     }
 
@@ -644,7 +674,7 @@ pub fn get_mod_tier(stat_id: &str, mod_text: &str, is_poe1_map: bool) -> ModHigh
     // which matches stored filter text from the area mod pool
     let variants = mod_matching::generate_match_variants(&normalized);
     for variant in &variants[1..] { // Skip index 0 (original, already tried above)
-        if let Some(found) = mods.iter().find(|m| normalize_mod_text(&m.text) == *variant) {
+        if let Some(found) = mods.iter().find(|m| normalize_tier_text(&m.text) == *variant) {
             return found.tier;
         }
     }
@@ -665,7 +695,7 @@ pub fn set_mod_tier(
         stat_id.to_string()
     };
 
-    let normalized = normalize_mod_text(mod_text);
+    let normalized = normalize_tier_text(mod_text);
 
     update_config(|config| {
         let mods = if is_poe1_map {
@@ -675,7 +705,7 @@ pub fn set_mod_tier(
         };
 
         // Remove existing entry if any (by ID or normalized text)
-        mods.retain(|m| m.id != id && normalize_mod_text(&m.text) != normalized);
+        mods.retain(|m| m.id != id && normalize_tier_text(&m.text) != normalized);
 
         // Add new entry if tier is not None
         if tier != ModHighlightTier::None {
@@ -906,6 +936,25 @@ pub fn set_auto_close_on_blur(enabled: bool) -> Result<(), String> {
     update_config(|config| config.auto_close_on_blur = enabled)
 }
 
+pub fn get_window_maximized() -> bool {
+    get_config().window_maximized
+}
+
+pub fn set_window_maximized(maximized: bool) -> Result<(), String> {
+    if get_config().window_maximized == maximized {
+        return Ok(());
+    }
+    update_config(|config| config.window_maximized = maximized)
+}
+
+pub fn get_window_pinned() -> bool {
+    get_config().window_pinned
+}
+
+pub fn set_window_pinned(pinned: bool) -> Result<(), String> {
+    update_config(|config| config.window_pinned = pinned)
+}
+
 // ============================================
 // Display: Affix Label Mode
 // ============================================
@@ -1074,6 +1123,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn waystone_tier_text_matches_regardless_of_sign() {
+        // Saved from a waystone line vs the mod-pool entry (pool text drops signs)
+        assert_eq!(
+            normalize_tier_text("Monsters have +21% Critical Damage Bonus"),
+            normalize_tier_text("Monsters have #% Critical Damage Bonus"),
+        );
+        assert_eq!(normalize_tier_text("-10% maximum Player Resistances"), "#% maximum player resistances");
+        assert_eq!(normalize_tier_text("+55%  Monster Elemental Resistances "), "#% monster elemental resistances");
+        // different stats still differ
+        assert_ne!(normalize_tier_text("Monsters have 210% increased Critical Hit Chance"),
+                   normalize_tier_text("Monsters have +22% Critical Damage Bonus"));
+    }
+
+    #[test]
     fn test_find_hotkey_conflict() {
         let hks = default_hotkeys();
         // Ctrl+D is "run"
@@ -1135,7 +1198,7 @@ mod tests {
         assert_eq!(parsed.selected_league_poe1, Some("Standard".to_string()));
         assert_eq!(parsed.selected_league_poe2, Some("Hardcore".to_string()));
         assert_eq!(parsed.hotkeys.len(), default_hotkeys().len());
-        assert_eq!(parsed.hotkeys.len(), 9);
+        assert_eq!(parsed.hotkeys.len(), 10);
         assert_eq!(parsed.currency_favorites_poe1, vec!["Divine Orb".to_string()]);
         assert_eq!(parsed.stash_monitored_tabs, vec!["tab1".to_string()]);
         assert_eq!(parsed.stash_min_score, Some(5));

@@ -1,9 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "toast",
-  "description": "Desktop toast window (public/toast.html). Least privilege: it may only hide its own window when the user dismisses it. Local app origin only, no 'remote' entry.",
+  "description": "Desktop toast window (public/toast.html). Least privilege: it may only hide its own window when the user dismisses it, and report a click (toast_clicked: opens what the toast is about, e.g. the Live tab). Local app origin only, no 'remote' entry.",
   "windows": ["toast"],
   "permissions": [
-    "core:window:allow-hide"
+    "core:window:allow-hide",
+    "allow-toast-clicked"
   ]
 }

@@ -21,6 +21,7 @@
         "decorations": false,
         "transparent": true,
         "backgroundColor": "#00000000",
+        "dragDropEnabled": false,
         "alwaysOnTop": true,
         "skipTaskbar": false,
         "visible": false,

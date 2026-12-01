@@ -36,6 +36,7 @@
 }
 
 .nav-item {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -73,6 +74,22 @@
 
 .nav-item__label {
   font-size: var(--font-size-xs);
+}
+
+/* Unseen count (e.g. new live listings) on a nav item */
+.nav-item__count {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: #b8452a;
+  color: #fff;
+  font-size: calc(10px * var(--text-scale));
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
 }
 
 .nav-item__badge {
@@ -2564,3 +2581,610 @@ input:checked + .toggle-slider::before {
 }
 
 
+
+/* =========================================
+   TRADE FILTER SECTIONS (data-driven, TradeFilterSections.tsx)
+   In-game Market layout: titled sections with an on/off checkbox,
+   "Label | Min | Max" rows in two columns (one when narrow).
+   ========================================= */
+
+.tf-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 0;
+  margin-top: 6px;
+  border-top: 1px solid rgba(58, 48, 20, var(--opacity-background));
+}
+
+.tf-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+  padding: 2px 0 4px;
+}
+
+.tf-topbar__listing {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.tf-topbar__label {
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(196, 160, 88, var(--opacity-text));
+}
+
+.tf-topbar__showall {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-size-sm);
+  color: rgba(160, 160, 160, var(--opacity-text));
+  cursor: pointer;
+}
+
+.tf-topbar__hidden {
+  color: rgba(143, 143, 143, var(--opacity-text));
+}
+
+.tf-loading {
+  padding: var(--spacing-md);
+  color: rgba(143, 143, 143, var(--opacity-text));
+  font-size: var(--font-size-sm);
+}
+
+.tf-section {
+  border: 1px solid rgba(58, 48, 20, var(--opacity-background));
+  border-radius: 4px;
+  background: rgba(12, 10, 6, calc(var(--opacity-background) * 0.5));
+}
+
+.tf-section__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  cursor: pointer;
+  user-select: none;
+  background: linear-gradient(180deg, rgba(48, 38, 20, 0.85), rgba(32, 26, 14, 0.85));
+  transition: background 0.15s;
+}
+
+.tf-section__header:hover {
+  background: linear-gradient(180deg, rgba(62, 50, 26, 0.9), rgba(42, 34, 18, 0.9));
+}
+
+.tf-section--open .tf-section__header {
+  border-bottom: 1px solid rgba(58, 48, 20, 0.6);
+}
+
+.tf-section__title {
+  flex: 1;
+  font-family: var(--font-family-poe);
+  font-size: var(--font-size-base);
+  letter-spacing: 0.06em;
+  font-variant: small-caps;
+  color: rgba(214, 186, 120, var(--opacity-text));
+}
+
+.tf-section__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: rgba(192, 128, 32, 0.9);
+  color: rgba(255, 245, 210, 0.95);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+}
+
+.tf-section__enable {
+  display: flex;
+  align-items: center;
+  padding: 2px;
+  cursor: pointer;
+}
+
+.tf-section__enable input {
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+.tf-section__chevron {
+  font-size: calc(16px * var(--text-scale));
+  line-height: 1;
+  color: rgba(196, 160, 88, 0.85);
+  transition: transform 0.2s ease;
+}
+
+.tf-section--open .tf-section__chevron {
+  transform: rotate(90deg);
+}
+
+/* Section switched off: its filters are ignored by the search */
+.tf-section--off .tf-section__title {
+  text-decoration: line-through;
+  text-decoration-color: rgba(196, 160, 88, 0.5);
+}
+
+.tf-section--off .tf-grid {
+  opacity: 0.5;
+}
+
+.tf-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 4px 8px;
+  padding: 8px;
+}
+
+.tf-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: calc(30px * var(--text-scale));
+  padding: 3px 8px;
+  border: 1px solid rgba(58, 58, 58, var(--opacity-background));
+  border-radius: 3px;
+  background: rgba(20, 18, 14, var(--opacity-background));
+}
+
+.tf-row--full {
+  grid-column: 1 / -1;
+}
+
+.tf-row--extras {
+  flex-wrap: wrap;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.tf-row--active {
+  border-color: rgba(175, 96, 37, 0.75);
+}
+
+.tf-row--active .tf-row__label {
+  color: rgba(224, 224, 224, var(--opacity-text));
+}
+
+.tf-row__check {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.tf-row__label {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-family-poe);
+  font-size: var(--font-size-base);
+  font-variant: small-caps;
+  letter-spacing: 0.02em;
+  color: rgba(176, 168, 150, var(--opacity-text));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tf-row__label[title]:not([title=""]) {
+  text-decoration: underline dotted rgba(176, 168, 150, 0.5);
+  text-underline-offset: 3px;
+  cursor: help;
+}
+
+.tf-row__controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.tf-input {
+  box-sizing: border-box;
+  height: calc(1.4em + 8px);
+  padding: 2px 6px;
+  font-size: var(--font-size-sm);
+  color: rgba(224, 224, 224, var(--opacity-text));
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid var(--color-border-input);
+  border-radius: var(--radius-sm);
+}
+
+.tf-input:focus {
+  outline: none;
+  border-color: var(--color-accent-bright);
+}
+
+.tf-input::placeholder {
+  color: rgba(143, 143, 143, var(--opacity-text));
+}
+
+.tf-input--num {
+  width: calc(64px * var(--text-scale));
+  text-align: center;
+  -moz-appearance: textfield;
+}
+
+.tf-input--num::-webkit-outer-spin-button,
+.tf-input--num::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.tf-input--select {
+  max-width: 260px;
+  cursor: pointer;
+}
+
+.tf-input--text {
+  width: calc(220px * var(--text-scale));
+}
+
+/* =========================================
+   STAT GROUPS (StatGroupsEditor.tsx): Not / If / Count / Weighted Sum groups
+   ========================================= */
+
+.sg {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: var(--spacing-sm);
+}
+
+.sg-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 1px solid rgba(58, 48, 20, var(--opacity-background));
+  border-radius: 4px;
+  background: rgba(12, 10, 6, calc(var(--opacity-background) * 0.5));
+}
+
+.sg-card--off .sg-stat,
+.sg-card--off .sg-search {
+  opacity: 0.5;
+}
+
+.sg-card__header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sg-card__type {
+  font-family: var(--font-family-poe);
+  font-variant: small-caps;
+  color: rgba(214, 186, 120, var(--opacity-text));
+}
+
+.sg-card__hint {
+  flex: 1;
+  min-width: 160px;
+  font-size: var(--font-size-xs);
+  color: rgba(143, 143, 143, var(--opacity-text));
+}
+
+.sg-card__remove {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: rgba(160, 160, 160, var(--opacity-text));
+  font-size: calc(15px * var(--text-scale));
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sg-card__remove:hover {
+  color: #ff5c5c;
+  border-color: rgba(255, 92, 92, 0.4);
+}
+
+.sg-stat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px;
+  border: 1px solid rgba(58, 58, 58, var(--opacity-background));
+  border-radius: 3px;
+  background: rgba(20, 18, 14, var(--opacity-background));
+}
+
+.sg-stat--off .sg-stat__text {
+  color: rgba(143, 143, 143, var(--opacity-text));
+}
+
+.sg-stat__text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-family-poe);
+  font-size: var(--font-size-base);
+  color: rgba(224, 224, 224, var(--opacity-text));
+}
+
+.sg-stat__weight-label {
+  color: rgba(143, 143, 143, var(--opacity-text));
+  font-size: var(--font-size-sm);
+}
+
+.sg-search {
+  margin-top: 2px;
+}
+
+.sg-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sg-add__label {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-accent-text);
+}
+
+/* Keyboard-selected search result (↑/↓) */
+.stat-filter-search__result-item--active {
+  background: rgba(175, 96, 37, 0.18);
+}
+
+/* PoE1 Sockets / Link Groups: R/G/B/W colour counts next to the range */
+.tf-sockets {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: 4px;
+}
+
+.tf-sockets .tf-input--num {
+  width: calc(36px * var(--text-scale));
+  padding: 2px 2px;
+}
+
+.tf-sockets__colour--r .tf-input { border-color: rgba(220, 70, 70, 0.8); }
+.tf-sockets__colour--g .tf-input { border-color: rgba(90, 190, 90, 0.8); }
+.tf-sockets__colour--b .tf-input { border-color: rgba(90, 130, 230, 0.8); }
+.tf-sockets__colour--w .tf-input { border-color: rgba(220, 220, 220, 0.8); }
+
+/* "Search Items" results: unique name in the unique colour, base muted */
+.item-search-chip__unique {
+  color: var(--color-accent-text);
+  font-weight: 600;
+}
+
+.item-search-chip__unique-base {
+  color: rgba(160, 160, 160, var(--opacity-text));
+}
+
+/* A desecrated (or other non-plain) mod inside the explicit list: marked like the
+   trade site (green-tinted row) plus its badge; the text keeps the explicit colour */
+.trade-result-detail__mod-row--desecrated {
+  background: linear-gradient(90deg, rgba(150, 170, 40, 0.22), rgba(150, 170, 40, 0.04) 70%, transparent);
+  border-radius: 3px;
+}
+
+.trade-result-detail__mod-row--fractured {
+  background: linear-gradient(90deg, rgba(162, 145, 98, 0.22), transparent 70%);
+  border-radius: 3px;
+}
+
+/* =========================================
+   RESULT CARDS (TradeResultRow.tsx): compact cards built for comparing listings
+   ========================================= */
+
+.trade-results__list.rc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rc-wrap {
+  border: 1px solid rgba(58, 58, 58, var(--opacity-background));
+  border-radius: 4px;
+  background: rgba(20, 18, 14, var(--opacity-background));
+}
+
+.rc-wrap:has(.rc--expanded) {
+  border-color: rgba(175, 96, 37, 0.6);
+}
+
+.rc {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  padding: 6px 8px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.rc:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.rc__lead {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.rc__body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.rc__title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rc__name {
+  font-size: var(--font-size-base);
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rc__base {
+  font-size: var(--font-size-sm);
+  color: rgba(160, 160, 160, var(--opacity-text));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rc__facts,
+.rc__tiers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: var(--font-size-sm);
+}
+
+.rc__fact {
+  color: rgba(224, 224, 224, var(--opacity-text));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rc__fact-label {
+  color: rgba(143, 143, 143, var(--opacity-text));
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.rc__tiers {
+  gap: 4px;
+}
+
+.rc__age {
+  margin-left: 6px;
+  font-size: var(--font-size-xs);
+  color: rgba(143, 143, 143, var(--opacity-text));
+}
+
+.rc__matched {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 6px;
+}
+
+.rc__match {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 6px 1px 2px;
+  border: 1px solid rgba(58, 58, 58, var(--opacity-background));
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.25);
+  font-size: var(--font-size-sm);
+  color: rgba(200, 210, 255, var(--opacity-text));
+}
+
+.rc__match .tier-badge {
+  font-size: var(--font-size-xs);
+}
+
+.rc__match--desecrated {
+  background: linear-gradient(90deg, rgba(150, 170, 40, 0.22), rgba(0, 0, 0, 0.25));
+}
+
+.rc__match--pseudo .rc__match-text {
+  color: rgba(224, 224, 224, var(--opacity-text));
+}
+
+.rc__match--rune .rc__match-text,
+.rc__match--augment .rc__match-text {
+  color: rgba(140, 170, 200, var(--opacity-text));
+}
+
+.rc__price-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: flex-start;
+  gap: 3px;
+  min-width: calc(110px * var(--text-scale));
+}
+
+.rc__price {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.rc__price-amount {
+  font-size: var(--font-size-lg);
+  font-weight: 700;
+  color: var(--color-accent-bright);
+  font-variant-numeric: tabular-nums;
+}
+
+.rc__price-currency {
+  font-size: var(--font-size-sm);
+  color: rgba(200, 200, 200, var(--opacity-text));
+}
+
+.rc__equiv {
+  font-size: var(--font-size-xs);
+  color: rgba(160, 160, 160, var(--opacity-text));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rc__price-col .trade-result-row__purchase-btn {
+  margin-left: 0;
+  margin-top: 2px;
+}
+
+.influence-chip--desecrated {
+  color: #b6d14a;
+  background: rgba(150, 170, 40, 0.18);
+}
+
+/* Map/waystone pool: a line seen on the user's own maps but not in the known pool yet */
+/* The first badge after a Mods-view row's text sits at the right edge */
+.mod-row__text + .tier-badge {
+  margin-left: auto;
+}
+
+.tier-badge--delirium {
+  background: rgba(148, 163, 184, 0.16);
+  color: rgba(203, 213, 225, var(--opacity-text));
+  border: 1px solid rgba(148, 163, 184, 0.45);
+}
+
+.tier-badge--seen {
+  background: rgba(96, 165, 250, 0.18);
+  color: rgba(147, 197, 253, var(--opacity-text));
+  border: 1px solid rgba(96, 165, 250, 0.45);
+}

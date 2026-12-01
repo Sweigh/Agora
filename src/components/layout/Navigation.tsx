@@ -5,6 +5,10 @@
 
 import { For, Show, type JSX } from "solid-js";
 import type { ViewType } from "../../types";
+import logoMedallion from "../../assets/agora/logo-medallion@2x.png";
+
+/** The Agora logo (round medallion) as the Settings button's icon */
+const LogoIcon = () => <img class="nav-item__logo" src={logoMedallion} alt="" draggable={false} />;
 
 interface NavItem {
   id: ViewType;
@@ -46,14 +50,17 @@ const StashIcon = () => (
 
 // Main navigation items
 const navItems: NavItem[] = [
+  // Search features first (Trade, Live, Searches), then Currency, Mods, Stash
   { id: 'trade', label: 'Trade', icon: '🔍', shortcut: '1' },
-  { id: 'mods', label: 'Mods', icon: '🗺️', shortcut: '2' },
-  { id: 'currency', label: 'Currency', icon: '💰', shortcut: '3' },
-  { id: 'stash', label: 'Stash', icon: StashIcon, shortcut: '4' },
+  { id: 'live', label: 'Live', icon: '⚡', shortcut: '2' },
+  { id: 'searches', label: 'Saved', icon: '🔖', shortcut: '3' },
+  { id: 'currency', label: 'Currency', icon: '💰', shortcut: '4' },
+  { id: 'mods', label: 'Mods', icon: '🗺️', shortcut: '5' },
+  { id: 'stash', label: 'Stash', icon: StashIcon, shortcut: '6' },
 ];
 
 // Settings item (separate, at bottom)
-const settingsItem: NavItem = { id: 'settings', label: 'Settings', icon: '⚙️', shortcut: 'O' };
+const settingsItem: NavItem = { id: 'settings', label: 'Settings', icon: LogoIcon, shortcut: 'O' };
 
 interface NavigationProps {
   currentView: ViewType;
@@ -62,6 +69,8 @@ interface NavigationProps {
   disabledItems?: Set<ViewType>;
   /** items not shown at all (e.g. Stash in PoE2, which has no stash API) */
   hiddenItems?: Set<ViewType>;
+  /** Count bubble per item (e.g. new live listings not seen yet) */
+  counts?: Partial<Record<ViewType, number>>;
 }
 
 export function Navigation(props: NavigationProps) {
@@ -90,6 +99,11 @@ export function Navigation(props: NavigationProps) {
             </Show>
             <Show when={item.disabled}>
               <span class="nav-item__badge">Soon</span>
+            </Show>
+            <Show when={(props.counts?.[item.id] ?? 0) > 0}>
+              <span class="nav-item__count" aria-label={`${props.counts![item.id]} new`}>
+                {props.counts![item.id]! > 99 ? '99+' : props.counts![item.id]}
+              </span>
             </Show>
           </button>
           );

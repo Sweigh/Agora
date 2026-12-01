@@ -16,22 +16,27 @@ interface ModSectionData {
   label: string;
   mods: string[] | undefined;
   tiers: string[] | undefined;
+  /** Per line: a domain that differs from the section (e.g. desecrated in explicit) */
+  domains?: string[];
 }
 
 export function TradeResultDetail(props: TradeResultDetailProps) {
   const quality = () => getQuality(props.item);
   const showTypeLine = () => props.item.name && props.item.type_line !== props.item.name;
 
+  // Order as on the trade site: enchant / implicit / augment (rune) above the explicit block
   const modSections = (): ModSectionData[] => [
     { type: 'enchant', label: 'Enchant', mods: props.item.enchant_mods, tiers: undefined },
     { type: 'implicit', label: 'Implicit', mods: props.item.implicit_mods, tiers: props.item.implicit_mod_tiers },
-    { type: 'explicit', label: 'Explicit', mods: props.item.explicit_mods, tiers: props.item.explicit_mod_tiers },
+    { type: 'rune', label: props.item.is_poe2 ? 'Augment' : 'Rune', mods: props.item.rune_mods, tiers: undefined },
     { type: 'fractured', label: 'Fractured', mods: props.item.fractured_mods, tiers: props.item.fractured_mod_tiers },
+    { type: 'explicit', label: 'Explicit', mods: props.item.explicit_mods, tiers: props.item.explicit_mod_tiers, domains: props.item.explicit_mod_domains },
     { type: 'crafted', label: 'Crafted', mods: props.item.crafted_mods, tiers: undefined },
-    { type: 'rune', label: 'Rune', mods: props.item.rune_mods, tiers: undefined },
     { type: 'desecrated', label: 'Desecrated', mods: props.item.desecrated_mods, tiers: undefined },
     { type: 'scourge', label: 'Scourge', mods: props.item.scourge_mods, tiers: undefined },
   ];
+  /** Badge label for a section type (PoE2 calls runes / soul cores "augments") */
+  const badgeLabel = (type: string) => (type === 'rune' && props.item.is_poe2 ? 'Aug' : getModBadgeLabel(type));
 
   const nonEmptySections = () => modSections().filter(s => s.mods && s.mods.length > 0);
 
@@ -98,15 +103,25 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
                   {(mod, index) => {
                     const tierLabel = () => section.tiers?.[index()];
                     const hasTier = () => !!tierLabel();
+                    // e.g. a desecrated mod inside the explicit list: own badge + colour
+                    const domain = () => {
+                      const d = section.domains?.[index()];
+                      return d && d !== section.type && d !== 'explicit' ? d : null;
+                    };
                     return (
-                      <div class="trade-result-detail__mod-row">
+                      <div class="trade-result-detail__mod-row" classList={{ [`trade-result-detail__mod-row--${domain()}`]: !!domain() }}>
                         <Show when={hasTier()} fallback={
                           <span class={`tier-badge ${getModBadgeClass(section.type)}`}>
-                            {getModBadgeLabel(section.type)}
+                            {badgeLabel(section.type)}
                           </span>
                         }>
                           <span class={`tier-badge ${getTierBadgeClass(tierLabel()!)}`}>
                             {tierLabel()}
+                          </span>
+                        </Show>
+                        <Show when={domain()}>
+                          <span class={`tier-badge ${getModBadgeClass(domain()!)}`} title={domain()!}>
+                            {badgeLabel(domain()!)}
                           </span>
                         </Show>
                         <span class={`trade-result-detail__mod-text trade-result-detail__mod-text--${section.type}`}>

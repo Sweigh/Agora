@@ -16,7 +16,10 @@ use super::rate_limit_service;
 
 /// Cached copy of the last TradeRequest built by search_trade.
 /// Used by search_for_purchase to make a seller-specific search with the same filters.
-static LAST_TRADE_REQUEST: Lazy<Mutex<Option<(TradeRequest, bool)>>> = Lazy::new(|| Mutex::new(None));
+/// Last search's request JSON (as sent) + is_poe2: the purchase flow's targeted
+/// search reuses it. JSON rather than TradeRequest so saved / imported queries
+/// (sent as-is) work too.
+static LAST_TRADE_REQUEST: Lazy<Mutex<Option<(serde_json::Value, bool)>>> = Lazy::new(|| Mutex::new(None));
 
 /// Get the log file path in AppData
 fn get_log_path() -> PathBuf {
@@ -452,6 +455,253 @@ fn try_flat_to_range_fallback(
 pub struct TradeRequest {
     pub query: TradeQuery,
     pub sort: TradeSort,
+    /// Values from the data-driven filter UI (GGG's own filter ids). Not
+    /// serialized directly: `to_json()` merges them over the typed filters.
+    #[serde(skip)]
+    pub selections: Option<FilterSelections>,
+    /// Extra stat groups (Not / If / Count / Weighted Sum ...) from the stat
+    /// group editor, appended after the item's own "and" group by `to_json()`.
+    #[serde(skip)]
+    pub extra_stat_groups: Vec<StatGroupInput>,
+}
+
+// ============================================================================
+// Extra stat groups (in-game "Stat Filters" group types)
+// ============================================================================
+
+/// GGG's stat group types: and, not, if, count, weight (Weighted Sum),
+/// weight2 (Weighted Sum v2). Anything else is dropped.
+pub const STAT_GROUP_TYPES: &[&str] = &["and", "not", "if", "count", "weight", "weight2"];
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct StatGroupFilterInput {
+    pub id: String,
+    #[serde(default)]
+    pub min: Option<f64>,
+    #[serde(default)]
+    pub max: Option<f64>,
+    #[serde(default)]
+    pub option: Option<String>,
+    /// Weighted Sum groups: this stat's weight
+    #[serde(default)]
+    pub weight: Option<f64>,
+    #[serde(default)]
+    pub disabled: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct StatGroupInput {
+    #[serde(rename = "type")]
+    pub group_type: String,
+    /// Count: how many of the stats must match; Weighted Sum: the sum's range
+    #[serde(default)]
+    pub min: Option<f64>,
+    #[serde(default)]
+    pub max: Option<f64>,
+    #[serde(default)]
+    pub disabled: bool,
+    #[serde(default)]
+    pub filters: Vec<StatGroupFilterInput>,
+}
+
+/// Stat ids look like "explicit.stat_123" / "pseudo.pseudo_total_life".
+fn is_stat_id(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 96 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '|')
+}
+
+impl StatGroupInput {
+    /// JSON for one group, or None when it is invalid or has no stats.
+    fn to_json(&self) -> Option<serde_json::Value> {
+        use serde_json::{json, Map, Value};
+        if !STAT_GROUP_TYPES.contains(&self.group_type.as_str()) {
+            return None;
+        }
+        let weighted = self.group_type.starts_with("weight");
+        let filters: Vec<Value> = self
+            .filters
+            .iter()
+            .filter(|f| is_stat_id(&f.id))
+            .map(|f| {
+                let mut v = Map::new();
+                if let Some(x) = f.min.filter(|x| x.is_finite()) { v.insert("min".into(), x.into()); }
+                if let Some(x) = f.max.filter(|x| x.is_finite()) { v.insert("max".into(), x.into()); }
+                if let Some(o) = f.option.as_deref().filter(|o| !o.is_empty()) { v.insert("option".into(), o.into()); }
+                if weighted {
+                    if let Some(w) = f.weight.filter(|x| x.is_finite()) { v.insert("weight".into(), w.into()); }
+                }
+                let mut out = json!({ "id": f.id, "disabled": f.disabled });
+                if !v.is_empty() { out["value"] = Value::Object(v); }
+                out
+            })
+            .collect();
+        if filters.is_empty() {
+            return None;
+        }
+        let mut g = json!({ "type": self.group_type, "filters": filters, "disabled": self.disabled });
+        if matches!(self.group_type.as_str(), "count" | "weight" | "weight2") {
+            let mut v = Map::new();
+            if let Some(x) = self.min.filter(|x| x.is_finite()) { v.insert("min".into(), x.into()); }
+            if let Some(x) = self.max.filter(|x| x.is_finite()) { v.insert("max".into(), x.into()); }
+            if !v.is_empty() { g["value"] = Value::Object(v); }
+        }
+        Some(g)
+    }
+}
+
+// ============================================================================
+// Data-driven filter selections
+// ============================================================================
+//
+// The filter UI is rendered from GGG's /api/trade2/data/filters (and
+// /api/trade/data/filters) definitions, so every filter the trade site offers
+// is available, including ones added by future leagues. Filters Agora already
+// models (ItemStatFilters / SearchToggles: item level, defences, DPS, map
+// stats, corrupted, ...) keep their typed, item-aware path; everything else
+// arrives here keyed by GGG's group/filter ids and is merged into the request
+// JSON as-is. A selection for a filter that also has a typed value wins.
+
+/// One filter's value. Which fields apply depends on the definition:
+/// minMax → min/max; option → option (price: min/max + currency option);
+/// input → input (seller account).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct FilterValue {
+    #[serde(default)]
+    pub min: Option<f64>,
+    #[serde(default)]
+    pub max: Option<f64>,
+    #[serde(default)]
+    pub option: Option<String>,
+    #[serde(default)]
+    pub input: Option<String>,
+    /// PoE1 Sockets / Link Groups: required socket colours (red/green/blue/white)
+    #[serde(default)]
+    pub r: Option<f64>,
+    #[serde(default)]
+    pub g: Option<f64>,
+    #[serde(default)]
+    pub b: Option<f64>,
+    #[serde(default)]
+    pub w: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct GroupSelection {
+    /// The section's on/off checkbox is off: GGG ignores the whole group.
+    #[serde(default)]
+    pub disabled: bool,
+    #[serde(default)]
+    pub filters: std::collections::HashMap<String, FilterValue>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct FilterSelections {
+    /// Listing type → `query.status.option`: "securable" (Instant Buyout),
+    /// "available", "onlineleague", "online", "any". None = keep the default.
+    #[serde(default)]
+    pub status: Option<String>,
+    /// "Search Items" picked a unique: query.name (its base goes in base_type_value)
+    #[serde(default)]
+    pub name: Option<String>,
+    /// group id (e.g. "trade_filters") → its filters
+    #[serde(default)]
+    pub groups: std::collections::HashMap<String, GroupSelection>,
+}
+
+/// GGG ids are lowercase snake_case; anything else is dropped rather than sent.
+fn is_filter_id(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+impl FilterValue {
+    /// JSON for one filter, or None when nothing is set (the filter is not sent).
+    fn to_json(&self) -> Option<serde_json::Value> {
+        let mut o = serde_json::Map::new();
+        if let Some(input) = self.input.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            o.insert("input".into(), input.into());
+        }
+        if let Some(v) = self.min.filter(|v| v.is_finite()) {
+            o.insert("min".into(), v.into());
+        }
+        if let Some(v) = self.max.filter(|v| v.is_finite()) {
+            o.insert("max".into(), v.into());
+        }
+        if let Some(opt) = self.option.as_deref().filter(|s| !s.is_empty()) {
+            o.insert("option".into(), opt.into());
+        }
+        for (k, v) in [("r", self.r), ("g", self.g), ("b", self.b), ("w", self.w)] {
+            if let Some(v) = v.filter(|v| v.is_finite()) {
+                o.insert(k.into(), v.into());
+            }
+        }
+        (!o.is_empty()).then(|| serde_json::Value::Object(o))
+    }
+}
+
+impl TradeRequest {
+    /// The JSON sent to the trade API: typed request + filter selections.
+    pub fn to_json(&self) -> serde_json::Value {
+        let mut v = serde_json::to_value(self).unwrap_or_else(|_| serde_json::json!({}));
+        if let Some(sel) = &self.selections {
+            apply_selections(&mut v["query"], sel);
+        }
+        let extra: Vec<serde_json::Value> = self.extra_stat_groups.iter().filter_map(|g| g.to_json()).collect();
+        if !extra.is_empty() {
+            if !v["query"]["stats"].is_array() {
+                v["query"]["stats"] = serde_json::json!([]);
+            }
+            if let Some(stats) = v["query"]["stats"].as_array_mut() {
+                stats.extend(extra);
+            }
+        }
+        v
+    }
+}
+
+fn apply_selections(query: &mut serde_json::Value, sel: &FilterSelections) {
+    use serde_json::{json, Value};
+    if let Some(status) = sel.status.as_deref().filter(|s| is_filter_id(s)) {
+        query["status"] = json!({ "option": status });
+    }
+    if let Some(name) = sel.name.as_deref().map(str::trim).filter(|n| !n.is_empty() && n.len() <= 100) {
+        query["name"] = json!(name);
+    }
+    for (gid, group) in &sel.groups {
+        if !is_filter_id(gid) {
+            continue;
+        }
+        let values: Vec<(&String, Value)> = group
+            .filters
+            .iter()
+            .filter(|(fid, _)| is_filter_id(fid))
+            .filter_map(|(fid, fv)| fv.to_json().map(|j| (fid, j)))
+            .collect();
+        if values.is_empty() && !group.disabled {
+            continue;
+        }
+        if !query["filters"].is_object() {
+            query["filters"] = json!({});
+        }
+        let g = &mut query["filters"][gid.as_str()];
+        if !g.is_object() {
+            *g = json!({});
+        }
+        if !g["filters"].is_object() {
+            g["filters"] = json!({});
+        }
+        // Field-wise merge: a selection overrides the typed value's fields it sets
+        for (fid, j) in values {
+            let slot = &mut g["filters"][fid.as_str()];
+            match (slot.as_object_mut(), j) {
+                (Some(existing), Value::Object(new)) => existing.extend(new),
+                (_, j) => *slot = j,
+            }
+        }
+        if group.disabled {
+            g["disabled"] = Value::Bool(true);
+        } else if g.get("disabled").is_some() {
+            g["disabled"] = Value::Bool(false);
+        }
+    }
 }
 
 /// Type query - supports both simple string and discriminator object format.
@@ -897,7 +1147,8 @@ pub struct SearchResult {
 /// Response from trade fetch API (getting item details)
 #[derive(Debug, Clone, Deserialize)]
 pub struct FetchResponse {
-    pub result: Vec<FetchResultItem>,
+    /// `null` for a listing that is gone (sold/removed) by the time it's fetched
+    pub result: Vec<Option<FetchResultItem>>,
 }
 
 /// Individual item result from fetch API
@@ -1154,6 +1405,14 @@ pub struct TradeResultItem {
     /// See FetchListing::hideout_token
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hideout_token: Option<String>,
+    /// Per explicit line: its domain when not plain "explicit" (e.g. "desecrated");
+    /// None when every line is a plain explicit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub explicit_mod_domains: Option<Vec<String>>,
+    pub is_poe2: bool,
+    /// Lines matching the searched stats (shown on the result card)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub matched_mods: Vec<MatchedMod>,
 }
 
 // ============================================================================
@@ -1490,6 +1749,8 @@ pub fn build_trade_request(
     let mut request = TradeRequest {
         query: TradeQuery::default(),
         sort: TradeSort::ascending(),
+        selections: None,
+        extra_stat_groups: Vec::new(),
     };
 
     // "securable" = Instant Buyout only (excludes in-person trades)
@@ -1603,7 +1864,9 @@ pub fn build_trade_request(
 
     // Rarity filter — from user-selected value ("any" = no filter)
     if toggles.rarity_value != "any" && !toggles.rarity_value.is_empty() {
-        type_filters.rarity = Some(OptionTxt::new(&toggles.rarity_value));
+        // "foil" was Agora's old id; GGG's is "uniquefoil" (unknown ids are silently ignored)
+        let rarity = if toggles.rarity_value == "foil" { "uniquefoil" } else { toggles.rarity_value.as_str() };
+        type_filters.rarity = Some(OptionTxt::new(rarity));
         has_type_filter = true;
     } else if item.map(|i| i.flag.unique && !i.flag.identified).unwrap_or(false) {
         // Unidentified unique searched by base type (no name) — restrict to uniques
@@ -3406,6 +3669,8 @@ pub async fn search_trade(
     stat_filters: Option<&ItemStatFilters>,
     search_toggles: Option<&SearchToggles>,
     fractured_as_explicit_indices: Option<&[usize]>,
+    filter_selections: Option<&FilterSelections>,
+    extra_stat_groups: Option<&[StatGroupInput]>,
 ) -> Result<SearchResult, String> {
     // Clear log at the start of each search
     clear_log();
@@ -3447,15 +3712,178 @@ pub async fn search_trade(
     }
 
     // Build the request
-    let request = build_trade_request(item, is_poe2, league, enabled_mod_indices, mod_adjustments, additional_filters, stat_filters, search_toggles, fractured_as_explicit_indices);
+    let request_json = build_full_request(
+        item, is_poe2, league, enabled_mod_indices, mod_adjustments, additional_filters,
+        stat_filters, search_toggles, fractured_as_explicit_indices, filter_selections, extra_stat_groups,
+    );
 
+    send_search_json(request_json, is_poe2, league).await
+}
+
+/// The complete request JSON a search sends (typed builder + filter selections
+/// + extra stat groups). Pure: also used to save a search without running it.
+#[allow(clippy::too_many_arguments)]
+pub fn build_full_request(
+    item: Option<&ItemData>,
+    is_poe2: bool,
+    league: &str,
+    enabled_mod_indices: Option<&[usize]>,
+    mod_adjustments: Option<&[ModAdjustment]>,
+    additional_filters: Option<&[AdditionalFilter]>,
+    stat_filters: Option<&ItemStatFilters>,
+    search_toggles: Option<&SearchToggles>,
+    fractured_as_explicit_indices: Option<&[usize]>,
+    filter_selections: Option<&FilterSelections>,
+    extra_stat_groups: Option<&[StatGroupInput]>,
+) -> serde_json::Value {
+    let mut request = build_trade_request(item, is_poe2, league, enabled_mod_indices, mod_adjustments, additional_filters, stat_filters, search_toggles, fractured_as_explicit_indices);
+    request.selections = filter_selections.cloned();
+    request.extra_stat_groups = extra_stat_groups.map(|g| g.to_vec()).unwrap_or_default();
+    request.to_json()
+}
+
+/// POST a complete search request JSON (`{"query": ..., "sort": ...}`) through
+/// the rate limiter. Used by normal searches and by saved / imported queries,
+/// which are sent exactly as stored. Caches the request for the purchase flow.
+pub async fn send_search_json(
+    request_json: serde_json::Value,
+    is_poe2: bool,
+    league: &str,
+) -> Result<SearchResult, String> {
     // Cache for purchase flow reuse (includes all filters, item name/type, stats)
     if let Ok(mut cache) = LAST_TRADE_REQUEST.lock() {
-        *cache = Some((request.clone(), is_poe2));
+        *cache = Some((request_json.clone(), is_poe2));
     }
+    post_search(request_json, is_poe2, league).await
+}
 
+/// One trade API response (from either transport)
+struct TradeHttp {
+    status: u16,
+    body: String,
+}
+
+/// Send one trade API request through the rate limiter: directly, or through
+/// the cleared browser view while Cloudflare is checking Agora's requests
+/// (`browser_bridge`). Records the rate-limit headers, and turns a Cloudflare
+/// check or a 429 into an error. Any other status is returned to the caller.
+async fn trade_request(
+    endpoint: rate_limit_service::EndpointType,
+    url: &str,
+    json_body: Option<&serde_json::Value>,
+    session: Option<&str>,
+    background: Option<&rate_limit_service::BackgroundOptions<'_>>,
+) -> Result<TradeHttp, String> {
+    trade_request_inner(endpoint, url, json_body, session, background, false).await
+}
+
+/// How long a request waits for the browser view to be (re)cleared before
+/// giving up with "check needed"
+const CHECK_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+async fn trade_request_inner(
+    endpoint: rate_limit_service::EndpointType,
+    url: &str,
+    json_body: Option<&serde_json::Value>,
+    session: Option<&str>,
+    background: Option<&rate_limit_service::BackgroundOptions<'_>>,
+    resent: bool,
+) -> Result<TradeHttp, String> {
+    use crate::services::browser_bridge;
+    // Waiting for the user to pass the check: send nothing directly (it would
+    // only be checked again, which can prolong the check). The browser view may
+    // get through on its own within seconds (no-click checks, or still cleared).
+    if browser_bridge::is_needed() && !browser_bridge::wait_until_active(CHECK_WAIT).await {
+        return Err(browser_bridge::needed_message());
+    }
+    match background {
+        Some(opts) => rate_limit_service::acquire_background(endpoint, opts).await,
+        None => rate_limit_service::acquire_slot(endpoint).await,
+    }
+    .map_err(|e| format!("Rate limited: {}", e))?;
+
+    let (status, headers, body) = if browser_bridge::is_active() {
+        let body = json_body.map(|b| b.to_string());
+        let method = if body.is_some() { "POST" } else { "GET" };
+        match browser_bridge::send(method, url, body.as_deref()).await {
+            Ok(r) => (r.status, r.headers, r.body),
+            Err(e) => {
+                rate_limit_service::clear_in_flight(endpoint).await;
+                return Err(format!("Request through the browser view failed: {}", e));
+            }
+        }
+    } else {
+        let client = rate_limit_service::get_http_client();
+        let mut builder = match json_body {
+            Some(b) => client.post(url).header("Content-Type", "application/json").json(b),
+            None => client.get(url),
+        };
+        if let Some(sid) = session.filter(|s| !s.is_empty()) {
+            builder = builder.header("Cookie", format!("POESESSID={}", sid));
+        }
+        match builder.send().await {
+            Ok(r) => {
+                let status = r.status().as_u16();
+                let headers = r.headers().clone();
+                let body = r.text().await.unwrap_or_default();
+                (status, headers, body)
+            }
+            Err(e) => {
+                rate_limit_service::clear_in_flight(endpoint).await;
+                return Err(format!("Failed to send request: {}", e));
+            }
+        }
+    };
+
+    // Record response and update adaptive limits from API headers
+    rate_limit_service::record_response_headers(endpoint, &headers).await;
+
+    // Cloudflare browser check, not a GGG limit (see is_cloudflare_challenge)
+    let path = url.strip_prefix("https://www.pathofexile.com").unwrap_or(url);
+    if rate_limit_service::is_cloudflare_challenge(&headers) {
+        rate_limit_service::log_429_parts(endpoint, path, &headers, &body);
+        browser_bridge::on_challenge();
+        // Resend once through the browser view if it gets through right away
+        if !resent && browser_bridge::wait_until_active(CHECK_WAIT).await {
+            return Box::pin(trade_request_inner(endpoint, url, json_body, session, background, true)).await;
+        }
+        return Err(browser_bridge::needed_message());
+    }
+    if status == 429 {
+        let retry_after = headers
+            .get("Retry-After")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.trim().parse::<u64>().ok())
+            .unwrap_or(60);
+        rate_limit_service::handle_rate_limited(endpoint, retry_after).await;
+        // Full headers + body to rate_limit_log.txt (which limit fired)
+        rate_limit_service::log_429_parts(endpoint, path, &headers, &body);
+        return Err(format!("Rate limited (429). Please wait {}s before trying again. {}", retry_after, body));
+    }
+    Ok(TradeHttp { status, body })
+}
+
+/// POST a search request through the rate limiter WITHOUT making it "the last
+/// search" (live searches use this: the Trade tab's pagination and purchase
+/// fallback keep their own search).
+pub async fn post_search(
+    request_json: serde_json::Value,
+    is_poe2: bool,
+    league: &str,
+) -> Result<SearchResult, String> {
+    post_search_as(request_json, is_poe2, league, None).await
+}
+
+/// `post_search`, optionally as the logged-in account (`session` = POESESSID).
+/// Live searches create their search logged in, as the trade site does.
+pub async fn post_search_as(
+    request_json: serde_json::Value,
+    is_poe2: bool,
+    league: &str,
+    session: Option<&str>,
+) -> Result<SearchResult, String> {
     // Serialize for debugging
-    let json = serde_json::to_string_pretty(&request)
+    let json = serde_json::to_string_pretty(&request_json)
         .map_err(|e| format!("Failed to serialize request: {}", e))?;
     log_to_file("--- Trade Request JSON ---");
     log_to_file(&json);
@@ -3466,56 +3894,11 @@ pub async fn search_trade(
     let api_base = if is_poe2 { "trade2" } else { "trade" };
     let url = format!("https://www.pathofexile.com/api/{}/search/{}", api_base, league);
 
-    // Acquire rate limit slot (may delay if approaching limits)
-    rate_limit_service::acquire_slot(rate_limit_service::EndpointType::TradeSearch).await
-        .map_err(|e| format!("Rate limited: {}", e))?;
-
-    let client = rate_limit_service::get_http_client();
-    let response = match client
-        .post(&url)
-        .header("Content-Type", "application/json")
-        .json(&request)
-        .send()
-        .await
-    {
-        Ok(resp) => resp,
-        Err(e) => {
-            rate_limit_service::clear_in_flight(rate_limit_service::EndpointType::TradeSearch).await;
-            return Err(format!("Failed to send request: {}", e));
-        }
-    };
-
-    // Record response and update adaptive limits from API headers
-    rate_limit_service::record_response(
-        rate_limit_service::EndpointType::TradeSearch,
-        &response,
-    ).await;
-
-    let status = response.status();
-
-    // Handle 429 Too Many Requests
-    if status.as_u16() == 429 {
-        let retry_after = response.headers()
-            .get("Retry-After")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.parse::<u64>().ok())
-            .unwrap_or(60);
-        rate_limit_service::handle_rate_limited(
-            rate_limit_service::EndpointType::TradeSearch,
-            retry_after,
-        ).await;
-        let body = response.text().await.unwrap_or_default();
-        return Err(format!("Rate limited (429). Please wait {}s before searching again. {}", retry_after, body));
+    let resp = trade_request(rate_limit_service::EndpointType::TradeSearch, &url, Some(&request_json), session, None).await?;
+    if !(200..300).contains(&resp.status) {
+        return Err(format!("API error {}: {}", resp.status, resp.body));
     }
-
-    if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        return Err(format!("API error {}: {}", status, body));
-    }
-
-    let result: TradeResponse = response
-        .json()
-        .await
+    let result: TradeResponse = serde_json::from_str(&resp.body)
         .map_err(|e| format!("Failed to parse response: {}", e))?;
 
     // Build trade URL
@@ -3549,6 +3932,27 @@ pub async fn search_trade(
 // Purchase-specific search (targeted by seller account)
 // ============================================================================
 
+/// Narrow a search to one seller for the purchase flow: status "any" (the seller
+/// may show offline while the listing is valid) and the seller account filter,
+/// overriding whatever the user's search had for both.
+fn set_purchase_target(request_json: &mut serde_json::Value, seller_account: &str) {
+    use serde_json::json;
+    let q = &mut request_json["query"];
+    q["status"] = json!({ "option": "any" });
+    if !q["filters"].is_object() {
+        q["filters"] = json!({}); // GGG's compact queries use [] for "no filters"
+    }
+    let tf = &mut q["filters"]["trade_filters"];
+    if !tf.is_object() {
+        *tf = json!({});
+    }
+    tf["disabled"] = json!(false);
+    if !tf["filters"].is_object() {
+        tf["filters"] = json!({});
+    }
+    tf["filters"]["account"] = json!({ "input": seller_account });
+}
+
 /// Make a targeted trade search reusing the last search's filters + seller account filter.
 /// Used exclusively by the purchase flow to ensure the listing appears on the trade site page.
 /// Clones the cached TradeRequest from the last search_trade call, adds the seller account
@@ -3558,93 +3962,36 @@ pub async fn search_for_purchase(
     seller_account: &str,
     league: &str,
     is_poe2: bool,
+    base_request: Option<serde_json::Value>,
 ) -> Result<SearchResult, String> {
-    // Clone the last trade request (includes all filters, item name/type, stats)
-    let mut request = LAST_TRADE_REQUEST.lock()
-        .map_err(|_| "Failed to access cached request".to_string())?
-        .as_ref()
-        .ok_or("No previous search to base purchase on")?
-        .0
-        .clone();
-
-    // Change status to "any" — seller might be offline but listing is still valid
-    request.query.status = StatusOption {
-        option: "any".to_string(),
+    // The listing's own search (a live search), else the last request as sent
+    // (includes all filters, item name/type, stats)
+    let mut request_json = match base_request {
+        Some(r) => r,
+        None => LAST_TRADE_REQUEST.lock()
+            .map_err(|_| "Failed to access cached request".to_string())?
+            .as_ref()
+            .ok_or("No previous search to base purchase on")?
+            .0
+            .clone(),
     };
-
-    // Add seller account filter (merge with existing trade_filters if any)
-    let account_filter = InputTxt { input: seller_account.to_string() };
-    match &mut request.query.filters.trade_filters {
-        Some(group) => {
-            group.disabled = Some(false);
-            group.filters.account = Some(account_filter);
-        }
-        None => {
-            request.query.filters.trade_filters = Some(TradeFilterGroup {
-                disabled: Some(false),
-                filters: TradeFilterOptions {
-                    account: Some(account_filter),
-                    ..Default::default()
-                },
-            });
-        }
-    }
+    set_purchase_target(&mut request_json, seller_account);
 
     // Serialize for debug logging
-    let json = serde_json::to_string_pretty(&request).unwrap_or_default();
+    let json = serde_json::to_string_pretty(&request_json).unwrap_or_default();
     println!("[Purchase] Targeted search for seller '{}': {}", seller_account, json);
 
     // Make API call
     let api_base = if is_poe2 { "trade2" } else { "trade" };
+    // PoE2 leagues are "poe2/<name>" in API paths; callers may pass the bare name
+    let league = if is_poe2 && !league.starts_with("poe2/") { format!("poe2/{}", league) } else { league.to_string() };
     let url = format!("https://www.pathofexile.com/api/{}/search/{}", api_base, league);
 
-    rate_limit_service::acquire_slot(rate_limit_service::EndpointType::TradeSearch).await
-        .map_err(|e| format!("Rate limited: {}", e))?;
-
-    let client = rate_limit_service::get_http_client();
-    let response = match client
-        .post(&url)
-        .header("Content-Type", "application/json")
-        .json(&request)
-        .send()
-        .await
-    {
-        Ok(resp) => resp,
-        Err(e) => {
-            rate_limit_service::clear_in_flight(rate_limit_service::EndpointType::TradeSearch).await;
-            return Err(format!("Purchase search failed: {}", e));
-        }
-    };
-
-    rate_limit_service::record_response(
-        rate_limit_service::EndpointType::TradeSearch,
-        &response,
-    ).await;
-
-    let status = response.status();
-    if status.as_u16() == 429 {
-        let retry_after = response.headers()
-            .get("Retry-After")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.parse::<u64>().ok())
-            .unwrap_or(60);
-        rate_limit_service::handle_rate_limited(
-            rate_limit_service::EndpointType::TradeSearch,
-            retry_after,
-        ).await;
-        return Err(format!(
-            "Rate limited (429) during purchase search. Please wait {}s before searching again.",
-            retry_after
-        ));
+    let resp = trade_request(rate_limit_service::EndpointType::TradeSearch, &url, Some(&request_json), None, None).await?;
+    if !(200..300).contains(&resp.status) {
+        return Err(format!("Purchase search returned {}: {}", resp.status, resp.body));
     }
-    if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        return Err(format!("Purchase search returned {}: {}", status, body));
-    }
-
-    let result: TradeResponse = response
-        .json()
-        .await
+    let result: TradeResponse = serde_json::from_str(&resp.body)
         .map_err(|e| format!("Failed to parse purchase search response: {}", e))?;
 
     let trade_base = if is_poe2 { "trade2" } else { "trade" };
@@ -3671,6 +4018,185 @@ struct TierData {
     explicit_tiers: Vec<String>,
     fractured_tiers: Vec<String>,
     implicit_tiers: Vec<String>,
+}
+
+/// One displayed mod line from a fetch result's `<category>Mods` array.
+#[derive(Debug, Clone, PartialEq)]
+struct ModLine {
+    text: String,
+    /// Trade-site style tier label: "P1", "S3", "P4 + P2" (hybrid); "" if unknown
+    tier: String,
+    /// Underlying affixes feeding this line: (affix name, tier label)
+    sources: Vec<(Option<String>, String)>,
+    /// The entry's domain in the object format ("explicit", "desecrated",
+    /// "fractured", ...); "" for plain strings. PoE2 sends desecrated mods
+    /// inside explicitMods, marked only by this.
+    domain: String,
+    /// Trade stat id ("explicit.stat_123"): the object's `hash`, or for plain
+    /// strings `extended.hashes.<category>[i][0]` (same display order). "" if unknown.
+    stat_id: String,
+}
+
+/// Parse a `<category>Mods` array in either format:
+/// - strings: `"+25 to [Strength|Strength]"`
+/// - objects (PoE2 fetch since late 2026): `{"description": "...", "domain": "desecrated",
+///   "hash": "stat.desecrated.stat_1", "mods": [{"name": "Dazzling", "tier": "P4", ...}, ...]}`
+/// GGG markup is stripped; a multi-line description gives one line per row,
+/// each with the entry's tier label.
+fn parse_mod_array(item: &serde_json::Value, key: &str) -> Vec<ModLine> {
+    use crate::services::poe2_listings_service::strip_markup;
+    let Some(arr) = item.get(key).and_then(|v| v.as_array()) else { return Vec::new() };
+    let category = key.strip_suffix("Mods").unwrap_or(key);
+    let hashes = item.get("extended").and_then(|e| e.get("hashes")).and_then(|h| h.get(category)).and_then(|h| h.as_array());
+    let mut out = Vec::new();
+    for (idx, entry) in arr.iter().enumerate() {
+        let mut domain = String::new();
+        let mut stat_id = hashes
+            .and_then(|h| h.get(idx))
+            .and_then(|e| e.get(0))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let (desc, sources): (Option<&str>, Vec<(Option<String>, String)>) = match entry {
+            serde_json::Value::String(s) => (Some(s.as_str()), Vec::new()),
+            serde_json::Value::Object(o) => {
+                domain = o.get("domain").and_then(|d| d.as_str()).unwrap_or("").to_string();
+                if let Some(h) = o.get("hash").and_then(|h| h.as_str()) {
+                    stat_id = h.strip_prefix("stat.").unwrap_or(h).to_string();
+                }
+                let flag = |k: &str| o.get("flags").and_then(|f| f.get(k)).and_then(|v| v.as_bool()).unwrap_or(false);
+                if flag("desecrated") {
+                    domain = "desecrated".to_string();
+                } else if flag("fractured") && domain.is_empty() {
+                    domain = "fractured".to_string();
+                }
+                let sources = o
+                    .get("mods")
+                    .and_then(|m| m.as_array())
+                    .map(|mods| {
+                        mods.iter()
+                            .filter_map(|m| {
+                                let tier = m.get("tier").and_then(|t| t.as_str()).filter(|t| !t.is_empty())?;
+                                let name = m.get("name").and_then(|n| n.as_str()).filter(|n| !n.is_empty()).map(str::to_string);
+                                Some((name, tier.to_string()))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                (o.get("description").or_else(|| o.get("text")).and_then(|d| d.as_str()), sources)
+            }
+            _ => (None, Vec::new()),
+        };
+        let Some(desc) = desc else { continue };
+        let tier = sources.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join(" + ");
+        for line in strip_markup(desc).split('\n').map(str::trim).filter(|l| !l.is_empty()) {
+            out.push(ModLine { text: line.to_string(), tier: tier.clone(), sources: sources.clone(), domain: domain.clone(), stat_id: stat_id.clone() });
+        }
+    }
+    out
+}
+
+/// "explicit.stat_123" / "desecrated.stat_123" → "stat_123": a searched explicit
+/// stat also matches its desecrated / fractured / crafted roll.
+fn stat_key(id: &str) -> &str {
+    id.split_once('.').map(|(_, rest)| rest).unwrap_or(id)
+}
+
+/// Stat keys the cached (last) search filtered on: enabled stats of enabled,
+/// non-"not" groups (a "not" stat is one the listing must NOT have).
+pub fn searched_stat_keys(request_json: &serde_json::Value) -> std::collections::HashSet<String> {
+    let mut keys = std::collections::HashSet::new();
+    for g in request_json["query"]["stats"].as_array().into_iter().flatten() {
+        if g["disabled"] == true || g["type"] == "not" {
+            continue;
+        }
+        for f in g["filters"].as_array().into_iter().flatten() {
+            if f["disabled"] == true {
+                continue;
+            }
+            if let Some(id) = f["id"].as_str() {
+                keys.insert(stat_key(id).to_string());
+            }
+        }
+    }
+    keys
+}
+
+/// A listing's mod line that matches one of the searched stats.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct MatchedMod {
+    pub text: String,
+    /// Tier label ("P1", "P4 + P2"), "" if unknown
+    pub tier: String,
+    /// "explicit", "desecrated", "rune", "pseudo", ...
+    pub kind: String,
+}
+
+/// The item's lines (all mod categories, incl. pseudo) whose stat is searched.
+fn matched_mods(item: &serde_json::Value, keys: &std::collections::HashSet<String>) -> Vec<MatchedMod> {
+    if keys.is_empty() {
+        return Vec::new();
+    }
+    const CATEGORIES: &[&str] = &[
+        "pseudoMods", "explicitMods", "implicitMods", "fracturedMods", "desecratedMods",
+        "craftedMods", "enchantMods", "runeMods", "scourgeMods", "utilityMods",
+    ];
+    let mut out: Vec<MatchedMod> = Vec::new();
+    for key in CATEGORIES {
+        for l in parse_mod_array(item, key) {
+            if l.stat_id.is_empty() || !keys.contains(stat_key(&l.stat_id)) {
+                continue;
+            }
+            let kind = if !l.domain.is_empty() { l.domain.clone() } else { key.trim_end_matches("Mods").to_string() };
+            if !out.iter().any(|m| m.text == l.text) {
+                out.push(MatchedMod { text: l.text, tier: l.tier, kind });
+            }
+        }
+    }
+    out
+}
+
+/// Tier number of a label like "P2" / "S10"
+fn tier_number(label: &str) -> Option<u32> {
+    label.get(1..).and_then(|n| n.parse().ok())
+}
+
+/// Tier data from inline mod objects (PoE2 format), or None when the item's
+/// mods carry no inline tiers (then `extended` is used: parse_tier_data).
+/// Counts AFFIXES, not lines: a hybrid affix feeding two lines (e.g. Cerberus'
+/// = Armour/Evasion + Mana) counts once (deduped by name, unique per item).
+fn inline_tier_data(item: &serde_json::Value) -> Option<TierData> {
+    let explicit = parse_mod_array(item, "explicitMods");
+    let fractured = parse_mod_array(item, "fracturedMods");
+    let implicit = parse_mod_array(item, "implicitMods");
+    let desecrated = parse_mod_array(item, "desecratedMods");
+    let all = || explicit.iter().chain(&fractured).chain(&implicit).chain(&desecrated);
+    if !all().any(|l| !l.sources.is_empty()) {
+        return None;
+    }
+    let mut data = TierData {
+        t1: 0, t2: 0, t3plus: 0,
+        explicit_tiers: explicit.iter().map(|l| l.tier.clone()).collect(),
+        fractured_tiers: fractured.iter().map(|l| l.tier.clone()).collect(),
+        implicit_tiers: implicit.iter().map(|l| l.tier.clone()).collect(),
+    };
+    let mut seen = std::collections::HashSet::new();
+    for line in all() {
+        for (name, tier) in &line.sources {
+            if let Some(n) = name {
+                if !seen.insert(n.clone()) {
+                    continue;
+                }
+            }
+            match tier_number(tier) {
+                Some(1) => data.t1 += 1,
+                Some(2) => data.t2 += 1,
+                Some(_) => data.t3plus += 1,
+                None => {}
+            }
+        }
+    }
+    Some(data)
 }
 
 /// Parse tier data from the extended.mods and extended.hashes fields of a fetch result.
@@ -3792,6 +4318,39 @@ pub async fn fetch_trade_results(
     _league: &str,
     is_poe2: bool,
 ) -> Result<Vec<TradeResultItem>, String> {
+    // Stats the search filtered on → each result's matching lines (result cards).
+    // Pagination belongs to the last search, which is the cached request.
+    let searched_keys = LAST_TRADE_REQUEST
+        .lock()
+        .ok()
+        .and_then(|c| c.as_ref().filter(|(_, p2)| *p2 == is_poe2).map(|(r, _)| searched_stat_keys(r)))
+        .unwrap_or_default();
+    fetch_items(query_id, result_ids, is_poe2, &searched_keys).await
+}
+
+/// Fetch up to 10 listings of a search (`query_id`), marking the lines of the
+/// stats in `searched_keys` (see `searched_stat_keys`).
+pub async fn fetch_items(
+    query_id: &str,
+    result_ids: &[String],
+    is_poe2: bool,
+    searched_keys: &std::collections::HashSet<String>,
+) -> Result<Vec<TradeResultItem>, String> {
+    fetch_items_as(query_id, result_ids, is_poe2, searched_keys, None, None).await
+}
+
+/// `fetch_items`, optionally as the logged-in account (`session` = POESESSID).
+/// `query_id` is the `query=` parameter (a search id, or a live search token).
+pub async fn fetch_items_as(
+    query_id: &str,
+    result_ids: &[String],
+    is_poe2: bool,
+    searched_keys: &std::collections::HashSet<String>,
+    session: Option<&str>,
+    // Background priority (live searches): leaves room for price checks and
+    // the user's browser; None = normal (foreground) priority
+    background: Option<&rate_limit_service::BackgroundOptions<'_>>,
+) -> Result<Vec<TradeResultItem>, String> {
     log_to_file(&format!("--- fetch_trade_results called ---"));
     log_to_file(&format!("Query ID: {}", query_id));
     log_to_file(&format!("Result IDs count: {}", result_ids.len()));
@@ -3808,59 +4367,17 @@ pub async fn fetch_trade_results(
     let fetch_base = if is_poe2 { "trade2" } else { "trade" };
     let url = format!(
         "https://www.pathofexile.com/api/{}/fetch/{}?query={}",
-        fetch_base, ids_param, query_id
+        fetch_base, ids_param, urlencoding::encode(query_id)
     );
 
     log_to_file(&format!("--- Fetching item details ---"));
     log_to_file(&format!("URL: {}", url));
 
-    // Acquire rate limit slot (may delay if approaching limits)
-    rate_limit_service::acquire_slot(rate_limit_service::EndpointType::TradeFetch).await
-        .map_err(|e| format!("Rate limited: {}", e))?;
-
-    let client = rate_limit_service::get_http_client();
-    let response = match client
-        .get(&url)
-        .send()
-        .await
-    {
-        Ok(resp) => resp,
-        Err(e) => {
-            rate_limit_service::clear_in_flight(rate_limit_service::EndpointType::TradeFetch).await;
-            return Err(format!("Fetch failed: {}", e));
-        }
-    };
-
-    // Record response and update adaptive limits from API headers
-    rate_limit_service::record_response(
-        rate_limit_service::EndpointType::TradeFetch,
-        &response,
-    ).await;
-
-    let status = response.status();
-
-    // Handle 429 Too Many Requests
-    if status.as_u16() == 429 {
-        let retry_after = response.headers()
-            .get("Retry-After")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.parse::<u64>().ok())
-            .unwrap_or(60);
-        rate_limit_service::handle_rate_limited(
-            rate_limit_service::EndpointType::TradeFetch,
-            retry_after,
-        ).await;
-        let body = response.text().await.unwrap_or_default();
-        return Err(format!("Rate limited (429). Please wait {}s before fetching results. {}", retry_after, body));
+    let resp = trade_request(rate_limit_service::EndpointType::TradeFetch, &url, None, session, background).await?;
+    if !(200..300).contains(&resp.status) {
+        return Err(format!("Fetch API error {}: {}", resp.status, resp.body));
     }
-
-    if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        return Err(format!("Fetch API error {}: {}", status, body));
-    }
-
-    // Get response text first for debugging
-    let response_text = response.text().await.map_err(|e| format!("Failed to read response: {}", e))?;
+    let response_text = resp.body;
     log_to_file(&format!("--- Fetch API Response (total length: {} chars) ---", response_text.len()));
     log_to_file(&response_text.chars().take(2000).collect::<String>());
     // Log around various error positions
@@ -3877,7 +4394,7 @@ pub async fn fetch_trade_results(
 
     // Convert to enhanced format with full item details
     // Using manual JSON extraction for resilience against API changes
-    let results: Vec<TradeResultItem> = fetch_data.result.into_iter().map(|result| {
+    let results: Vec<TradeResultItem> = fetch_data.result.into_iter().flatten().map(|result| {
         let item = &result.item;
 
         // Helper to extract string from JSON
@@ -3891,10 +4408,10 @@ pub async fn fetch_trade_results(
         let get_bool = |key: &str| item.get(key).and_then(|v| v.as_bool());
 
         // Helper to extract string array from JSON
+        // Mod arrays: plain strings (PoE1, older PoE2) or objects with a
+        // description + inline tiers (PoE2 since late 2026) — see parse_mod_array.
         let get_str_array = |key: &str| -> Option<Vec<String>> {
-            item.get(key)
-                .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect())
+            item.get(key).map(|_| parse_mod_array(item, key).into_iter().map(|l| l.text).collect())
         };
 
         // Extract properties array
@@ -3932,13 +4449,16 @@ pub async fn fetch_trade_results(
                 warlord: obj.get("warlord").and_then(|v| v.as_bool()),
             });
 
-        // Parse tier data from item.extended.mods
-        // Diagnostic: log explicitMods text order for comparison with extended.mods order
-        if let Some(emods) = item.get("explicitMods").and_then(|v| v.as_array()) {
-            let texts: Vec<&str> = emods.iter().filter_map(|v| v.as_str()).collect();
-            log_to_file(&format!("  [TierDiag] explicitMods text order: {:?}", texts));
+        // Tier data: inline mod objects (PoE2) or item.extended.mods (strings)
+        // Diagnostic: explicit lines with their tier labels
+        if item.get("explicitMods").is_some() {
+            let lines: Vec<String> = parse_mod_array(item, "explicitMods")
+                .into_iter()
+                .map(|l| if l.tier.is_empty() { l.text } else { format!("{} [{}]", l.text, l.tier) })
+                .collect();
+            log_to_file(&format!("  [TierDiag] explicitMods: {:?}", lines));
         }
-        let tier_data = parse_tier_data(&result.item);
+        let tier_data = inline_tier_data(&result.item).unwrap_or_else(|| parse_tier_data(&result.item));
 
         TradeResultItem {
             id: result.id,
@@ -3949,6 +4469,12 @@ pub async fn fetch_trade_results(
             seller: result.listing.account.name,
             listed_time: result.listing.indexed,
             hideout_token: result.listing.hideout_token.filter(|t| !t.is_empty()),
+            explicit_mod_domains: {
+                let d: Vec<String> = parse_mod_array(item, "explicitMods").into_iter().map(|l| l.domain).collect();
+                d.iter().any(|x| !x.is_empty() && x != "explicit").then_some(d)
+            },
+            is_poe2,
+            matched_mods: matched_mods(item, searched_keys),
             frame_type: get_i32("frameType").unwrap_or(0),
             // Enhanced item fields
             ilvl: get_i32("ilvl"),
@@ -4554,6 +5080,257 @@ mod search_correctness_tests {
 
     #[test]
     fn poe2_every_filter_key_exists_in_trade_api() { assert_all_filter_keys_exist(true); }
+
+    // ---- Data-driven filter selections (FilterSelections / to_json) ----
+
+    fn sel(groups: &[(&str, bool, &[(&str, FilterValue)])], status: Option<&str>) -> FilterSelections {
+        FilterSelections {
+            status: status.map(str::to_string),
+            name: None,
+            groups: groups.iter().map(|(g, disabled, fs)| {
+                (g.to_string(), GroupSelection {
+                    disabled: *disabled,
+                    filters: fs.iter().map(|(f, v)| (f.to_string(), v.clone())).collect(),
+                })
+            }).collect(),
+        }
+    }
+
+    fn range(min: Option<f64>, max: Option<f64>) -> FilterValue {
+        FilterValue { min, max, ..Default::default() }
+    }
+
+    fn blank_request(is_poe2: bool) -> TradeRequest {
+        let _guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        filter_service::install_test_filter_data(db(&[]), is_poe2);
+        let req = build_trade_request(None, is_poe2, "Standard", None, None, None, None, None, None);
+        filter_service::clear_cache(is_poe2);
+        req
+    }
+
+    /// Full parity: every filter GGG offers (snapshot) can be sent through selections.
+    #[test]
+    fn every_trade_api_filter_is_reachable_through_selections() {
+        for is_poe2 in [false, true] {
+            let api = if is_poe2 { POE2_API_FILTERS } else { POE1_API_FILTERS };
+            let mut req = blank_request(is_poe2);
+            let mut s = FilterSelections::default();
+            for (group, ids) in api {
+                if *group == "status_filters" { continue; } // sent as query.status
+                let g = s.groups.entry(group.to_string()).or_default();
+                for id in *ids {
+                    g.filters.insert(id.to_string(), FilterValue { min: Some(1.0), ..Default::default() });
+                }
+            }
+            req.selections = Some(s);
+            let q = req.to_json()["query"].clone();
+            for (group, ids) in api {
+                if *group == "status_filters" { continue; }
+                for id in *ids {
+                    assert!(q["filters"][*group]["filters"][*id].is_object(), "{group}.{id} not sent (poe2={is_poe2})");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn selections_override_typed_values_and_set_status_and_disabled() {
+        let mut sf = ItemStatFilters::default();
+        sf.energy_shield = ItemStatFilter { enabled: true, min: Some(500.0), max: None };
+        let _guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        filter_service::install_test_filter_data(db(&[]), true);
+        let mut req = build_trade_request(None, true, "Standard", None, None, None, Some(&sf), None, None);
+        filter_service::clear_cache(true);
+        req.selections = Some(sel(&[
+            ("equipment_filters", false, &[("es", range(Some(600.0), Some(900.0))), ("reload_time", range(None, Some(1.5)))]),
+            ("trade_filters", false, &[
+                ("price", FilterValue { min: Some(1.0), max: Some(5.0), option: Some("divine".into()), ..Default::default() }),
+                ("account", FilterValue { input: Some("  Seller#1234 ".into()), ..Default::default() }),
+                ("collapse", FilterValue { option: Some("true".into()), ..Default::default() }),
+            ]),
+            ("req_filters", true, &[]),
+        ], Some("available")));
+        let q = req.to_json()["query"].clone();
+        assert_eq!(q["status"]["option"], "available");
+        assert_eq!(q["filters"]["equipment_filters"]["filters"]["es"], serde_json::json!({"min": 600.0, "max": 900.0}));
+        assert_eq!(q["filters"]["equipment_filters"]["filters"]["reload_time"], serde_json::json!({"max": 1.5}));
+        assert_eq!(q["filters"]["trade_filters"]["filters"]["price"], serde_json::json!({"min": 1.0, "max": 5.0, "option": "divine"}));
+        assert_eq!(q["filters"]["trade_filters"]["filters"]["account"], serde_json::json!({"input": "Seller#1234"}));
+        assert_eq!(q["filters"]["trade_filters"]["filters"]["collapse"], serde_json::json!({"option": "true"}));
+        assert_eq!(q["filters"]["req_filters"]["disabled"], true);
+    }
+
+    #[test]
+    fn selected_unique_name_is_sent() {
+        let mut req = blank_request(true);
+        req.selections = Some(FilterSelections { name: Some(" Andvarius ".into()), ..Default::default() });
+        assert_eq!(req.to_json()["query"]["name"], "Andvarius");
+    }
+
+    fn group(t: &str, min: Option<f64>, filters: &[(&str, Option<f64>, Option<f64>)]) -> StatGroupInput {
+        StatGroupInput {
+            group_type: t.to_string(),
+            min,
+            max: None,
+            disabled: false,
+            filters: filters.iter().map(|(id, min, w)| StatGroupFilterInput {
+                id: id.to_string(), min: *min, weight: *w, ..Default::default()
+            }).collect(),
+        }
+    }
+
+    #[test]
+    fn extra_stat_groups_are_appended_after_the_item_group() {
+        let mut req = blank_request(true);
+        req.extra_stat_groups = vec![
+            group("not", None, &[("explicit.stat_1", None, None)]),
+            group("count", Some(2.0), &[("explicit.stat_2", Some(10.0), None), ("explicit.stat_3", None, None)]),
+            group("weight2", Some(100.0), &[("pseudo.pseudo_total_life", None, Some(1.0)), ("explicit.stat_4", None, Some(2.5))]),
+        ];
+        let stats = req.to_json()["query"]["stats"].clone();
+        let stats = stats.as_array().unwrap();
+        assert_eq!(stats.len(), 3);
+        assert_eq!(stats[0]["type"], "not");
+        assert!(stats[0].get("value").is_none(), "only count/weight groups carry a value");
+        assert_eq!(stats[1]["type"], "count");
+        assert_eq!(stats[1]["value"], serde_json::json!({"min": 2.0}));
+        assert_eq!(stats[1]["filters"][0]["value"], serde_json::json!({"min": 10.0}));
+        assert!(stats[1]["filters"][1].get("value").is_none());
+        assert_eq!(stats[2]["filters"][1]["value"], serde_json::json!({"weight": 2.5}));
+    }
+
+    #[test]
+    fn invalid_or_empty_stat_groups_are_dropped() {
+        let mut req = blank_request(true);
+        let before = req.to_json();
+        req.extra_stat_groups = vec![
+            group("or", None, &[("explicit.stat_1", None, None)]),          // not a GGG type
+            group("and", None, &[]),                                          // no stats
+            group("not", None, &[("explicit.stat_1\"}], \"x", None, None)]), // bad id
+        ];
+        assert_eq!(req.to_json(), before);
+        // weights are only sent for weighted groups
+        req.extra_stat_groups = vec![group("and", None, &[("explicit.stat_1", None, Some(3.0))])];
+        assert!(req.to_json()["query"]["stats"][0]["filters"][0].get("value").is_none());
+    }
+
+    #[test]
+    fn poe1_socket_colours_are_sent_with_the_range() {
+        let mut req = blank_request(false);
+        req.selections = Some(sel(&[("socket_filters", false, &[
+            ("links", FilterValue { min: Some(5.0), r: Some(2.0), w: Some(1.0), ..Default::default() }),
+        ])], None));
+        let q = req.to_json()["query"].clone();
+        assert_eq!(q["filters"]["socket_filters"]["filters"]["links"], serde_json::json!({"min": 5.0, "r": 2.0, "w": 1.0}));
+    }
+
+    #[test]
+    fn selections_merge_field_wise_over_typed_values() {
+        let mut sf = ItemStatFilters::default();
+        sf.energy_shield = ItemStatFilter { enabled: true, min: Some(500.0), max: None };
+        let _guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        filter_service::install_test_filter_data(db(&[]), true);
+        let mut req = build_trade_request(None, true, "Standard", None, None, None, Some(&sf), None, None);
+        filter_service::clear_cache(true);
+        req.selections = Some(sel(&[("equipment_filters", false, &[("es", range(None, Some(900.0)))])], None));
+        let q = req.to_json()["query"].clone();
+        assert_eq!(q["filters"]["equipment_filters"]["filters"]["es"], serde_json::json!({"min": 500.0, "max": 900.0}));
+    }
+
+    #[test]
+    fn purchase_target_overrides_status_and_seller_even_on_compact_queries() {
+        let mut v = serde_json::json!({ "query": { "status": { "option": "securable" }, "filters": [] } });
+        set_purchase_target(&mut v, "Seller#1");
+        assert_eq!(v["query"]["status"]["option"], "any");
+        assert_eq!(v["query"]["filters"]["trade_filters"]["filters"]["account"]["input"], "Seller#1");
+        let mut v = serde_json::json!({ "query": { "filters": { "trade_filters": {
+            "disabled": true, "filters": { "account": { "input": "Someone" }, "price": { "max": 5 } } } } } });
+        set_purchase_target(&mut v, "Seller#2");
+        let tf = &v["query"]["filters"]["trade_filters"];
+        assert_eq!(tf["disabled"], false);
+        assert_eq!(tf["filters"]["account"]["input"], "Seller#2");
+        assert_eq!(tf["filters"]["price"]["max"], 5, "other trade filters are kept");
+    }
+
+    #[test]
+    fn fetch_mods_parse_both_string_and_object_formats() {
+        let item = serde_json::json!({
+            "explicitMods": [
+                {"description": "+85 to maximum [EnergyShield|Energy Shield]", "domain": "desecrated",
+                 "mods": [{"name": "Dazzling", "tier": "P4"}, {"name": "Archon's", "tier": "P2"}]},
+                {"description": "108% increased [EnergyShield|Energy Shield]",
+                 "mods": [{"name": "Archon's", "tier": "P2"}, {"name": "Seraphim's", "tier": "P1"}]},
+                {"description": "+42% to [Resistances|Fire Resistance]", "mods": [{"name": "of the Volcano", "tier": "S1"}]}
+            ],
+            "runeMods": ["Bonded: +40 to maximum Life"],
+            "implicitMods": [{"description": "+18% to [Resistances|Cold Resistance]", "mods": []}]
+        });
+        let lines = parse_mod_array(&item, "explicitMods");
+        assert_eq!(lines[0].domain, "desecrated");
+        assert_eq!(lines[1].domain, "");
+        assert_eq!(lines[0].text, "+85 to maximum Energy Shield");
+        assert_eq!(lines[0].tier, "P4 + P2");
+        assert_eq!(parse_mod_array(&item, "runeMods")[0].text, "Bonded: +40 to maximum Life");
+        assert_eq!(parse_mod_array(&item, "implicitMods")[0].tier, "");
+
+        let t = inline_tier_data(&item).expect("inline tiers present");
+        assert_eq!(t.explicit_tiers, vec!["P4 + P2", "P2 + P1", "S1"]);
+        // Affixes: Dazzling P4, Archon's P2 (once, though on two lines), Seraphim's P1, Volcano S1
+        assert_eq!((t.t1, t.t2, t.t3plus), (2, 1, 1));
+
+        // Plain strings without inline tiers fall back to `extended`
+        let old = serde_json::json!({"explicitMods": ["+25 to [Strength|Strength]"]});
+        assert!(inline_tier_data(&old).is_none());
+        assert_eq!(parse_mod_array(&old, "explicitMods")[0].text, "+25 to Strength");
+    }
+
+    #[test]
+    fn matched_mods_follow_the_searched_stats() {
+        let request = serde_json::json!({"query": {"stats": [
+            {"type": "and", "filters": [
+                {"id": "explicit.stat_4052037485"},
+                {"id": "pseudo.pseudo_total_life"},
+                {"id": "explicit.stat_9", "disabled": true}
+            ]},
+            {"type": "not", "filters": [{"id": "explicit.stat_1"}]}
+        ]}});
+        let keys = searched_stat_keys(&request);
+        assert!(keys.contains("stat_4052037485") && keys.contains("pseudo_total_life"));
+        assert!(!keys.contains("stat_9") && !keys.contains("stat_1"), "disabled / not stats are not 'matched'");
+
+        // PoE2 object format: a desecrated roll matches the searched explicit stat
+        let item = serde_json::json!({"explicitMods": [
+            {"description": "+85 to maximum [EnergyShield|Energy Shield]", "domain": "desecrated",
+             "hash": "stat.desecrated.stat_4052037485", "mods": [{"name": "Dazzling", "tier": "P4"}]},
+            {"description": "+1 to Something", "hash": "stat.explicit.stat_1", "mods": []}
+        ]});
+        let m = matched_mods(&item, &keys);
+        assert_eq!(m, vec![MatchedMod { text: "+85 to maximum Energy Shield".into(), tier: "P4".into(), kind: "desecrated".into() }]);
+
+        // PoE1 strings: stat ids from extended.hashes (display order)
+        let item = serde_json::json!({
+            "explicitMods": ["+20 to Strength", "+85 to maximum Energy Shield"],
+            "pseudoMods": ["+70 total maximum Life"],
+            "extended": {"hashes": {
+                "explicit": [["explicit.stat_4080418644", [0]], ["explicit.stat_4052037485", [1]]],
+                "pseudo": [["pseudo.pseudo_total_life", null]]
+            }}
+        });
+        let texts: Vec<String> = matched_mods(&item, &keys).into_iter().map(|m| m.text).collect();
+        assert_eq!(texts, vec!["+70 total maximum Life", "+85 to maximum Energy Shield"]);
+    }
+
+    #[test]
+    fn selections_drop_empty_values_and_invalid_ids() {
+        let mut req = blank_request(true);
+        let before = req.to_json();
+        req.selections = Some(sel(&[
+            ("misc_filters", false, &[("stack_size", FilterValue::default()), ("bad id!", range(Some(1.0), None))]),
+            ("Bad\"Group", false, &[("x", range(Some(1.0), None))]),
+            ("trade_filters", false, &[("account", FilterValue { input: Some("   ".into()), ..Default::default() })]),
+        ], Some("no spaces allowed")));
+        assert_eq!(req.to_json(), before, "nothing valid was set, so nothing may change");
+    }
     use crate::services::filter_service::{
         self, FilterData, FilterResult, FilterResultEntrie, CACHE_TEST_LOCK,
     };
