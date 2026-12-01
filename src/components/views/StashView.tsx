@@ -524,7 +524,7 @@ function Poe1StashView(props: StashViewProps) {
                 onClick={loadTabs}
                 disabled={tabsLoading()}
                 title="Refresh tab list"
-                style={{ "font-size": "10px", opacity: 0.6 }}
+                style={{ "font-size": "calc(10px * var(--text-scale))", color: "var(--color-text-muted)" }}
               >
                 ↻
               </button>
@@ -634,6 +634,7 @@ function Poe1StashView(props: StashViewProps) {
               <label class="stash-toolbar__label">Min T1/T2:</label>
               <select
                 class="stash-toolbar__select"
+                aria-label="Minimum T1/T2 mods"
                 value={minScore()}
                 onChange={(e) => updateMinScore(parseInt(e.currentTarget.value))}
               >

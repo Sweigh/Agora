@@ -916,6 +916,10 @@ pub struct FetchListing {
     pub price: Option<FetchPrice>,
     pub account: FetchAccount,
     pub indexed: String,
+    /// Token the trade site's "Travel to Hideout" button sends (instant-buyout
+    /// listings only). Lets a purchase skip the search + page load.
+    #[serde(default)]
+    pub hideout_token: Option<String>,
 }
 
 /// Price info
@@ -1147,6 +1151,9 @@ pub struct TradeResultItem {
     pub fractured_mod_tiers: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub implicit_mod_tiers: Option<Vec<String>>,
+    /// See FetchListing::hideout_token
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hideout_token: Option<String>,
 }
 
 // ============================================================================
@@ -3941,6 +3948,7 @@ pub async fn fetch_trade_results(
             price_currency: result.listing.price.as_ref().map(|p| p.currency.clone()),
             seller: result.listing.account.name,
             listed_time: result.listing.indexed,
+            hideout_token: result.listing.hideout_token.filter(|t| !t.is_empty()),
             frame_type: get_i32("frameType").unwrap_or(0),
             // Enhanced item fields
             ilvl: get_i32("ilvl"),

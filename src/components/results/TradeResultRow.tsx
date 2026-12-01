@@ -79,7 +79,7 @@ export function TradeResultRow(props: TradeResultRowProps) {
         </button>
 
         {/* Item name (bold, rarity-colored) */}
-        <span class={`trade-result-row__name ${getFrameTypeClass(props.result.frame_type)}`}>
+        <span class={`trade-result-row__name ${getFrameTypeClass(props.result.frame_type)}`} title={displayName()}>
           {displayName()}
         </span>
 

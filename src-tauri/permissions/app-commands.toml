@@ -35,6 +35,8 @@ permissions = [
   "allow-set-background-opacity",
   "allow-get-text-opacity",
   "allow-set-text-opacity",
+  "allow-get-text-scale",
+  "allow-set-text-scale",
   "allow-get-auto-close-on-blur",
   "allow-set-auto-close-on-blur",
   "allow-get-descriptive-affix-labels",

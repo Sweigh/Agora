@@ -107,7 +107,7 @@ export function UpdatesSection(props: Props) {
           Installed version: <strong>{status()?.current_version ?? "…"}</strong>
         </span>
         <button
-          class="px-3 py-1.5 bg-poe-accent/20 hover:bg-poe-accent/30 border border-poe-accent/50 rounded text-sm text-poe-accent transition-colors disabled:opacity-50"
+          class="px-3 py-1.5 bg-poe-accent/20 hover:bg-poe-accent/30 border border-poe-accent/50 rounded text-sm text-poe-accent-text transition-colors disabled:opacity-50"
           onClick={check}
           disabled={checking() || installing() || status()?.configured === false}
         >

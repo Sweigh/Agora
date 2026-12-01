@@ -1269,6 +1269,15 @@ export function TradeView(props: TradeViewProps) {
               onUpdateMax={props.onUpdateAdditionalMax}
               onSearch={props.onSearchFilters}
             />
+
+            {/* Manual search with no item: say how to get one instead of a blank void */}
+            <Show when={!props.item}>
+              <div class="trade-view__manual-hint">
+                <p>No item loaded. Hover an item in PoE and press <kbd>Ctrl+D</kbd> to price check it,
+                  or <kbd>Ctrl+X</kbd> on a map/waystone.</p>
+                <p>You can also build a search by hand with the filters above.</p>
+              </div>
+            </Show>
           </div>
 
           {/* Results Tab Content - always rendered, hidden via CSS for scroll preservation */}
@@ -1308,8 +1317,8 @@ export function TradeView(props: TradeViewProps) {
               </button>
             </Show>
 
-            {/* Diag DOM - developer debug button */}
-            <Show when={props.onDiagnose}>
+            {/* Diag DOM - developer debug button (dev builds only) */}
+            <Show when={import.meta.env.DEV && props.onDiagnose}>
               <div class="trade-view__diag-row">
                 <button
                   class="trade-view__diag-btn"

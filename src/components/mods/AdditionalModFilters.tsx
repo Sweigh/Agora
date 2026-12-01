@@ -9,6 +9,7 @@
 
 import { createSignal, createEffect, on, For, Show } from "solid-js";
 import type { FilterSearchResult, AdditionalModFilter } from "../../types";
+import { pressable } from "../../utils/a11y";
 
 interface AdditionalModFiltersProps {
   filters: AdditionalModFilter[];
@@ -94,6 +95,9 @@ export function AdditionalModFilters(props: AdditionalModFiltersProps) {
             <div
               class="search-mode-toggle"
               onClick={props.onToggleAll}
+              {...pressable(props.onToggleAll, "switch")}
+              aria-checked={props.filters.every(f => f.enabled)}
+              aria-label="Enable all stat filters"
               title={props.filters.every(f => f.enabled) ? "Disable all stat filters" : "Enable all stat filters"}
             >
               <span

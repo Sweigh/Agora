@@ -4,6 +4,7 @@
  */
 
 import { createSignal, Show } from "solid-js";
+import { pressable } from "../../utils/a11y";
 
 interface StatChipProps {
   label: string;
@@ -67,6 +68,8 @@ export function StatChip(props: StatChipProps) {
           'stat-chip--editable': props.editable,
         }}
         onClick={handleClick}
+        {...pressable(handleClick)}
+        aria-pressed={!!props.selected}
         onDblClick={handleDoubleClick}
         onWheel={handleWheel}
         title={props.editable ? "Click to toggle, double-click to edit, scroll to adjust" : "Click to toggle"}

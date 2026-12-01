@@ -112,6 +112,8 @@ export interface TradeResultItem {
   price_currency: string | null;
   seller: string;
   listed_time: string;
+  /** Token the trade site's "Travel to Hideout" button sends (instant-buyout listings) */
+  hideout_token?: string;
   frame_type: number;
   // Enhanced item fields
   ilvl?: number;

@@ -68,4 +68,4 @@ export type {
 } from './stash';
 
 // View types for navigation
-export type ViewType = 'trade' | 'mods' | 'currency' | 'history' | 'stash' | 'settings';
+export type ViewType = 'trade' | 'mods' | 'currency' | 'stash' | 'settings';

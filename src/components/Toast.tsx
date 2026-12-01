@@ -81,7 +81,7 @@ export function ToastContainer() {
               <div class="toast-title">{toast.title}</div>
               <div class="toast-message">{toast.message}</div>
             </div>
-            <button class="toast-close" onClick={(e) => { e.stopPropagation(); dismissToast(toast.id); }}>
+            <button class="toast-close" aria-label="Dismiss notification" onClick={(e) => { e.stopPropagation(); dismissToast(toast.id); }}>
               <svg viewBox="0 0 24 24" fill="currentColor">
                 <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12 19 6.41z"/>
               </svg>

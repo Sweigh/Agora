@@ -5,7 +5,7 @@
 
 import { Show, For } from "solid-js";
 import type { TradeResultItem } from "../../types";
-import { formatListedTime, getQuality, getModBadgeClass, getModBadgeLabel, getTierBadgeClass } from "../../utils/tradeResultUtils";
+import { formatListedTime, getQuality, getModBadgeClass, getModBadgeLabel, getTierBadgeClass, stripMarkup } from "../../utils/tradeResultUtils";
 
 interface TradeResultDetailProps {
   item: TradeResultItem;
@@ -70,10 +70,14 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
           {/* Properties (Armour, Evasion, ES, etc.) */}
           <Show when={props.item.properties && props.item.properties.length > 0}>
             <div class="trade-result-detail__properties">
-              <For each={props.item.properties!.filter(p => p.name !== 'Quality')}>
+              <For each={props.item.properties!.filter(p => {
+                const name = stripMarkup(p.name);
+                // Quality is shown above; value-less entries are category headers ("Body Armour")
+                return name !== 'Quality' && p.values.length > 0;
+              })}>
                 {(prop) => (
                   <div class="trade-result-detail__meta-row">
-                    <span class="trade-result-detail__meta-label">{prop.name}:</span>
+                    <span class="trade-result-detail__meta-label">{stripMarkup(prop.name)}:</span>
                     <span class="trade-result-detail__meta-value trade-result-detail__meta-value--highlight">
                       {prop.values.map(v => v[0]).join(', ')}
                     </span>

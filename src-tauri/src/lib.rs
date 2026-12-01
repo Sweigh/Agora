@@ -1445,16 +1445,50 @@ fn ensure_trade_webview(
     .on_document_title_changed(move |_webview, title| {
         // Detect AGORA_ prefixed title changes for purchase/auth feedback
         if let Some(status) = title.strip_prefix("AGORA_PURCHASE_") {
+            if let Some(reason) = status.strip_prefix("DIRECT_FAILED:") {
+                // Direct hideout request rejected: fall back to the page-click method
+                log_purchase(&format!("direct request failed: {}", reason));
+                if let Some(ctx) = take_pending_fallback() {
+                    let app = app_handle_title.clone();
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(e) = run_click_purchase(app.clone(), ctx).await {
+                            let _ = app.emit("purchase-result", format!("ERROR:{}", e));
+                        }
+                    });
+                }
+                return;
+            }
+            if status == "DIRECT_SUCCESS" {
+                log_purchase("direct request succeeded");
+                take_pending_fallback(); // answered: the watchdog must not fall back
+                let _ = app_handle_title.emit("purchase-result", "SUCCESS".to_string());
+                return;
+            }
             let _ = app_handle_title.emit("purchase-result", status.to_string());
         } else if let Some(status) = title.strip_prefix("AGORA_AUTH_") {
             let _ = app_handle_title.emit("trade-auth-status", status.to_string());
         } else if let Some(diag) = title.strip_prefix("AGORA_DIAG_") {
+            if diag.starts_with("PURCHASE_") {
+                // What the trade site's own Travel to Hideout button sent/received
+                log_purchase(diag);
+            }
             let _ = app_handle_title.emit("trade-diag", diag.to_string());
         }
     })
-    .on_page_load(move |_webview, payload| {
+    .on_page_load(move |webview, payload| {
         if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
             let _ = app_handle_load.emit("trade-page-loaded", payload.url().to_string());
+            // Auth check waiting for the newly created webview's first page
+            if let Some(js) = take_pending_auth_js() {
+                let _ = webview.eval(&js);
+            }
+            // A purchase is waiting for this search page: click as soon as it has
+            // loaded (the script itself polls until the listing row renders).
+            if payload.url().path().contains("/search/") {
+                if let Some(js) = take_pending_purchase_js() {
+                    let _ = webview.eval(&js);
+                }
+            }
         }
     });
 
@@ -1659,14 +1693,197 @@ async fn diagnose_trade_dom(app: tauri::AppHandle) -> Result<(), String> {
 /// Uses verified DOM selectors from diagnostic inspection:
 ///   - Listing row: div.row[data-id="LISTING_ID"]
 ///   - Travel button: button.direct-btn (text: "Travel to Hideout")
+/// Everything needed to buy a listing the slow way (targeted search + page click).
+#[derive(Clone)]
+struct PurchaseCtx {
+    trade_url: String,
+    listing_id: String,
+    is_poe2: bool,
+    seller_account: String,
+    league: String,
+}
+
+/// Set while a direct hideout request is in flight: the context to fall back to
+/// if it fails or never answers. Taken (at most once) by the title handler or
+/// the watchdog in `initiate_purchase`.
+static PENDING_FALLBACK: Mutex<Option<PurchaseCtx>> = Mutex::new(None);
+
+fn take_pending_fallback() -> Option<PurchaseCtx> {
+    PENDING_FALLBACK.lock().ok().and_then(|mut p| p.take())
+}
+
+/// Purchase diagnostics: `%APPDATA%\Agora\purchase_log.txt` (capped)
+fn log_purchase(line: &str) {
+    if let Some(dir) = dirs::config_dir() {
+        let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+        services::fs_util::append_capped_log(
+            &dir.join("Agora").join("purchase_log.txt"),
+            &format!("[{}] {}", stamp, line),
+        );
+    }
+    println!("[Purchase] {}", line);
+}
+
+/// JS for the trade webview: do what the site's "Travel to Hideout" button does,
+/// from the logged-in trade page (same origin, the user's own session):
+/// 1. unless a token is already known, GET `/api/<base>/fetch/<listing>?query=<id>`.
+///    The hideout token is only included for LOGGED-IN fetches (it is tied to
+///    the buyer), so Agora's own anonymous fetches never carry it;
+/// 2. POST `/api/<base>/whisper` `{"token": listing.hideout_token}` → `{"success":true}`
+///    (format verified Nov 30 2026 from the real button, purchase_log.txt).
+/// Reports AGORA_PURCHASE_DIRECT_SUCCESS or AGORA_PURCHASE_DIRECT_FAILED:<why>.
+fn build_direct_purchase_js(api_base: &str, listing_id: &str, query_id: &str, known_token: Option<&str>) -> String {
+    format!(r#"
+    (function() {{
+        var origTitle = document.title;
+        var BASE = '/api/' + {} + '/';
+        var LISTING_ID = {};
+        var QUERY_ID = {};
+        var KNOWN_TOKEN = {};
+        function report(s) {{
+            document.title = 'AGORA_PURCHASE_' + s;
+            setTimeout(function() {{ document.title = origTitle; }}, 150);
+        }}
+        if (location.hostname !== 'www.pathofexile.com') {{
+            report('DIRECT_FAILED:trade page not loaded (' + location.hostname + ')');
+            return;
+        }}
+        var headers = {{ 'X-Requested-With': 'XMLHttpRequest' }};
+        function getToken() {{
+            if (KNOWN_TOKEN) return Promise.resolve(KNOWN_TOKEN);
+            return fetch(BASE + 'fetch/' + encodeURIComponent(LISTING_ID) + '?query=' + encodeURIComponent(QUERY_ID), {{
+                credentials: 'same-origin', headers: headers
+            }}).then(function(r) {{
+                if (!r.ok) throw new Error('fetch HTTP ' + r.status);
+                return r.json();
+            }}).then(function(j) {{
+                var item = j && j.result && j.result[0];
+                var listing = item && item.listing;
+                if (!listing) throw new Error('listing not found (sold or delisted?)');
+                if (listing.hideout_token) return listing.hideout_token;
+                throw new Error('no hideout token; listing keys: ' + Object.keys(listing).join(','));
+            }});
+        }}
+        getToken().then(function(token) {{
+            return fetch(BASE + 'whisper', {{
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {{ 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }},
+                body: JSON.stringify({{ token: token }})
+            }});
+        }}).then(function(r) {{
+            return r.text().then(function(t) {{ return {{ status: r.status, text: t }}; }});
+        }}).then(function(res) {{
+            var ok = false;
+            try {{ var j = JSON.parse(res.text); ok = res.status === 200 && j && j.success === true; }} catch (e) {{}}
+            report(ok ? 'DIRECT_SUCCESS' : 'DIRECT_FAILED:whisper HTTP ' + res.status + ' ' + res.text.substring(0, 200));
+        }}).catch(function(e) {{
+            report('DIRECT_FAILED:' + (e && e.message ? e.message : e));
+        }});
+    }})();
+    "#,
+        js_string(api_base),
+        js_string(listing_id),
+        js_string(query_id),
+        known_token.map(js_string).unwrap_or_else(|| "null".to_string()),
+    )
+}
+
+/// Query id of a trade search URL: `…/search/[poe2/]<League>/<queryId>`.
+/// None for a league page without a query (`…/search/poe2/Standard`).
+fn query_id_from_trade_url(trade_url: &str) -> Option<String> {
+    let url: tauri::Url = trade_url.parse().ok()?;
+    let segments: Vec<&str> = url.path_segments()?.filter(|s| !s.is_empty()).collect();
+    let after_search = &segments[segments.iter().position(|s| *s == "search")? + 1..];
+    let after_realm = match after_search.first() {
+        Some(&"poe2") => &after_search[1..],
+        _ => after_search,
+    };
+    match after_realm {
+        // Ids are short alphanumerics or long URL-safe base64 ("H4sIAAAA…-…_…")
+        [_league, id] if id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') => {
+            Some(id.to_string())
+        }
+        _ => None,
+    }
+}
+
+/// Auth-check script waiting for a newly created trade webview's first page
+/// load (was a fixed 3 s sleep). Taken at most once: by the page-load handler or
+/// the backstop timer in `check_trade_auth`.
+static PENDING_AUTH_JS: Mutex<Option<String>> = Mutex::new(None);
+
+fn take_pending_auth_js() -> Option<String> {
+    PENDING_AUTH_JS.lock().ok().and_then(|mut p| p.take())
+}
+
+/// Purchase script waiting for the trade webview's next search-page load.
+/// Taken (at most once) by the page-load handler, or by the backstop timer in
+/// `initiate_purchase` if the load event never arrives.
+static PENDING_PURCHASE_JS: Mutex<Option<String>> = Mutex::new(None);
+
+fn set_pending_purchase_js(js: String) {
+    if let Ok(mut p) = PENDING_PURCHASE_JS.lock() {
+        *p = Some(js);
+    }
+}
+
+fn take_pending_purchase_js() -> Option<String> {
+    PENDING_PURCHASE_JS.lock().ok().and_then(|mut p| p.take())
+}
+
 fn build_purchase_js(listing_id: &str, _is_poe2: bool) -> String {
     format!(r#"
     (function() {{
         var origTitle = document.title;
         var LISTING_ID = {};
-        var MAX_ATTEMPTS = 20;
-        var POLL_INTERVAL = 500;
+        // ~10 s in total; a short interval clicks as soon as the row renders
+        var MAX_ATTEMPTS = 67;
+        var POLL_INTERVAL = 150;
         var attempts = 0;
+
+        // Diagnostics: report the API request(s) the site's own button sends
+        // (method, URL, body with long values shortened) and the answer, so the
+        // direct-request format can be checked against the real one.
+        function diag(s) {{
+            var t = document.title;
+            document.title = 'AGORA_DIAG_' + s.substring(0, 400);
+            setTimeout(function() {{ document.title = t; }}, 100);
+        }}
+        function shorten(body) {{
+            return String(body || '').replace(/"([^"]{{40,}})"/g, function(m, v) {{ return '"<' + v.length + ' chars>"'; }});
+        }}
+        function isPurchaseCall(u) {{
+            return u.indexOf('/api/') !== -1 && u.indexOf('/search') === -1 && u.indexOf('/fetch') === -1;
+        }}
+        function recordPurchaseRequests() {{
+            if (window.__agoraRecording) return;
+            window.__agoraRecording = true;
+            var origFetch = window.fetch;
+            window.fetch = function(input, init) {{
+                var url = typeof input === 'string' ? input : (input && input.url) || '';
+                var p = origFetch.apply(this, arguments);
+                if (isPurchaseCall(url)) {{
+                    diag('PURCHASE_REQ:fetch ' + ((init && init.method) || 'GET') + ' ' + url + ' ' + shorten(init && init.body));
+                    p.then(function(r) {{ return r.clone().text().then(function(t) {{
+                        diag('PURCHASE_RESP:' + r.status + ' ' + shorten(t).substring(0, 200));
+                    }}); }}).catch(function() {{}});
+                }}
+                return p;
+            }};
+            var origOpen = XMLHttpRequest.prototype.open, origSend = XMLHttpRequest.prototype.send;
+            XMLHttpRequest.prototype.open = function(m, u) {{ this.__agora = m + ' ' + u; return origOpen.apply(this, arguments); }};
+            XMLHttpRequest.prototype.send = function(b) {{
+                var x = this;
+                if (x.__agora && isPurchaseCall(x.__agora)) {{
+                    diag('PURCHASE_REQ:xhr ' + x.__agora + ' ' + shorten(b));
+                    x.addEventListener('loadend', function() {{
+                        diag('PURCHASE_RESP:' + x.status + ' ' + shorten(x.responseText).substring(0, 200));
+                    }});
+                }}
+                return origSend.apply(this, arguments);
+            }};
+        }}
 
         function findAndClick() {{
             attempts++;
@@ -1691,9 +1908,13 @@ fn build_purchase_js(listing_id: &str, _is_poe2: bool) -> String {
                 }}
 
                 if (btn) {{
+                    recordPurchaseRequests();
                     btn.click();
-                    document.title = 'AGORA_PURCHASE_SUCCESS';
-                    setTimeout(function() {{ document.title = origTitle; }}, 150);
+                    // Delayed so the request diagnostics reach Agora first
+                    setTimeout(function() {{
+                        document.title = 'AGORA_PURCHASE_SUCCESS';
+                        setTimeout(function() {{ document.title = origTitle; }}, 150);
+                    }}, 400);
                     return;
                 }} else {{
                     if (attempts >= MAX_ATTEMPTS) {{
@@ -1754,19 +1975,31 @@ async fn check_trade_auth(
     // Create the webview on the trade home page if needed (no search API calls).
     // If it already exists, leave its current page alone — the account indicators
     // are present on every trade page, so we just re-check in place.
+    let js = build_auth_check_js(is_poe2);
+    // Queue first: a new webview runs it the moment its first page has loaded
+    // (it used to wait a fixed 3 s). The script itself retries while the page
+    // renders, so an existing webview can run it right away.
+    if let Ok(mut p) = PENDING_AUTH_JS.lock() {
+        *p = Some(js);
+    }
     let created = ensure_trade_webview(&app, home_url, offscreen_pos, offscreen_size)?;
-    let delay_ms = if created { 3000 } else { 300 };
 
-    // Wait for page to load before injecting auth check JS (the JS also retries)
-    let app_clone = app.clone();
-    let is_poe2_clone = is_poe2;
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(tokio::time::Duration::from_millis(delay_ms)).await;
-        if let Some(webview) = app_clone.get_webview("trade-browser") {
-            let js = build_auth_check_js(is_poe2_clone);
+    if !created {
+        if let (Some(js), Some(webview)) = (take_pending_auth_js(), app.get_webview("trade-browser")) {
             let _ = webview.eval(&js);
         }
-    });
+    } else {
+        // Backstop if the page-load event never arrives
+        let app_clone = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(tokio::time::Duration::from_millis(8000)).await;
+            if let Some(js) = take_pending_auth_js() {
+                if let Some(webview) = app_clone.get_webview("trade-browser") {
+                    let _ = webview.eval(&js);
+                }
+            }
+        });
+    }
 
     Ok(())
 }
@@ -1797,9 +2030,13 @@ async fn navigate_trade_login(
     Ok(())
 }
 
-/// Tauri command: Initiate a purchase by navigating to the trade URL and clicking
-/// the "Travel to Hideout" button for a specific listing.
-/// Makes a targeted search filtered by seller account to ensure the listing is on the page.
+/// Tauri command: buy a listing ("Travel to Hideout").
+///
+/// Fast path: if the hidden trade webview is on a pathofexile.com page (it is
+/// logged in), fetch the listing there to get its hideout token and send the
+/// button's request directly (1 fetch + 1 request; no search, no page load).
+/// Any failure, or no answer within 8 s, falls back to the click method
+/// (`run_click_purchase`).
 /// Result is emitted via the 'purchase-result' event (SUCCESS, ERROR:reason, or TIMEOUT).
 #[tauri::command]
 async fn initiate_purchase(
@@ -1809,7 +2046,61 @@ async fn initiate_purchase(
     is_poe2: bool,
     seller_account: String,
     league: String,
+    hideout_token: Option<String>,
 ) -> Result<(), String> {
+    let known_token = hideout_token.filter(|t| !t.is_empty());
+    let query_id = query_id_from_trade_url(&trade_url);
+    let ctx = PurchaseCtx { trade_url, listing_id, is_poe2, seller_account, league };
+
+    if let Some(query_id) = query_id {
+        let webview = app.get_webview("trade-browser").filter(|w| {
+            w.url().ok().and_then(|u| u.host_str().map(|h| h == "www.pathofexile.com")).unwrap_or(false)
+        });
+        if let Some(webview) = webview {
+            // The in-page fetch comes from our IP like any other: count it
+            if known_token.is_none() {
+                services::rate_limit_service::reserve_slot(
+                    services::rate_limit_service::EndpointType::TradeFetch,
+                ).await?;
+            }
+            if let Ok(mut p) = PENDING_FALLBACK.lock() {
+                *p = Some(ctx.clone());
+            }
+            log_purchase("sending direct hideout request");
+            let api_base = if ctx.is_poe2 { "trade2" } else { "trade" };
+            let js = build_direct_purchase_js(api_base, &ctx.listing_id, &query_id, known_token.as_deref());
+            if let Err(e) = webview.eval(&js) {
+                log_purchase(&format!("direct request could not start: {}", e));
+                if let Some(ctx) = take_pending_fallback() {
+                    return run_click_purchase(app, ctx).await;
+                }
+                return Ok(());
+            }
+            // Watchdog: no answer at all (page navigating away, script blocked)
+            let app_clone = app.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(tokio::time::Duration::from_millis(8000)).await;
+                if let Some(ctx) = take_pending_fallback() {
+                    log_purchase("direct request: no answer after 8 s, using the click method");
+                    if let Err(e) = run_click_purchase(app_clone.clone(), ctx).await {
+                        let _ = app_clone.emit("purchase-result", format!("ERROR:{}", e));
+                    }
+                }
+            });
+            return Ok(());
+        }
+        log_purchase("trade page not loaded; using the click method");
+    } else {
+        log_purchase("no query id in the trade URL; using the click method");
+    }
+    run_click_purchase(app, ctx).await
+}
+
+/// Slow purchase path: targeted search by seller (so the listing is on the
+/// page), load that search page in the hidden trade webview, click the
+/// listing's "Travel to Hideout" button.
+async fn run_click_purchase(app: tauri::AppHandle, ctx: PurchaseCtx) -> Result<(), String> {
+    let PurchaseCtx { trade_url, listing_id, is_poe2, seller_account, league } = ctx;
     // Make a targeted search reusing the last search's filters + seller account
     let _ = app.emit("trade-diag", format!("PURCHASE_PARAMS:seller={},league={},poe2={}", seller_account, league, is_poe2));
 
@@ -1838,6 +2129,10 @@ async fn initiate_purchase(
     // requests from our IP — account for them in the rate limiter first.
     reserve_trade_page_load().await?;
 
+    // Queue the click script BEFORE navigating: the page-load handler injects it
+    // the moment the search page has loaded (was a fixed 3 s sleep).
+    set_pending_purchase_js(build_purchase_js(&listing_id, is_poe2));
+
     // Ensure webview exists (create hidden if needed)
     let created = ensure_trade_webview(&app, url.clone(), offscreen_pos, offscreen_size)?;
 
@@ -1851,13 +2146,16 @@ async fn initiate_purchase(
         }
     }
 
-    // Wait for SPA to render results, then inject purchase JS
+    // Backstop: if no page-load event arrived (e.g. navigation failed silently),
+    // inject anyway so the user gets SUCCESS or a clear error instead of nothing.
     let app_clone = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(tokio::time::Duration::from_millis(3000)).await;
-        if let Some(webview) = app_clone.get_webview("trade-browser") {
-            let js = build_purchase_js(&listing_id, is_poe2);
-            let _ = webview.eval(&js);
+        tokio::time::sleep(tokio::time::Duration::from_millis(6000)).await;
+        if let Some(js) = take_pending_purchase_js() {
+            println!("[Purchase] No page-load event after 6 s; injecting purchase script anyway");
+            if let Some(webview) = app_clone.get_webview("trade-browser") {
+                let _ = webview.eval(&js);
+            }
         }
     });
 
@@ -1990,6 +2288,19 @@ fn get_text_opacity() -> f64 {
 #[tauri::command]
 fn set_text_opacity(opacity: f64) -> Result<(), String> {
     config_service::set_text_opacity(opacity)
+}
+
+/// Tauri command: Get the text size setting (percent, 80-150)
+#[tauri::command]
+fn get_text_scale() -> f64 {
+    config_service::get_text_scale()
+}
+
+/// Tauri command: Set the text size (percent). CSS-based: the frontend applies
+/// it as --text-scale.
+#[tauri::command]
+fn set_text_scale(scale: f64) -> Result<(), String> {
+    config_service::set_text_scale(scale)
 }
 
 #[tauri::command]
@@ -2232,6 +2543,9 @@ fn register_configured_hotkeys(
 ) -> Vec<String> {
     let mut failures = Vec::new();
     let mut seen: HashMap<u32, String> = HashMap::new();
+    // Hotkeys the keyboard hook takes over while PoE is focused: exactly the
+    // ones that registered (never `close`, which is filtered out above).
+    let mut guarded = Vec::new();
 
     for hk in config_service::get_hotkeys() {
         match hotkey_registration_filter(&hk) {
@@ -2263,6 +2577,11 @@ fn register_configured_hotkeys(
                 println!("Registered hotkey for '{}': {:?}", hk.fonction, hotkey);
                 seen.insert(hotkey.id(), hk.fonction.clone());
                 guard.insert(hk.fonction.clone(), hotkey);
+                guarded.push(services::key_guard::GuardedHotkey {
+                    modifier: hk.modifier,
+                    keycode: hk.keycode,
+                    fonction: hk.fonction.clone(),
+                });
             }
             Err(e) => {
                 eprintln!("Failed to register hotkey for '{}': {:?}", hk.fonction, e);
@@ -2277,6 +2596,7 @@ fn register_configured_hotkeys(
         }
     }
 
+    services::key_guard::set_hotkeys(guarded);
     failures
 }
 
@@ -2425,6 +2745,15 @@ fn setup_hotkeys(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // Drop the lock before setting up event handler
     drop(guard);
 
+    // While PoE is focused, the keyboard hook takes over these hotkeys so the key
+    // (e.g. D = move right in PoE2's WASD) never reaches the game. Its presses are
+    // dispatched to the same handler on the main thread.
+    let app_for_guard = app.handle().clone();
+    services::key_guard::start(move |fonction| {
+        let app = app_for_guard.clone();
+        let _ = app_for_guard.run_on_main_thread(move || dispatch_hotkey(&app, &fonction));
+    });
+
     // Set up global event handler for hotkey events
     let app_handle = app.handle().clone();
     GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
@@ -2449,68 +2778,74 @@ fn setup_hotkeys(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             }
         }
 
-        // This callback runs on the MAIN thread. Anything that sleeps (the
-        // Ctrl+Alt+C copy sequence, chat commands) is handed to a worker thread so
-        // the UI/event loop isn't frozen; window show/hide and hotkey
-        // (un)registration are marshalled back via run_on_main_thread by the helpers.
         if let Some(fonction) = matched_fonction {
-            match fonction.as_str() {
-                "run" | "mapcheck" => {
-                    if !DATA_READY.load(Ordering::Acquire) {
-                        println!("[Hotkey] '{}' pressed before startup data was loaded", fonction);
-                        let app_for_toast = app_handle.clone();
-                        tauri::async_runtime::spawn(async move {
-                            show_toast_window(
-                                &app_for_toast,
-                                "Agora is still loading".to_string(),
-                                "Trade data is still loading — try again in a moment.".to_string(),
-                                "warning".to_string(),
-                                3000,
-                            ).await;
-                        });
-                        return;
-                    }
-                    let hotkey: &'static str = if fonction == "run" { "run" } else { "mapcheck" };
-                    let app = app_handle.clone();
-                    spawn_copy_worker(hotkey, move || handle_item_lookup(app, hotkey));
-                }
-                "config" => {
-                    // No sleeps; stays on the main thread because force_foreground's
-                    // AttachThreadInput must run on the window's own thread.
-                    handle_open_settings(app_handle.clone());
-                }
-                "wiki" => {
-                    let app = app_handle.clone();
-                    spawn_copy_worker("wiki", move || handle_open_wiki(app));
-                }
-                "ninja" => {
-                    let app = app_handle.clone();
-                    spawn_copy_worker("ninja", move || handle_open_ninja(app));
-                }
-                "coe" => {
-                    let app = app_handle.clone();
-                    spawn_copy_worker("coe", move || handle_open_coe(app));
-                }
-                "hideout" => {
-                    let app = app_handle.clone();
-                    spawn_copy_worker("hideout", move || handle_hideout(app));
-                }
-                "signal_summary" => {
-                    let _ = app_handle.emit("signal-summary-requested", ());
-                }
-                "close" => {
-                    // Hide via the shared path; it defers the close-hotkey
-                    // unregistration to run_on_main_thread (never inside this callback).
-                    hide_main_window(&app_handle);
-                }
-                _ => {
-                    eprintln!("Unknown hotkey fonction in event handler: {}", fonction);
-                }
-            }
+            dispatch_hotkey(&app_handle, &fonction);
         }
     }));
 
     Ok(())
+}
+
+/// Run the action bound to a hotkey. Called on the MAIN thread, both from the
+/// RegisterHotKey event handler and (via run_on_main_thread) from the keyboard
+/// hook (`key_guard`). Anything that sleeps (the Ctrl+Alt+C copy sequence, chat
+/// commands) is handed to a worker thread so the UI/event loop isn't frozen;
+/// window show/hide and hotkey (un)registration are marshalled back via
+/// run_on_main_thread by the helpers.
+fn dispatch_hotkey(app_handle: &tauri::AppHandle, fonction: &str) {
+    match fonction {
+        "run" | "mapcheck" => {
+            if !DATA_READY.load(Ordering::Acquire) {
+                println!("[Hotkey] '{}' pressed before startup data was loaded", fonction);
+                let app_for_toast = app_handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    show_toast_window(
+                        &app_for_toast,
+                        "Agora is still loading".to_string(),
+                        "Trade data is still loading — try again in a moment.".to_string(),
+                        "warning".to_string(),
+                        3000,
+                    ).await;
+                });
+                return;
+            }
+            let hotkey: &'static str = if fonction == "run" { "run" } else { "mapcheck" };
+            let app = app_handle.clone();
+            spawn_copy_worker(hotkey, move || handle_item_lookup(app, hotkey));
+        }
+        "config" => {
+            // No sleeps; stays on the main thread because force_foreground's
+            // AttachThreadInput must run on the window's own thread.
+            handle_open_settings(app_handle.clone());
+        }
+        "wiki" => {
+            let app = app_handle.clone();
+            spawn_copy_worker("wiki", move || handle_open_wiki(app));
+        }
+        "ninja" => {
+            let app = app_handle.clone();
+            spawn_copy_worker("ninja", move || handle_open_ninja(app));
+        }
+        "coe" => {
+            let app = app_handle.clone();
+            spawn_copy_worker("coe", move || handle_open_coe(app));
+        }
+        "hideout" => {
+            let app = app_handle.clone();
+            spawn_copy_worker("hideout", move || handle_hideout(app));
+        }
+        "signal_summary" => {
+            let _ = app_handle.emit("signal-summary-requested", ());
+        }
+        "close" => {
+            // Hide via the shared path; it defers the close-hotkey
+            // unregistration to run_on_main_thread (never inside this callback).
+            hide_main_window(app_handle);
+        }
+        _ => {
+            eprintln!("Unknown hotkey fonction in event handler: {}", fonction);
+        }
+    }
 }
 
 /// Handle opening settings panel
@@ -3252,12 +3587,23 @@ pub fn run() {
 
                 // Area mod identification data from RePoE (depends on filter data for matching)
                 emit_splash_status(&app_handle, "Identifying area mods...");
-                let load_area = |is_poe2: bool, already: bool| async move {
-                    if !already {
-                        let _ = startup_step("area mods", async {
-                            area_mod_service::load_map_mod_data(is_poe2).await;
-                            Ok(())
-                        }).await;
+                let load_area = |is_poe2: bool, already: bool| {
+                    let app_for_area = app_handle.clone();
+                    async move {
+                        if !already {
+                            let _ = startup_step("area mods", async {
+                                area_mod_service::load_map_mod_data(is_poe2).await;
+                                Ok(())
+                            }).await;
+                        } else {
+                            // Loaded from disk in phase 1: refresh a > 1 day old pool in
+                            // the background (a 10-20 MB download must not hold the splash)
+                            tauri::async_runtime::spawn(async move {
+                                if area_mod_service::refresh_map_mod_data_if_stale(is_poe2).await {
+                                    let _ = app_for_area.emit("area-mods-updated", is_poe2);
+                                }
+                            });
+                        }
                     }
                 };
                 tokio::join!(
@@ -3480,6 +3826,8 @@ pub fn run() {
             set_background_opacity,
             get_text_opacity,
             set_text_opacity,
+            get_text_scale,
+            set_text_scale,
             get_auto_close_on_blur,
             set_auto_close_on_blur,
             get_descriptive_affix_labels,
@@ -3532,6 +3880,26 @@ pub fn run() {
 #[cfg(test)]
 mod lib_tests {
     use super::*;
+
+    #[test]
+    fn query_id_is_last_segment_of_trade_url() {
+        assert_eq!(
+            query_id_from_trade_url("https://www.pathofexile.com/trade2/search/poe2/Forbidden%20Rites/Ab3dE9fGh").as_deref(),
+            Some("Ab3dE9fGh")
+        );
+        assert_eq!(
+            query_id_from_trade_url("https://www.pathofexile.com/trade/search/Standard/Xy12Zq7/").as_deref(),
+            Some("Xy12Zq7")
+        );
+        // Long URL-safe base64 ids (gzip'd queries) contain '-' and '_'
+        assert_eq!(
+            query_id_from_trade_url("https://www.pathofexile.com/trade2/search/poe2/Forbidden Rites/H4sIAAAAAAAAA3WO-XQuCMBiF_4q81xZ").as_deref(),
+            Some("H4sIAAAAAAAAA3WO-XQuCMBiF_4q81xZ")
+        );
+        // No query id: a league page, or not a URL at all
+        assert_eq!(query_id_from_trade_url("https://www.pathofexile.com/trade2/search/poe2/Standard"), None);
+        assert_eq!(query_id_from_trade_url("not a url"), None);
+    }
 
     fn rect(x: i32, y: i32, w: u32, h: u32) -> ScreenRect {
         ScreenRect::new(x, y, w, h)

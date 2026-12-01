@@ -84,6 +84,15 @@ fn default_text_opacity() -> f64 {
     100.0
 }
 
+/// Default text size (100% = the built-in font sizes)
+fn default_text_scale() -> f64 {
+    100.0
+}
+
+/// Allowed text size range in percent
+pub const TEXT_SCALE_MIN: f64 = 80.0;
+pub const TEXT_SCALE_MAX: f64 = 150.0;
+
 /// Default true for search defaults
 fn default_true() -> bool {
     true
@@ -161,6 +170,10 @@ pub struct AgoraTauriConfig {
     /// Text opacity (0-100 percent) - affects all text elements
     #[serde(default = "default_text_opacity")]
     pub text_opacity: f64,
+
+    /// Text size in percent of the built-in font sizes (80-150)
+    #[serde(default = "default_text_scale")]
+    pub text_scale: f64,
 
     /// Window X position (None = use default/center)
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -260,6 +273,7 @@ impl Default for AgoraTauriConfig {
             opacity: default_opacity(),
             background_opacity: default_background_opacity(),
             text_opacity: default_text_opacity(),
+            text_scale: default_text_scale(),
             window_x: None,
             window_y: None,
             window_width: None,
@@ -611,9 +625,10 @@ pub fn get_mod_tier(stat_id: &str, mod_text: &str, is_poe1_map: bool) -> ModHigh
         &config.poe2_waystone_mods
     };
 
-    // Try stat ID first
+    // Try stat ID first. Exact match: `contains` let "explicit.stat_123" pick up
+    // the tier saved for "explicit.stat_1234567".
     if !stat_id.is_empty() {
-        if let Some(found) = mods.iter().find(|m| m.id.contains(stat_id)) {
+        if let Some(found) = mods.iter().find(|m| m.id == stat_id) {
             return found.tier;
         }
     }
@@ -770,13 +785,29 @@ pub fn set_background_opacity(opacity: f64) -> Result<(), String> {
 
 /// Get the text opacity setting (0-100)
 pub fn get_text_opacity() -> f64 {
-    get_config().text_opacity
+    // Older versions allowed 10%, which makes text practically invisible
+    get_config().text_opacity.clamp(30.0, 100.0)
 }
 
 /// Set the text opacity (0-100)
-/// Clamps to valid range (10-100) to ensure text remains readable
+/// Clamps to valid range (30-100) to ensure text remains readable
 pub fn set_text_opacity(opacity: f64) -> Result<(), String> {
-    update_config(|config| config.text_opacity = opacity.clamp(10.0, 100.0))
+    update_config(|config| config.text_opacity = opacity.clamp(30.0, 100.0))
+}
+
+/// Get the text size setting (percent of the built-in font sizes)
+pub fn get_text_scale() -> f64 {
+    let s = get_config().text_scale;
+    // A hand-edited or corrupt value must never make the UI unreadable
+    if s.is_finite() { s.clamp(TEXT_SCALE_MIN, TEXT_SCALE_MAX) } else { default_text_scale() }
+}
+
+/// Set the text size (percent), clamped to 80-150
+pub fn set_text_scale(scale: f64) -> Result<(), String> {
+    if !scale.is_finite() {
+        return Err("invalid text size".to_string());
+    }
+    update_config(|config| config.text_scale = scale.clamp(TEXT_SCALE_MIN, TEXT_SCALE_MAX))
 }
 
 // ============================================
@@ -1111,6 +1142,7 @@ mod tests {
         assert_eq!(parsed.currency_history_timeframe, "7d");
         assert_eq!(parsed.background_opacity, 80.0);
         assert_eq!(parsed.text_opacity, 100.0);
+        assert_eq!(parsed.text_scale, 100.0);
         assert_eq!(parsed.window_x, Some(100));
         assert_eq!(parsed.window_y, Some(200));
         assert_eq!(parsed.window_width, Some(500));

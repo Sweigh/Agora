@@ -9,6 +9,7 @@
 
 import { Show, For, createSignal, createMemo, onMount, createEffect, onCleanup, on, untrack } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
+import { pressable } from "../../utils/a11y";
 import { createChart, LineSeries, type IChartApi, type UTCTimestamp } from "lightweight-charts";
 import type { ItemData, PricingItem, CurrencyHistoryPoint, CurrencyHistoryResponse, HourlyPricePoint, ChartDataPoint } from "../../types";
 
@@ -1157,7 +1158,7 @@ export function CurrencyView(props: CurrencyViewProps) {
             </span>
             <Show when={selectedPricing()}>
               <Show when={selectedPricing()!.chaos_value > 0} fallback={
-                <span class="currency-view__detail-value-label" style="opacity: 0.5;">No pricing data available</span>
+                <span class="currency-view__detail-value-label" style={{ color: "var(--color-text-muted)" }}>No pricing data available</span>
               }>
                 <div class="currency-view__detail-values">
                   <span class="currency-view__detail-value">
@@ -1356,11 +1357,13 @@ export function CurrencyView(props: CurrencyViewProps) {
             class="currency-view__search-input"
             type="text"
             placeholder="Search..."
+            aria-label="Search currencies"
             value={currencySearch()}
             onInput={(e) => setCurrencySearch(e.currentTarget.value)}
           />
           <select
             class="currency-view__category-select"
+            aria-label="Currency category"
             value={props.selectedCategory}
             on:change={(e) => props.onCategoryChange((e.currentTarget as HTMLSelectElement).value)}
           >
@@ -1400,6 +1403,7 @@ export function CurrencyView(props: CurrencyViewProps) {
               <span
                 class="currency-view__pcol--name currency-view__pcol--sortable"
                 onClick={() => toggleSort('name')}
+                {...pressable(() => toggleSort('name'))}
                 title={"Currency name.\nClick to sort alphabetically."}
               >
                 Name<Show when={sortArrow('name')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('name')}</span></Show>
@@ -1407,6 +1411,7 @@ export function CurrencyView(props: CurrencyViewProps) {
               <span
                 class="currency-view__pcol--value currency-view__pcol--sortable"
                 onClick={() => toggleSort('chaos')}
+                {...pressable(() => toggleSort('chaos'))}
                 title={"Current value in Chaos Orbs from poe.ninja.\nClick to sort by chaos value."}
               >
                 Chaos<Show when={sortArrow('chaos')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('chaos')}</span></Show>
@@ -1414,6 +1419,7 @@ export function CurrencyView(props: CurrencyViewProps) {
               <span
                 class="currency-view__pcol--value currency-view__pcol--sortable"
                 onClick={() => toggleSort('highTier')}
+                {...pressable(() => toggleSort('highTier'))}
                 title={`Current value in ${props.highTierName}s from poe.ninja.\nClick to sort by ${props.highTierName.split(' ')[0].toLowerCase()} value.`}
               >
                 {props.highTierName.split(' ')[0]}<Show when={sortArrow('highTier')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('highTier')}</span></Show>
@@ -1421,6 +1427,7 @@ export function CurrencyView(props: CurrencyViewProps) {
               <span
                 class="currency-view__pcol--volume currency-view__pcol--sortable"
                 onClick={() => toggleSort('volume')}
+                {...pressable(() => toggleSort('volume'))}
                 title={sortColumn() === 'volume'
                   ? "Sorting by chaos-equivalent volume.\nClick to switch to unit volume."
                   : "Estimated units traded per hour.\nClick to sort. Cycles between unit and chaos-equivalent volume."}
@@ -1430,6 +1437,7 @@ export function CurrencyView(props: CurrencyViewProps) {
               <span
                 class="currency-view__pcol--change currency-view__pcol--sortable"
                 onClick={() => toggleSort('change24h')}
+                {...pressable(() => toggleSort('change24h'))}
                 title={"24-hour price change computed from Agora's hourly snapshots.\nGreen = price increased, Red = price decreased.\nRequires 24h of collected data to show values.\nClick to sort by 24h change."}
               >
                 24h<Show when={sortArrow('change24h')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('change24h')}</span></Show>
@@ -1437,6 +1445,7 @@ export function CurrencyView(props: CurrencyViewProps) {
               <span
                 class="currency-view__pcol--change currency-view__pcol--sortable"
                 onClick={() => toggleSort('change')}
+                {...pressable(() => toggleSort('change'))}
                 title={"7-day price change percentage from poe.ninja.\nGreen = price increased, Red = price decreased.\nClick to sort by 7-day change."}
               >
                 7d<Show when={sortArrow('change')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('change')}</span></Show>
@@ -1444,6 +1453,7 @@ export function CurrencyView(props: CurrencyViewProps) {
               <span
                 class="currency-view__pcol--signal currency-view__pcol--sortable"
                 onClick={() => toggleSort('signal')}
+                {...pressable(() => toggleSort('signal'))}
                 title={"Price deviation from 48h median.\nGreen = below average (buy opportunity).\nAmber = above average (sell opportunity).\nUses volume-weighted statistical analysis.\nNeeds 6+ data points to activate."}
               >
                 &Delta;<Show when={sortArrow('signal')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('signal')}</span></Show>
@@ -1464,11 +1474,15 @@ export function CurrencyView(props: CurrencyViewProps) {
                       'currency-view__pricing-row--signal-sell-moderate': signal()?.direction === 'sell' && signal()?.strength === 'moderate',
                     }}
                     onClick={() => handlePricingRowClick(item)}
+                    {...pressable(() => handlePricingRowClick(item))}
                   >
                     <span
                       class="currency-view__pcol--fav"
                       classList={{ 'currency-view__pcol--fav--active': props.currencyFavorites.has(item.name) }}
                       onClick={(e) => { e.stopPropagation(); props.onToggleFavorite(item.name); }}
+                      {...pressable(() => props.onToggleFavorite(item.name))}
+                      aria-pressed={props.currencyFavorites.has(item.name)}
+                      aria-label={`Favorite ${item.name}`}
                       title={props.currencyFavorites.has(item.name) ? "Remove from favorites" : "Add to favorites"}
                     >
                       &starf;
@@ -1559,6 +1573,7 @@ export function CurrencyView(props: CurrencyViewProps) {
             <input
               type="number"
               class="currency-view__converter-input"
+              aria-label="Amount to convert"
               value={props.converterAmount}
               onInput={(e) => props.onConverterAmountChange(parseFloat(e.currentTarget.value) || 0)}
               min="0"

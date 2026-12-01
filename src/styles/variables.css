@@ -29,6 +29,18 @@
   --opacity-background: 1;    /* 0.1 to 1.0 - affects containers, panels */
   --opacity-text: 1;          /* 0.1 to 1.0 - affects all text */
 
+  /* Text size multiplier (User-adjustable, Settings > Display, 0.8 to 1.5).
+     Every font size is multiplied by it; spacing and layout are not. */
+  --text-scale: 1;
+
+  /* Tailwind's text-* utilities read these (its theme layer defines them in rem;
+     these unlayered overrides win) so text-xs / text-sm follow the text size too */
+  --text-xs: calc(0.75rem * var(--text-scale));
+  --text-sm: calc(0.875rem * var(--text-scale));
+  --text-base: calc(1rem * var(--text-scale));
+  --text-lg: calc(1.125rem * var(--text-scale));
+  --text-xl: calc(1.25rem * var(--text-scale));
+
   /* =========================================
      APP COLORS (Themeable)
      ========================================= */
@@ -50,12 +62,17 @@
   /* Text */
   --color-text-primary: #e0e0e0;
   --color-text-secondary: #a0a0a0;
-  --color-text-muted: #666666;
+  --color-text-muted: #8f8f8f;   /* >= 4.4:1 on every surface (was #666, 2.5-3.4:1) */
 
   /* Accent (brand color - Agora gold) */
   --color-accent: #af6025;
   --color-accent-light: #d4a84b;
   --color-accent-bright: #f0c674;
+  /* Accent as TEXT: --color-accent (#af6025) is only 3.1-4.2:1 on the panels, so
+     orange text uses this lighter tone (4.9-6.7:1). Fills/borders keep --color-accent. */
+  --color-accent-text: #d4843f;
+  /* Form control outlines need 3:1 against their surface (WCAG 1.4.11) */
+  --color-border-input: #666666;
 
   /* Semantic colors */
   --color-success: #22c55e;
@@ -141,11 +158,11 @@
   --font-family-poe: 'Fontin', Georgia, 'Times New Roman', serif;
   --font-mono: 'Consolas', 'Monaco', 'Courier New', monospace;
 
-  --font-size-xs: 10px;
-  --font-size-sm: 11px;
-  --font-size-base: 13px;
-  --font-size-lg: 15px;
-  --font-size-xl: 18px;
+  --font-size-xs: calc(10px * var(--text-scale));
+  --font-size-sm: calc(11px * var(--text-scale));
+  --font-size-base: calc(13px * var(--text-scale));
+  --font-size-lg: calc(15px * var(--text-scale));
+  --font-size-xl: calc(18px * var(--text-scale));
 
   --line-height-tight: 1.2;
   --line-height-normal: 1.4;

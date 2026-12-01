@@ -108,8 +108,19 @@ input, textarea, select {
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-accent);
+  /* Bright gold: >= 8:1 against every surface, so keyboard focus is obvious */
+  outline: 2px solid var(--color-accent-bright);
   outline-offset: 2px;
+}
+
+/* Respect the OS "reduce animations" setting: no pulsing/spinning/sliding */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Selection */

@@ -63,10 +63,15 @@ export function formatListedTime(time: string): string {
   }
 }
 
+/** PoE2 trade API names carry markup: "[EnergyShield|Energy Shield]" -> "Energy Shield", "[Quality]" -> "Quality" */
+export function stripMarkup(text: string): string {
+  return text.replace(/\[(?:[^\]|]*\|)?([^\]]+)\]/g, '$1');
+}
+
 /** Extract quality from properties if available */
 export function getQuality(item: TradeResultItem): number | null {
   if (!item.properties) return null;
-  const qualityProp = item.properties.find(p => p.name === 'Quality');
+  const qualityProp = item.properties.find(p => stripMarkup(p.name) === 'Quality');
   if (qualityProp && qualityProp.values.length > 0) {
     const val = qualityProp.values[0][0];
     const match = val.match(/\+?(\d+)/);

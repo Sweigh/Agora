@@ -4,7 +4,9 @@
 // 1. Download mods.min.json from RePoE (has domain + text fields)
 // 2. Filter: domain=area, generation_type=prefix|suffix
 // 3. For each mod: split into individual stat LINES (not one entry per mod)
-// 4. Cache to MapModTexts.json
+// 4. Cache to MapModTexts.json (re-downloaded in the background when > 1 day old,
+//    so waystone/map mod pools follow game patches; the cache once stayed on a
+//    March 2026 pool for months and listed 17 waystone lines that no longer exist)
 // 5. At query time: match against Filters.json for stat IDs using fuzzy variants
 //
 // Sources:
@@ -35,7 +37,15 @@ struct RePoEMod {
 // ===== Disk Cache =====
 
 /// Cache version — increment when normalization/format changes to force re-download
-const CACHE_VERSION: u32 = 6;
+/// 7: adds fetch timestamps + `instilled` (Delirium-instilled map/waystone) mods
+const CACHE_VERSION: u32 = 7;
+
+/// Re-download the RePoE pool when the cached copy is older than this.
+const MAX_CACHE_AGE_SECS: u64 = 24 * 60 * 60;
+
+/// RePoE generation types that roll on maps/waystones (domain = area).
+/// `instilled` = the extra lines Delirium instilling adds.
+const AREA_GENERATION_TYPES: &[&str] = &["prefix", "suffix", "instilled"];
 
 /// A single stat line from an area mod
 #[derive(Serialize, Deserialize, Clone)]
@@ -52,6 +62,24 @@ struct AreaModCache {
     version: u32,
     poe1: Vec<CachedAreaLine>,
     poe2: Vec<CachedAreaLine>,
+    /// Unix seconds of each game's last successful download (0 = unknown)
+    #[serde(default)]
+    poe1_fetched: u64,
+    #[serde(default)]
+    poe2_fetched: u64,
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// True when a cache fetched at `fetched` (unix secs) should be re-downloaded.
+/// A timestamp in the future (clock change) also counts as stale.
+fn is_stale(fetched: u64, now: u64) -> bool {
+    fetched == 0 || fetched > now || now - fetched > MAX_CACHE_AGE_SECS
 }
 
 // ===== Public API =====
@@ -163,7 +191,7 @@ pub async fn load_map_mod_data(is_poe2: bool) {
     let label = if is_poe2 { "PoE2" } else { "PoE1" };
 
     // Try disk cache first
-    if let Some(lines) = load_from_cache(is_poe2) {
+    if let Some((lines, _fetched)) = load_from_cache(is_poe2) {
         let count = lines.len();
         if let Ok(mut guard) = get_mods_static(is_poe2).write() {
             *guard = lines;
@@ -187,6 +215,36 @@ pub async fn load_map_mod_data(is_poe2: bool) {
         }
         Err(e) => {
             println!("[AreaMods] Failed to load {} area mod data: {}", label, e);
+        }
+    }
+}
+
+/// Re-download the pool if the disk cache is older than a day (or missing).
+/// Keeps the current data on failure. Returns true when the pool was replaced.
+/// Meant to run in the background after startup, never on the splash path.
+pub async fn refresh_map_mod_data_if_stale(is_poe2: bool) -> bool {
+    let label = if is_poe2 { "PoE2" } else { "PoE1" };
+    let fetched = load_from_cache(is_poe2).map(|(_, f)| f).unwrap_or(0);
+    if !is_stale(fetched, now_secs()) {
+        return false;
+    }
+    match download_and_process(is_poe2).await {
+        Ok(lines) if !lines.is_empty() => {
+            let count = lines.len();
+            save_to_cache(is_poe2, &lines);
+            if let Ok(mut guard) = get_mods_static(is_poe2).write() {
+                *guard = lines;
+            }
+            println!("[AreaMods] Refreshed {} {} area mod lines from RePoE", count, label);
+            true
+        }
+        Ok(_) => {
+            println!("[AreaMods] RePoE returned no {} area mods; keeping cached pool", label);
+            false
+        }
+        Err(e) => {
+            println!("[AreaMods] {} refresh failed ({}); keeping cached pool", label, e);
+            false
         }
     }
 }
@@ -335,9 +393,7 @@ async fn download_and_process(is_poe2: bool) -> Result<Vec<CachedAreaLine>, Stri
     let mut raw_line_count = 0u32;
 
     for (_name, m) in &mods {
-        if m.domain == "area"
-            && (m.generation_type == "prefix" || m.generation_type == "suffix")
-        {
+        if m.domain == "area" && AREA_GENERATION_TYPES.contains(&m.generation_type.as_str()) {
             raw_mod_count += 1;
 
             // Split into individual stat lines.
@@ -402,8 +458,8 @@ async fn download_and_process(is_poe2: bool) -> Result<Vec<CachedAreaLine>, Stri
     Ok(area_lines)
 }
 
-/// Load cached area mod lines from disk
-fn load_from_cache(is_poe2: bool) -> Option<Vec<CachedAreaLine>> {
+/// Load cached area mod lines (and their download time) from disk
+fn load_from_cache(is_poe2: bool) -> Option<(Vec<CachedAreaLine>, u64)> {
     let path = get_cache_path()?;
     if !path.exists() {
         return None;
@@ -421,16 +477,16 @@ fn load_from_cache(is_poe2: bool) -> Option<Vec<CachedAreaLine>> {
         return None;
     }
 
-    let lines = if is_poe2 {
-        cache.poe2
+    let (lines, fetched) = if is_poe2 {
+        (cache.poe2, cache.poe2_fetched)
     } else {
-        cache.poe1
+        (cache.poe1, cache.poe1_fetched)
     };
     if lines.is_empty() {
         return None;
     }
 
-    Some(lines)
+    Some((lines, fetched))
 }
 
 /// Save area mod lines to disk cache (preserves other game version's data)
@@ -459,23 +515,32 @@ fn save_to_cache(is_poe2: bool, lines: &[CachedAreaLine]) {
     cache.version = CACHE_VERSION;
     if is_poe2 {
         cache.poe2 = lines.to_vec();
+        cache.poe2_fetched = now_secs();
     } else {
         cache.poe1 = lines.to_vec();
-    }
-
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
+        cache.poe1_fetched = now_secs();
     }
 
     if let Ok(json) = serde_json::to_string_pretty(&cache) {
-        let _ = std::fs::write(&path, json);
-        println!("[AreaMods] Saved cache to {:?}", path);
+        match super::fs_util::write_atomic(&path, json.as_bytes()) {
+            Ok(()) => println!("[AreaMods] Saved cache to {:?}", path),
+            Err(e) => println!("[AreaMods] Failed to save cache {:?}: {}", path, e),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_cache_staleness() {
+        let now = 1_800_000_000;
+        assert!(is_stale(0, now)); // never fetched / pre-v7 cache
+        assert!(!is_stale(now - 60, now));
+        assert!(is_stale(now - MAX_CACHE_AGE_SECS - 1, now));
+        assert!(is_stale(now + 3600, now)); // clock went backwards
+    }
 
     #[test]
     fn test_normalize_ranges() {

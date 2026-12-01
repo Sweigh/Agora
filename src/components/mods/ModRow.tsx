@@ -111,6 +111,8 @@ function StatLine(props: {
         {props.mod.parsed_text || props.mod.raw_text}
       </span>
       <Show when={props.enabled && props.mod.values.length > 0 && hasRange()}>
+        {/* Padded dead zone: clicks near the slider never toggle the row */}
+        <div class="mod-row__slider-zone" onClick={(e) => e.stopPropagation()}>
         <ModSlider
           currentValue={props.adjustment?.min ?? props.mod.values[0] ?? 0}
           originalValue={props.mod.values[0] ?? 0}
@@ -124,6 +126,7 @@ function StatLine(props: {
           condensed={props.condensed}
           onValueChange={(value) => props.onAdjustmentChange('min', String(value))}
         />
+        </div>
       </Show>
       <Show when={!props.enabled && props.mod.tier_min !== null && props.mod.tier_max !== null}>
         <span class="mod-row__range">
@@ -162,10 +165,27 @@ export function ModRow(props: ModRowProps) {
       ? 'unique'
       : props.mod.mod_kind;
 
-  const handleClick = () => {
+  const canToggle = () => props.isSearchable !== false;
+
+  // A press that starts on an interactive element (slider zone, toggle, clickable
+  // badge) must not toggle the row even if the mouse is released elsewhere: the
+  // click then fires on the row itself (e.g. a slider drag ending on the text).
+  const INTERACTIVE = 'input, button, select, label, a, .tier-badge--clickable, .mod-row__slider-zone';
+  let pressStartedOnControl = false;
+  const handleMouseDown = (e: MouseEvent) => {
+    pressStartedOnControl = !!(e.target as HTMLElement | null)?.closest(INTERACTIVE);
+  };
+
+  const handleClick = (e: MouseEvent) => {
     if (props.showTierHighlight && props.onTierCycle) {
       props.onTierCycle();
+      return;
     }
+    if (!canToggle() || pressStartedOnControl) return;
+    if ((e.target as HTMLElement | null)?.closest(INTERACTIVE)) return;
+    // Selecting mod text to copy it is not a toggle
+    if (window.getSelection()?.toString()) return;
+    props.onToggle();
   };
 
   return (
@@ -176,10 +196,17 @@ export function ModRow(props: ModRowProps) {
         'mod-row--unsearchable': props.isSearchable === false,
         'mod-row--mutated': props.mod.affix_flag.mutated,
         'mod-row--veiled': props.mod.affix_flag.veiled,
-        'mod-row--clickable': props.showTierHighlight,
+        'mod-row--clickable': props.showTierHighlight || canToggle(),
         [getTierClass(tier())]: props.showTierHighlight,
       }}
+      onMouseDown={handleMouseDown}
       onClick={handleClick}
+      role={props.showTierHighlight ? "button" : undefined}
+      tabIndex={props.showTierHighlight ? 0 : undefined}
+      onKeyDown={(e) => {
+        if (!props.showTierHighlight || e.target !== e.currentTarget) return;
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); props.onTierCycle?.(); }
+      }}
       title={props.isSearchable === false
         ? "Not searchable - mod not in trade API database"
         : (props.showTierHighlight ? "Click to cycle highlight tier" : undefined)}

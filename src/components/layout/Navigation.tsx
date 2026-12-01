@@ -49,8 +49,7 @@ const navItems: NavItem[] = [
   { id: 'trade', label: 'Trade', icon: '🔍', shortcut: '1' },
   { id: 'mods', label: 'Mods', icon: '🗺️', shortcut: '2' },
   { id: 'currency', label: 'Currency', icon: '💰', shortcut: '3' },
-  { id: 'history', label: 'History', icon: '📜', shortcut: '4', disabled: true },
-  { id: 'stash', label: 'Stash', icon: StashIcon, shortcut: '5' },
+  { id: 'stash', label: 'Stash', icon: StashIcon, shortcut: '4' },
 ];
 
 // Settings item (separate, at bottom)
@@ -61,13 +60,15 @@ interface NavigationProps {
   onViewChange: (view: ViewType) => void;
   collapsed?: boolean;
   disabledItems?: Set<ViewType>;
+  /** items not shown at all (e.g. Stash in PoE2, which has no stash API) */
+  hiddenItems?: Set<ViewType>;
 }
 
 export function Navigation(props: NavigationProps) {
   return (
     <nav class="nav-rail" classList={{ 'nav-rail--collapsed': props.collapsed }}>
       {/* Main nav items */}
-      <For each={navItems}>
+      <For each={navItems.filter(item => !props.hiddenItems?.has(item.id))}>
         {(item) => {
           const isDisabled = () => item.disabled || props.disabledItems?.has(item.id);
           return (

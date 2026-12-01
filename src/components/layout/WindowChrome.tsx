@@ -9,7 +9,10 @@ import { RateLimitIndicator } from "./RateLimitIndicator";
 
 interface WindowChromeProps {
   title: string;
-  exchangeRate?: string | null;
+  /** one row per rate, stacked vertically */
+  exchangeRate?: string[] | null;
+  /** value of 1 Divine per column (PoE2: ex + c, PoE1: c): hover shows 0.1–1.0 div */
+  divineBreakdown?: { perDivine: number; unit: string }[] | null;
   exchangeRateTimestamp?: string | null;
   isPricingLoading?: boolean;
   leagues?: LeagueResult[];
@@ -34,22 +37,56 @@ const formatTimestamp = (raw: string | null | undefined): string | null => {
   }
 };
 
+/** 0.1, 0.2, … 1.0 divine */
+const DIVINE_FRACTIONS = Array.from({ length: 10 }, (_, i) => (i + 1) / 10);
+
+/** Same rounding as the header rates: whole numbers from 100 up, else 1 decimal */
+const formatAmount = (v: number): string => (v >= 100 ? Math.round(v).toString() : v.toFixed(1));
+
 export function WindowChrome(props: WindowChromeProps) {
   return (
     <div class="window-chrome">
       <div class="window-chrome__left">
         <RateLimitIndicator />
-        <Show when={props.exchangeRate} fallback={
+        <Show when={props.exchangeRate && props.exchangeRate.length > 0} fallback={
           <Show when={props.isPricingLoading}>
             <span class="window-chrome__loading-rate">Loading rates...</span>
           </Show>
         }>
-          <span class="window-chrome__exchange-rate">
-            {props.exchangeRate}
+          <div class="window-chrome__exchange-rate">
+            <div class="window-chrome__exchange-rate-lines">
+              <For each={props.exchangeRate!}>
+                {(line) => <span>{line}</span>}
+              </For>
+            </div>
             <Show when={formatTimestamp(props.exchangeRateTimestamp)}>
               {(ts) => <span class="window-chrome__exchange-rate-timestamp">{ts()}</span>}
             </Show>
-          </span>
+            <Show when={props.divineBreakdown}>
+              {(b) => (
+                <div
+                  class="window-chrome__rate-breakdown"
+                  role="tooltip"
+                  style={{ "grid-template-columns": `repeat(${b().length + 1}, auto)` }}
+                >
+                  <For each={DIVINE_FRACTIONS}>
+                    {(f) => (
+                      <>
+                        <span class="window-chrome__rate-breakdown-div">{f.toFixed(1)} div</span>
+                        <For each={b()}>
+                          {(col) => (
+                            <span class="window-chrome__rate-breakdown-value">
+                              {formatAmount(col.perDivine * f)} {col.unit}
+                            </span>
+                          )}
+                        </For>
+                      </>
+                    )}
+                  </For>
+                </div>
+              )}
+            </Show>
+          </div>
         </Show>
       </div>
       <div class="window-chrome__center">
@@ -70,6 +107,7 @@ export function WindowChrome(props: WindowChromeProps) {
           <div class="window-chrome__league" style={{ "-webkit-app-region": "no-drag" }}>
             <select
               class="window-chrome__league-select"
+              aria-label="League"
               value={props.selectedLeague}
               onChange={(e) => props.onLeagueChange?.(e.currentTarget.value)}
             >

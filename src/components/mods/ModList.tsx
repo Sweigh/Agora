@@ -4,6 +4,7 @@
 
 import { For, Show } from "solid-js";
 import type { ItemModifier, ModHighlightTierType } from "../../types";
+import { pressable } from "../../utils/a11y";
 import { ModRow } from "./ModRow";
 
 interface ModListProps {
@@ -129,7 +130,7 @@ export function ModList(props: ModListProps) {
               </div>
             </Show>
             <Show when={props.showTierHighlight}>
-              <span class="mod-list__hint">(Click to cycle tier)</span>
+              <span class="mod-list__hint"> (click to cycle tier)</span>
             </Show>
           </div>
 
@@ -139,6 +140,9 @@ export function ModList(props: ModListProps) {
               <div
                 class="search-mode-toggle"
                 onClick={() => props.onToggleSearchByTier?.()}
+                {...pressable(() => props.onToggleSearchByTier?.(), "switch")}
+                aria-checked={props.searchByTier === true}
+                aria-label="Search by tier instead of value"
                 title={props.searchByTier ? "Searching by tier (click for value mode)" : "Searching by value (click for tier mode)"}
               >
                 <span
@@ -162,6 +166,9 @@ export function ModList(props: ModListProps) {
             <div
               class="search-mode-toggle"
               onClick={props.onToggleAllMods}
+              {...pressable(props.onToggleAllMods, "switch")}
+              aria-checked={allEnabled()}
+              aria-label="Enable all mods"
               title={allEnabled() ? "Disable all mods" : "Enable all mods"}
             >
               <span

@@ -58,7 +58,7 @@ import { useThemeInit } from "./hooks";
 
 // Components
 import { WindowChrome, Navigation } from "./components/layout";
-import { TradeView, ModsView, CurrencyView, HistoryView, StashView } from "./components/views";
+import { TradeView, ModsView, CurrencyView, StashView } from "./components/views";
 import { SettingsPanel, type SettingsSection } from "./components/SettingsPanel";
 import { ToastContainer } from "./components/Toast";
 import type { UpdateInfo, UpdateStatus } from "./types/update";
@@ -471,8 +471,8 @@ function AppRefactored() {
     return pricingStore.items.filter(item => item.category === category);
   });
 
-  // Derived: exchange rate text for header
-  const exchangeRateText = createMemo<string | null>(() => {
+  // Derived: exchange rate lines for header (one row each, stacked)
+  const exchangeRateText = createMemo<string[] | null>(() => {
     const items = pricingStore.items;
     if (!items || items.length === 0) return null;
 
@@ -481,7 +481,7 @@ function AppRefactored() {
     if (!isPoe2) {
       // PoE1: "1 div = XXX chaos"
       const divine = items.find(i => i.name === "Divine Orb");
-      if (divine) return `1 div = ${Math.round(divine.chaos_value)} chaos`;
+      if (divine) return [`1 div = ${Math.round(divine.chaos_value)} chaos`];
     } else {
       // PoE2: Exalted Orb is the base trade unit and is worth LESS than a Chaos Orb
       // (~1c = 29ex), so quote both Divine and Chaos in exalted — the standard
@@ -492,9 +492,31 @@ function AppRefactored() {
       const parts: string[] = [];
       if (divine && divine.high_tier_value > 0) parts.push(`1 div = ${formatEx(divine.high_tier_value)} ex`);
       if (chaos && chaos.high_tier_value > 0) parts.push(`1 c = ${formatEx(chaos.high_tier_value)} ex`);
-      if (parts.length > 0) return parts.join(" · ");
+      if (parts.length > 0) return parts;
     }
     return null;
+  });
+
+  // Derived: value of 1 Divine per currency column, for the header's hover
+  // breakdown (0.1 div … 1.0 div). PoE2 = exalted + chaos, PoE1 = chaos.
+  // chaos_value is chaos-denominated in both games; high_tier_value is exalted in PoE2.
+  const divineBreakdown = createMemo<{ perDivine: number; unit: string }[] | null>(() => {
+    const divine = pricingStore.items?.find(i => i.name === "Divine Orb");
+    if (!divine) return null;
+    const columns = currentGameIsPoe2()
+      ? [{ perDivine: divine.high_tier_value, unit: "ex" }, { perDivine: divine.chaos_value, unit: "c" }]
+      : [{ perDivine: divine.chaos_value, unit: "c" }];
+    const priced = columns.filter(c => c.perDivine > 0);
+    return priced.length > 0 ? priced : null;
+  });
+
+  // PoE2 has no stash API (see CLAUDE.md "PoE2 Stash Is Not Available"), so the
+  // Stash view is hidden there; leave it if the game switches while it is open.
+  const hiddenNavItems = createMemo(() =>
+    new Set<ViewType>(currentGameIsPoe2() ? ['stash'] : [])
+  );
+  createEffect(() => {
+    if (hiddenNavItems().has(currentView())) setCurrentView('trade');
   });
 
   // Converter state
@@ -540,6 +562,7 @@ function AppRefactored() {
   let unlistenWindowMove: UnlistenFn | null = null;
   let unlistenWindowResize: UnlistenFn | null = null;
   let unlistenStartupNotification: UnlistenFn | null = null;
+  let unlistenAreaModsUpdated: UnlistenFn | null = null;
   let unlistenFocusChanged: UnlistenFn | null = null;
   let unlistenRateLimit: UnlistenFn | null = null;
   let unlistenPricingUpdate: UnlistenFn | null = null;
@@ -997,15 +1020,18 @@ function AppRefactored() {
         isPoe2: activeIsPoe2(),
         sellerAccount: result.seller,
         league: selectedLeague(),
+        // Lets the backend send the hideout request directly (no search/page load)
+        hideoutToken: result.hideout_token ?? null,
       });
 
-      // Fallback timeout: if no purchase-result event received in 20s, mark as error
-      // (includes ~1s for targeted search API call + 3s page load + 10s polling)
+      // Fallback timeout: if no purchase-result event received in 30s, mark as error.
+      // Worst case: direct request gets no answer (8s watchdog), then the click
+      // method (targeted search + page load + up to 10s polling).
       purchaseTimeout = setTimeout(() => {
         if (currentPurchaseId === result.id) {
           handlePurchaseResult("TIMEOUT");
         }
-      }, 20000);
+      }, 30000);
     } catch (e) {
       console.error("Purchase initiation failed:", e);
       currentPurchaseId = null;
@@ -1036,13 +1062,13 @@ function AppRefactored() {
     }
   };
 
-  // Purchase: trigger auth check (called after first successful search)
+  // Purchase: check trade-site login (shows "Checking..." until the first answer).
+  // Runs when a search starts if the status is still unknown, and again after
+  // each search to stay current. Loads only the trade home page (no API calls).
   const triggerAuthCheck = async () => {
-    const info = searchInfo();
-    if (!info?.tradeUrl) return;
     try {
       await invoke("check_trade_auth", {
-        tradeUrl: info.tradeUrl,
+        tradeUrl: searchInfo()?.tradeUrl ?? "", // unused by the backend
         isPoe2: activeIsPoe2(),
       });
     } catch (e) {
@@ -1103,6 +1129,14 @@ function AppRefactored() {
         applyOpacityCSS(bgOpacity, txtOpacity);
       } catch (e) {
         applyOpacityCSS(100, 100);
+      }
+
+      // Text size (Settings > Display): multiplies every font size via --text-scale
+      try {
+        const scale = await invoke<number>("get_text_scale");
+        document.documentElement.style.setProperty('--text-scale', String(scale / 100));
+      } catch (e) {
+        console.error("Failed to load text size:", e);
       }
 
       // Load auto-close on blur setting
@@ -1214,6 +1248,11 @@ function AppRefactored() {
         // Desktop toast is already shown by the Rust backend via the toast window
         // Load area mods now that startup data (filters) is ready
         loadAreaMods();
+      });
+
+      // The backend re-downloaded a stale map/waystone mod pool in the background
+      unlistenAreaModsUpdated = await listen<boolean>("area-mods-updated", (event) => {
+        if (event.payload === currentGameIsPoe2()) loadAreaMods();
       });
 
       // Rate limit status updates (push-based from Rust backend)
@@ -1411,6 +1450,7 @@ function AppRefactored() {
     unlistenWindowMove?.();
     unlistenWindowResize?.();
     unlistenStartupNotification?.();
+    unlistenAreaModsUpdated?.();
     unlistenFocusChanged?.();
     unlistenRateLimit?.();
     unlistenPurchaseResult?.();
@@ -2074,6 +2114,9 @@ function AppRefactored() {
     setSearchError(null);
     setTradeResults([]);
     setTotalResults(0);
+    // First search of the session: check the trade-site login in parallel with
+    // the search, so "Purchase now" is ready when the results appear
+    if (isTradeAuthed() === null) triggerAuthCheck();
     // Reset pagination state
     setAllResultIds([]);
     setLoadedCount(0);
@@ -2338,6 +2381,7 @@ function AppRefactored() {
       <WindowChrome
         title="Agora"
         exchangeRate={exchangeRateText()}
+        divineBreakdown={divineBreakdown()}
         exchangeRateTimestamp={pricingStore.fetchTime}
         isPricingLoading={isPricingLoading()}
         leagues={leagues()}
@@ -2368,6 +2412,7 @@ function AppRefactored() {
             currentView={currentView()}
             onViewChange={handleNavChange}
             disabledItems={new Set<ViewType>()}
+            hiddenItems={hiddenNavItems()}
           />
 
           {/* View Content */}
@@ -2492,11 +2537,6 @@ function AppRefactored() {
                   isPoe2={currentGameIsPoe2()}
                   league={selectedLeague()}
                 />
-              </Show>
-
-              {/* History View (Placeholder) */}
-              <Show when={currentView() === 'history'}>
-                <HistoryView />
               </Show>
 
               {/* Stash View */}

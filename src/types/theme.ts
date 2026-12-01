@@ -28,6 +28,10 @@ export interface ThemeColors {
   accent: string;
   accentLight: string;
   accentBright: string;
+  /** accent used as text (must reach 4.5:1 on every surface) */
+  accentText: string;
+  /** form control outlines (must reach 3:1 against their surface) */
+  borderInput: string;
 
   // Semantic colors (consistent across themes)
   success: string;

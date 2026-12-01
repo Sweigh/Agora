@@ -8,6 +8,7 @@ import { Show, For, createSignal, createMemo, createEffect } from "solid-js";
 import type { ItemData, ModHighlightTierType, ItemModifier, AreaModEntry } from "../../types";
 import { ModHighlightTier } from "../../types";
 import { TierBadge } from "../mods";
+import { pressable } from "../../utils/a11y";
 import { generateStashRegex, type RegexMode } from "../../utils/stashRegex";
 
 interface ModsViewProps {
@@ -147,7 +148,7 @@ export function ModsView(props: ModsViewProps) {
               <div class="mod-list__header">
                 <h3 class="mod-list__title">
                   Modifiers
-                  <span class="mod-list__hint">(Click to cycle tier)</span>
+                  <span class="mod-list__hint"> (click to cycle tier)</span>
                 </h3>
               </div>
 
@@ -334,6 +335,7 @@ function ModsViewRow(props: ModsViewRowProps) {
         'mod-row--negative': props.mod.is_negative,
       }}
       onClick={props.onCycleTier}
+      {...pressable(props.onCycleTier)}
       title="Click to cycle highlight tier"
     >
       {/* Tier Icon */}
@@ -362,6 +364,7 @@ function AreaModRow(props: { mod: AreaModEntry; onCycleTier: () => void }) {
     <div
       class={`mod-row mod-row--clickable ${getTierClass(tier())}`}
       onClick={props.onCycleTier}
+      {...pressable(props.onCycleTier)}
       title="Click to cycle highlight tier"
     >
       {/* Tier Icon */}

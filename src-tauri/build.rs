@@ -37,6 +37,8 @@ const COMMANDS: &[&str] = &[
     "set_background_opacity",
     "get_text_opacity",
     "set_text_opacity",
+    "get_text_scale",
+    "set_text_scale",
     "get_auto_close_on_blur",
     "set_auto_close_on_blur",
     "get_descriptive_affix_labels",

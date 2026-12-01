@@ -144,7 +144,7 @@ export function ItemHeader(props: ItemHeaderProps) {
       <Show when={props.mapCheckMode}>
         <div class="item-header item-header--mapcheck">
           <div class="flex items-center gap-2 mb-2">
-            <span class="text-poe-accent font-bold">Mapcheck:</span>
+            <span class="text-poe-accent-text font-bold">Mapcheck:</span>
             <span class="text-poe-text">{item().name || item().type_line}</span>
             <Show when={item().map_tier}>
               <span class="text-poe-muted">(T{item().map_tier})</span>

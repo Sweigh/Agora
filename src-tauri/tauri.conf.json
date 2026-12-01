@@ -20,6 +20,7 @@
         "minHeight": 400,
         "decorations": false,
         "transparent": true,
+        "backgroundColor": "#00000000",
         "alwaysOnTop": true,
         "skipTaskbar": false,
         "visible": false,

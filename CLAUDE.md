@@ -64,6 +64,8 @@ All user-specific and downloaded data is stored in AppData. **Exception:** the P
 ├── AgoraTauri.json      (Tauri app settings)
 ├── api_trade_log.txt    (API debug log)
 ├── league_debug.txt     (League loading debug log)
+├── RateLimitState.json  (rate limiter state, restored at startup so limits survive restarts)
+├── rate_limit_log.txt   (full details of every 429 response)
 └── Data\
     ├── FiltersTwo.json   (API downloaded - refreshed on startup)
     ├── LeaguesTwo.json   (API downloaded - refreshed on startup)
@@ -86,7 +88,7 @@ All user-specific and downloaded data is stored in AppData. **Exception:** the P
 
 - **Frontend:** SolidJS + TypeScript + TailwindCSS (`src/`)
 - **Backend:** Rust + Tauri v2 (`src-tauri/`)
-- **Build:** `npm run tauri build` → `src-tauri/target/release/agoratauri.exe`
+- **Release build:** `.\scripts\release.ps1 -Notes "..." [-Publish]`, run by the user (it needs the updater signing key password). Output: `src-tauri/target/release/agoratauri.exe` + signed NSIS installer. Plain `npm run tauri build` fails without the key because `createUpdaterArtifacts` is on. See "In-App Updater".
 
 ## Styling Guidelines
 
@@ -99,9 +101,20 @@ All user-specific and downloaded data is stored in AppData. **Exception:** the P
 - Matches web development best practices
 
 **CSS Variables for Dynamic Styling:**
+- `--text-scale` (0.8-1.5, Settings → Display → Text Size, config `text_scale` in percent): every font size is multiplied by it. **New CSS font sizes must be `var(--font-size-*)` or `calc(Npx * var(--text-scale))`**, never a bare `px`/`rem`. Tailwind `text-xs`/`text-sm`/… follow it via the `--text-*` overrides in `variables.css`. Never scale `em` sizes (they would scale twice).
 - `--opacity-background` (0.1-1.0): Controls transparency of containers, panels, backgrounds
-- `--opacity-text` (0.1-1.0): Controls transparency of all text elements
+- `--opacity-text` (0.3-1.0): Controls transparency of all text elements (floor raised from 0.1 Nov 30 2026: 10% text is invisible)
 - Update via: `document.documentElement.style.setProperty('--variable-name', value)`
+
+**Accessibility rules (WCAG 2.1 AA, Nov 30 2026 pass):**
+- **Text contrast ≥ 4.5:1** on every surface (`--color-bg-dark` … `--color-bg-active`). The dimmest allowed grey text is `--color-text-muted` **#8f8f8f** (rgba 143,143,143). Never use darker greys for text, including placeholders. Check with the WCAG formula before adding a colour.
+- **Orange text** uses `--color-accent-text` (#d4843f) or Tailwind `text-poe-accent-text`. `--color-accent` (#af6025) is for fills and borders only, since it is 3.1–4.2:1 as text. PoE's own colours (rarities, corrupted) stay as in-game for recognisability.
+- **Form control outlines** use `--color-border-input` (#666, 3:1).
+- **Smallest font size is 10px** (× `--text-scale`).
+- **Don't fade readable content with `opacity`.** Off/unchecked/"Any" options must stay readable: show state with border/colour plus the checkbox, not opacity. Opacity ≤ 0.5 is only for genuinely disabled controls.
+- **Keyboard:** anything clickable that isn't a `<button>`/`<input>` gets `{...pressable(handler)}` from `src/utils/a11y.ts` (role, tab stop, Enter/Space). Icon-only buttons need `aria-label` (or `title`); selects/inputs without a visible `<label>` need `aria-label`.
+- **Focus:** the global `:focus-visible` ring is `--color-accent-bright`. Never add `outline: none` without a visible replacement (e.g. accent border on focus).
+- **Motion:** `prefers-reduced-motion` disables animations and transitions globally (`base.css`).
 
 **CRITICAL - Using Opacity with Colors:**
 ```css
@@ -309,7 +322,7 @@ if let (Some(x), Some(y)) = (saved_x, saved_y) {
 
 ### PoE2 Stash View — Listings & Sold History (BACKLOGGED Nov 30 2026 — code kept, UI disabled)
 
-**Status:** `POE2_STASH_ENABLED = false` in `StashView.tsx` shows a notice instead of this view. Why it was shelved:
+**Status:** the Stash nav item is hidden in PoE2 (`hiddenNavItems` in `AppRefactored.tsx`; switching to PoE2 while on Stash goes to Trade). `POE2_STASH_ENABLED = false` in `StashView.tsx` would show a notice instead of this view. To re-enable, do both. (The History nav item, a "Soon" placeholder with no implementation, was removed Nov 30 2026.) Why it was shelved:
 - Full listing scans hit an **undocumented GGG limit twice in two attempts**: 429, error code 3, Retry-After 600, and **no X-Rate-Limit headers** (published-rule 429s always carry them). Both times it was the first fetches right after a long run of account-filtered searches, while every published rule had room (search 17/30 per 300 s; 1 fetch in 40 min). Each one blocked price checks for 10 min.
 - The split scan cost 58 searches for 447 listings: dense dumps cluster at ilvl 79–82.
 - The trade site shows 324 listings for the account where the API search reports 447 (Status "Any" on both). Unexplained.
@@ -342,6 +355,18 @@ PoE2 has no stash API, so the Stash tab for PoE2 (`src/components/views/Poe2Stas
 **Releasing** (`scripts/release.ps1`): bump the version in `package.json` (`npm version X --no-git-tag-version`), `src-tauri/Cargo.toml` and `tauri.conf.json`, and commit. Then run `.\scripts\release.ps1 -Notes "..."` in your own terminal; it prompts for the key password. It builds with `createUpdaterArtifacts` (signed installer + `.sig`), writes `latest.json`, and copies everything plus a portable folder to the publish folder. Add `-Publish` to create GitHub release `vX` on `Sweigh/Agora-releases` with the installer, `.sig` and `latest.json`. **Plain `npm run tauri build` fails without the signing key** once `createUpdaterArtifacts` is on.
 
 **First release with the updater** must be installed manually; versions before it have no updater.
+
+### Purchase ("Travel to Hideout") (Direct request added Nov 30 2026)
+
+`initiate_purchase` (lib.rs) has two paths:
+- **Direct (fast):** if the hidden `trade-browser` webview is on a pathofexile.com page (it usually sits on the trade home page after the auth check, logged in), `build_direct_purchase_js` runs there with the user's own session:
+  1. `GET /api/trade2/fetch/<listing>?query=<queryId>` to read `listing.hideout_token`. **The token is only included for logged-in fetches** (it is tied to the buyer), so Agora's own anonymous fetches never carry it. One `TradeFetch` slot is reserved first.
+  2. `POST /api/trade2/whisper` with `{"token": hideout_token}` → `{"success":true}`. This format was **verified Nov 30 2026** from the real button (`purchase_log.txt`: `xhr POST /api/trade2/whisper {"token":"<1223 chars>"}` → `200 {"success":true}`).
+
+  It reports via `document.title` `AGORA_PURCHASE_DIRECT_SUCCESS` or `…DIRECT_FAILED:<why>`. The query id comes from the search's trade URL (`query_id_from_trade_url`). PoE1 uses `/api/trade/…`.
+- **Click (fallback):** `run_click_purchase`: a targeted search by seller, then the search page is loaded hidden and the listing's `button.direct-btn` is clicked. It runs when the trade page isn't loaded, on any `DIRECT_FAILED`, or when there's no answer within 8 s (`PENDING_FALLBACK` is taken at most once). The click script is injected on the page-load event and polls every 150 ms.
+- **Login check ("Checking…"):** `check_trade_auth` runs when a search starts while the status is unknown (first search of the session), and after every search. A newly created webview runs the check on its first page load (`PENDING_AUTH_JS`; it used to wait a fixed 3 s), and an existing one runs it immediately. It only ever loads the trade home page.
+- **Diagnostics:** `%APPDATA%\Agora\purchase_log.txt` logs which path ran, why the direct path failed (incl. the listing's field names if the token is missing), and, on the click path, the request the real button sent plus its answer (`PURCHASE_REQ/RESP`, long values shortened). If GGG changes the endpoint, read this log and update `build_direct_purchase_js`.
 
 ### Transparent Splash Screen (Implemented)
 
@@ -519,6 +544,21 @@ GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
 
 ---
 
+### Ctrl+D Still Moved the Character in PoE2 (WASD) (Fixed — Nov 30 2026)
+
+**Issue:** In PoE2 (WASD movement) Ctrl+D often moved the character slightly, and the lookup sometimes didn't happen.
+
+**Root Cause:** `RegisterHotKey` only stops the WM_KEYDOWN message. The physical key still updates the async key state and raw input, which a game can read. Also, the copy sequence injects Ctrl-up while the user still holds D, so keyboard auto-repeat then sends plain `D` presses (no longer Ctrl+D) to PoE. The old `send_key_release(D)` only cancels a key-down PoE already saw.
+
+**Fix:** `services/key_guard.rs`, a `WH_KEYBOARD_LL` hook on its own thread. While a `POEWindowClass` window is in the foreground it takes over every registered hotkey except `close`: the key-down is swallowed and dispatched through `dispatch_hotkey` (via `run_on_main_thread`). Repeats and the key-up of that key are swallowed until it is released; a latch older than 1.5 s counts as stale, so a missed key-up can't block the key. Injected input (Agora's own Ctrl+Alt+C) is never touched. Outside PoE everything passes through and `RegisterHotKey` works as before; a swallowed press never reaches it, so nothing is handled twice. `register_configured_hotkeys` feeds the hook the hotkeys that registered.
+
+**Prevention:**
+- `RegisterHotKey` is not enough for keys a game binds. Game keys need the low-level hook.
+- Keep the hook callback trivial (no I/O, no waiting): Windows silently removes slow low-level hooks.
+- New hotkey actions go in `dispatch_hotkey`, which both paths use.
+
+---
+
 ### Mod Text Normalization: "reduced" <-> "increased" (Fixed)
 
 **Issue:** Mods like "20% reduced Attribute Requirements" don't match the filter database.
@@ -544,7 +584,7 @@ static REDUCED_TO_INCREASED: &[(&str, &str)] = &[
 1. Check `%APPDATA%\Agora\api_trade_log.txt` for "NOT FOUND" entries
 2. Search `FiltersTwo.json` for the canonical wording (usually "increased" or "more")
 3. Add tuple to appropriate static array in `trade_api.rs`
-4. Rebuild with `npm run tauri build`
+4. Verify with `cargo test` / `npm run tauri dev`; ship via `scripts/release.ps1`
 
 **Key File:** `src-tauri/src/services/trade_api.rs`
 
@@ -1040,14 +1080,41 @@ The official API's stash endpoints are documented "PoE1 only". The legacy `chara
 
 ---
 
+### Map/Waystone Mod Pool Frozen on Old Data (Fixed — Nov 30 2026)
+
+**Issue:** The PoE2 waystone mod list showed 54 lines from March 2026. After the waystone rework RePoE has 45, and 17 of the March lines no longer exist (e.g. "additional packs of …", "increased Pack size").
+
+**Root Cause:** `area_mod_service` loaded `MapModTexts.json` whenever it existed and never re-downloaded it. Only a `CACHE_VERSION` bump refreshed it.
+
+**Fix:** The cache stores `poe1_fetched`/`poe2_fetched`. After startup, a cache older than 24 h is re-downloaded in the background (`refresh_map_mod_data_if_stale`), so it never holds up the splash. The old pool is kept on failure. On success the backend emits `area-mods-updated` and the UI reloads the list. Cache v7 also includes `instilled` (Delirium) area mods. Cache writes are atomic.
+
+**Also fixed:** `config_service::get_mod_tier` matched saved tiers with `id.contains(stat_id)`, so `explicit.stat_123` picked up the tier saved for `explicit.stat_1234567`. It is now an exact match.
+
+**Note:** highlight tiers are saved by stat id (or text-hash id) **and** text. A tier set on a mod that no longer exists stays in the config, but its line no longer appears in the list.
+
+---
+
+### Low Opacity Sometimes Showed a White Window (Fix applied, unverified — Nov 30 2026)
+
+**Issue:** Lowering Background Opacity sometimes gave proper transparency and sometimes a white UI.
+
+**Likely cause:** The main window is `transparent: true` but, unlike splash/toast, had no `backgroundColor`. tao then leaves `WM_ERASEBKGND` to Windows, and a semi-transparent webview shows whatever the native window painted underneath. The window also gets `WS_EX_LAYERED` (click-through) without `SetLayeredWindowAttributes`, which makes compositing behaviour less predictable.
+
+**Fix applied:** `"backgroundColor": "#00000000"` on the main window, as on splash/toast (tao then erases to transparent black). If white still appears, investigate the `WS_EX_LAYERED` style next (`win32::setup_overlay_window`, `mouse_tracker.rs`).
+
+**Prevention:** Every `transparent: true` window needs `backgroundColor: "#00000000"`.
+
+---
+
 ## Development Commands
 
 ```bash
 # Development mode (hot reload)
 npm run tauri dev
 
-# Production build
-npm run tauri build
+# Release build + publish (user runs it: prompts for the signing key password;
+# bump the version in package.json, Cargo.toml and tauri.conf.json first)
+.\scripts\release.ps1 -Notes "..." -Publish
 
 # Check Rust compilation only
 cargo check --manifest-path src-tauri/Cargo.toml

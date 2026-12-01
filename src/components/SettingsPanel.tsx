@@ -88,7 +88,7 @@ function getHotkeyLabel(fonction: string): string {
 // Get description for fonction
 function getHotkeyDescription(fonction: string): string {
   const descriptions: Record<string, string> = {
-    'run': 'Opens price check for the item under cursor (Ctrl+C then parse)',
+    'run': 'Price checks the item under the cursor',
     'mapcheck': 'Shows dangerous mod highlighting for maps/waystones',
     'config': 'Opens the settings panel',
     'close': 'Hides the Agora overlay window',
@@ -107,6 +107,11 @@ function applyOpacityCSS(backgroundOpacity: number, textOpacity: number) {
   document.documentElement.style.setProperty('--opacity-text', String(textOpacity / 100));
 }
 
+// Text size: every font size in src/styles is multiplied by --text-scale
+function applyTextScaleCSS(percent: number) {
+  document.documentElement.style.setProperty('--text-scale', String(percent / 100));
+}
+
 export function SettingsPanel(props: Props) {
   const [activeSection, setActiveSection] = createSignal<SettingsSection>(props.initialSection ?? 'hotkeys');
   // Already open and the header's Update pill is clicked -> jump to Updates
@@ -120,6 +125,7 @@ export function SettingsPanel(props: Props) {
   // Display settings - separate background and text opacity
   const [backgroundOpacity, setBackgroundOpacity] = createSignal(100);
   const [textOpacity, setTextOpacity] = createSignal(100);
+  const [textScale, setTextScale] = createSignal(100);
   const [autoCloseOnBlur, setAutoCloseOnBlur] = createSignal(true);
   const [descriptiveAffixLabels, setDescriptiveAffixLabels] = createSignal(false);
   // Game install paths
@@ -184,6 +190,15 @@ export function SettingsPanel(props: Props) {
       setTextOpacity(savedTextOpacity);
     } catch (e) {
       console.error('Failed to load text opacity:', e);
+    }
+
+    // Load text size
+    try {
+      const savedScale = await invoke<number>('get_text_scale');
+      setTextScale(savedScale);
+      applyTextScaleCSS(savedScale);
+    } catch (e) {
+      console.error('Failed to load text size:', e);
     }
 
     // Load auto-close on blur setting
@@ -258,6 +273,20 @@ export function SettingsPanel(props: Props) {
       await invoke('set_text_opacity', { opacity: value });
     } catch (e) {
       console.error('Failed to save text opacity:', e);
+    }
+  };
+
+  // Text size: preview while dragging, save once on release (no file write per step)
+  const previewTextScale = (value: number) => {
+    setTextScale(value);
+    applyTextScaleCSS(value);
+  };
+  const saveTextScale = async (value: number) => {
+    previewTextScale(value);
+    try {
+      await invoke('set_text_scale', { scale: value });
+    } catch (e) {
+      console.error('Failed to save text size:', e);
     }
   };
 
@@ -626,7 +655,7 @@ export function SettingsPanel(props: Props) {
                 </div>
                 <input
                   type="range"
-                  min="10"
+                  min="30"
                   max="100"
                   step="5"
                   value={textOpacity()}
@@ -634,11 +663,47 @@ export function SettingsPanel(props: Props) {
                   class="w-full"
                 />
                 <div class="flex justify-between text-xs text-poe-muted mt-1">
-                  <span>10%</span>
+                  <span>30%</span>
                   <span>100%</span>
                 </div>
                 <p class="text-xs text-poe-muted mt-1">
                   Affects all text, labels, and icons
+                </p>
+              </div>
+
+              {/* Text Size slider */}
+              <div class="mb-6">
+                <div class="flex items-center justify-between mb-2">
+                  <label class="text-sm text-poe-text">Text Size</label>
+                  <span class="text-sm text-poe-muted">
+                    {Math.round(textScale())}%
+                    <Show when={textScale() !== 100}>
+                      <button
+                        class="ml-2 p-0 bg-transparent border-0 cursor-pointer text-xs text-poe-accent-text hover:underline"
+                        onClick={() => saveTextScale(100)}
+                        title="Reset to 100%"
+                      >
+                        Reset
+                      </button>
+                    </Show>
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="80"
+                  max="150"
+                  step="5"
+                  value={textScale()}
+                  onInput={(e) => previewTextScale(parseInt(e.currentTarget.value))}
+                  onChange={(e) => saveTextScale(parseInt(e.currentTarget.value))}
+                  class="w-full"
+                />
+                <div class="flex justify-between text-xs text-poe-muted mt-1">
+                  <span>80%</span>
+                  <span>150%</span>
+                </div>
+                <p class="text-xs text-poe-muted mt-1">
+                  Scales all text; spacing and layout stay the same
                 </p>
               </div>
 
@@ -722,7 +787,7 @@ export function SettingsPanel(props: Props) {
                 <ul class="settings-info-box__list">
                   <li>• Background opacity lets you see the game through the overlay</li>
                   <li>• Text opacity controls readability - keep higher for better visibility</li>
-                  <li>• Minimum 10% to ensure elements remain usable</li>
+                  <li>• Text opacity stops at 30% so text stays readable</li>
                   <li>• Theme changes apply immediately</li>
                 </ul>
               </div>
@@ -758,7 +823,7 @@ export function SettingsPanel(props: Props) {
                   />
                   <button
                     onClick={browsePoe2Path}
-                    class="px-3 py-2 bg-poe-accent/20 hover:bg-poe-accent/30 border border-poe-accent/50 rounded text-sm text-poe-accent transition-colors"
+                    class="px-3 py-2 bg-poe-accent/20 hover:bg-poe-accent/30 border border-poe-accent/50 rounded text-sm text-poe-accent-text transition-colors"
                   >
                     Browse
                   </button>
@@ -799,7 +864,7 @@ export function SettingsPanel(props: Props) {
                   />
                   <button
                     onClick={browsePoe1Path}
-                    class="px-3 py-2 bg-poe-accent/20 hover:bg-poe-accent/30 border border-poe-accent/50 rounded text-sm text-poe-accent transition-colors"
+                    class="px-3 py-2 bg-poe-accent/20 hover:bg-poe-accent/30 border border-poe-accent/50 rounded text-sm text-poe-accent-text transition-colors"
                   >
                     Browse
                   </button>

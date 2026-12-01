@@ -26,12 +26,14 @@ export const agoraDark: Theme = {
     // Text colors
     textPrimary: '#e0e0e0',
     textSecondary: '#a0a0a0',
-    textMuted: '#666666',
+    textMuted: '#8f8f8f', // >= 4.4:1 on every surface (was #666)
 
     // Agora's gold accent
     accent: '#af6025',
     accentLight: '#d4a84b',
     accentBright: '#f0c674',
+    accentText: '#d4843f', // accent used as text: >= 4.9:1 (see variables.css)
+    borderInput: '#666666', // form control outlines, 3:1
 
     // Semantic colors
     success: '#22c55e',

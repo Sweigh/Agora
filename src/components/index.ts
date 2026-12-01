@@ -16,7 +16,7 @@ export { ModList, ModRow, TierBadge, PseudoModList, getModTypeBadge } from './mo
 export { TradeResults, TradeResultRow, TradeResultDetail, TradeInfluenceChips, ComparisonPanel } from './results';
 
 // View components
-export { TradeView, ModsView, CurrencyView, HistoryView } from './views';
+export { TradeView, ModsView, CurrencyView } from './views';
 
 // Settings components
 export { SettingsPanel } from './SettingsPanel';

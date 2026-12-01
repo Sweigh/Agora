@@ -36,7 +36,7 @@
 }
 
 .settings-panel__back-btn:hover {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 .settings-nav {
@@ -64,7 +64,7 @@
 }
 
 .settings-nav-btn.active {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   border-left-color: var(--color-accent);
   background: rgba(175, 96, 37, 0.1);
 }
@@ -101,7 +101,7 @@
 }
 
 .settings-back-btn:hover {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   border-color: var(--color-accent);
   background: rgba(175, 96, 37, 0.1);
 }
@@ -171,7 +171,7 @@
   font-family: 'Fontin', Georgia, serif;
   font-size: var(--font-size-lg);
   font-weight: 600;
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   text-transform: uppercase;
   letter-spacing: 0.5px;
   margin-bottom: var(--spacing-md);
@@ -241,7 +241,7 @@
   font-family: 'Fontin', Georgia, serif;
   font-size: var(--font-size-sm);
   font-weight: 600;
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   text-transform: uppercase;
   letter-spacing: 0.5px;
   margin-bottom: var(--spacing-sm);
@@ -362,7 +362,7 @@
   width: 100px;
   padding: var(--spacing-xs) var(--spacing-sm);
   background: var(--color-bg-dark);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-input);
   border-radius: var(--radius-sm);
   color: var(--color-text-primary);
   font-family: var(--font-mono);
@@ -433,7 +433,7 @@
    :focus-visible ring, since it is more specific). Restore it for keyboard
    focus only; mouse users see no change. */
 .opacity-control__slider:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-accent-bright);
   outline-offset: 4px;
 }
 

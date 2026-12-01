@@ -534,6 +534,7 @@ export function Poe2StashView(props: { league: string }) {
               <label class="stash-toolbar__label">Min T1/T2:</label>
               <select
                 class="stash-toolbar__select"
+                aria-label="Minimum T1/T2 mods"
                 value={minScore()}
                 onChange={(e) => setMinScore(parseInt(e.currentTarget.value))}
               >
