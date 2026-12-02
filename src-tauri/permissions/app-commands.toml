@@ -84,6 +84,8 @@ permissions = [
   "allow-get-currency-history-timeframe",
   "allow-set-currency-history-timeframe",
   "allow-fetch-currency-pricing",
+  "allow-lookup-unique-price",
+  "allow-prefetch-unique-prices",
   "allow-fetch-currency-history",
   "allow-convert-currency",
   "allow-load-hourly-price-history",

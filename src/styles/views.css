@@ -684,6 +684,19 @@
   margin-left: 3px;
 }
 
+.currency-view__detail-context {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs) var(--spacing-md);
+  margin-bottom: var(--spacing-xs);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.currency-view__detail-stack {
+  color: var(--color-text-primary);
+}
+
 .currency-view__detail-subheader {
   display: flex;
   align-items: center;
@@ -922,9 +935,16 @@
   color: var(--color-accent-bright);
 }
 
+/* The checked / selected currency: a gold frame on all four sides. No tint and
+   no left bar, so it can't be confused with the buy/sell signal shading below
+   (a left bar + faint green/orange tint), which stays visible inside the frame.
+   An inset shadow, so the row doesn't change size and a signal row's left
+   border doesn't override it. */
 .currency-view__pricing-row--highlighted {
-  background: rgba(147, 197, 253, 0.08);
-  border-left: 2px solid rgba(147, 197, 253, 0.5);
+  box-shadow: inset 0 0 0 2px var(--color-accent-bright);
+  border-radius: var(--radius-md);
+  /* scrollIntoView lands it below the sticky column header, not under it */
+  scroll-margin-top: calc(28px * var(--text-scale));
 }
 
 /* Outlier signal row highlights */
@@ -3048,3 +3068,146 @@
 .live-feed__source {
   color: var(--color-accent-text);
 }
+
+/* ==========================================================================
+   Unique price card (poe.ninja price under the item header; UniquePriceCard.tsx)
+   ========================================================================== */
+
+.unique-price {
+  margin: 0 0 var(--spacing-md);
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: rgba(20, 20, 20, var(--opacity-background));
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.unique-price__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  flex-wrap: wrap;
+}
+
+.unique-price__title {
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-accent-text);
+}
+
+.unique-price__age {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.unique-price__age--stale {
+  color: var(--color-warning);
+}
+
+.unique-price__status {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.unique-price__status--error {
+  color: var(--color-error);
+}
+
+.unique-price__main {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  flex-wrap: wrap;
+}
+
+.unique-price__icon {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+
+.unique-price__values {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-sm);
+}
+
+.unique-price__value {
+  font-size: var(--font-size-xl);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.unique-price__secondary {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.unique-price__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  margin-left: auto;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.unique-price__listings--thin {
+  color: var(--color-warning);
+}
+
+.unique-price__change--up { color: var(--color-success); }
+.unique-price__change--down { color: var(--color-error); }
+
+.unique-price__variant,
+.unique-price__note {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.unique-price__note {
+  font-style: italic;
+}
+
+.unique-price__toggle {
+  align-self: flex-start;
+  padding: 0;
+  background: none;
+  border: none;
+  font-size: var(--font-size-sm);
+  color: var(--color-accent-text);
+  cursor: pointer;
+}
+
+.unique-price__list {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(200px * var(--text-scale));
+  overflow-y: auto;
+}
+
+.unique-price__row {
+  display: grid;
+  grid-template-columns: 1fr auto calc(80px * var(--text-scale));
+  gap: var(--spacing-sm);
+  padding: 2px 0;
+  font-size: var(--font-size-sm);
+  border-top: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.unique-price__row-label { color: var(--color-text-primary); }
+.unique-price__row-variant,
+.unique-price__row-listings { color: var(--color-text-muted); }
+.unique-price__row-value { text-align: right; color: var(--color-text-primary); }
+
+/* A view kept mounted while hidden (AppRefactored: Currency). `contents` keeps
+   the layout as if the wrapper weren't there. */
+.view-keepalive { display: contents; }
+.view-keepalive--hidden { display: none; }

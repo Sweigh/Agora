@@ -5,9 +5,9 @@
 
 import { Show, For, createSignal, createEffect, onCleanup } from "solid-js";
 import type { Accessor, JSX } from "solid-js";
-import type { ItemData, TradeResultItem, ResultColumn, ModHighlightTierType, StatFilters, DescriptionLine, FilterSearchResult, AdditionalModFilter } from "../../types";
+import type { UniquePriceLookup, ItemData, TradeResultItem, ResultColumn, ModHighlightTierType, StatFilters, DescriptionLine, FilterSearchResult, AdditionalModFilter } from "../../types";
 import type { ItemSearchResult, PseudoKey, PseudoFilterState } from "../../types/trade";
-import { ItemHeader } from "../item";
+import { ItemHeader, UniquePriceCard } from "../item";
 import { ModList, AdditionalModFilters, PseudoModList } from "../mods";
 import { TradeResults, ComparisonPanel } from "../results";
 import { visibleColumns } from "../../utils/resultColumns";
@@ -31,6 +31,10 @@ interface TradeViewProps {
   onUpdatePseudoMin: (key: PseudoKey, value: string) => void;
   // True once the user has pressed the lookup hotkey (even on blank space)
   tradeViewActivated?: boolean;
+  // poe.ninja price of a price-checked unique (shown under the item header)
+  uniquePrice?: UniquePriceLookup | null;
+  uniquePriceLoading?: boolean;
+  uniquePriceError?: string | null;
   // Current game version (needed in blank mode when item is null)
   isPoe2?: boolean;
   // Clear all filters and return to blank state
@@ -615,6 +619,16 @@ export function TradeView(props: TradeViewProps) {
             {/* Item Header (name, rarity, influences, class/base, display-only stats) */}
             <Show when={props.item}>
               <ItemHeader item={props.item!} />
+            </Show>
+
+            {/* Uniques: poe.ninja's price right away, before any trade search */}
+            <Show when={props.item?.flag.unique && (props.uniquePrice || props.uniquePriceLoading || props.uniquePriceError)}>
+              <UniquePriceCard
+                lookup={props.uniquePrice ?? null}
+                loading={!!props.uniquePriceLoading}
+                error={props.uniquePriceError ?? null}
+                isPoe2={isPoe2()}
+              />
             </Show>
 
             {/* Filter sections, rendered from GGG's filter definitions (all filters the

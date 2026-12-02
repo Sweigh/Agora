@@ -39,6 +39,7 @@ Open items (Dec 1 2026):
 - **Purchase Now from the Live feed is untested.** Live listings are fetched logged in, so they should carry the hideout token and use the direct purchase path.
 - **Live searches don't survive a restart** (session-only). Offered to the user: restart them automatically at startup.
 - **Result cards redesign (Dec 1 2026) needs real-world testing** (see "Result Cards"). Checked with unit tests and a layout preview of real listings, not yet against live searches. Watch: header labels for unusual stats, roll ranges on PoE1 items (the `extended.mods` path is tested only with a synthetic item), and a stat that comes from both an augment and an explicit roll. Also untested in the app: column sorting (keys verified with direct API requests only).
+- **Unique prices and the faster currency check (Dec 1 2026, shipped in 0.4.0):** the user confirmed both feel faster in the app. Still unchecked in real use: variant picks on PoE1 uniques with many variants, and the unidentified-unique list (see "Unique Prices from poe.ninja").
 - `src/assets/logo.svg` is the SolidJS template logo, unused. It can be deleted. `src/styles/index.css` is not loaded (see the Agora theme notes).
 
 (Data file auto-update was done Nov 30 2026: see "Game Data Extraction Silently Failed After Patches".)
@@ -76,6 +77,7 @@ All user-specific and downloaded data is stored in AppData. **Exception:** the P
 ├── purchase_log.txt     (purchase path diagnostics)
 ├── live_search_log.txt  (live search connects, drops, reasons)
 ├── Sounds\             (the user's own live-search alert sounds, copied in on import)
+├── (Data\UniquePrices_<league>_poe{1,2}.json: poe.ninja unique prices, refreshed in the background when > 1 h old)
 ├── rate_limit_log.txt   (full details of every 429 response: searches, fetches, scans; since Dec 1 2026 also price-check searches and result fetches, which weren't logged before)
 └── Data\
     ├── FiltersTwo.json   (API downloaded - refreshed on startup)
@@ -375,6 +377,29 @@ if let (Some(x), Some(y)) = (saved_x, saved_y) {
 **Wiring:** no dedicated backend parameter — `AppRefactored.buildPseudoFilters()` appends enabled rows to the additional stat filters sent to `search_trade` (both search paths). Row definitions: `PSEUDO_ROWS` in `src/components/mods/PseudoModList.tsx`.
 
 **History:** the section was lost when `App.tsx` was deleted (wiring lived there); `src/context/*` still holds a dead copy.
+
+### Unique Prices from poe.ninja (Implemented Dec 1 2026)
+
+A price-checked unique shows poe.ninja's price at once, in a card under the item header (`components/item/UniquePriceCard.tsx`), before any trade search.
+- **Endpoints (verified Dec 1 2026; the website's own API, not documented):** `poe.ninja/{poe1|poe2}/api/economy/stash/current/item/overview?league=&type=`.
+  - PoE1 types are singular (`UniqueWeapon`, `UniqueArmour`, `UniqueAccessory`, `UniqueFlask`, `UniqueJewel`, `UniqueMap`, `UniqueRelic`, `UniqueTincture`). Lines carry `chaosValue` / `divineValue`, `variant`, `links` (5/6), `itemClass` 10 = relic, and Foulborn copies named "Foulborn <name>".
+  - PoE2 types are **plural** (`UniqueWeapons`, `UniqueArmours`, `UniqueAccessories`, `UniqueFlasks`, `UniqueCharms`, `UniqueJewels`, `UniqueTablets`, `UniqueSanctumRelics`); the singular names 404. Lines carry only `primaryValue` in `core.primary` (divine), converted with `core.rates` (units per primary). No variants or links; some jewels have a `corrupted` copy.
+  - The old `/api/data/itemoverview` is gone (404). The `exchange` API has no uniques (empty).
+- **Service** `services/unique_pricing_service.rs`: all categories in parallel, kept in memory and in `Data/UniquePrices_<league>_poe{1,2}.json`. **A lookup never waits for the network when any copy exists:** a copy older than 1 h is returned and refreshed in the background. Only a league with no copy at all waits for the download; `prefetch_unique_prices` (called by `loadPricing`: startup, league / game change) makes that rare. A failed category keeps its old entries; a partial table is retried after 5 min. Downloads are serialised, so a lookup during the prefetch waits for it instead of downloading twice.
+- **Matching** (`match_entries`, unit-tested; also checked against real downloads): by name (case-insensitive), then Foulborn, relic, base type (PoE2 has one unique on several bases, e.g. Temporalis), links (5 / 6 from `largest_link`), corrupted (PoE2). A step that would leave nothing is skipped, with a note ("No 6-link price: showing the unlinked unique"). If several variants are left, the item's mod lines are compared with each variant's roll patterns (`mod_pattern`: numbers become `#`, ranges are kept; a line the item has scores 2, +1 when its value is in range; a missing line costs 1). Equal scores = `ambiguous` ("Closest variant"). Patterns are only stored where a name has several entries.
+- **Unidentified uniques** list every unique on the base with its price (one row per name: its most-listed variant).
+- **Card:** headline in divines once it's worth 1 div, else the base unit (PoE2 ex, PoE1 c); "N listed" (under 10 listings: "low confidence", easy to skew); 7-day change; variant; notes; "N other versions" (other variants / links / bases). The header shows the league and the data's age (amber over 3 h).
+- **Commands:** `lookup_unique_price(item, league)`, `prefetch_unique_prices(league, is_poe2)`. Frontend: `lookupUniquePrice` in `AppRefactored` (own generation counter; re-run on a league change).
+- poe.ninja is not GGG: these calls don't use the rate limiter. At most 8 requests per game per hour.
+
+### Currency Price Check (Sped up Dec 1 2026)
+
+Ctrl+D on currency / a divination card opens the Currency view. It felt slow because the whole view was **rebuilt on every check**: the table lists every priced item (PoE1 ~1,400 rows, PoE2 ~780), each with a sparkline, under the "All" category.
+- **The view stays mounted once opened** (`currencyViewMounted` memo + `.view-keepalive` wrapper: `display: contents`, `none` while hidden). Switching to it is now a style change, not a rebuild.
+- **A check narrows the table to the item's category** (`focusCurrency`: Essences, Runes, Idols, Abyssal Bones…), so it's compared with its peers and only that category's rows render. The user can pick "All" again. Before prices have loaded, the category is applied when they arrive (`pendingCurrencyFocus`). `focusSeq` makes the view clear its search box and scroll the row into view.
+- **The window is shown right after routing** for currency checks, not after the trade-filter setup (searchability / defaults IPC), which only matters if the user switches to Trade.
+- **The checked row has a gold frame** (`--color-accent-bright`, inset box-shadow, `.currency-view__pricing-row--highlighted`). It used to be a faint blue tint + left bar, which was hard to see and looked like the buy/sell signal shading (also a tint + left bar). Keep the selection a different shape from the signals.
+- **Detail panel:** the stack's value ("Stack of 15: …"; `ItemData.stack_size`, declared but never parsed until now) and its rank in the category ("#3 of 82 in Essences · 2.1× the category median").
 
 ### Trade Filters (Data-Driven) (Implemented Nov 30 2026)
 

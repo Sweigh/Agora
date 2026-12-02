@@ -471,6 +471,18 @@
    marble is only the setting around them.
    ========================================= */
 
+/* --- Unique price card: a tablet like the price table --- */
+.unique-price {
+  background: rgba(var(--agora-panel), calc(0.92 * var(--opacity-background)));
+  border: 1px solid rgba(120, 88, 46, calc(0.45 * var(--opacity-background)));
+  box-shadow: inset 0 1px 0 rgba(255, 222, 160, 0.05), 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+.unique-price__title {
+  font-family: 'Fontin SmallCaps', var(--font-family-poe);
+  text-transform: none;
+  color: var(--agora-gold-leaf);
+}
+
 /* --- Currency: the price table --- */
 .currency-view__pricing {
   background: rgba(var(--agora-panel), calc(0.92 * var(--opacity-background)));

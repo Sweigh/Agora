@@ -43,6 +43,7 @@ import type {
   ThemeId,
   PricingSnapshot,
   PricingItem,
+  UniquePriceLookup,
   HourlyPricePoint,
   FilterSearchResult,
   AdditionalModFilter,
@@ -87,6 +88,10 @@ function AppRefactored() {
 
   // View navigation
   const [currentView, setCurrentView] = createSignal<ViewType>('trade');
+  // The Currency view stays mounted once opened (hidden while another view is
+  // shown): rebuilding its table of up to ~1,400 rows on every currency price
+  // check was the visible delay.
+  const currencyViewMounted = createMemo<boolean>(prev => prev || currentView() === 'currency', false);
   const [showSettings, setShowSettings] = createSignal(false);
   // Section Settings opens on (the header's Update pill opens 'updates'); reset on close
   const [settingsSection, setSettingsSection] = createSignal<SettingsSection | undefined>(undefined);
@@ -144,6 +149,27 @@ function AppRefactored() {
   const [modSearchability, setModSearchability] = createSignal<boolean[]>([]);
   // Unique-kind mods: mods inherent to a unique item (always present on every copy)
   const [uniqueKindMods, setUniqueKindMods] = createSignal<boolean[]>([]);
+  // poe.ninja price of the price-checked unique (UniquePriceCard)
+  const [uniquePrice, setUniquePrice] = createSignal<UniquePriceLookup | null>(null);
+  const [uniquePriceLoading, setUniquePriceLoading] = createSignal(false);
+  const [uniquePriceError, setUniquePriceError] = createSignal<string | null>(null);
+  let uniquePriceGen = 0;
+  /** Price a unique from poe.ninja (the backend answers from its cached table,
+   *  so this is instant after startup). Only the latest request may write. */
+  const lookupUniquePrice = (item: ItemData | null) => {
+    const g = ++uniquePriceGen;
+    setUniquePrice(null);
+    setUniquePriceError(null);
+    if (!item || !item.flag.unique) {
+      setUniquePriceLoading(false);
+      return;
+    }
+    setUniquePriceLoading(true);
+    invoke<UniquePriceLookup>("lookup_unique_price", { item, league: selectedLeague() })
+      .then(r => { if (g === uniquePriceGen) setUniquePrice(r); })
+      .catch(e => { if (g === uniquePriceGen) setUniquePriceError(String(e)); })
+      .finally(() => { if (g === uniquePriceGen) setUniquePriceLoading(false); });
+  };
   // Search by tier toggle: when true, sliders snap to tier positions
   const [searchByTier, setSearchByTier] = createSignal(false);
   // Area mod pool (all known map/waystone mods from RePoE)
@@ -499,6 +525,11 @@ function AppRefactored() {
   const [pricingLoadingStatus, setPricingLoadingStatus] = createSignal("Loading currency data from poe.ninja...");
   const [selectedCategory, setSelectedCategory] = createSignal("All");
   const [highlightedCurrency, setHighlightedCurrency] = createSignal<string | null>(null);
+  // Bumped by a currency price check: CurrencyView clears its search box and
+  // scrolls the checked currency into view
+  const [currencyFocusSeq, setCurrencyFocusSeq] = createSignal(0);
+  // A checked currency whose category is applied once prices have loaded
+  let pendingCurrencyFocus: string | null = null;
   const [currencyFavorites, setCurrencyFavorites] = createSignal<Set<string>>(new Set());
 
   // Pricing store — fine-grained reactivity, only changed rows re-render
@@ -831,6 +862,8 @@ function AppRefactored() {
       if (!isCurrent()) return;
       setHourlyPriceHistory(new Map());
     }
+    // The shown unique's price belongs to the old league
+    if (parsedItem()?.flag.unique) lookupUniquePrice(parsedItem());
     // Fetch fresh pricing for the newly selected league
     await fetchPricing();
   };
@@ -1700,13 +1733,19 @@ function AppRefactored() {
     // Update state
     setParsedItem(item);
     setMapCheckMode(isMapCheckMode);
+    // Uniques: poe.ninja's price straight away, before the filter setup below
+    lookupUniquePrice(isMapCheckMode ? null : item);
 
     // Auto-route currency and divination card items to currency view
     // Exception: temples (Chronicle of Atzoatl) go to trade view for individual pricing
     if (item && (item.flag.currency || item.flag.divination_card) && !item.flag.temple && !isMapCheckMode) {
       setCurrentView('currency');
       setCurrencyItem(item);
-      setHighlightedCurrency(item.type_line);
+      focusCurrency(item.type_line);
+      // The price is all a currency check needs: show it now instead of after
+      // the trade-filter setup below (which only matters if the user switches
+      // to Trade). Showing again at the end is harmless.
+      invoke("show_without_focus").catch(e => console.error("Failed to show window:", e));
     } else {
       setCurrentView(isMapCheckMode ? 'mods' : 'trade');
       setCurrencyItem(null);
@@ -2824,6 +2863,22 @@ function AppRefactored() {
     setItemParseKey(k => k + 1);
   };
 
+  /** A currency price check: select it and narrow the table to its category
+   *  (Essences, Runes, …), so it's compared with its peers and the table stays
+   *  small. Before prices have loaded, the category is applied when they arrive. */
+  const focusCurrency = (name: string) => {
+    const lower = name.toLowerCase();
+    const found = pricingStore.items.find(i => i.name.toLowerCase() === lower);
+    setHighlightedCurrency(found ? found.name : name);
+    if (found) {
+      setSelectedCategory(found.category);
+      pendingCurrencyFocus = null;
+    } else {
+      pendingCurrencyFocus = pricingStore.items.length === 0 ? name : null;
+    }
+    setCurrencyFocusSeq(n => n + 1);
+  };
+
   /** Apply a pricing snapshot to the store */
   const applyPricingSnapshot = (snapshot: PricingSnapshot) => {
     setPricingStore(reconcile({
@@ -2836,6 +2891,10 @@ function AppRefactored() {
       fetchTime: snapshot.fetch_time,
     }));
     captureHourlySnapshot(snapshot.items, snapshot.fetch_time);
+    // A currency checked before prices had loaded: apply its category now
+    if (pendingCurrencyFocus && highlightedCurrency() === pendingCurrencyFocus) {
+      focusCurrency(pendingCurrencyFocus);
+    }
   };
 
   // Fetch currency pricing from poe.ninja / Poe2Scout.
@@ -2850,6 +2909,9 @@ function AppRefactored() {
     setPricingLoadingStatus(force ? "Refreshing currency data..." : "Loading currency data from poe.ninja...");
     const league = selectedLeague();
     const isPoe2 = currentGameIsPoe2();
+    // Unique prices load alongside (startup, league / game change), so the first
+    // unique price check doesn't wait for poe.ninja. Runs in the background.
+    invoke("prefetch_unique_prices", { league, isPoe2 }).catch(() => {});
     try {
       const snapshot = await invoke<PricingSnapshot>("fetch_currency_pricing", force
         ? { league, isPoe2, force: true }
@@ -3045,6 +3107,9 @@ function AppRefactored() {
                 <TradeView
                   item={parsedItem()}
                   tradeViewActivated={tradeViewActivated()}
+                  uniquePrice={uniquePrice()}
+                  uniquePriceLoading={uniquePriceLoading()}
+                  uniquePriceError={uniquePriceError()}
                   isPoe2={currentGameIsPoe2()}
                   onClear={handleClear}
                   activeTab={activeTradeTab()}
@@ -3156,40 +3221,43 @@ function AppRefactored() {
                 />
               </Show>
 
-              {/* Currency View */}
-              <Show when={currentView() === 'currency'}>
-                <CurrencyView
-                  currencyItem={currencyItem()}
-                  pricingItems={filteredPricingItems()}
-                  allPricingItems={pricingStore.items}
-                  pricingCategories={pricingStore.categories}
-                  selectedCategory={selectedCategory()}
-                  onCategoryChange={setSelectedCategory}
-                  highTierName={pricingStore.highTierName}
-                  isPricingLoading={isPricingLoading()}
-                  pricingLoadingStatus={pricingLoadingStatus()}
-                  pricingError={pricingStore.errorMessage}
-                  pricingDataTimestamp={pricingStore.dataTimestamp}
-                  pricingDataSource={pricingStore.dataSource}
-                  pricingFetchTime={pricingStore.fetchTime}
-                  onFetchPricing={fetchPricing}
-                  onRefreshPricing={refreshPricing}
-                  highlightedCurrency={highlightedCurrency()}
-                  onHighlightCurrency={setHighlightedCurrency}
-                  hourlyPriceHistory={hourlyPriceHistory()}
-                  converterAmount={converterAmount()}
-                  converterFrom={converterFrom()}
-                  converterTo={converterTo()}
-                  converterResult={converterResult()}
-                  onConverterAmountChange={setConverterAmount}
-                  onConverterFromChange={setConverterFrom}
-                  onConverterToChange={setConverterTo}
-                  onSwapCurrencies={swapConverterCurrencies}
-                  currencyFavorites={currencyFavorites()}
-                  onToggleFavorite={toggleCurrencyFavorite}
-                  isPoe2={currentGameIsPoe2()}
-                  league={selectedLeague()}
-                />
+              {/* Currency View: kept mounted once opened (see currencyViewMounted) */}
+              <Show when={currencyViewMounted()}>
+                <div class="view-keepalive" classList={{ 'view-keepalive--hidden': currentView() !== 'currency' }}>
+                  <CurrencyView
+                    focusSeq={currencyFocusSeq()}
+                    currencyItem={currencyItem()}
+                    pricingItems={filteredPricingItems()}
+                    allPricingItems={pricingStore.items}
+                    pricingCategories={pricingStore.categories}
+                    selectedCategory={selectedCategory()}
+                    onCategoryChange={setSelectedCategory}
+                    highTierName={pricingStore.highTierName}
+                    isPricingLoading={isPricingLoading()}
+                    pricingLoadingStatus={pricingLoadingStatus()}
+                    pricingError={pricingStore.errorMessage}
+                    pricingDataTimestamp={pricingStore.dataTimestamp}
+                    pricingDataSource={pricingStore.dataSource}
+                    pricingFetchTime={pricingStore.fetchTime}
+                    onFetchPricing={fetchPricing}
+                    onRefreshPricing={refreshPricing}
+                    highlightedCurrency={highlightedCurrency()}
+                    onHighlightCurrency={setHighlightedCurrency}
+                    hourlyPriceHistory={hourlyPriceHistory()}
+                    converterAmount={converterAmount()}
+                    converterFrom={converterFrom()}
+                    converterTo={converterTo()}
+                    converterResult={converterResult()}
+                    onConverterAmountChange={setConverterAmount}
+                    onConverterFromChange={setConverterFrom}
+                    onConverterToChange={setConverterTo}
+                    onSwapCurrencies={swapConverterCurrencies}
+                    currencyFavorites={currencyFavorites()}
+                    onToggleFavorite={toggleCurrencyFavorite}
+                    isPoe2={currentGameIsPoe2()}
+                    league={selectedLeague()}
+                  />
+                </div>
               </Show>
 
               {/* Live searches */}

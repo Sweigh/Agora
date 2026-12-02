@@ -32,6 +32,8 @@ export type {
   ItemInfluences,
   PricingSnapshot,
   PricingItem,
+  UniquePrice,
+  UniquePriceLookup,
   CurrencyHistoryPoint,
   HistoryPairData,
   CurrencyHistoryResponse,

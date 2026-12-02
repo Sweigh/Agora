@@ -10,6 +10,7 @@ pub mod base_service;
 pub mod rate_limit_service;
 pub mod currency_service;
 pub mod ninja_pricing_service;
+pub mod unique_pricing_service;
 pub mod price_history_service;
 pub mod area_mod_service;
 pub mod mod_matching;

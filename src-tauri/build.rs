@@ -86,6 +86,8 @@ const COMMANDS: &[&str] = &[
     "get_currency_history_timeframe",
     "set_currency_history_timeframe",
     "fetch_currency_pricing",
+    "lookup_unique_price",
+    "prefetch_unique_prices",
     "fetch_currency_history",
     "convert_currency",
     "load_hourly_price_history",

@@ -2830,6 +2830,23 @@ async fn fetch_currency_pricing(
     Ok(snapshot)
 }
 
+/// Tauri command: poe.ninja's price for a unique item (instant from the cached
+/// table; see unique_pricing_service)
+#[tauri::command]
+async fn lookup_unique_price(
+    item: ItemData,
+    league: String,
+) -> Result<services::unique_pricing_service::UniquePriceLookup, String> {
+    services::unique_pricing_service::lookup(&item, &league).await
+}
+
+/// Tauri command: load a league's unique prices in the background (startup,
+/// league change), so the first unique price check doesn't wait for poe.ninja
+#[tauri::command]
+fn prefetch_unique_prices(league: String, is_poe2: bool) {
+    services::unique_pricing_service::prefetch(&league, is_poe2);
+}
+
 /// Tauri command: Convert between two currencies using poe.ninja pricing data
 #[tauri::command]
 async fn convert_currency(
@@ -4317,6 +4334,8 @@ pub fn run() {
             get_currency_history_timeframe,
             set_currency_history_timeframe,
             fetch_currency_pricing,
+            lookup_unique_price,
+            prefetch_unique_prices,
             fetch_currency_history,
             convert_currency,
             load_hourly_price_history,

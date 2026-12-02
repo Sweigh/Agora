@@ -267,6 +267,40 @@ export interface PricingItem {
   sparkline_data?: (number | null)[] | null;
 }
 
+/** poe.ninja's price of one unique (services/unique_pricing_service.rs) */
+export interface UniquePrice {
+  name: string;
+  base_type: string;
+  /** poe.ninja's variant label (PoE1), e.g. "Armour/ES" */
+  variant: string | null;
+  /** 5 / 6 for linked copies (PoE1) */
+  links: number | null;
+  relic: boolean;
+  foulborn: boolean;
+  corrupted: boolean;
+  chaos: number;
+  divine: number;
+  /** PoE2 only */
+  exalted: number | null;
+  listings: number;
+  change_7d: number | null;
+  icon: string | null;
+}
+
+/** Result of `lookup_unique_price` */
+export interface UniquePriceLookup {
+  /** matched: `best` is this item. ambiguous: several variants fit equally.
+   *  candidates: unidentified, `alternatives` = the uniques on this base. */
+  status: 'matched' | 'ambiguous' | 'candidates' | 'not_found';
+  best: UniquePrice | null;
+  alternatives: UniquePrice[];
+  notes: string[];
+  /** Unix seconds */
+  fetched_at: number;
+  league: string;
+  is_poe2: boolean;
+}
+
 /** A single data point from poe.ninja's currency history endpoint */
 export interface CurrencyHistoryPoint {
   count: number;

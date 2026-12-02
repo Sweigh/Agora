@@ -662,6 +662,9 @@ function CurrencyAutocomplete(props: CurrencyAutocompleteProps) {
 interface CurrencyViewProps {
   // Item lookup (from CTRL+D)
   currencyItem: ItemData | null;
+  /** Bumped by each currency price check: clear the search box and scroll the
+   *  highlighted currency into view */
+  focusSeq?: number;
 
   // Pricing table (filtered by category)
   pricingItems: PricingItem[];
@@ -1131,11 +1134,45 @@ export function CurrencyView(props: CurrencyViewProps) {
   });
 
   // Derive the selected PricingItem for the detail panel
-  const selectedPricing = () => {
+  const selectedPricing = createMemo(() => {
     const name = props.highlightedCurrency;
     if (!name) return null;
     return props.allPricingItems.find(i => i.name === name) || null;
-  };
+  });
+
+  // Where the selected currency stands among its category (Essences, Runes, …)
+  const categoryRank = createMemo(() => {
+    const p = selectedPricing();
+    if (!p || p.chaos_value <= 0) return null;
+    const peers = props.allPricingItems.filter(i => i.category === p.category && i.chaos_value > 0);
+    if (peers.length < 2) return null;
+    const rank = peers.filter(i => i.chaos_value > p.chaos_value).length + 1;
+    const median = arrMedian(peers.map(i => i.chaos_value));
+    return { rank, total: peers.length, category: p.category, vsMedian: median > 0 ? p.chaos_value / median : null };
+  });
+
+  // Value of the checked stack ("Stack Size: 15/20")
+  const stackValue = createMemo(() => {
+    const item = props.currencyItem;
+    const p = selectedPricing();
+    const n = item?.stack_size ?? 0;
+    if (!item || !p || n <= 1 || p.chaos_value <= 0) return null;
+    if (item.type_line.toLowerCase() !== p.name.toLowerCase()) return null;
+    return { n, chaos: n * p.chaos_value, high: n * p.high_tier_value };
+  });
+
+  // A currency price check: show the checked currency even if the search box
+  // was filtering it out, and scroll its row into view once rendered
+  let tableRef: HTMLDivElement | undefined;
+  // Not deferred: the first check may be what mounts this view.
+  createEffect(on(() => props.focusSeq, (seq) => {
+    if (!seq) return;
+    setCurrencySearch("");
+    requestAnimationFrame(() => {
+      tableRef?.querySelector('.currency-view__pricing-row--highlighted')
+        ?.scrollIntoView({ block: 'nearest' });
+    });
+  }));
 
   // Handle row click in pricing table
   const handlePricingRowClick = (item: PricingItem) => {
@@ -1173,6 +1210,29 @@ export function CurrencyView(props: CurrencyViewProps) {
               </Show>
             </Show>
           </div>
+
+          {/* The checked stack's value, and where this currency stands in its category */}
+          <Show when={stackValue() || categoryRank()}>
+            <div class="currency-view__detail-context">
+              <Show when={stackValue()}>
+                <span class="currency-view__detail-stack" title="Value of the stack you checked">
+                  Stack of {stackValue()!.n}: {formatValue(stackValue()!.chaos)} Chaos
+                  {' · '}{formatValue(stackValue()!.high)} {props.highTierName.split(' ')[0]}
+                </span>
+              </Show>
+              <Show when={categoryRank()}>
+                <span
+                  class="currency-view__detail-rank"
+                  title={`Ranked by value among the ${categoryRank()!.total} priced items in ${categoryRank()!.category}. The table below lists them.`}
+                >
+                  #{categoryRank()!.rank} of {categoryRank()!.total} in {categoryRank()!.category}
+                  <Show when={categoryRank()!.vsMedian != null}>
+                    {' · '}{formatValue(categoryRank()!.vsMedian!)}× the category median
+                  </Show>
+                </span>
+              </Show>
+            </div>
+          </Show>
 
           {/* Row 2: vol/via (left) + flip estimate (right) */}
           <Show when={selectedPricing()?.volume != null || (() => {
@@ -1396,7 +1456,7 @@ export function CurrencyView(props: CurrencyViewProps) {
         </Show>
 
         <Show when={props.pricingItems.length > 0}>
-          <div class="currency-view__pricing-table">
+          <div class="currency-view__pricing-table" ref={tableRef}>
             <div class="currency-view__pricing-row currency-view__pricing-row--header">
               <span class="currency-view__pcol--fav" title={"Click the star on any row to pin it to the top.\nFavorites are remembered between sessions."}>&starf;</span>
               <span class="currency-view__pcol--icon"></span>

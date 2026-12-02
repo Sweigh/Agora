@@ -190,6 +190,8 @@ export interface ItemData {
   sockets: string | null;
   socket_count: number | null;
   largest_link: number | null;
+  /** Items in this stack (currency, cards): "Stack Size: 15/20" → 15 */
+  stack_size?: number | null;
   implicits: ItemModifier[];
   explicits: ItemModifier[];
   enchants: ItemModifier[];

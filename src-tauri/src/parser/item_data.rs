@@ -386,8 +386,8 @@ pub struct ItemData {
     /// Gem level (for skill gems)
     pub gem_level: Option<u32>,
 
-    /// Stack size (for currency/cards)
-    pub stack_size: Option<String>,
+    /// Items in this stack ("Stack Size: 15/20" → 15), for currency/cards
+    pub stack_size: Option<u32>,
 
     /// Talisman tier (PoE1)
     pub talisman_tier: Option<u32>,
@@ -784,6 +784,10 @@ impl ItemData {
             self.parse_item_level(section);
         }
 
+        if section_lower.contains("stack size:") {
+            self.parse_stack_size(section);
+        }
+
         // Gem level: "Level: 20" or "Level: 20 (Max)" in properties section (not requirements)
         if self.flag.gem && section_lower.contains("level:")
             && !section_lower.contains("requirements:")
@@ -995,6 +999,21 @@ impl ItemData {
                         text: trimmed.to_string(),
                         category: category.to_string(),
                     });
+                }
+            }
+        }
+    }
+
+    /// "Stack Size: 15/20" (thousands may carry separators: "1,234/5,000")
+    fn parse_stack_size(&mut self, section: &str) {
+        for line in section.lines() {
+            if let Some(rest) = line.trim().strip_prefix("Stack Size:") {
+                let current = rest.split('/').next().unwrap_or("");
+                let digits: String = current.chars().filter(|c| c.is_ascii_digit()).collect();
+                if let Ok(n) = digits.parse::<u32>() {
+                    if n > 0 {
+                        self.stack_size = Some(n);
+                    }
                 }
             }
         }
@@ -1904,6 +1923,21 @@ Item Level: 43
         assert_eq!(item.name, "Headhunter");
         assert_eq!(item.type_line, "Leather Belt");
         assert_eq!(item.implicits.len(), 1);
+    }
+
+    #[test]
+    fn test_parse_stack_size() {
+        let clipboard = r#"Item Class: Stackable Currency
+Rarity: Currency
+Exalted Orb
+--------
+Stack Size: 1,234/5,000
+--------
+Augments a Rare item with a new random modifier"#;
+
+        let item = ItemData::parse(clipboard, true);
+        assert_eq!(item.stack_size, Some(1234));
+        assert!(item.flag.currency);
     }
 
     #[test]
