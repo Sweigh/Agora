@@ -88,8 +88,19 @@ Write-Host "Published to $PublishDir" -ForegroundColor Green
 
 # ---- GitHub release (public) ----
 if ($Publish) {
-    gh release create "v$version" --repo $Repo --title "Agora $version" --notes $Notes $installer $sig $latestPath
-    if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
+    # Notes go through a file: Windows PowerShell 5.1 doesn't escape double
+    # quotes in native-command arguments, so `--notes $Notes` with a quote in
+    # the notes split them into words that gh took as asset files
+    # ("no matches found for `at`", v0.4.0).
+    $notesTmp = Join-Path ([IO.Path]::GetTempPath()) "agora-release-notes-$version.md"
+    [IO.File]::WriteAllText($notesTmp, $Notes.Trim(), (New-Object Text.UTF8Encoding $false))
+    try {
+        gh release create "v$version" --repo $Repo --title "Agora $version" --notes-file $notesTmp $installer $sig $latestPath
+        if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
+    }
+    finally {
+        Remove-Item $notesTmp -ErrorAction SilentlyContinue
+    }
     Write-Host "Released v$version on https://github.com/$Repo/releases" -ForegroundColor Green
 } else {
     Write-Host "Not uploaded. Re-run with -Publish to create the GitHub release." -ForegroundColor Yellow
