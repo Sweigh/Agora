@@ -403,6 +403,10 @@ static TEXT_ALIASES: &[(&str, &str)] = &[
     ("has # abyssal socket", "has # abyssal sockets"),
     // Cluster Jewel — Jewel Socket (singular→plural when count=1)
     ("# added passive skill is a jewel socket", "# added passive skills are jewel sockets"),
+    // PoE2 belts: the game pluralises ("Has 2 Charm Slots"), the trade site's
+    // stat is always singular ("Has # Charm Slot", implicit.stat_1416292992)
+    ("has # charm slots", "has # charm slot"),
+    ("# charm slots", "# charm slot"),
     // The Eternal Apple — prefix + wording difference (on losing → when you lose)
     ("trigger a socketed warcry skill on losing endurance charges, with a # second cooldown",
      "#% chance to trigger a socketed warcry skill when you lose endurance charges, with a # second cooldown"),
@@ -422,7 +426,33 @@ fn try_text_alias_fallback(
             }
         }
     }
+    // General singular / plural mismatch on the last word: the game writes the
+    // count's plural ("Charm Slots", "Sockets") where the trade site's "#"
+    // template has one form. Only tried after the exact and alias lookups failed.
+    for variant in plural_variants(lookup_key) {
+        let candidates = crate::services::filter_service::lookup_by_normalized_text(&variant, is_poe2);
+        if !candidates.is_empty() {
+            return candidates;
+        }
+    }
     vec![]
+}
+
+/// The key with its last word's plural "s" removed or added ("has # charm slots"
+/// ↔ "has # charm slot"). Words ending in "ss" ("loss") are left alone.
+fn plural_variants(key: &str) -> Vec<String> {
+    let Some(last) = key.split_whitespace().last() else { return Vec::new() };
+    if !last.chars().all(|c| c.is_ascii_alphabetic()) || last.len() < 3 {
+        return Vec::new();
+    }
+    let stem = &key[..key.len() - last.len()];
+    if last.ends_with("ss") {
+        Vec::new()
+    } else if let Some(singular) = last.strip_suffix('s') {
+        vec![format!("{stem}{singular}")]
+    } else {
+        vec![format!("{stem}{last}s")]
+    }
 }
 
 /// Fallback for flat-to-range damage values.
@@ -6036,6 +6066,57 @@ Adds 30(25-35) to 60(55-65) Physical Damage
                 ("explicit.stat_3299347043", "+# to maximum Life"),
             ]),
         ])
+    }
+
+    #[test]
+    fn poe2_charm_slots_plural_finds_the_singular_stat() {
+        // Advanced copy of a PoE2 Ingenuity, Dec 1 2026
+        let clipboard = "Item Class: Belts
+Rarity: Unique
+Ingenuity
+Utility Belt
+--------
+Requires: Level 55
+--------
+Item Level: 82
+--------
+{ Implicit Modifier }
+20% of Flask Recovery applied Instantly
+{ Implicit Modifier \u{2014} Charm }
+Has 2(1-3) Charm Slots
+--------
+{ Unique Modifier }
+30(20-30)% increased bonuses gained from left Equipped Ring
+{ Unique Modifier \u{2014} Charm }
+7(10--10)% reduced Charm Charges used
+--------
+Experiments with geomancy taught
+the Maji more than they ever expected.";
+        let item = ItemData::parse(clipboard, true);
+        let q = query_json(&item, db(&[
+            ("Implicit", &[
+                ("implicit.stat_1416292992", "Has # Charm Slot"),
+                ("implicit.stat_2", "#% of Flask Recovery applied Instantly"),
+            ]),
+            ("Explicit", &[
+                ("explicit.stat_3", "#% increased bonuses gained from left Equipped Ring"),
+                ("explicit.stat_4", "#% increased Charm Charges used"),
+            ]),
+        ]), None, None);
+        let f = stat_filters(&q);
+        let slots = find_stat(&f, "implicit.stat_1416292992");
+        assert_eq!(slots["value"]["min"], 2.0);
+        // "reduced" printed with its crossing-zero range negated: (10--10) → -10..10
+        let charges = item.all_mods.iter().find(|m| m.raw_text.contains("Charm Charges used")).unwrap();
+        assert_eq!((charges.tier_min, charges.tier_max), (Some(-10.0), Some(10.0)));
+    }
+
+    #[test]
+    fn plural_variants_toggle_the_last_word() {
+        assert_eq!(plural_variants("has # charm slots"), vec!["has # charm slot".to_string()]);
+        assert_eq!(plural_variants("has # abyssal socket"), vec!["has # abyssal sockets".to_string()]);
+        assert!(plural_variants("#% increased life loss").is_empty(), "'loss' is not a plural");
+        assert!(plural_variants("#% to fire resistance%").is_empty());
     }
 
     #[test]

@@ -515,12 +515,12 @@ impl ItemModifier {
     }
 
     /// A copied range with min > max. On a "reduced" / "less" line the game
-    /// prints the magnitudes of the stat's range in the stat's own order:
+    /// prints the stat's range negated, in the stat's own order:
     /// "50(50-5)% reduced Duration of Ailments on You" is the stat -50..-5
-    /// (game data: base_all_ailment_duration_on_self_+%), i.e. 5% to 50%
-    /// reduced. Agora shows the magnitude (50), so the range is swapped to
-    /// 5..50. On any other line min > max is unreadable and is dropped.
-    /// (A range crossing zero is printed with its signs: "25(-30-30)% increased".)
+    /// (game data: base_all_ailment_duration_on_self_+%), and
+    /// "7(10--10)% reduced Charm Charges used" is -10..10. Agora shows the
+    /// line's own sense (50 reduced), so swapping gives 5..50 and -10..10.
+    /// On any other line min > max is unreadable and is dropped.
     fn order_copied_range(&mut self, text: &str) {
         if let (Some(lo), Some(hi)) = (self.tier_min, self.tier_max) {
             if lo > hi {

@@ -147,7 +147,7 @@ All user-specific and downloaded data is stored in AppData. **Exception:** the P
   - `granite-grain.webp`: the speckle of a real granite (ambientCG **Granite001A**, CC0), as a transparent light/dark overlay (`--agora-granite`). **Only on the filter section headers, and subtly:** the header's bronze tone sits *over* it and lets about 15% of the grain through, with bevel shadows for a carved look. On every row, card, tab and mod row it was "way too much" (user, Dec 1 2026).
   - **Nav = a carved stele, not a pillar.** It must still read as a nav bar. A full-height column behind the icons made them look like they were floating (user feedback). Now:
     - a distinct stone panel (72 px; at 64 px the band crowded "Searches"/"Currency") with a bronze frame;
-    - a thin upright Greek key band down its outer edge (`frieze-key-v@2x.png`, `--agora-nav-band` 6 px; the rail's right padding keeps the items clear of it);
+    - a thin double rule down its outer edge: the 1 px bronze border plus an inner hairline that fades out at the top and bottom. (Until Dec 1 2026 it was an upright Greek key band, `frieze-key-v@2x.png` at 6 px in a dark channel; the user found it too heavy and too close to the item labels. The asset is still built by `build_assets.py`, unused.)
     - moulding lines at the top and bottom (no ornament above the first item: a palmette there read as out of place), and engraved dividers between items;
     - **the Agora logo medallion as the Settings icon** (`LogoIcon` in `Navigation.tsx`, `logo-medallion@2x.png`).
     - The active item is a radial glow fading on every side, with a bronze inlay that fades at both ends. No hard left bar or edge lines. `.nav-item--active:hover` must repeat the glow, because the base `.nav-item:hover` is more specific.
@@ -1413,6 +1413,15 @@ Affixes are not display lines: one hybrid affix can feed two lines, one line can
 **Fix:** every message stays **3 s** and ends in a unique `@@<time>` (a repeated identical answer is still a title change); `strip_title_nonce` removes it before the handler parses the message. The frontend re-runs the login check once if no answer arrives within 15 s (`triggerAuthCheck`).
 
 **Prevention:** never pass state through the page title with a short-lived value. The reader runs late on a busy main thread, so keep the message for seconds and make it unique.
+
+### Belt Charm Slots "Not searchable" (Fixed — Dec 1 2026)
+
+The PoE2 belt implicit "Has 2 Charm Slots" was greyed out as "mod not in trade API database". The game writes the plural, but the trade stat is always singular: **"Has # Charm Slot"** (`implicit.stat_1416292992`), so the normalised lookup found nothing.
+- Explicit aliases in `TEXT_ALIASES` (`trade_api.rs`): "has # charm slots" / "# charm slots" → singular.
+- A general fallback in `try_text_alias_fallback`: after the exact and alias lookups fail, it retries with the last word's plural "s" removed or added (`plural_variants`; words ending in "ss" such as "loss" are left alone). Both the search and the searchability check use it, so the UI and the search agree.
+- Test `poe2_charm_slots_plural_finds_the_singular_stat` (the user's Ingenuity belt, advanced copy). It also covers "7(10--10)% reduced Charm Charges used": a range crossing zero on a "reduced" line is printed negated, and `order_copied_range` swaps it to -10..10.
+
+**Prevention:** when a mod reads "Not searchable" but the trade site offers it, compare the wording with the filter DB: singular/plural and "+" are the usual differences.
 
 ### Runeforged Items Shown as Normal (Fixed — Dec 1 2026)
 

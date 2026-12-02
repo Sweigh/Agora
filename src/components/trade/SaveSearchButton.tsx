@@ -58,7 +58,8 @@ export function SaveSearchButton(props: Props) {
         title={props.editing ? `Save changes to "${props.editing.name}"` : "Save this search"}
         onClick={() => (open() ? setOpen(false) : openForm())}
       >
-        Save
+        {/* Same icon as the Saved nav item, as "⚡ Live" matches the Live tab */}
+        🔖 Save
       </button>
       <Show when={open()}>
         <form
