@@ -8,6 +8,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { formatRange, summarizeQuery } from "../../utils/querySummary";
 import type { LiveSearchInfo, TradeResultItem } from "../../types";
 import { TradeResultRow } from "../results/TradeResultRow";
+import { ResultColumnsHeader } from "../results/ResultColumnsHeader";
+import { commonChips, splitColumns, visibleColumns } from "../../utils/resultColumns";
+import { createColumnFit } from "../results/columnFit";
 import {
   clearLiveFeed,
   isRunning,
@@ -187,6 +190,22 @@ export function LiveView(props: LiveViewProps) {
     for (const s of props.purchaseStates.values()) if (s === "loading") return true;
     return false;
   };
+
+  // Columns only when the feed shows one search: different searches filter on
+  // different stats (a mixed feed lists the searched lines as text instead)
+  const feedColumns = createMemo(() => {
+    const list = visible();
+    const ids = new Set(list.map((e) => e.searchId));
+    if (ids.size !== 1) return [];
+    return visibleColumns(byId().get(list[0].searchId)?.columns, list.map((e) => e.item));
+  });
+  const feedFit = createColumnFit();
+  const feedSplit = createMemo(() => splitColumns(feedColumns(), feedFit.fit()));
+  const feedCommon = createMemo(() => commonChips(visible().map((e) => e.item)));
+  const feedHiddenChips = createMemo(() => new Set(feedCommon().map((c) => c.key)));
+  const feedMixedCurrencies = createMemo(
+    () => new Set(visible().map((e) => e.item.price_currency).filter(Boolean)).size > 1,
+  );
 
   const act = async (what: string, fn: () => Promise<void>) => {
     try {
@@ -545,7 +564,20 @@ export function LiveView(props: LiveViewProps) {
             </p>
           }
         >
+          <Show when={feedCommon().length > 0}>
+            <p class="rc-summary">
+              <span>All {visible().length} shown: {feedCommon().map((c) => c.label).join(" · ")}</span>
+            </p>
+          </Show>
           <div class="rc-list live-feed" aria-live="polite" aria-relevant="additions">
+            <Show when={feedColumns().length > 0}>
+              <ResultColumnsHeader
+                columns={feedSplit().main}
+                allColumns={feedColumns()}
+                isPoe2={visible()[0]?.item.is_poe2}
+                cellsRef={feedFit.ref}
+              />
+            </Show>
             <For each={visible()}>
               {(entry) => {
                 const search = () => byId().get(entry.searchId);
@@ -574,6 +606,11 @@ export function LiveView(props: LiveViewProps) {
                       purchaseBlocked={purchasePending() && props.purchaseStates.get(entry.item.id) !== "loading"}
                       isTradeAuthed={props.isTradeAuthed}
                       priceInBase={props.priceInBase}
+                      columns={feedColumns().length > 0 ? feedSplit().main : undefined}
+                      extraColumns={feedSplit().extra}
+                      allColumns={feedColumns()}
+                      hiddenChips={feedHiddenChips()}
+                      showEquiv={feedMixedCurrencies()}
                     />
                   </div>
                 );

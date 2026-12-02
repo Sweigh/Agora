@@ -1468,6 +1468,386 @@ mod tests {
     use super::*;
 
     #[test]
+    fn poe2_unrevealed_desecrated_and_essence_mods() {
+        // Advanced copy of a PoE2 body armour, Dec 1 2026
+        let clipboard = "Item Class: Body Armours
+Rarity: Rare
+Kraken Curtain
+Runeforged Vile Robe
+--------
+Energy Shield: 91 (augmented)
+Runic Ward: 387
+--------
+Requires: Level 65, 121 Int
+--------
+Sockets: S S
+--------
+Item Level: 80
+--------
+{ Prefix Modifier \"Stalwart\" (Tier: 10) \u{2014} Life }
++56(40-59) to maximum Life
+{ Prefix Modifier \"Exarch's\" (Tier: 2) \u{2014} Life, Energy Shield }
+38(33-38)% increased Energy Shield
++40(33-41) to maximum Life
+{ Crafted Prefix Modifier \"Essences\" \u{2014} Life }
+8(8-10)% increased maximum Life
+{ Suffix Modifier \"of the Savant\" (Tier: 2) \u{2014} Attribute }
++28(28-30) to Intelligence
+{ Suffix Modifier \"of the Veil\" }
+Desecrated Suffix";
+        let item = ItemData::parse(clipboard, true);
+        let find = |t: &str| item.all_mods.iter().find(|m| m.raw_text.contains(t)).unwrap_or_else(|| panic!("missing mod: {t}"));
+        // "Runic Ward: 387" is a property, not a mod
+        assert!(!item.all_mods.iter().any(|m| m.raw_text.contains("Runic Ward")), "Runic Ward read as a mod");
+        // The essence prefix is crafted (searched in the Crafted category), still a prefix
+        let essence = find("increased maximum Life");
+        assert!(essence.affix_flag.crafted);
+        assert_eq!(essence.mod_kind, ModKind::Prefix);
+        // The unrevealed desecrated suffix: a placeholder, and the item is "Unrevealed"
+        let hidden = find("Desecrated Suffix");
+        assert!(hidden.affix_flag.veiled && hidden.affix_flag.desecrated);
+        assert!(item.flag.veiled);
+        // Hybrid prefix: two lines, second a continuation; normal mods untouched
+        assert!(find("+40(33-41) to maximum Life").is_continuation);
+        assert!(!find("to Intelligence").affix_flag.crafted);
+        assert_eq!(item.type_line, "Runeforged Vile Robe");
+        assert_eq!(item.all_mods.len(), 6);
+    }
+
+    #[test]
+    fn poe2_mirrored_unique() {
+        // Advanced copy of a mirrored PoE2 Loreweave, Dec 1 2026
+        let clipboard = "Item Class: Body Armours
+Rarity: Unique
+Loreweave
+Ornate Ringmail
+--------
+Armour: 749
+Energy Shield: 220
+--------
+Requires: Level 43, 45 (unmet) Str, 45 Int
+--------
+Sockets: S S
+--------
+Item Level: 65
+--------
+{ Unique Modifier \u{2014} Damage, Physical, Attack }
+Adds 1(1-4) to 12(8-12) Physical Damage to Attacks
+{ Unique Modifier \u{2014} Attack }
++296(200-300) to Accuracy Rating
+{ Unique Modifier \u{2014} Mana }
++30(20-30) to maximum Mana
+{ Unique Modifier }
+15(6-15)% increased Rarity of Items found
+{ Unique Modifier \u{2014} Gem }
++4(2-5)% to Quality of all Skills
+{ Unique Modifier \u{2014} Caster, Speed }
+8(7-10)% increased Cast Speed
+{ Unique Modifier \u{2014} Elemental, Chaos, Resistance }
+Your Maximum Resistances are 76(75-80)% \u{2014} Unscalable Value
+{ Unique Modifier }
+You gain Onslaught for 4 seconds on Kill
+{ Unique Modifier \u{2014} Elemental, Lightning }
+Lightning Skills Chain +1 times
+{ Unique Modifier }
+Projectiles from Spells cannot Pierce \u{2014} Unscalable Value
+--------
+The collector need not even speak. Each ring
+regaled them with tales of his conquest.
+--------
+Mirrored
+--------
+";
+        let item = ItemData::parse(clipboard, true);
+        assert!(item.flag.mirrored && !item.flag.corrupted && item.flag.unique);
+        // 10 unique mods: the two-line flavour text and "(unmet)" requirement aren't mods
+        assert_eq!(item.all_mods.len(), 10);
+        assert!(!item.all_mods.iter().any(|m| m.raw_text.contains("regaled") || m.raw_text.contains("collector")));
+        let adds = item.all_mods.iter().find(|m| m.raw_text.starts_with("Adds")).unwrap();
+        assert_eq!(adds.values, vec![1.0, 12.0]);
+        let max_res = item.all_mods.iter().find(|m| m.raw_text.contains("Maximum Resistances")).unwrap();
+        assert!(max_res.is_unscalable);
+    }
+
+    #[test]
+    fn poe2_fractured_quarterstaff_with_unrevealed_prefix() {
+        // Advanced copy of a PoE2 quarterstaff, Dec 1 2026
+        let clipboard = "Item Class: Quarterstaves
+Rarity: Rare
+Foe Roar
+Sinister Quarterstaff
+--------
+Quality: +25% (augmented)
+Physical Damage: 69-114 (augmented)
+Cold Damage: 23-26 (cold)
+Critical Hit Chance: 16.40% (augmented)
+Attacks per Second: 1.40
+--------
+Requires: Level 67, 88 (augmented) Dex, 34 (augmented) Int
+--------
+Item Level: 72
+--------
+{ Fractured Prefix Modifier \"Frigid\" (Tier: 7) \u{2014} Damage, Elemental, Cold, Attack }
+Adds 23(16-23) to 26(25-35) Cold Damage
+{ Suffix Modifier \"of Ruin\" (Tier: 2) \u{2014} Attack, Critical }
++4.4(3.81-4.4)% to Critical Hit Chance
+{ Suffix Modifier \"of the Worthy\" (Tier: 5) }
+15% reduced Attribute Requirements
+{ Prefix Modifier \"Veiled\" }
+Desecrated Prefix
+--------
+Fractured Item
+";
+        let item = ItemData::parse(clipboard, true);
+        let find = |t: &str| item.all_mods.iter().find(|m| m.raw_text.contains(t)).unwrap_or_else(|| panic!("missing mod: {t}"));
+        assert!(item.flag.weapon && item.flag.fractured && item.flag.veiled);
+        assert_eq!(item.all_mods.len(), 4, "properties and 'Fractured Item' are not mods");
+        let cold = find("Cold Damage");
+        assert!(cold.affix_flag.fractured);
+        assert_eq!(cold.mod_kind, ModKind::Prefix, "a fractured prefix keeps its side (one Fractured badge)");
+        assert_eq!((cold.values.clone(), cold.tier), (vec![23.0, 26.0], Some(7)));
+        let crit = find("Critical Hit Chance");
+        assert_eq!((crit.values.clone(), crit.tier_min, crit.tier_max), (vec![4.4], Some(3.81), Some(4.4)));
+        assert_eq!(find("Attribute Requirements").tier, Some(5));
+        assert!(find("Desecrated Prefix").affix_flag.veiled);
+    }
+
+    #[test]
+    fn poe2_runes_desecrated_prefix_and_hinekoras_lock() {
+        // Advanced copy of a PoE2 body armour, Dec 1 2026
+        let clipboard = "Item Class: Body Armours
+Rarity: Rare
+Doom Shelter
+Sleek Jacket
+--------
+Quality: +27% (augmented)
+Evasion Rating: 1265 (augmented)
+Energy Shield: 384 (augmented)
+--------
+Requires: Level 65, 67 (unmet) Dex, 67 Int
+--------
+Sockets: S S S
+--------
+Item Level: 82
+--------
+20% increased Armour, Evasion and Energy Shield (rune)
+12% increased Rarity of Items found (rune)
+Can roll Soul modifiers (rune)
+--------
+{ Prefix Modifier \"Banshee's\" (Tier: 1) \u{2014} Evasion, Energy Shield }
++150(142-161) to Evasion Rating
++45(43-48) to maximum Energy Shield
+{ Prefix Modifier \"Incorporeal\" (Tier: 1) \u{2014} Evasion, Energy Shield }
+109(101-110)% increased Evasion and Energy Shield
+{ Desecrated Prefix Modifier \"Queen's\" (Tier: 1) }
++60(57-61) to Spirit
+{ Fractured Suffix Modifier \"of Warping\" (Tier: 1) \u{2014} Evasion }
+Gain Deflection Rating equal to 25(24-26)% of Evasion Rating
+{ Suffix Modifier \"of the Soul\" (Tier: 1) \u{2014} Physical, Elemental, Fire, Cold, Lightning, Chaos, Ailment }
+50(50-5)% reduced Duration of Ailments on You
+{ Suffix Modifier \"of Exile\" (Tier: 2) \u{2014} Chaos, Resistance }
++22(20-23)% to Chaos Resistance
+--------
+Fractured Item
+--------
+Hinekora's Lock
+--------
+";
+        let item = ItemData::parse(clipboard, true);
+        let find = |t: &str| item.all_mods.iter().find(|m| m.raw_text.contains(t)).unwrap_or_else(|| panic!("missing mod: {t}"));
+        assert_eq!(item.all_mods.len(), 10, "3 runes + 7 explicit lines; footers are not mods");
+        assert!(item.flag.fractured && item.flag.foreseeing, "Fractured Item + Hinekora's Lock");
+        // Runes, including "Can roll Soul modifiers"
+        assert!(find("Can roll Soul modifiers").affix_flag.rune);
+        assert!(find("Rarity of Items found").affix_flag.rune);
+        // The revealed desecrated prefix: desecrated, still a prefix, header word known
+        let spirit = find("to Spirit");
+        assert!(spirit.affix_flag.desecrated);
+        assert_eq!(spirit.mod_kind, ModKind::Prefix);
+        assert!(spirit.descriptor_unknown.is_none());
+        // Hybrid prefix and fractured suffix
+        assert!(find("+45(43-48) to maximum Energy Shield").is_continuation);
+        let deflect = find("Deflection Rating");
+        assert!(deflect.affix_flag.fractured && deflect.mod_kind == ModKind::Suffix);
+        // "50(50-5)% reduced": the stat is -50..-5 (game data), printed as magnitudes
+        // in stat order → 5% to 50% reduced. Agora shows magnitudes: range 5..50.
+        let ailments = find("Duration of Ailments");
+        assert_eq!((ailments.values.clone(), ailments.tier_min, ailments.tier_max), (vec![50.0], Some(5.0), Some(50.0)));
+    }
+
+    #[test]
+    fn poe2_sanctified_staff() {
+        // Advanced copy of a sanctified PoE2 staff, Dec 1 2026
+        let clipboard = "Item Class: Staves
+Rarity: Rare
+Glyph Spell
+Pyrophyte Staff
+--------
+Quality: +20% (augmented)
+--------
+Requires: Level 62, 31 Int
+--------
+Sockets: S S
+--------
+Item Level: 82
+--------
++1 to Level of all Spell Skills (rune)
+Gain 5% of Damage as Extra Damage of all Elements (rune)
+--------
+Grants Skill: Level 18 Solar Orb
+--------
+{ Prefix Modifier \"Glyphic\" (Tier: 2) \u{2014} Damage, Caster }
+187(189-208)% increased Spell Damage
+{ Prefix Modifier \"Electrifying\" (Tier: 2) \u{2014} Damage, Elemental, Lightning }
+Gain 63(49-54)% of Damage as Extra Lightning Damage
+{ Desecrated Prefix Modifier \"Infernal\" (Tier: 2) \u{2014} Damage, Elemental, Fire }
+Gain 64(49-54)% of Damage as Extra Fire Damage
+{ Suffix Modifier \"of the Sorcerer\" (Tier: 1) \u{2014} Caster, Gem }
++5(5-6) to Level of all Spell Skills
+{ Crafted Suffix Modifier \"of Calamity\" (Tier: 3) \u{2014} Caster, Critical }
+68(70-79)% increased Critical Hit Chance for Spells
+{ Crafted Suffix Modifier \"of the Stars\" }
+46(39-47)% increased Cast Speed
+Gain 15(11-16)% of Elemental Damage as Extra Cold Damage
+--------
+Sanctified
+--------
+";
+        let item = ItemData::parse(clipboard, true);
+        let find = |t: &str| item.all_mods.iter().find(|m| m.raw_text.contains(t)).unwrap_or_else(|| panic!("missing mod: {t}"));
+        assert!(item.flag.sanctified && !item.flag.corrupted);
+        assert_eq!(item.all_mods.len(), 9, "2 runes + 7 explicit lines; 'Sanctified' is not a mod");
+        // Values outside their copied ranges are kept as they are
+        let spell = find("increased Spell Damage");
+        assert_eq!((spell.values.clone(), spell.tier_min, spell.tier_max), (vec![187.0], Some(189.0), Some(208.0)));
+        assert!(find("Extra Fire Damage").affix_flag.desecrated);
+        let crit = find("Critical Hit Chance for Spells");
+        assert!(crit.affix_flag.crafted && crit.mod_kind == ModKind::Suffix);
+        let cold = find("Extra Cold Damage");
+        assert!(cold.affix_flag.crafted && cold.is_continuation, "crafted hybrid on two lines");
+    }
+
+    #[test]
+    fn poe2_twice_corrupted_ring() {
+        // Advanced copy of a twice-corrupted PoE2 ring, Dec 1 2026
+        let clipboard = "Item Class: Rings
+Rarity: Rare
+Pandemonium Gyre
+Gloam Ring
+--------
+Requires: Level 44
+--------
+Item Level: 81
+--------
+{ Corruption Enhancement \u{2014} Damage }
+20(20-30)% increased Damage
+{ Corruption Enhancement \u{2014} Damage, Critical }
+20(15-20)% increased Critical Damage Bonus
+--------
+{ Implicit Modifier }
+-1 Prefix Modifier allowed
++1 Suffix Modifier allowed
+--------
+{ Prefix Modifier \"Sanguine\" (Tier: 6) \u{2014} Life }
++39(30-39) to maximum Life
+{ Prefix Modifier \"Cerulean\" (Tier: 8) \u{2014} Mana }
++62(55-64) to maximum Mana
+{ Suffix Modifier \"of Osmosis\" (Tier: 5) \u{2014} Mana }
+Gain 4(4-5) Mana per enemy killed
+{ Suffix Modifier \"of the Kiln\" (Tier: 5) \u{2014} Elemental, Fire, Resistance }
++22(21-25)% to Fire Resistance
+{ Suffix Modifier \"of the Seal\" (Tier: 8) \u{2014} Elemental, Cold, Resistance }
++6(6-10)% to Cold Resistance
+{ Suffix Modifier \"of Euphoria\" (Tier: 2) \u{2014} Mana }
+57(50-59)% increased Mana Regeneration Rate
+--------
+Twice Corrupted";
+        let item = ItemData::parse(clipboard, true);
+        let find = |t: &str| item.all_mods.iter().find(|m| m.raw_text.contains(t)).unwrap_or_else(|| panic!("missing mod: {t}"));
+        let texts: Vec<&str> = item.all_mods.iter().map(|m| m.raw_text.as_str()).collect();
+        println!("mods: {:#?}", texts);
+        // Corrupted (twice): the item is corrupted, and twice
+        assert!(item.flag.corrupted, "a twice-corrupted item is corrupted");
+        assert!(item.flag.twice_corrupted, "twice corrupted is recognised");
+        // Both corruption enhancements are enchants
+        assert!(find("increased Damage").affix_flag.enchant);
+        assert!(find("Critical Damage Bonus").affix_flag.enchant);
+        // The implicit lines "-1 Prefix Modifier allowed" / "+1 Suffix Modifier allowed" are mods
+        assert!(find("Prefix Modifier allowed").affix_flag.implicit);
+        assert!(find("Suffix Modifier allowed").affix_flag.implicit);
+        // Explicits are plain, and "Twice Corrupted" is not a mod
+        assert!(!find("maximum Life").affix_flag.enchant);
+        assert_eq!(item.all_mods.len(), 2 + 2 + 6, "{texts:?}");
+    }
+
+    #[test]
+    fn poe2_corruption_enhancement_is_an_enchant() {
+        // Advanced copy of a corrupted PoE2 staff, Dec 1 2026
+        let clipboard = "Item Class: Staves
+Rarity: Rare
+Hate Spell
+Paralysing Staff
+--------
+Requires: Level 64, 92 Int
+--------
+Item Level: 80
+--------
+{ Corruption Enhancement \u{2014} Caster, Speed }
+13(10-15)% increased Cast Speed
+--------
+Grants Skill: Level 18 Enervating Nova
+--------
+{ Prefix Modifier \"Infernal\" (Tier: 2) \u{2014} Damage, Elemental, Fire }
+Gain 49(49-54)% of Damage as Extra Fire Damage
+{ Prefix Modifier \"Gentian\" (Tier: 4) \u{2014} Mana }
++183(179-208) to maximum Mana
+{ Suffix Modifier \"of Ruin\" (Tier: 2) \u{2014} Caster, Critical }
+83(80-89)% increased Critical Hit Chance for Spells
+--------
+Corrupted";
+        let item = ItemData::parse(clipboard, true);
+        let cast = item.all_mods.iter().find(|m| m.raw_text.contains("Cast Speed")).expect("cast speed");
+        assert!(cast.affix_flag.enchant, "corruption enhancement → Enchant");
+        assert!(item.enchants.iter().any(|m| m.raw_text.contains("Cast Speed")));
+        let mana = item.all_mods.iter().find(|m| m.raw_text.contains("maximum Mana")).expect("mana");
+        assert!(!mana.affix_flag.enchant && mana.descriptor_unknown.is_none());
+    }
+
+    #[test]
+    fn poe2_vaal_unique_modifier_is_mutated() {
+        // Advanced copy (Ctrl+Alt+C) of a corrupted Snakepit, Dec 1 2026
+        let clipboard = "Item Class: Rings
+Rarity: Unique
+Snakepit
+Pearl Ring
+--------
+Requires: Level 32
+--------
+Item Level: 79
+--------
+{ Implicit Modifier \u{2014} Caster, Speed }
+8(7-10)% increased Cast Speed
+--------
+{ Vaal Unique Modifier \u{2014} Mana }
+25(-30-30)% increased Mana Cost Efficiency
+{ Unique Modifier \u{2014} Caster, Speed }
+14(10-15)% increased Cast Speed
+{ Unique Modifier }
+Left ring slot: Projectiles from Spells Fork \u{2014} Unscalable Value
+{ Unique Modifier }
+Projectiles from Spells cannot Pierce \u{2014} Unscalable Value
+--------
+They wrap around you until your blood turns as cold as theirs.
+--------
+Corrupted";
+        let item = ItemData::parse(clipboard, true);
+        let find = |t: &str| item.all_mods.iter().find(|m| m.raw_text.contains(t)).unwrap_or_else(|| panic!("{t}"));
+        assert!(find("Mana Cost Efficiency").affix_flag.mutated, "the Vaal Unique Modifier is mutated");
+        assert!(!find("14(10-15)% increased Cast Speed").affix_flag.mutated);
+        assert!(!find("8(7-10)% increased Cast Speed").affix_flag.mutated);
+    }
+
+    #[test]
     fn test_parse_rare_armour() {
         let clipboard = r#"Item Class: Body Armours
 Rarity: Rare

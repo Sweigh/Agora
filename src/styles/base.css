@@ -45,6 +45,11 @@
 *::before,
 *::after {
   box-sizing: border-box;
+  /* Fontin Bold, Italic and SmallCaps map "ffi" to an EMPTY ligature glyph:
+     "Suffix" rendered as "Su  x", "Efficiency" as "E  ciency" (verified
+     Dec 1 2026). "ffi" is the only ligature these fonts apply, so turning
+     common ligatures off changes nothing else. Applies to form controls too. */
+  font-variant-ligatures: no-common-ligatures;
 }
 
 /* Document reset */

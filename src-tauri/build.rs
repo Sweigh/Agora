@@ -34,6 +34,7 @@ const COMMANDS: &[&str] = &[
     "search_items",
     "build_trade_query",
     "search_trade_query",
+    "resort_last_search",
     "list_saved_searches",
     "save_search",
     "delete_saved_search",

@@ -261,13 +261,18 @@ function applyTierBoundaryAdjustments(
 
     const low = Math.min(boundary.min, boundary.max);
     const high = Math.max(boundary.min, boundary.max);
+    // Never stricter than the item itself: a sanctified (PoE2) or mirrored roll
+    // can sit outside its tier ("187% increased Spell Damage" in tier 2 = 189-208),
+    // and a search that excludes the item being priced is useless. For a normal
+    // item the value is inside its tier, so nothing changes.
+    const own = mod.values[0];
 
     if (mod.is_negative) {
       // Negative values: at least this negative → max = weakest (closest to zero) roll
-      adjustments.set(idx, { max: high });
+      adjustments.set(idx, { max: own != null ? Math.max(high, own) : high });
     } else {
       // Positive values: at least this good → min = tier floor
-      adjustments.set(idx, { min: low });
+      adjustments.set(idx, { min: own != null ? Math.min(low, own) : low });
     }
   }
 }

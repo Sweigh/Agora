@@ -17,6 +17,8 @@ interface ModListProps {
   modSearchability?: boolean[];
   uniqueKindMods?: boolean[];
   descriptiveAffixLabels?: boolean;
+  /** Mutated mods: "Mutated" (PoE2 corruption) or "Foulborn" (PoE1) */
+  isPoe2?: boolean;
   isJewel?: boolean;
   searchByTier?: boolean;
   /** Set the enabled state of several mod indices at once (a hybrid mod's lines move together) */
@@ -215,6 +217,7 @@ export function ModList(props: ModListProps) {
                 isSearchable={props.modSearchability?.[group.primary] ?? true}
                 isUniqueKind={props.uniqueKindMods?.[group.primary] ?? false}
                 descriptiveAffixLabels={props.descriptiveAffixLabels}
+                isPoe2={props.isPoe2}
                 isJewel={props.isJewel}
                 searchByTier={props.searchByTier}
                 // Set every line of the group to the same target state. Toggling each

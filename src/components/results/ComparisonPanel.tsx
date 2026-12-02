@@ -1,192 +1,163 @@
 /**
- * ComparisonPanel - Inline comparison table for starred trade results.
- * Shows starred items as columns with stats as rows, highlighting best values.
+ * ComparisonPanel - the Compare tab: the decision matrix of starred listings (utils/compareMatrix.ts):
+ * one column per listing; rows grouped as Verdict, Listing, Searched stats,
+ * Defences & properties, Affixes, Status, Other mods. The best value of a row
+ * is highlighted where "best" is well defined. "Only differences" hides rows
+ * where every listing is the same; group titles collapse their rows. Each
+ * listing's column has Purchase Now, Show (its card in Search) and remove.
  */
 
-import { createSignal, Show, For } from "solid-js";
-import type { TradeResultItem } from "../../types";
-import { formatPriceForCompare, getPropertyValue, getFrameTypeClass } from "../../utils/tradeResultUtils";
+import { createMemo, createSignal, For, Show } from "solid-js";
+import type { ResultColumn, TradeResultItem } from "../../types";
+import { buildMatrix } from "../../utils/compareMatrix";
+import { getFrameTypeClass, itemFrame } from "../../utils/tradeResultUtils";
+import { PurchaseButton, purchasePending, type PurchaseState } from "./PurchaseButton";
 
 interface ComparisonPanelProps {
   starredItems: Map<string, TradeResultItem>;
   onRemoveStar: (id: string) => void;
   onClearAll: () => void;
-}
-
-interface ComparisonRow {
-  label: string;
-  values: string[];
-  bestIndex: number;
-}
-
-function findLowestPriceIndex(items: TradeResultItem[]): number {
-  let bestIdx = -1;
-  let bestVal = Infinity;
-  for (let i = 0; i < items.length; i++) {
-    const amt = items[i].price_amount;
-    if (amt !== null && amt < bestVal) {
-      bestVal = amt;
-      bestIdx = i;
-    }
-  }
-  return bestIdx;
-}
-
-function findHighestNumericIndex(values: (number | null)[]): number {
-  let bestIdx = -1;
-  let bestVal = -Infinity;
-  for (let i = 0; i < values.length; i++) {
-    if (values[i] !== null && values[i]! > bestVal) {
-      bestVal = values[i]!;
-      bestIdx = i;
-    }
-  }
-  return bestIdx;
+  /** Every searched column of the results */
+  columns?: ResultColumn[];
+  priceInBase?: (amount: number, currency: string) => { value: number; unit: string } | null;
+  /** Show a listing's card in the Search tab */
+  onShowListing?: (id: string) => void;
+  /** The listing's card is in the loaded results (Show is offered only then) */
+  canShowListing?: (id: string) => boolean;
+  onPurchaseClick?: (result: TradeResultItem) => void;
+  purchaseStates?: Map<string, PurchaseState>;
+  isTradeAuthed?: boolean | null;
 }
 
 export function ComparisonPanel(props: ComparisonPanelProps) {
-  const [collapsed, setCollapsed] = createSignal(false);
+  const [onlyDiff, setOnlyDiff] = createSignal(false);
+  const [closedGroups, setClosedGroups] = createSignal(new Set<string>());
   const items = () => Array.from(props.starredItems.values());
-
-  const buildRows = (): ComparisonRow[] => {
-    const itemList = items();
-    if (itemList.length === 0) return [];
-
-    const rows: ComparisonRow[] = [];
-
-    // Price row
-    rows.push({
-      label: 'Price',
-      values: itemList.map(i => formatPriceForCompare(i)),
-      bestIndex: findLowestPriceIndex(itemList),
+  const groups = createMemo(() => buildMatrix(items(), props.columns ?? [], props.priceInBase));
+  const visibleRows = (rows: ReturnType<typeof groups>[number]["rows"]) =>
+    onlyDiff() && items().length > 1 ? rows.filter((r) => r.differs) : rows;
+  const toggleGroup = (key: string) =>
+    setClosedGroups((s) => {
+      const n = new Set(s);
+      n.has(key) ? n.delete(key) : n.add(key);
+      return n;
     });
-
-    // iLvl row
-    const ilvls = itemList.map(i => i.ilvl ?? null);
-    rows.push({
-      label: 'iLvl',
-      values: itemList.map(i => i.ilvl != null ? String(i.ilvl) : '-'),
-      bestIndex: findHighestNumericIndex(ilvls),
-    });
-
-    // Property rows (only if at least one item has the property)
-    const propNames = ['Armour', 'Evasion Rating', 'Energy Shield', 'Ward', 'Spirit'];
-    for (const propName of propNames) {
-      const vals = itemList.map(i => getPropertyValue(i, propName));
-      if (vals.some(v => v !== null)) {
-        rows.push({
-          label: propName === 'Evasion Rating' ? 'Evasion' : propName,
-          values: vals.map(v => v !== null ? String(Math.round(v)) : '-'),
-          bestIndex: findHighestNumericIndex(vals),
-        });
-      }
-    }
-
-    // Corrupted row
-    rows.push({
-      label: 'Corrupted',
-      values: itemList.map(i => i.corrupted ? 'Yes' : 'No'),
-      bestIndex: -1,
-    });
-
-    // Mod count rows
-    const explicitCounts = itemList.map(i => i.explicit_mods?.length ?? 0);
-    rows.push({
-      label: '# Explicit',
-      values: explicitCounts.map(String),
-      bestIndex: findHighestNumericIndex(explicitCounts),
-    });
-
-    const implicitCounts = itemList.map(i => i.implicit_mods?.length ?? 0);
-    if (implicitCounts.some(c => c > 0)) {
-      rows.push({
-        label: '# Implicit',
-        values: implicitCounts.map(String),
-        bestIndex: findHighestNumericIndex(implicitCounts),
-      });
-    }
-
-    return rows;
-  };
-
-  const displayName = (item: TradeResultItem) => {
-    if (item.name && item.name.length > 0) return item.name;
-    return item.type_line;
-  };
 
   return (
-    <Show when={props.starredItems.size > 0}>
-      <div class="comparison-panel">
+    <Show
+      when={props.starredItems.size > 0}
+      fallback={<div class="trade-results__empty">Star listings (☆ on a result card) to compare them here.</div>}
+    >
+      <section class="comparison-panel comparison-panel--tab" aria-label="Comparison of starred listings">
         <div class="comparison-panel__header">
           <span class="comparison-panel__title">
-            Comparing {props.starredItems.size} item{props.starredItems.size > 1 ? 's' : ''}
+            Comparing {props.starredItems.size} listing{props.starredItems.size > 1 ? 's' : ''}
           </span>
           <div class="comparison-panel__actions">
-            <button
-              class="comparison-panel__btn"
-              onClick={() => setCollapsed(prev => !prev)}
-            >
-              {collapsed() ? 'Expand' : 'Collapse'}
-            </button>
-            <button
-              class="comparison-panel__btn comparison-panel__btn--clear"
-              onClick={props.onClearAll}
-            >
+            <Show when={items().length > 1}>
+              <label class="comparison-panel__toggle">
+                <input type="checkbox" checked={onlyDiff()} onChange={(e) => setOnlyDiff(e.currentTarget.checked)} />
+                Only differences
+              </label>
+            </Show>
+            <button class="comparison-panel__btn comparison-panel__btn--clear" onClick={props.onClearAll}>
               Clear All
             </button>
           </div>
         </div>
-        <Show when={!collapsed()}>
+          <Show when={items().length === 1}>
+            <p class="comparison-panel__hint">Star another listing (☆ on its card) to compare them side by side.</p>
+          </Show>
           <div class="comparison-panel__table-wrap">
-            <table class="comparison-panel__table">
+            <table class="comparison-panel__table cmp" style={{ "--cmp-n": String(items().length) }}>
               <thead>
                 <tr>
-                  <th class="comparison-panel__label-col"></th>
+                  <th class="cmp__corner" scope="col"><span class="rc-sr">Row</span></th>
                   <For each={items()}>
                     {(item) => (
-                      <th class="comparison-panel__item-col">
-                        <div class="comparison-panel__item-header">
-                          <span class={`comparison-panel__item-name ${getFrameTypeClass(item.frame_type)}`}>
-                            {displayName(item)}
+                      <th class="cmp__item" scope="col">
+                        <div class="cmp__item-head">
+                          <span class={`cmp__item-name ${getFrameTypeClass(itemFrame(item))}`} title={item.name || item.type_line}>
+                            {item.name || item.type_line}
                           </span>
-                          <button
-                            class="comparison-panel__remove-btn"
-                            onClick={() => props.onRemoveStar(item.id)}
-                            title="Remove from comparison"
-                          >
-                            x
-                          </button>
+                          <span class="cmp__item-actions">
+                            <Show when={props.onShowListing && (props.canShowListing?.(item.id) ?? true)}>
+                              <button class="comparison-panel__remove-btn" onClick={() => props.onShowListing!(item.id)} title="Show this listing in Search" aria-label={`Show ${item.name || item.type_line} in Search`}>
+                                ↧
+                              </button>
+                            </Show>
+                            <button class="comparison-panel__remove-btn" onClick={() => props.onRemoveStar(item.id)} title="Remove from comparison" aria-label={`Remove ${item.name || item.type_line} from comparison`}>
+                              ×
+                            </button>
+                          </span>
                         </div>
+                        <Show when={item.name && item.type_line !== item.name}>
+                          <div class="cmp__item-base">{item.type_line}</div>
+                        </Show>
+                        <Show when={props.onPurchaseClick}>
+                          <div class="cmp__item-buy">
+                            <PurchaseButton
+                              result={item}
+                              onPurchase={props.onPurchaseClick!}
+                              state={props.purchaseStates?.get(item.id) ?? 'idle'}
+                              blocked={purchasePending(props.purchaseStates) && props.purchaseStates?.get(item.id) !== 'loading'}
+                              isTradeAuthed={props.isTradeAuthed}
+                            />
+                          </div>
+                        </Show>
                       </th>
                     )}
                   </For>
                 </tr>
               </thead>
-              <tbody>
-                <For each={buildRows()}>
-                  {(row) => (
-                    <tr>
-                      <td class="comparison-panel__row-label">{row.label}</td>
-                      <For each={row.values}>
-                        {(value, idx) => (
-                          <td
-                            classList={{
-                              'comparison-panel__cell': true,
-                              'comparison-panel__best': idx() === row.bestIndex,
-                            }}
-                          >
-                            {value}
-                          </td>
+              <For each={groups()}>
+                {(group) => (
+                  <tbody>
+                    <tr class="cmp__group">
+                      <th colSpan={items().length + 1} scope="colgroup">
+                        <button class="cmp__group-btn" onClick={() => toggleGroup(group.key)} aria-expanded={!closedGroups().has(group.key)}>
+                          {closedGroups().has(group.key) ? '▸' : '▾'} {group.title}
+                          <span class="cmp__group-count"> ({visibleRows(group.rows).length})</span>
+                        </button>
+                      </th>
+                    </tr>
+                    <Show when={!closedGroups().has(group.key)}>
+                      <For each={visibleRows(group.rows)}>
+                        {(r) => (
+                          <tr classList={{ 'cmp__row--same': !r.differs && items().length > 1 }}>
+                            <th class="cmp__label" scope="row" title={r.title}>
+                              <Show when={r.tag}>{(t) => <span class="rc-tag cmp__tag">{t()}</span>}</Show>
+                              {r.label}
+                            </th>
+                            <For each={r.cells}>
+                              {(c, i) => (
+                                <td
+                                  class="cmp__cell"
+                                  classList={{ 'cmp__cell--best': r.best.includes(i()), 'cmp__cell--none': c.text === '—' }}
+                                  title={c.title}
+                                >
+                                  {c.text}
+                                  <Show when={r.best.includes(i())}><span class="rc-sr"> (best)</span></Show>
+                                  <Show when={c.sub || c.desecrated || c.mutated}>
+                                    <span class="cmp__sub">
+                                      {c.sub}
+                                      <Show when={c.desecrated}><span class="cmp__desec">desecrated</span></Show>
+                                      <Show when={c.mutated}>{(m) => <span class="cmp__mut">{m().toLowerCase()}</span>}</Show>
+                                    </span>
+                                  </Show>
+                                </td>
+                              )}
+                            </For>
+                          </tr>
                         )}
                       </For>
-                    </tr>
-                  )}
-                </For>
-              </tbody>
+                    </Show>
+                  </tbody>
+                )}
+              </For>
             </table>
           </div>
-        </Show>
-      </div>
+      </section>
     </Show>
   );
 }

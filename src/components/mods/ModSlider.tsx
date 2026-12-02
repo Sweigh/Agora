@@ -85,10 +85,15 @@ export function ModSlider(props: ModSliderProps) {
   const hasAllTierRange = () => props.allTierMin != null && props.allTierMax != null;
   const hasTierRange = () => props.tierMin != null && props.tierMax != null;
 
+  // The track always includes the item's own value: a sanctified (PoE2) or
+  // mirrored roll can lie outside every tier, and the browser would clamp it
+  const withOwn = (bound: number, pick: (a: number, b: number) => number) =>
+    props.originalValue != null && Number.isFinite(props.originalValue) ? pick(bound, props.originalValue) : bound;
+
   const sliderMin = () => {
     if (hasTierMode()) return 0;
-    if (hasAllTierRange()) return props.allTierMin!;
-    if (hasTierRange()) return props.tierMin!;
+    if (hasAllTierRange()) return withOwn(props.allTierMin!, Math.min);
+    if (hasTierRange()) return withOwn(props.tierMin!, Math.min);
     const val = props.originalValue;
     const buffer = Math.max(Math.abs(val * 0.5), Math.abs(val) >= 10 ? 10 : 1);
     return Math.floor(Math.max(0, val - buffer));
@@ -96,8 +101,8 @@ export function ModSlider(props: ModSliderProps) {
 
   const sliderMax = () => {
     if (hasTierMode()) return Math.max(tierCount() - 1, 0);
-    if (hasAllTierRange()) return props.allTierMax!;
-    if (hasTierRange()) return props.tierMax!;
+    if (hasAllTierRange()) return withOwn(props.allTierMax!, Math.max);
+    if (hasTierRange()) return withOwn(props.tierMax!, Math.max);
     const val = props.originalValue;
     const buffer = Math.max(Math.abs(val * 0.5), Math.abs(val) >= 10 ? 10 : 1);
     return Math.ceil(val + buffer);

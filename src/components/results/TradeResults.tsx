@@ -1,11 +1,16 @@
 /**
- * TradeResults - Container for trade search results with comparison panel.
+ * TradeResults - Container for trade search results (the comparison of
+ * starred listings is the Trade view's Compare tab, ComparisonPanel.tsx).
+ * Adds the list-level analytics (utils/resultColumns.ts): the column header,
+ * "beaten by" marks, and status chips every loaded listing shares (said once).
  */
 
-import { Show, For } from "solid-js";
-import type { TradeResultItem } from "../../types";
-import { TradeResultRow } from "./TradeResultRow";
-import { ComparisonPanel } from "./ComparisonPanel";
+import { Show, For, createMemo } from "solid-js";
+import type { ResultColumn, TradeResultItem } from "../../types";
+import { TradeResultRow, resultCardId } from "./TradeResultRow";
+import { ResultColumnsHeader } from "./ResultColumnsHeader";
+import { commonChips, comparablePrice, findBeaten, isCheapestFirst, labelsWithin, sortKeyFor, splitColumns, visibleColumns, type ResultSort } from "../../utils/resultColumns";
+import { createColumnFit } from "./columnFit";
 
 interface TradeResultsProps {
   results: TradeResultItem[];
@@ -24,6 +29,32 @@ interface TradeResultsProps {
   isTradeAuthed?: boolean | null;
   /** Price in the game's base unit from live rates (result cards) */
   priceInBase?: (amount: number, currency: string) => { value: number; unit: string } | null;
+  /** What the search filtered on (SearchResult.columns) */
+  columns?: ResultColumn[];
+  /** How the results are sorted (default: price, cheapest first). "Beaten by"
+   *  marks are only valid when sorted by price. */
+  sort?: ResultSort;
+  /** A column header (or Price, null) was clicked: re-run the search sorted by it */
+  onSort?: (col: ResultColumn | null) => void;
+  /** Sort key of a re-sort in progress */
+  sortingKey?: string | null;
+  /** Number of listings the search found (all of them are sorted, not just the loaded page) */
+  total?: number;
+}
+
+/** Scroll a result card into view and highlight it briefly. `top`: bring it to
+ *  the top of the list (below the sticky column header), e.g. when it was just
+ *  expanded and its details should be visible too; otherwise scroll as little
+ *  as possible. */
+export function showResultCard(id: string, top = false) {
+  const el = document.getElementById(resultCardId(id));
+  if (!el) return;
+  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  el.scrollIntoView({ block: top ? "start" : "nearest", behavior: reduce ? "auto" : "smooth" });
+  el.classList.remove("rc-wrap--flash");
+  void el.offsetWidth; // restart the highlight
+  el.classList.add("rc-wrap--flash");
+  window.setTimeout(() => el.classList.remove("rc-wrap--flash"), 1600);
 }
 
 export function TradeResults(props: TradeResultsProps) {
@@ -37,15 +68,32 @@ export function TradeResults(props: TradeResultsProps) {
     return false;
   };
 
+  const columns = createMemo(() => visibleColumns(props.columns, props.results));
+  // Only as many columns as fit on one row (wrapped columns can't be read);
+  // the rest are listed under each listing's values
+  const columnFit = createColumnFit();
+  const split = createMemo(() => splitColumns(columns(), columnFit.fit(), props.sort?.key));
+  const allLabels = createMemo(() => labelsWithin(columns(), columns()));
+  const common = createMemo(() => commonChips(props.results));
+  const hiddenChips = createMemo(() => new Set(common().map((c) => c.key)));
+  const cheapestFirst = () => isCheapestFirst(props.sort);
+  /** What the results are sorted by, said above the list (null = the default, cheapest first) */
+  const sortNote = createMemo(() => {
+    const sort = props.sort;
+    if (cheapestFirst() || !sort) return null;
+    const all = `across all ${props.total ?? props.results.length} listings`;
+    if (sort.key === "price") return `Sorted by price, most expensive first, ${all}`;
+    const i = columns().findIndex((c) => sortKeyFor(c) === sort.key);
+    const label = i >= 0 ? allLabels()[i] : sort.key;
+    return `Sorted by ${label}, ${sort.dir === "desc" ? "highest" : "lowest"} first, ${all}`;
+  });
+  const beaten = createMemo(() =>
+    cheapestFirst() ? findBeaten(props.results, columns(), comparablePrice(props.results, props.priceInBase)) : new Map<string, TradeResultItem>(),
+  );
+  const mixedCurrencies = createMemo(() => new Set(props.results.map((r) => r.price_currency).filter(Boolean)).size > 1);
+
   return (
     <div class="trade-results">
-      {/* Comparison Panel */}
-      <ComparisonPanel
-        starredItems={props.starredItems}
-        onRemoveStar={props.onToggleStar}
-        onClearAll={props.onClearStarred}
-      />
-
       {/* Error Display */}
       <Show when={props.error}>
         <div class="trade-results__error">
@@ -63,23 +111,60 @@ export function TradeResults(props: TradeResultsProps) {
 
       {/* Results List */}
       <Show when={!props.isLoading && props.results.length > 0}>
-        <div class="trade-results__list rc-list">
-          <For each={props.results}>
-            {(result) => (
-              <TradeResultRow
-                result={result}
-                isExpanded={props.expandedId === result.id}
-                onToggleExpand={props.onToggleExpand}
-                isStarred={props.starredItems.has(result.id)}
-                onToggleStar={props.onToggleStar}
-                onPurchaseClick={props.onPurchaseClick}
-                purchaseState={props.purchaseStates?.get(result.id) ?? 'idle'}
-                purchaseBlocked={purchasePending() && props.purchaseStates?.get(result.id) !== 'loading'}
-                isTradeAuthed={props.isTradeAuthed}
-                priceInBase={props.priceInBase}
+        <div class="rc-list-wrap">
+          <Show when={common().length > 0 || beaten().size > 0 || sortNote()}>
+            <p class="rc-summary">
+              <Show when={common().length > 0}>
+                <span>
+                  All {props.results.length} loaded: {common().map((c) => c.label).join(" · ")}
+                </span>
+              </Show>
+              <Show when={sortNote()}>
+                <span class="rc-summary__sort">{sortNote()}</span>
+              </Show>
+              <Show when={beaten().size > 0}>
+                <span title="Another listing costs the same or less and is at least as good on every searched stat and on the defences / DPS shown on the cards. Unsearched mods aren't compared.">
+                  {beaten().size} beaten on price and searched stats
+                </span>
+              </Show>
+            </p>
+          </Show>
+          <div class="trade-results__list rc-list">
+            <Show when={columns().length > 0}>
+              <ResultColumnsHeader
+                columns={split().main}
+                allColumns={columns()}
+                isPoe2={props.results[0]?.is_poe2}
+                cellsRef={columnFit.ref}
+                sort={props.sort}
+                onSort={props.onSort}
+                sortingKey={props.sortingKey}
               />
-            )}
-          </For>
+            </Show>
+            <For each={props.results}>
+              {(result) => (
+                <TradeResultRow
+                  result={result}
+                  isExpanded={props.expandedId === result.id}
+                  onToggleExpand={props.onToggleExpand}
+                  isStarred={props.starredItems.has(result.id)}
+                  onToggleStar={props.onToggleStar}
+                  onPurchaseClick={props.onPurchaseClick}
+                  purchaseState={props.purchaseStates?.get(result.id) ?? 'idle'}
+                  purchaseBlocked={purchasePending() && props.purchaseStates?.get(result.id) !== 'loading'}
+                  isTradeAuthed={props.isTradeAuthed}
+                  priceInBase={props.priceInBase}
+                  columns={columns().length > 0 ? split().main : undefined}
+                  extraColumns={split().extra}
+                  allColumns={columns()}
+                  hiddenChips={hiddenChips()}
+                  beatenBy={beaten().get(result.id) ?? null}
+                  onShowListing={showResultCard}
+                  showEquiv={mixedCurrencies()}
+                />
+              )}
+            </For>
+          </div>
         </div>
       </Show>
 

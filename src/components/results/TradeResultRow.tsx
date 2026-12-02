@@ -1,25 +1,42 @@
 /**
- * TradeResultRow - one trade result as a compact card:
- *   [v *] Name . Base                                  Price
- *         key properties (DPS / defences, Q, iLvl), badges   ~ value in ex / c
- *         T1/T2/T3+ counts, listed age                 [Purchase]
- *         searched stats with this listing's values and tiers
- * Click to expand the full detail.
+ * TradeResultRow - one trade result as a compact card, built for comparison:
+ *
+ *   [v *] Name  Base                 | 22%   37%   31%  (one cell per column) |  1.00 div
+ *         EV 180 · chips · beaten · 75d                                       |  [Buy]
+ *
+ * - Cells: the listing's value for each column (what the search filtered on),
+ *   aligned with the list's header (ResultColumnsHeader). Without columns
+ *   (e.g. a live feed mixing searches) the searched lines are listed as text.
+ * - Only what differs between listings is shown: status chips every loaded
+ *   listing has are said once above the list (hiddenChips), and "≈ value" only
+ *   when the list mixes currencies.
+ * - Tiers, roll ranges, item level and the full mod list are in the expanded view.
+ * Click to expand.
  */
 
 import { For, Show } from "solid-js";
-import type { TradeResultItem } from "../../types";
-import { TradeInfluenceChips } from "./TradeInfluenceChips";
+import type { ResultColumn, TradeResultItem } from "../../types";
 import { TradeResultDetail } from "./TradeResultDetail";
+import { PurchaseButton } from "./PurchaseButton";
 import {
   formatAmount,
-  formatListedTime,
   formatPrice,
   getCurrencyAbbrev,
   getFrameTypeClass,
-  getTierBadgeClass,
-  keyFacts,
+  itemFrame,
 } from "../../utils/tradeResultUtils";
+import {
+  cardFacts,
+  cellFor,
+  formatAge,
+  isStaleListing,
+  itemNumbers,
+  categoryTag,
+  filledLabel,
+  labelsWithin,
+  listedTitle,
+  statusChips,
+} from "../../utils/resultColumns";
 
 interface TradeResultRowProps {
   result: TradeResultItem;
@@ -35,42 +52,68 @@ interface TradeResultRowProps {
   isTradeAuthed?: boolean | null;
   /** Price in the game's base unit (PoE2 ex, PoE1 c) from live rates, or null */
   priceInBase?: (amount: number, currency: string) => { value: number; unit: string } | null;
+  /** The list's columns (visible ones); undefined = no column layout */
+  columns?: ResultColumn[];
+  /** Searched stats that don't fit as columns: listed under the values as filled-in text */
+  extraColumns?: ResultColumn[];
+  /** Every searched column (labels are unique across all of them) */
+  allColumns?: ResultColumn[];
+  /** Status chip keys every loaded listing has (shown once above the list) */
+  hiddenChips?: Set<string>;
+  /** A listing that costs the same or less and is at least as good on every column */
+  beatenBy?: TradeResultItem | null;
+  /** Scroll to / highlight another listing (the "beaten by" link) */
+  onShowListing?: (id: string) => void;
+  /** Show "≈ value in base unit" (only useful when the list mixes currencies); default true */
+  showEquiv?: boolean;
 }
 
-function getPurchaseLabel(isAuthed: boolean | null | undefined, purchaseState: string | undefined): string {
-  const state = purchaseState ?? 'idle';
-  if (state === 'loading') return 'Navigating to H/O...';
-  if (state === 'success') return 'Success!';
-  if (state === 'error') return 'Failed - Retry';
-  if (isAuthed === null) return 'Checking...';
-  if (isAuthed === false) return 'Login to Purchase';
-  return 'Purchase Now';
-}
+/** DOM id of a result card (the "beaten by" link scrolls to it) */
+export const resultCardId = (id: string) => `rc-${id}`;
 
 export function TradeResultRow(props: TradeResultRowProps) {
   const displayName = () => props.result.name || props.result.type_line;
-  const purchaseLabel = () => getPurchaseLabel(props.isTradeAuthed, props.purchaseState);
 
   const handleRowClick = (e: MouseEvent) => {
-    // Don't expand when clicking star or purchase buttons
+    // Buttons inside the card do their own thing
     const target = e.target as HTMLElement;
-    if (target.closest('.trade-result-row__star-btn') || target.closest('.trade-result-row__purchase-btn')) {
+    if (target.closest('.trade-result-row__star-btn') || target.closest('.trade-result-row__purchase-btn') || target.closest('.rc__beaten')) {
       return;
     }
     props.onToggleExpand(props.result.id);
   };
 
-  const facts = () => keyFacts(props.result);
+  const hasColumns = () => (props.columns?.length ?? 0) > 0;
+  const nums = () => itemNumbers(props.result);
+  const cells = () => {
+    const cols = props.columns ?? [];
+    const labels = labelsWithin(cols, props.allColumns);
+    return cols.map((c, i) => ({ label: labels[i], tag: categoryTag(c, props.result.is_poe2), cell: cellFor(props.result, c, nums()) }));
+  };
+  /** The stats that aren't columns, as "+40% Fire Res" (only those the listing has) */
+  const extras = () => {
+    const cols = props.extraColumns ?? [];
+    const labels = labelsWithin(cols, props.allColumns);
+    return cols
+      .map((c, i) => ({ cell: cellFor(props.result, c, nums()), label: labels[i], tag: categoryTag(c, props.result.is_poe2) }))
+      .filter((x) => x.cell.value != null)
+      .map((x) => ({ ...x, pieces: filledLabel(x.label, x.cell) }));
+  };
+  const facts = () => cardFacts(props.result, props.columns);
+  const chips = () => statusChips(props.result).filter((c) => !props.hiddenChips?.has(c.key));
   const matched = () => props.result.matched_mods ?? [];
   const equiv = () =>
-    props.result.price_amount != null && props.result.price_currency
+    props.showEquiv !== false && props.result.price_amount != null && props.result.price_currency
       ? props.priceInBase?.(props.result.price_amount, props.result.price_currency) ?? null
       : null;
   const showBase = () => !!props.result.name && props.result.type_line !== props.result.name;
+  const beatenPrice = () => {
+    const b = props.beatenBy;
+    return b && b.price_amount != null && b.price_currency ? `${formatPrice(b.price_amount)} ${getCurrencyAbbrev(b.price_currency)}` : "";
+  };
 
   return (
-    <div class="rc-wrap">
-      {/* Collapsed card: everything needed to compare listings */}
+    <div class="rc-wrap" id={resultCardId(props.result.id)}>
       <div class="rc" classList={{ 'rc--expanded': props.isExpanded }} onClick={handleRowClick}>
         <div class="rc__lead">
           <button
@@ -79,7 +122,7 @@ export function TradeResultRow(props: TradeResultRowProps) {
             aria-label={props.isExpanded ? 'Collapse details' : 'Expand details'}
             title={props.isExpanded ? 'Collapse details' : 'Expand details'}
           >
-            {props.isExpanded ? '\u25B2' : '\u25BC'}
+            {props.isExpanded ? '▲' : '▼'}
           </button>
           <Show when={props.onToggleStar}>
             <button
@@ -90,55 +133,92 @@ export function TradeResultRow(props: TradeResultRowProps) {
               aria-label={props.isStarred ? 'Remove from comparison' : 'Add to comparison'}
               title={props.isStarred ? 'Remove from comparison' : 'Add to comparison'}
             >
-              {props.isStarred ? '\u2605' : '\u2606'}
+              {props.isStarred ? '★' : '☆'}
             </button>
           </Show>
         </div>
 
-        <div class="rc__body">
-          <div class="rc__title">
-            <span class={`rc__name ${getFrameTypeClass(props.result.frame_type)}`} title={displayName()}>{displayName()}</span>
-            <Show when={showBase()}><span class="rc__base">{props.result.type_line}</span></Show>
-          </div>
-
-          <div class="rc__facts">
-            <For each={facts()}>
-              {(f) => (
-                <span class="rc__fact" title={f.title}>
-                  <span class="rc__fact-label">{f.label}</span> {f.value}
-                </span>
-              )}
-            </For>
-            <TradeInfluenceChips item={props.result} />
-          </div>
-
-          <div class="rc__tiers">
-            <Show when={(props.result.tier_t1_count ?? 0) > 0}>
-              <span class="tier-number-badge tier-number-badge--t1" title="Affixes at tier 1">T1 ×{props.result.tier_t1_count}</span>
-            </Show>
-            <Show when={(props.result.tier_t2_count ?? 0) > 0}>
-              <span class="tier-number-badge tier-number-badge--t2" title="Affixes at tier 2">T2 ×{props.result.tier_t2_count}</span>
-            </Show>
-            <Show when={(props.result.tier_t3plus_count ?? 0) > 0}>
-              <span class="tier-number-badge tier-number-badge--t3plus" title="Affixes at tier 3 or lower">T3+ ×{props.result.tier_t3plus_count}</span>
-            </Show>
-            <span class="rc__age" title={`Listed ${props.result.listed_time}`}>{formatListedTime(props.result.listed_time)}</span>
-          </div>
-
-          {/* The searched stats, with this listing's values and tiers */}
-          <Show when={matched().length > 0}>
-            <ul class="rc__matched" aria-label="Searched stats on this listing">
-              <For each={matched()}>
-                {(m) => (
-                  <li class="rc__match" classList={{ [`rc__match--${m.kind}`]: true }}>
-                    <Show when={m.tier}>
-                      <span class={`tier-badge ${getTierBadgeClass(m.tier)}`}>{m.tier}</span>
-                    </Show>
-                    <span class="rc__match-text">{m.text}</span>
-                  </li>
+        <div class="rc__body" classList={{ 'rc__body--cols': hasColumns() }}>
+          <div class="rc__id">
+            <div class="rc__title">
+              <span class={`rc__name ${getFrameTypeClass(itemFrame(props.result))}`} title={displayName()}>{displayName()}</span>
+              <Show when={showBase()}><span class="rc__base" title={props.result.type_line}>{props.result.type_line}</span></Show>
+            </div>
+            <div class="rc__meta">
+              <For each={facts()}>
+                {(f) => (
+                  <span class="rc__fact" title={f.title}>
+                    <span class="rc__fact-label">{f.label}</span> {f.display}
+                  </span>
                 )}
               </For>
-            </ul>
+              <For each={chips()}>
+                {(c) => <span class={`influence-chip ${c.cls}`} title={c.title}>{c.label}</span>}
+              </For>
+              <Show when={props.beatenBy}>
+                {(b) => (
+                  <button
+                    class="rc__beaten"
+                    onClick={(e) => { e.stopPropagation(); props.onShowListing?.(b().id); }}
+                    title={`${b().name || b().type_line} (${beatenPrice()}) costs the same or less and is at least as good on every searched column and on the defences / DPS shown on the cards. Unsearched mods aren't compared. Click to show it.`}
+                  >
+                    Beaten by {b().name || b().type_line}
+                  </button>
+                )}
+              </Show>
+              <span
+                class="rc__age"
+                classList={{ 'rc__age--stale': isStaleListing(props.result.listed_time) }}
+                title={listedTitle(props.result.listed_time)}
+              >
+                {formatAge(props.result.listed_time)}
+              </span>
+            </div>
+          </div>
+
+          <Show
+            when={hasColumns()}
+            fallback={
+              <Show when={matched().length > 0}>
+                <div class="rc__matched-text" aria-label="Searched stats on this listing">
+                  <For each={matched()}>
+                    {(m, i) => <><Show when={i() > 0}><span class="rc__sep" aria-hidden="true"> · </span></Show><span title={m.tier || undefined}>{m.text}</span></>}
+                  </For>
+                </div>
+              </Show>
+            }
+          >
+            <div class="rc__values">
+            <div class="rc__cells" style={{ "--rc-ncols": String(cells().length) }}>
+              <For each={cells()}>
+                {({ label, tag, cell }) => (
+                  <div
+                    class="rc__cell"
+                    classList={{ 'rc__cell--none': cell.value == null, 'rc__cell--multi': cell.multi }}
+                    title={cell.title}
+                  >
+                    <span class="rc-sr">{tag ? `${tag} ` : ""}{label}: </span>
+                    {cell.display}
+                    <Show when={cell.multi}><span class="rc__cell-mark" aria-hidden="true">Σ</span></Show>
+                  </div>
+                )}
+              </For>
+            </div>
+            <Show when={extras().length > 0}>
+              <div class="rc__extras" aria-label="Other searched stats on this listing">
+                <For each={extras()}>
+                  {(x) => (
+                    <span class="rc__extra" title={x.cell.title}>
+                      <For each={x.pieces}>
+                        {(piece, i) => (i() % 2 === 1 ? <strong>{piece}</strong> : piece)}
+                      </For>
+                      <Show when={x.tag}>{(t) => <span class="rc-tag">{t()}</span>}</Show>
+                    </span>
+                  )}
+                </For>
+              </div>
+            </Show>
+            </div>
           </Show>
         </div>
 
@@ -156,32 +236,20 @@ export function TradeResultRow(props: TradeResultRowProps) {
             </Show>
           </Show>
           <Show when={props.onPurchaseClick}>
-            <button
-              class="trade-result-row__purchase-btn"
-              classList={{
-                'trade-result-row__purchase-btn--loading': props.purchaseState === 'loading',
-                'trade-result-row__purchase-btn--success': props.purchaseState === 'success',
-                'trade-result-row__purchase-btn--error': props.purchaseState === 'error',
-                'trade-result-row__purchase-btn--login': props.isTradeAuthed === false && props.purchaseState !== 'loading',
-                'trade-result-row__purchase-btn--checking': props.isTradeAuthed === null && props.purchaseState !== 'loading',
-              }}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (props.purchaseState !== 'loading' && !props.purchaseBlocked && props.isTradeAuthed !== null) {
-                  props.onPurchaseClick!(props.result);
-                }
-              }}
-              disabled={props.purchaseState === 'loading' || props.purchaseBlocked || props.isTradeAuthed === null}
-            >
-              {purchaseLabel()}
-            </button>
+            <PurchaseButton
+              result={props.result}
+              onPurchase={props.onPurchaseClick!}
+              state={props.purchaseState}
+              blocked={props.purchaseBlocked}
+              isTradeAuthed={props.isTradeAuthed}
+            />
           </Show>
         </div>
       </div>
 
       {/* Expanded detail view */}
       <Show when={props.isExpanded}>
-        <TradeResultDetail item={props.result} />
+        <TradeResultDetail item={props.result} columns={props.columns} />
       </Show>
     </div>
   );

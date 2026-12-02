@@ -1,0 +1,573 @@
+/**
+ * Result list analytics: columns (what the search filtered on), each listing's
+ * value per column, "beaten by" detection, and status chips common to every
+ * loaded listing.
+ *
+ * Design (Dec 2026 review of the result cards):
+ * - A column per searched stat / numeric filter, values aligned under one
+ *   header: compare by reading down a column instead of hunting through pills.
+ * - Values are plain numbers. Within one stat a higher tier always means a
+ *   higher number, so colouring by tier repeated the number; tiers live in the
+ *   expanded view, next to the roll range.
+ * - "Beaten by": another listing costs the same or less and is at least as
+ *   good on every column (strictly better somewhere). Only valid when the list
+ *   is sorted by price: then a listing loaded later costs more and can't beat
+ *   an earlier one, so marks never have to be taken back on Load More.
+ *   It covers the searched columns only; the reason is always shown, and the
+ *   listing is never hidden or faded.
+ */
+
+import type { ModDetail, ResultColumn, TradeResultItem } from "../types";
+import { getQuality, itemFrame, stripMarkup } from "./tradeResultUtils";
+
+// ---------------------------------------------------------------------------
+// Property values (prop columns and the card's facts)
+// ---------------------------------------------------------------------------
+
+export interface PropNumber {
+  value: number;
+  display: string;
+  /** Lower-cased property names this value comes from (not repeated in the detail view) */
+  props: string[];
+}
+
+/** First number in a property string ("+20%" → 20, "1.50" → 1.5) */
+function firstNumber(s: string | undefined): number | null {
+  const m = s?.match(/-?\d+(?:\.\d+)?/);
+  return m ? parseFloat(m[0]) : null;
+}
+
+/** Average of every "a-b" range (or plain number) in a property value list. */
+function rangeAvgSum(values: [string, number][] | undefined): number {
+  let sum = 0;
+  for (const [v] of values ?? []) {
+    for (const part of v.split(",")) {
+      const nums = part.match(/\d+(?:\.\d+)?/g)?.map(Number) ?? [];
+      if (nums.length >= 2) sum += (nums[0] + nums[1]) / 2;
+      else if (nums.length === 1) sum += nums[0];
+    }
+  }
+  return sum;
+}
+
+/** Property names per prop column id (lower case, markup stripped; PoE1 and PoE2 wording) */
+const PROP_NAMES: Record<string, string[]> = {
+  ar: ["armour"],
+  ev: ["evasion rating", "evasion"],
+  es: ["energy shield"],
+  ward: ["ward", "runic ward"],
+  block: ["block chance", "chance to block"],
+  spirit: ["spirit"],
+  aps: ["attacks per second"],
+  crit: ["critical hit chance", "critical strike chance"],
+  gem_level: ["level"],
+};
+
+/** Every numeric value a prop column or card fact can show, keyed by filter id */
+export function itemNumbers(item: TradeResultItem): Map<string, PropNumber> {
+  const props = new Map<string, [string, number][]>();
+  for (const p of item.properties ?? []) props.set(stripMarkup(p.name).toLowerCase(), p.values);
+  const out = new Map<string, PropNumber>();
+
+  for (const [key, names] of Object.entries(PROP_NAMES)) {
+    if (key === "gem_level" && item.frame_type !== 4) continue;
+    const name = names.find((n) => props.get(n)?.[0]?.[0]);
+    if (!name) continue;
+    const raw = props.get(name)![0][0];
+    const value = firstNumber(raw);
+    if (value != null) out.set(key, { value, display: raw.replace(/^\+/, ""), props: [name] });
+  }
+
+  const aps = firstNumber(props.get("attacks per second")?.[0]?.[0]);
+  if (aps != null && aps > 0) {
+    const phys = rangeAvgSum(props.get("physical damage"));
+    const ele = ["elemental damage", "fire damage", "cold damage", "lightning damage"].reduce((s, n) => s + rangeAvgSum(props.get(n)), 0);
+    const chaos = rangeAvgSum(props.get("chaos damage"));
+    const dps = (phys + ele + chaos) * aps;
+    const put = (key: string, v: number) => { if (v > 0) out.set(key, { value: v, display: String(Math.round(v)), props: [] }); };
+    put("dps", dps);
+    put("pdps", phys * aps);
+    put("edps", ele * aps);
+  }
+
+  const q = getQuality(item);
+  if (q) out.set("quality", { value: q, display: `${q}%`, props: ["quality"] });
+  if (item.ilvl) out.set("ilvl", { value: item.ilvl, display: String(item.ilvl), props: [] });
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Card facts: the properties shown on every card that aren't columns
+// ---------------------------------------------------------------------------
+
+export interface CardFact {
+  key: string;
+  label: string;
+  display: string;
+  title: string;
+}
+
+/** Card facts in display order: weapon DPS, defences / Spirit; for gems level
+ *  and quality. Item level and quality of other items are in the expanded view. */
+const FACTS: [string, string, string][] = [
+  ["dps", "DPS", "Total damage per second"],
+  ["pdps", "pDPS", "Physical damage per second"],
+  ["edps", "eDPS", "Elemental damage per second"],
+  ["ar", "AR", "Armour"],
+  ["ev", "EV", "Evasion"],
+  ["es", "ES", "Energy Shield"],
+  ["ward", "Ward", "Ward"],
+  ["block", "Block", "Block chance"],
+  ["spirit", "Spirit", "Spirit"],
+  ["gem_level", "Lv", "Gem level"],
+];
+
+export function cardFacts(item: TradeResultItem, columns: ResultColumn[] | undefined): CardFact[] {
+  const nums = itemNumbers(item);
+  const asColumn = new Set((columns ?? []).filter((c) => c.kind === "prop").map((c) => c.key));
+  const facts: CardFact[] = [];
+  const add = (key: string, label: string, title: string) => {
+    const n = nums.get(key);
+    if (n && !asColumn.has(key)) facts.push({ key, label, display: n.display, title });
+  };
+  for (const [key, label, title] of FACTS) add(key, label, title);
+  if (item.frame_type === 4) add("quality", "Q", "Quality");
+  return facts;
+}
+
+// ---------------------------------------------------------------------------
+// Cells
+// ---------------------------------------------------------------------------
+
+export interface Cell {
+  /** Comparable value (multi-value stats: the average, as the trade API compares) */
+  value: number | null;
+  display: string;
+  /** Full explanation (stat line(s), property) */
+  title: string;
+  /** The value sums several lines (e.g. an augment and an explicit roll) */
+  multi: boolean;
+  /** The numbers as shown, one per "#" of the stat ("Adds # to #" → ["2", "63"]) */
+  parts: string[];
+}
+
+function fmtNum(v: number): string {
+  if (Number.isInteger(v)) return String(v);
+  return v.toFixed(2).replace(/\.?0+$/, "");
+}
+
+const EMPTY: Cell = { value: null, display: "—", title: "Not on this listing", multi: false, parts: [] };
+
+/** This listing's value for a column. A stat column prefers lines of the
+ *  filter's own category (an explicit filter → the explicit roll); when the stat
+ *  only comes from other categories (desecrated, augment ...), those count.
+ *  Several lines are summed and the cell is marked. */
+export function cellFor(item: TradeResultItem, col: ResultColumn, nums?: Map<string, PropNumber>): Cell {
+  if (col.kind === "prop") {
+    const n = (nums ?? itemNumbers(item)).get(col.key);
+    return n ? { value: n.value, display: n.display, title: `${col.text}: ${n.display}`, multi: false, parts: [n.display] } : EMPTY;
+  }
+  const lines = (item.matched_mods ?? []).filter((m) => m.stat === col.key && m.values.length > 0);
+  if (lines.length === 0) return EMPTY;
+  const cat = (id: string) => id.split(".")[0];
+  const own = lines.filter((m) => cat(m.id) === cat(col.id));
+  const use = own.length > 0 ? own : lines;
+  const width = use[0].values.length;
+  const same = use.filter((m) => m.values.length === width);
+  const sums = Array.from({ length: width }, (_, i) => same.reduce((s, m) => s + m.values[i], 0));
+  const pct = /\d%/.test(use[0].text) ? "%" : "";
+  const display = sums.map(fmtNum).join("–") + pct;
+  const value = sums.reduce((s, v) => s + v, 0) / sums.length;
+  const multi = same.length > 1;
+  const title = multi
+    ? `Sum of ${same.length} lines:\n${same.map((m) => m.text).join("\n")}`
+    : same[0].text + (same[0].tier ? ` (${same[0].tier})` : "");
+  return { value, display, title, multi, parts: sums.map(fmtNum) };
+}
+
+/** Columns that at least one listing has a value for (a searched stat no loaded
+ *  listing carries — e.g. an alternative in a count group — would be a column of dashes). */
+export function visibleColumns(columns: ResultColumn[] | undefined, items: TradeResultItem[]): ResultColumn[] {
+  if (!columns || columns.length === 0) return [];
+  const nums = new Map(items.map((i) => [i.id, itemNumbers(i)]));
+  return columns.filter((c) => items.some((i) => cellFor(i, c, nums.get(i.id)).value != null));
+}
+
+// ---------------------------------------------------------------------------
+// Columns that fit vs. the rest
+// ---------------------------------------------------------------------------
+
+/** Columns wrapped onto several rows can't be read (which row is "54%" in?),
+ *  so only `fit` columns are aligned; the rest are listed under the values as
+ *  filled-in stat text, which needs no header. The sorted column always stays
+ *  a column (its order is what the list shows). */
+export function splitColumns(
+  columns: ResultColumn[],
+  fit: number,
+  sortKey?: string,
+): { main: ResultColumn[]; extra: ResultColumn[] } {
+  if (columns.length <= fit) return { main: columns, extra: [] };
+  const n = Math.max(1, fit);
+  const sorted = sortKey ? columns.findIndex((c) => sortKeyFor(c) === sortKey) : -1;
+  const mainIdx = new Set(Array.from({ length: n }, (_, i) => i));
+  if (sorted >= n) {
+    mainIdx.delete(n - 1);
+    mainIdx.add(sorted);
+  }
+  return {
+    main: columns.filter((_, i) => mainIdx.has(i)),
+    extra: columns.filter((_, i) => !mainIdx.has(i)),
+  };
+}
+
+/** A stat's short label with this listing's numbers filled in, split so the
+ *  numbers can be emphasised: "+#% Fire Res" + 40 → ["+", "40", "% Fire Res"]
+ *  (odd indexes are numbers). Labels without "#" (properties) read "Spirit 56". */
+export function filledLabel(label: string, cell: Cell): string[] {
+  if (!label.includes("#")) return [`${label} `, cell.display, ""];
+  const out: string[] = [];
+  const pieces = label.split("#");
+  pieces.forEach((piece, i) => {
+    if (i === 0) {
+      out.push(piece);
+      return;
+    }
+    let num = cell.parts[i - 1] ?? cell.parts[0] ?? "";
+    // "+#" with a negative value: "-10", not "+-10"
+    if (num.startsWith("-") && out[out.length - 1].endsWith("+")) out[out.length - 1] = out[out.length - 1].slice(0, -1);
+    out.push(num, piece);
+  });
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Column header labels
+// ---------------------------------------------------------------------------
+
+const ABBREVIATIONS: [RegExp, string][] = [
+  [/\bCritical Hit Chance\b/gi, "Crit Chance"],
+  [/\bCritical Strike Chance\b/gi, "Crit Chance"],
+  [/\bCritical\b/gi, "Crit"],
+  [/\bResistances?\b/gi, "Res"],
+  [/\bDamage\b/gi, "Dmg"],
+  [/\bEnergy Shield\b/gi, "ES"],
+  [/\bElemental\b/gi, "Ele"],
+  [/\bPhysical\b/gi, "Phys"],
+  [/\bAttack Speed\b/gi, "Atk Speed"],
+  [/\bMovement Speed\b/gi, "Move Speed"],
+  [/\bAttributes\b/gi, "Attr"],
+  [/\bRequirements\b/gi, "Req"],
+  [/\bDuration\b/gi, "Dur"],
+  [/\bincreased\b/gi, "inc"],
+  [/\bmaximum\b/gi, "max"],
+];
+
+/** A short header for a stat in the trade site's own "#" notation, so it reads
+ *  like the stat filters players already know: "#% increased Critical Hit
+ *  Chance" → "#% inc Crit Chance", "+#% to Fire Resistance" → "+#% Fire Res",
+ *  "+# to maximum Energy Shield" → "+# max ES". The "#" form also keeps
+ *  "% increased" and "flat" versions of a stat apart. Full wording in the tooltip. */
+export function shortLabel(col: ResultColumn): string {
+  if (col.kind === "prop") return col.text;
+  let t = stripMarkup(col.text).split("\n")[0];
+  t = t.replace(/\s*\([A-Za-z ]+\)\s*$/, ""); // "(Local)", "(Staves)"
+  t = t.replace(/^([+-]?#%?)\s+to\s+/i, "$1 "); // "+#% to X" → "+#% X"
+  for (const [re, rep] of ABBREVIATIONS) t = t.replace(re, rep);
+  t = t.replace(/\s+/g, " ").trim();
+  return t || stripMarkup(col.text);
+}
+
+/** Header labels for a list's columns: shortLabel, made unique (two columns
+ *  must never read the same: then the category, else the full wording). */
+export function columnLabels(columns: ResultColumn[]): string[] {
+  const labels = columns.map(shortLabel);
+  const cat = (c: ResultColumn) => (c.kind === "stat" ? c.id.split(".")[0] : "");
+  return labels.map((l, i) => {
+    // Same label in another category: the category tag tells them apart
+    // ("+#% total Res" explicit vs pseudo); in the same category, full wording
+    const sameCat = columns.filter((c, j) => labels[j] === l && cat(c) === cat(columns[i])).length;
+    return sameCat < 2 ? l : stripMarkup(columns[i].text);
+  });
+}
+
+/** The category of a stat column when it isn't a plain explicit mod, shown as a
+ *  tag next to its label: "pseudo" (GGG's computed totals), "implicit",
+ *  "augment" (PoE2 runes / soul cores; "rune" in PoE1), "crafted", "fractured",
+ *  "desecrated", "enchant" ... null for explicit stats and item properties. */
+export function categoryTag(col: ResultColumn, isPoe2?: boolean): string | null {
+  if (col.kind !== "stat") return null;
+  const cat = col.id.split(".")[0];
+  if (!cat || cat === "explicit") return null;
+  if (cat === "rune") return isPoe2 === false ? "rune" : "augment";
+  return cat;
+}
+
+/** Labels of `subset`, made unique across `all` the search's columns (a
+ *  column and a stat listed under the values must not read the same). */
+export function labelsWithin(subset: ResultColumn[], all: ResultColumn[] | undefined): string[] {
+  const universe = all && all.length > 0 ? all : subset;
+  const labels = columnLabels(universe);
+  return subset.map((c) => labels[universe.indexOf(c)] ?? shortLabel(c));
+}
+
+/** Tooltip for a column header: wording, category and the searched bounds */
+export function columnTitle(col: ResultColumn): string {
+  const cat = col.kind === "stat" ? col.id.split(".")[0] : "";
+  const bounds = [col.min != null ? `min ${fmtNum(col.min)}` : "", col.max != null ? `max ${fmtNum(col.max)}` : ""].filter(Boolean).join(", ");
+  const head = cat && cat !== "explicit" ? `${cat.charAt(0).toUpperCase()}${cat.slice(1)}: ` : "";
+  return `${head}${stripMarkup(col.text)}${bounds ? ` (searched ${bounds})` : ""}`;
+}
+
+// ---------------------------------------------------------------------------
+// Beaten by
+// ---------------------------------------------------------------------------
+
+/** A comparable price: in the base unit from live rates, else the listed amount
+ *  when every listing uses the same currency; null = not comparable. */
+export function comparablePrice(
+  items: TradeResultItem[],
+  priceInBase?: (amount: number, currency: string) => { value: number; unit: string } | null,
+): (item: TradeResultItem) => number | null {
+  const currencies = new Set(items.filter((i) => i.price_currency).map((i) => i.price_currency));
+  return (item) => {
+    if (item.price_amount == null || !item.price_currency) return null;
+    const base = priceInBase?.(item.price_amount, item.price_currency);
+    if (base) return base.value;
+    return currencies.size === 1 ? item.price_amount : null;
+  };
+}
+
+/** Higher is better, except for a filter with only a maximum. */
+export function lowerIsBetter(col: ResultColumn): boolean {
+  return col.min == null && col.max != null;
+}
+
+/** b compared with a on one column: -1 worse / not comparable, 0 equal, 1 better */
+function compare(col: ResultColumn, b: number | null, a: number | null): -1 | 0 | 1 {
+  if (a == null && b == null) return 0;
+  if (lowerIsBetter(col)) {
+    if (a == null || b == null) return -1;
+    return b < a ? 1 : b === a ? 0 : -1;
+  }
+  // A listing without the stat is worse than one with it
+  if (b == null) return -1;
+  if (a == null) return 1;
+  return b > a ? 1 : b === a ? 0 : -1;
+}
+
+/** The card's own outcome numbers (weapon DPS, defences, Spirit) also decide
+ *  "beaten": a listing with better searched stats but far less total Energy
+ *  Shield (a lower base) doesn't beat the other one, whatever its mods say. */
+const FACT_KEYS = ["dps", "pdps", "edps", "ar", "ev", "es", "ward", "block", "spirit"];
+
+/**
+ * For each listing that another one beats (costs the same or less, at least as
+ * good on every column and on the defences / DPS shown on the cards, and
+ * cheaper or strictly better on one), the listing to look at instead: the
+ * first, in list order, that nothing beats. Beating is transitive, so one
+ * always exists, and the link never leads to a listing that is itself beaten.
+ * `priceOf` gives a comparable price (null = unpriced: never compared).
+ */
+export function findBeaten(
+  items: TradeResultItem[],
+  searched: ResultColumn[],
+  priceOf: (item: TradeResultItem) => number | null,
+): Map<string, TradeResultItem> {
+  const out = new Map<string, TradeResultItem>();
+  if (searched.length === 0 || items.length < 2) return out;
+  const allNums = new Map(items.map((i) => [i.id, itemNumbers(i)]));
+  const asColumn = new Set(searched.filter((c) => c.kind === "prop").map((c) => c.key));
+  const facts: ResultColumn[] = FACT_KEYS
+    .filter((k) => !asColumn.has(k) && items.some((i) => allNums.get(i.id)!.has(k)))
+    .map((k) => ({ kind: "prop", key: k, id: k, text: k, min: null, max: null }));
+  const columns = [...searched, ...facts];
+  const rows = items.map((item) => {
+    const nums = allNums.get(item.id)!;
+    return { item, price: priceOf(item), values: columns.map((c) => cellFor(item, c, nums).value) };
+  });
+  type Row = (typeof rows)[number];
+  const beats = (b: Row, a: Row): boolean => {
+    if (b === a || a.price == null || b.price == null || b.price > a.price + 1e-9) return false;
+    let strict = b.price < a.price - 1e-9;
+    for (let i = 0; i < columns.length; i++) {
+      const c = compare(columns[i], b.values[i], a.values[i]);
+      if (c < 0) return false;
+      if (c > 0) strict = true;
+    }
+    return strict;
+  };
+  const beatenBy = rows.map((a) => rows.filter((b) => beats(b, a)));
+  const isBeaten = new Set(rows.filter((_, i) => beatenBy[i].length > 0));
+  rows.forEach((a, i) => {
+    const best = beatenBy[i].find((b) => !isBeaten.has(b)) ?? beatenBy[i][0];
+    if (best) out.set(a.item.id, best.item);
+  });
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Status chips
+// ---------------------------------------------------------------------------
+
+export interface StatusChip {
+  key: string;
+  label: string;
+  cls: string;
+  title?: string;
+  /** Changes what can be done with the item (can't be modified / identified ...):
+   *  always on the card, never folded into the line above the list */
+  critical?: boolean;
+}
+
+/** Status chips: the critical states first (they decide whether the item can
+ *  still be crafted), then the rest, rarest first. */
+export function statusChips(item: TradeResultItem): StatusChip[] {
+  const chips: StatusChip[] = [];
+  const has = (state: string) => item.states?.includes(state) ?? false;
+  const add = (on: unknown, key: string, label: string, title?: string, critical = false) => {
+    if (on) chips.push({ key, label, cls: `influence-chip--${key}`, title, critical });
+  };
+  add(item.corrupted || has("corrupted"), "corrupted", "Corrupted", "Can't be modified further (except by corruption effects)", true);
+  add(item.mirrored || has("duplicated"), "mirrored", "Mirrored", "Mirrored copy: can't be modified", true);
+  add(has("split"), "split", "Split", "Split item: can't be split again", true);
+  add(has("sanctified"), "sanctified", "Sanctified", "Sanctified: its mods can't be changed", true);
+  add(has("unmodifiable"), "unmodifiable", "Unmodifiable", "Can't be modified", true);
+  add(has("unmodifiableExceptChaos"), "unmodifiable-chaos", "Unmodifiable (except Chaos)", "Can only be modified with Chaos Orbs", true);
+  add(item.identified === false, "unidentified", "Unidentified", "Mods unknown until identified", true);
+  // GGG's "mutated": PoE2 = a unique whose mod was mutated by corruption; PoE1 = Foulborn
+  add(has("mutated"), "foulborn", mutatedLabel(item.is_poe2),
+    item.is_poe2 === false ? "Foulborn unique (mutated mods)" : "A mod was mutated by corruption");
+  add(item.synthesised || has("synthesised"), "synthesised", "Synthesised");
+  add((item.mod_details ?? []).some((l) => l.section === "veiled"), "unrevealed", "Unrevealed", "Has an unrevealed desecrated mod");
+  add((item.fractured_mods?.length ?? 0) > 0 || has("fractured"), "fractured", "Fractured");
+  for (const inf of ["shaper", "elder", "crusader", "hunter", "redeemer", "warlord"] as const) {
+    add(item.influences?.[inf], inf, inf.charAt(0).toUpperCase() + inf.slice(1));
+  }
+  add(has("searing"), "searing", "Searing Exarch");
+  add(has("tangled"), "tangled", "Eater of Worlds");
+  add(
+    (item.desecrated_mods?.length ?? 0) > 0 || item.explicit_mod_domains?.includes("desecrated"),
+    "desecrated", "Desecrated", "Has desecrated mods",
+  );
+  return chips;
+}
+
+/** What GGG's "mutated" is called in each game */
+export function mutatedLabel(isPoe2: boolean | undefined): string {
+  return isPoe2 === false ? "Foulborn" : "Mutated";
+}
+
+/** Non-critical chips every listing has (2+ listings): said once above the
+ *  list instead of on every card. Critical states always stay on the card. */
+export function commonChips(items: TradeResultItem[]): StatusChip[] {
+  if (items.length < 2) return [];
+  const [first, ...rest] = items;
+  return statusChips(first).filter((c) => !c.critical && rest.every((i) => statusChips(i).some((x) => x.key === c.key)));
+}
+
+// ---------------------------------------------------------------------------
+// Sorting by a column (server side: every listing of the search, not just the
+// loaded page). Keys verified against the PoE2 trade API, Dec 1 2026.
+// ---------------------------------------------------------------------------
+
+export interface ResultSort {
+  /** "price", "stat.<filter id>", or a numeric item filter id ("es") */
+  key: string;
+  dir: "asc" | "desc";
+}
+
+export const PRICE_SORT: ResultSort = { key: "price", dir: "asc" };
+
+/** The trade API sort key of a column */
+export function sortKeyFor(col: ResultColumn): string {
+  return col.kind === "stat" ? `stat.${col.id}` : col.key;
+}
+
+/** Sort after clicking a header (col null = Price), like any table: a new
+ *  column sorts best first (highest, or lowest for a max-only filter), Price
+ *  cheapest first; clicking the sorted header again reverses it. */
+export function nextSort(current: ResultSort, col: ResultColumn | null): ResultSort {
+  const key = col ? sortKeyFor(col) : "price";
+  if (current.key === key) return { key, dir: current.dir === "asc" ? "desc" : "asc" };
+  if (!col) return PRICE_SORT;
+  return { key, dir: lowerIsBetter(col) ? "asc" : "desc" };
+}
+
+/** "Beaten by" marks are only valid cheapest first (see findBeaten) */
+export function isCheapestFirst(sort: ResultSort | undefined): boolean {
+  return !sort || (sort.key === PRICE_SORT.key && sort.dir === PRICE_SORT.dir);
+}
+
+// ---------------------------------------------------------------------------
+// Affixes
+// ---------------------------------------------------------------------------
+
+/** Most prefixes (= suffixes) an item can have: magic 1, rare 3 (jewels 2); null when unknown */
+export function maxAffixes(item: TradeResultItem): number | null {
+  const frame = itemFrame(item);
+  if (frame === 1) return 1;
+  if (frame === 2) return /jewel/i.test(item.type_line) ? 2 : 3;
+  return null;
+}
+
+type AffixSide = "prefix" | "suffix";
+
+/** The affixes feeding a line: an identity (name; unnamed ones count on their
+ *  own) and the side of each, from its own tier letter. A line can be fed by a
+ *  prefix AND a suffix (PoE1 flat accuracy: a prefix + the "of Shining"
+ *  suffix), so the line's first tier doesn't decide for all of them. */
+function lineAffixes(l: ModDetail): { key: string; side: AffixSide | "" }[] {
+  const names = l.affix_names ?? [];
+  const sideOf = (tier: string | undefined): AffixSide | "" =>
+    tier?.startsWith("P") ? "prefix" : tier?.startsWith("S") ? "suffix" : l.affix;
+  if (names.length === 0) return l.affix ? [{ key: `line:${l.text}`, side: l.affix }] : [];
+  return names.map((n, i) => ({ key: n || `unnamed:${l.text}:${i}`, side: sideOf(l.affix_tiers?.[i]) }));
+}
+
+/** Affixes, not lines, on one side: one hybrid affix can feed two lines (same
+ *  name), one line can come from two affixes (Dazzling P4 + Archon's P2) and
+ *  from both sides, so every source of every line counts once, on its side. */
+export function affixCount(lines: ModDetail[], side: AffixSide): number {
+  const affixes = new Set<string>();
+  for (const l of lines) for (const a of lineAffixes(l)) if (a.side === side) affixes.add(a.key);
+  return affixes.size;
+}
+
+/** Sections whose lines are prefixes / suffixes (when the tier says which) */
+export const AFFIX_SECTIONS = new Set(["explicit", "fractured", "crafted", "desecrated", "veiled"]);
+
+/** Lines of a listing fed by at least one affix of that side (a line fed by a
+ *  prefix and a suffix is in both) */
+export function affixLines(item: TradeResultItem, side: AffixSide): ModDetail[] {
+  return (item.mod_details ?? []).filter((l) => AFFIX_SECTIONS.has(l.section) && lineAffixes(l).some((a) => a.side === side));
+}
+
+// ---------------------------------------------------------------------------
+// Listing age
+// ---------------------------------------------------------------------------
+
+/** Compact relative age: "now", "12m", "3h", "5d", "75d", "1y+" */
+export function formatAge(time: string, now = Date.now()): string {
+  const t = new Date(time).getTime();
+  if (!Number.isFinite(t)) return "";
+  const mins = Math.floor((now - t) / 60000);
+  if (mins < 1) return "now";
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.floor(hours / 24);
+  return days >= 365 ? "1y+" : `${days}d`;
+}
+
+/** Listed over 30 days ago: the seller may well be away */
+export function isStaleListing(time: string, now = Date.now()): boolean {
+  const t = new Date(time).getTime();
+  return Number.isFinite(t) && now - t > 30 * 86400000;
+}
+
+/** "Listed 2026-09-28, 14:03:00" (locale format) */
+export function listedTitle(time: string): string {
+  const d = new Date(time);
+  if (!Number.isFinite(d.getTime())) return `Listed ${time}`;
+  return `Listed ${d.toLocaleString()}`;
+}

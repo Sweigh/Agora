@@ -32,6 +32,8 @@ interface ModRowProps {
   isSearchable?: boolean;
   isUniqueKind?: boolean;
   descriptiveAffixLabels?: boolean;
+  /** Mutated mods: "Mutated" (PoE2 corruption) or "Foulborn" (PoE1) */
+  isPoe2?: boolean;
   isJewel?: boolean;
   searchByTier?: boolean;
   continuationMods?: ContinuationMod[];
@@ -139,6 +141,8 @@ function StatLine(props: {
 }
 
 export function ModRow(props: ModRowProps) {
+  /** GGG's "mutated": PoE2 = mutated by corruption, PoE1 = Foulborn */
+  const mutatedName = () => (props.isPoe2 === false ? 'Foulborn' : 'Mutated');
   const tier = () => props.tier ?? ModHighlightTier.None;
   const hasContinuations = () => (props.continuationMods?.length ?? 0) > 0;
 
@@ -258,6 +262,19 @@ export function ModRow(props: ModRowProps) {
           </span>
         </Show>
 
+        {/* Unrevealed (PoE2 desecrated) / Veiled (PoE1) placeholder: shown next to
+            its Prefix/Suffix badge, since it has a kind label (TierBadge is skipped then) */}
+        <Show when={props.mod.affix_flag.veiled}>
+          <span
+            class="tier-badge tier-badge--veiled"
+            title={props.isPoe2 === false ? 'Veiled mod' : 'Unrevealed desecrated mod: no stat to search; the "Unrevealed" filter is set instead'}
+          >
+            {props.isPoe2 === false
+              ? (props.descriptiveAffixLabels ? 'Veiled' : 'Veil')
+              : (props.descriptiveAffixLabels ? 'Unrevealed' : 'Unrev')}
+          </span>
+        </Show>
+
         {/* Mod-kind badge (Prefix, Suffix, Implicit, etc.) */}
         {/* Mutated (foulborn) mods override the badge to show "Foulborn" instead of "Unique" */}
         {/* Implicits treated as unique-kind show "UNIQUE" badge instead of "IMPLICIT" */}
@@ -265,12 +282,12 @@ export function ModRow(props: ModRowProps) {
           <span
             class={`tier-label-badge tier-label-badge--${props.mod.affix_flag.mutated ? 'mutated' : effectiveModKind()}`}
             title={!props.descriptiveAffixLabels
-              ? (props.mod.affix_flag.mutated ? 'Foulborn' : (DESCRIPTIVE_NAMES[effectiveModKind()] || props.mod.tier_label)) ?? undefined
+              ? (props.mod.affix_flag.mutated ? mutatedName() : (DESCRIPTIVE_NAMES[effectiveModKind()] || props.mod.tier_label)) ?? undefined
               : undefined}
           >
             {props.descriptiveAffixLabels
-              ? (props.mod.affix_flag.mutated ? 'Foulborn' : (DESCRIPTIVE_NAMES[effectiveModKind()] || props.mod.tier_label))
-              : (props.mod.affix_flag.mutated ? 'F' : (DESCRIPTIVE_NAMES[effectiveModKind()]?.charAt(0) ?? props.mod.tier_label!.charAt(0)))}
+              ? (props.mod.affix_flag.mutated ? mutatedName() : (DESCRIPTIVE_NAMES[effectiveModKind()] || props.mod.tier_label))
+              : (props.mod.affix_flag.mutated ? mutatedName().charAt(0) : (DESCRIPTIVE_NAMES[effectiveModKind()]?.charAt(0) ?? props.mod.tier_label!.charAt(0)))}
           </span>
         </Show>
 
@@ -302,7 +319,7 @@ export function ModRow(props: ModRowProps) {
 
         {/* Mod type badge (Exp, Craft, Imp, etc.) - only if no tier_label and not fractured */}
         <Show when={!props.mod.tier_label && !props.mod.affix_flag.fractured}>
-          <TierBadge mod={props.mod} descriptive={props.descriptiveAffixLabels} />
+          <TierBadge mod={props.mod} descriptive={props.descriptiveAffixLabels} isPoe2={props.isPoe2} />
         </Show>
 
         {/* Tier data validation failed indicator */}
@@ -312,6 +329,16 @@ export function ModRow(props: ModRowProps) {
             title="Tier data could not be verified for this mod. Data may need regeneration."
           >
             ?
+          </span>
+        </Show>
+
+        {/* Sanctified (PoE2): the value was rerolled outside its tier's range */}
+        <Show when={props.mod.sanctified_beyond_range && (props.mod.mod_kind === 'prefix' || props.mod.mod_kind === 'suffix')}>
+          <span
+            class="tier-badge tier-badge--kalandra"
+            title="Value is outside the normal tier range: the item is sanctified (its values were rerolled)."
+          >
+            S
           </span>
         </Show>
 

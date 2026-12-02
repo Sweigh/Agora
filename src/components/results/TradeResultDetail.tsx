@@ -1,144 +1,179 @@
 /**
- * TradeResultDetail - Inline expandable detail view for a trade result item.
- * Replaces the old ItemPopup window with an inline two-column layout.
+ * TradeResultDetail - the expanded result: "does it fit my build?".
+ * Nothing the card already shows is repeated:
+ * - one meta line: seller, listing date, item level / quality (unless on the
+ *   card), the properties that aren't card facts or columns;
+ * - mods grouped the way players read them: enchant / implicit / augment, then
+ *   Prefixes and Suffixes (with "2 of 3" so open affixes show), then mods
+ *   without an affix side (uniques, crafted ...);
+ * - per line: tier, text, the roll range of its tier (from the listing's own
+ *   data) and a mark on the stats the search filtered on.
  */
 
-import { Show, For } from "solid-js";
-import type { TradeResultItem } from "../../types";
-import { formatListedTime, getQuality, getModBadgeClass, getModBadgeLabel, getTierBadgeClass, stripMarkup } from "../../utils/tradeResultUtils";
+import { For, Show } from "solid-js";
+import type { ModDetail, ResultColumn, TradeResultItem } from "../../types";
+import { getQuality, getTierBadgeClass, stripMarkup } from "../../utils/tradeResultUtils";
+import { AFFIX_SECTIONS, affixCount, affixLines, cardFacts, formatAge, itemNumbers, maxAffixes, mutatedLabel } from "../../utils/resultColumns";
 
 interface TradeResultDetailProps {
   item: TradeResultItem;
+  /** The list's columns: values shown there aren't repeated here */
+  columns?: ResultColumn[];
 }
 
-interface ModSectionData {
-  type: string;
-  label: string;
-  mods: string[] | undefined;
-  tiers: string[] | undefined;
-  /** Per line: a domain that differs from the section (e.g. desecrated in explicit) */
-  domains?: string[];
+interface ModGroup {
+  key: string;
+  title: string;
+  /** "2 of 3" for prefixes / suffixes */
+  count?: string;
+  lines: ModDetail[];
+}
+
+const SECTION_TITLES: Record<string, string> = {
+  enchant: "Enchant",
+  implicit: "Implicit",
+  explicit: "Explicit",
+  fractured: "Fractured",
+  crafted: "Crafted",
+  desecrated: "Desecrated",
+  scourge: "Scourge",
+  utility: "Utility",
+};
+
+
+function fmt(v: number): string {
+  return Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/\.?0+$/, "");
+}
+
+function rangeText(ranges: [number, number][] | undefined): string {
+  if (!ranges || ranges.length === 0) return "";
+  return ranges.map(([lo, hi]) => (lo === hi ? fmt(lo) : `${fmt(lo)}–${fmt(hi)}`)).join(" to ");
 }
 
 export function TradeResultDetail(props: TradeResultDetailProps) {
-  const quality = () => getQuality(props.item);
-  const showTypeLine = () => props.item.name && props.item.type_line !== props.item.name;
+  const details = () => props.item.mod_details ?? [];
 
-  // Order as on the trade site: enchant / implicit / augment (rune) above the explicit block
-  const modSections = (): ModSectionData[] => [
-    { type: 'enchant', label: 'Enchant', mods: props.item.enchant_mods, tiers: undefined },
-    { type: 'implicit', label: 'Implicit', mods: props.item.implicit_mods, tiers: props.item.implicit_mod_tiers },
-    { type: 'rune', label: props.item.is_poe2 ? 'Augment' : 'Rune', mods: props.item.rune_mods, tiers: undefined },
-    { type: 'fractured', label: 'Fractured', mods: props.item.fractured_mods, tiers: props.item.fractured_mod_tiers },
-    { type: 'explicit', label: 'Explicit', mods: props.item.explicit_mods, tiers: props.item.explicit_mod_tiers, domains: props.item.explicit_mod_domains },
-    { type: 'crafted', label: 'Crafted', mods: props.item.crafted_mods, tiers: undefined },
-    { type: 'desecrated', label: 'Desecrated', mods: props.item.desecrated_mods, tiers: undefined },
-    { type: 'scourge', label: 'Scourge', mods: props.item.scourge_mods, tiers: undefined },
-  ];
-  /** Badge label for a section type (PoE2 calls runes / soul cores "augments") */
-  const badgeLabel = (type: string) => (type === 'rune' && props.item.is_poe2 ? 'Aug' : getModBadgeLabel(type));
+  const groups = (): ModGroup[] => {
+    const all = details();
+    const out: ModGroup[] = [];
+    const push = (key: string, title: string, lines: ModDetail[], count?: string) => {
+      if (lines.length > 0) out.push({ key, title, lines, count });
+    };
+    push("enchant", "Enchant", all.filter((l) => l.section === "enchant"));
+    push("implicit", "Implicit", all.filter((l) => l.section === "implicit"));
+    push("rune", props.item.is_poe2 ? "Augment" : "Rune", all.filter((l) => l.section === "rune"));
+    const max = maxAffixes(props.item);
+    for (const [side, title] of [["prefix", "Prefixes"], ["suffix", "Suffixes"]] as const) {
+      const lines = affixLines(props.item, side);
+      const n = affixCount(lines, side);
+      push(side, title, lines, max != null ? `${n} of ${max}` : String(n));
+    }
+    for (const section of ["explicit", "fractured", "crafted", "desecrated", "scourge", "utility"]) {
+      push(section, SECTION_TITLES[section], all.filter((l) => l.section === section && !(AFFIX_SECTIONS.has(l.section) && l.affix)));
+    }
+    return out;
+  };
 
-  const nonEmptySections = () => modSections().filter(s => s.mods && s.mods.length > 0);
+  /** Tags of a line: where it came from, when the group title doesn't say it.
+   *  Desecrated is tagged on every desecrated line (also when the whole item is
+   *  desecrated): the trade site marks each one, and players need to see which. */
+  const lineTags = (l: ModDetail, groupKey: string): string[] => {
+    const tags: string[] = [];
+    if (groupKey === "prefix" || groupKey === "suffix") {
+      if (l.section === "fractured") tags.push("Fractured");
+      if (l.section === "crafted") tags.push("Crafted");
+    }
+    if (l.section === "veiled") tags.push("Unrevealed");
+    else if ((l.domain === "desecrated" || l.section === "desecrated") && groupKey !== "desecrated") tags.push("Desecrated");
+    // Essence mods are crafted (PoE2: domain "crafted" inside the explicit list)
+    if (l.domain === "crafted" && l.section !== "crafted") tags.push("Crafted");
+    if (l.mutated) tags.push(mutatedLabel(props.item.is_poe2));
+    return tags;
+  };
+
+  // ---- Meta: only what the card doesn't show ----
+  const meta = () => {
+    const item = props.item;
+    const cols = props.columns ?? [];
+    const propCols = new Set(cols.filter((c) => c.kind === "prop").map((c) => c.key));
+    const facts = cardFacts(item, props.columns);
+    const nums = itemNumbers(item);
+    const shown = new Set<string>();
+    for (const key of [...facts.map((f) => f.key), ...propCols]) for (const p of nums.get(key)?.props ?? []) shown.add(p);
+
+    const rows: { label: string; value: string; title?: string }[] = [];
+    rows.push({ label: "Seller", value: item.seller });
+    const d = new Date(item.listed_time);
+    if (Number.isFinite(d.getTime())) {
+      const age = formatAge(item.listed_time);
+      rows.push({ label: "Listed", value: `${d.toLocaleDateString()} (${age === "now" ? "just now" : `${age} ago`})`, title: d.toLocaleString() });
+    }
+    if (item.ilvl && !propCols.has("ilvl")) rows.push({ label: "iLvl", value: String(item.ilvl) });
+    const q = getQuality(item);
+    if (q && !propCols.has("quality") && !facts.some((f) => f.key === "quality")) rows.push({ label: "Quality", value: `${q}%` });
+    for (const p of item.properties ?? []) {
+      const name = stripMarkup(p.name);
+      const lower = name.toLowerCase();
+      if (p.values.length === 0 || lower === "quality" || shown.has(lower) || name.includes("{")) continue;
+      rows.push({ label: name, value: p.values.map((v) => stripMarkup(v[0])).join(", ") });
+    }
+    return rows;
+  };
 
   return (
-    <div class="trade-result-detail">
-      <div class="trade-result-detail__columns">
-        {/* Left column: meta info */}
-        <div class="trade-result-detail__left">
-          <div class="trade-result-detail__meta-row">
-            <span class="trade-result-detail__meta-label">Seller:</span>
-            <span class="trade-result-detail__meta-value">{props.item.seller}</span>
-          </div>
-          <div class="trade-result-detail__meta-row">
-            <span class="trade-result-detail__meta-label">Listed:</span>
-            <span class="trade-result-detail__meta-value">{formatListedTime(props.item.listed_time)}</span>
-          </div>
-          <Show when={showTypeLine()}>
-            <div class="trade-result-detail__meta-row">
-              <span class="trade-result-detail__meta-label">Base:</span>
-              <span class="trade-result-detail__meta-value">{props.item.type_line}</span>
+    <div class="rd">
+      <dl class="rd__meta">
+        <For each={meta()}>
+          {(m) => (
+            <div class="rd__meta-item" title={m.title}>
+              <dt>{m.label}</dt>
+              <dd>{m.value}</dd>
             </div>
-          </Show>
-          <Show when={props.item.ilvl}>
-            <div class="trade-result-detail__meta-row">
-              <span class="trade-result-detail__meta-label">iLvl:</span>
-              <span class="trade-result-detail__meta-value">{props.item.ilvl}</span>
-            </div>
-          </Show>
-          <Show when={quality()}>
-            <div class="trade-result-detail__meta-row">
-              <span class="trade-result-detail__meta-label">Quality:</span>
-              <span class="trade-result-detail__meta-value">+{quality()}%</span>
-            </div>
-          </Show>
+          )}
+        </For>
+      </dl>
 
-          {/* Properties (Armour, Evasion, ES, etc.) */}
-          <Show when={props.item.properties && props.item.properties.length > 0}>
-            <div class="trade-result-detail__properties">
-              <For each={props.item.properties!.filter(p => {
-                const name = stripMarkup(p.name);
-                // Quality is shown above; value-less entries are category headers ("Body Armour")
-                return name !== 'Quality' && p.values.length > 0;
-              })}>
-                {(prop) => (
-                  <div class="trade-result-detail__meta-row">
-                    <span class="trade-result-detail__meta-label">{stripMarkup(prop.name)}:</span>
-                    <span class="trade-result-detail__meta-value trade-result-detail__meta-value--highlight">
-                      {prop.values.map(v => v[0]).join(', ')}
-                    </span>
-                  </div>
-                )}
-              </For>
-            </div>
-          </Show>
-        </div>
-
-        {/* Right column: mods with tier-badge styling */}
-        <div class="trade-result-detail__right">
-          <For each={nonEmptySections()}>
-            {(section) => (
-              <div class="trade-result-detail__mod-section">
-                <div class="trade-result-detail__mod-section-title">{section.label}</div>
-                <For each={section.mods!}>
-                  {(mod, index) => {
-                    const tierLabel = () => section.tiers?.[index()];
-                    const hasTier = () => !!tierLabel();
-                    // e.g. a desecrated mod inside the explicit list: own badge + colour
-                    const domain = () => {
-                      const d = section.domains?.[index()];
-                      return d && d !== section.type && d !== 'explicit' ? d : null;
-                    };
-                    return (
-                      <div class="trade-result-detail__mod-row" classList={{ [`trade-result-detail__mod-row--${domain()}`]: !!domain() }}>
-                        <Show when={hasTier()} fallback={
-                          <span class={`tier-badge ${getModBadgeClass(section.type)}`}>
-                            {badgeLabel(section.type)}
-                          </span>
-                        }>
-                          <span class={`tier-badge ${getTierBadgeClass(tierLabel()!)}`}>
-                            {tierLabel()}
-                          </span>
-                        </Show>
-                        <Show when={domain()}>
-                          <span class={`tier-badge ${getModBadgeClass(domain()!)}`} title={domain()!}>
-                            {badgeLabel(domain()!)}
-                          </span>
-                        </Show>
-                        <span class={`trade-result-detail__mod-text trade-result-detail__mod-text--${section.type}`}>
-                          {mod}
+      <Show when={groups().length > 0} fallback={<div class="rd__none">No mods</div>}>
+        <div class="rd__groups">
+          <For each={groups()}>
+            {(g) => (
+              <section class="rd__group" aria-label={g.title}>
+                <h4 class="rd__group-title">
+                  {g.title}
+                  <Show when={g.count}><span class="rd__group-count"> · {g.count}</span></Show>
+                </h4>
+                <ul class="rd__lines">
+                  <For each={g.lines}>
+                    {(l) => (
+                      <li
+                        class={`rd__line rd__line--${l.section}`}
+                        classList={{ 'rd__line--searched': l.searched }}
+                        title={l.searched ? "A stat your search filtered on" : undefined}
+                      >
+                        <span class="rd__tier">
+                          <Show when={l.tier}>
+                            <span class={`tier-badge ${getTierBadgeClass(l.tier)}`}>{l.tier}</span>
+                          </Show>
                         </span>
-                      </div>
-                    );
-                  }}
-                </For>
-              </div>
+                        <span class="rd__text">
+                          {l.text}
+                          <Show when={rangeText(l.ranges)}>
+                            {(r) => <span class="rd__range" title="Roll range of this tier"> [{r()}]</span>}
+                          </Show>
+                          <For each={lineTags(l, g.key)}>
+                            {(t) => <span class={`rd__tag rd__tag--${t.toLowerCase()}`}>{t}</span>}
+                          </For>
+                          <Show when={l.searched}><span class="rc-sr"> (searched)</span></Show>
+                        </span>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </section>
             )}
           </For>
-          <Show when={nonEmptySections().length === 0}>
-            <div class="trade-result-detail__no-mods">No mods</div>
-          </Show>
         </div>
-      </div>
+      </Show>
     </div>
   );
 }

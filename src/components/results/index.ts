@@ -5,5 +5,5 @@
 export { TradeResults } from './TradeResults';
 export { TradeResultRow } from './TradeResultRow';
 export { TradeResultDetail } from './TradeResultDetail';
-export { TradeInfluenceChips } from './TradeInfluenceChips';
+export { ResultColumnsHeader } from './ResultColumnsHeader';
 export { ComparisonPanel } from './ComparisonPanel';

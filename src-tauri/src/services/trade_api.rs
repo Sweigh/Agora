@@ -1142,6 +1142,8 @@ pub struct SearchResult {
     pub query_id: String,
     pub result_ids: Vec<String>,
     pub total: i32,
+    /// What the search filtered on: the result list's columns (see `result_columns`)
+    pub columns: Vec<ResultColumn>,
 }
 
 /// Response from trade fetch API (getting item details)
@@ -1356,6 +1358,11 @@ pub struct TradeResultItem {
     pub seller: String,
     pub listed_time: String,
     pub frame_type: i32,
+    /// GGG's rarity text ("Normal", "Magic", "Rare", "Unique"). More reliable
+    /// than `frame_type`: some bases (PoE2 Runeforged, Dec 2026) carry a frame
+    /// value Agora didn't know, and showed as normal items.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rarity: Option<String>,
     // Enhanced item fields
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ilvl: Option<i32>,
@@ -1367,6 +1374,10 @@ pub struct TradeResultItem {
     pub identified: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub synthesised: Option<bool>,
+    /// Item states GGG marks with a true flag (`ITEM_STATES`): corrupted,
+    /// duplicated (mirrored), split, sanctified, unmodifiable, mutated (Foulborn) ...
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub states: Vec<String>,
     // Mod arrays
     #[serde(skip_serializing_if = "Option::is_none")]
     pub implicit_mods: Option<Vec<String>>,
@@ -1413,6 +1424,9 @@ pub struct TradeResultItem {
     /// Lines matching the searched stats (shown on the result card)
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub matched_mods: Vec<MatchedMod>,
+    /// Every mod line with tier, affix side, roll range and searched flag (expanded view)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mod_details: Vec<ModDetail>,
 }
 
 // ============================================================================
@@ -3705,6 +3719,11 @@ pub async fn search_trade(
                 None => "ENABLED",
             };
             log_to_file(&format!("  [{}] ({}) raw: '{}'", i, enabled, m.raw_text));
+            if let Some(words) = &m.descriptor_unknown {
+                // A descriptor word Agora doesn't know: probably a new mechanic
+                // (see KNOWN_DESCRIPTOR_WORDS in parser/item_modifier.rs)
+                log_to_file(&format!("       [Descriptor] unrecognised: '{}'", words));
+            }
             log_to_file(&format!("       parsed: '{}'", m.parsed_text));
             log_to_file(&format!("       affix_type: {}", m.affix_flag.get_type_name()));
         }
@@ -3755,6 +3774,31 @@ pub async fn send_search_json(
         *cache = Some((request_json.clone(), is_poe2));
     }
     post_search(request_json, is_poe2, league).await
+}
+
+/// A trade sort key (verified against the PoE2 API Dec 1 2026): "price", a stat
+/// as "stat.<filter id>" ("stat.explicit.stat_3372524247": GGG sums the
+/// listing's lines of that category; "stat.pseudo.pseudo_total_life"), or a
+/// numeric item filter id ("es", "dps", "ilvl").
+pub fn valid_sort_key(key: &str) -> bool {
+    static SORT_KEY: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(price|stat\.[a-z0-9_]+\.[a-z0-9_]+|[a-z0-9_]{1,40})$").unwrap());
+    SORT_KEY.is_match(key)
+}
+
+/// Re-run the last search (the one whose results are shown) with another sort.
+pub async fn resort_last_search(sort_key: &str, direction: &str, is_poe2: bool, league: &str) -> Result<SearchResult, String> {
+    if !valid_sort_key(sort_key) || !matches!(direction, "asc" | "desc") {
+        return Err(format!("Invalid sort: {} {}", sort_key, direction));
+    }
+    let mut request = LAST_TRADE_REQUEST
+        .lock()
+        .map_err(|_| "Failed to access the last search".to_string())?
+        .as_ref()
+        .filter(|(_, p2)| *p2 == is_poe2)
+        .map(|(r, _)| r.clone())
+        .ok_or("No search to sort: search first")?;
+    request["sort"] = serde_json::json!({ sort_key: direction });
+    send_search_json(request, is_poe2, league).await
 }
 
 /// One trade API response (from either transport)
@@ -3925,6 +3969,7 @@ pub async fn post_search_as(
         query_id: result.id,
         result_ids: result.result,
         total: result.total,
+        columns: result_columns(&request_json, is_poe2),
     })
 }
 
@@ -4007,6 +4052,7 @@ pub async fn search_for_purchase(
         query_id: result.id,
         result_ids: result.result,
         total: result.total,
+        columns: Vec::new(),
     })
 }
 
@@ -4035,6 +4081,119 @@ struct ModLine {
     /// Trade stat id ("explicit.stat_123"): the object's `hash`, or for plain
     /// strings `extended.hashes.<category>[i][0]` (same display order). "" if unknown.
     stat_id: String,
+    /// Plain-string format (PoE1): the affixes feeding this line from
+    /// `extended.mods` (name, tier). Kept apart from `sources`, which decides
+    /// the inline (PoE2) tier counting path.
+    ext_sources: Vec<(Option<String>, String)>,
+    /// `flags.mutated`: a corruption-mutated mod (PoE2) / Foulborn mod (PoE1).
+    /// GGG keeps it in the explicit list (domain "explicit"); verified Dec 1 2026.
+    mutated: bool,
+    /// Roll range of each number in the line for its tier(s), summed over the
+    /// affixes feeding it: `magnitudes` of the object's mods / `extended.mods`.
+    /// Only for an entry that renders as one line; unchecked (see `checked_ranges`).
+    ranges: Vec<[f64; 2]>,
+}
+
+/// A magnitude bound: GGG sends strings ("30") in the object format, numbers elsewhere.
+fn magnitude_num(v: Option<&serde_json::Value>) -> Option<f64> {
+    let v = v?;
+    v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+}
+
+/// Sum `magnitudes` (index-wise) over the affixes feeding a line. Entries
+/// carrying a `hash` for another stat are skipped. None if any is unreadable.
+fn sum_magnitudes<'a>(mods: impl Iterator<Item = &'a serde_json::Value>, stat_id: &str) -> Option<Vec<[f64; 2]>> {
+    let mut out: Vec<[f64; 2]> = Vec::new();
+    let mut any = false;
+    for m in mods {
+        let mut i = 0;
+        for mag in m.get("magnitudes").and_then(|v| v.as_array()).into_iter().flatten() {
+            if let (Some(h), false) = (mag.get("hash").and_then(|h| h.as_str()), stat_id.is_empty()) {
+                if stat_key(h.strip_prefix("stat.").unwrap_or(h)) != stat_key(stat_id) {
+                    continue;
+                }
+            }
+            let (lo, hi) = (magnitude_num(mag.get("min"))?, magnitude_num(mag.get("max"))?);
+            if out.len() <= i {
+                out.push([0.0, 0.0]);
+            }
+            out[i][0] += lo;
+            out[i][1] += hi;
+            i += 1;
+            any = true;
+        }
+    }
+    any.then_some(out)
+}
+
+/// Numbers shown in a mod line, in order ("Adds 2 to 63 …" → [2, 63]).
+fn line_numbers(text: &str) -> Vec<f64> {
+    static NUM: Lazy<Regex> = Lazy::new(|| Regex::new(r"[-+]?\d+(?:\.\d+)?").unwrap());
+    NUM.find_iter(text).filter_map(|m| m.as_str().trim_start_matches('+').parse().ok()).collect()
+}
+
+/// The trade-site template of a stat ("#% chance for Spell Skills to fire 2
+/// additional Projectiles"): the filter text of its id, else of the explicit
+/// id with the same key (desecrated / fractured rolls share it). The trailing
+/// qualifier ("(Local)") is dropped.
+fn stat_template(stat_id: &str, is_poe2: bool) -> Option<String> {
+    use crate::services::filter_service::find_entry_by_id;
+    if stat_id.is_empty() {
+        return None;
+    }
+    static QUALIFIER: Lazy<Regex> = Lazy::new(|| Regex::new(r"\s*\([A-Za-z ]+\)\s*$").unwrap());
+    let entry = find_entry_by_id(stat_id, is_poe2)
+        .or_else(|| find_entry_by_id(&format!("explicit.{}", stat_key(stat_id)), is_poe2))?;
+    let text = entry.text.lines().next().unwrap_or("").to_string();
+    Some(QUALIFIER.replace(&text, "").to_string()).filter(|t| t.contains('#'))
+}
+
+/// The line's values: the numbers at the template's "#" positions, so fixed
+/// numbers in the wording aren't read as values ("16% chance ... fire 2
+/// additional Projectiles" → [16], not [16, 2]). Some(template) only when the
+/// line matches it; otherwise every number in the line (and no template).
+fn template_values(text: &str, template: Option<&str>) -> (Vec<f64>, Option<String>) {
+    if let Some(t) = template {
+        let pattern = t
+            .split('#')
+            .map(regex::escape)
+            .collect::<Vec<_>>()
+            .join(r"([-+]?\d+(?:\.\d+)?)")
+            // "+#" in the template: the sign is part of the captured number
+            .replace(r"\+(", "(");
+        if let Ok(re) = Regex::new(&format!("(?i)^{}$", pattern)) {
+            if let Some(c) = re.captures(text.trim()) {
+                let values: Vec<f64> = (1..c.len())
+                    .filter_map(|i| c.get(i)?.as_str().trim_start_matches('+').parse().ok())
+                    .collect();
+                if !values.is_empty() {
+                    return (values, Some(t.to_string()));
+                }
+            }
+        }
+    }
+    (line_numbers(text), None)
+}
+
+/// The ranges, if they describe the line: one range per number, each number
+/// inside its range (ranges are ordered low..high). Some stats are stored in
+/// other units (per minute, ×100) or negated ("reduced"); those are dropped or
+/// shown as magnitudes rather than showing a range that contradicts the text.
+fn checked_ranges(text: &str, ranges: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    let values = line_numbers(text);
+    if ranges.is_empty() || values.len() != ranges.len() {
+        return Vec::new();
+    }
+    let ordered: Vec<[f64; 2]> = ranges.iter().map(|r| [r[0].min(r[1]), r[0].max(r[1])]).collect();
+    let fits = |rs: &[[f64; 2]], sign: f64| values.iter().zip(rs).all(|(v, r)| (sign * v) >= r[0] - 1e-6 && (sign * v) <= r[1] + 1e-6);
+    if fits(&ordered, 1.0) {
+        return ordered;
+    }
+    // "20% reduced X" is stat −20: show the range as the line reads it
+    if fits(&ordered, -1.0) {
+        return ordered.iter().map(|r| [-r[1], -r[0]]).collect();
+    }
+    Vec::new()
 }
 
 /// Parse a `<category>Mods` array in either format:
@@ -4048,6 +4207,9 @@ fn parse_mod_array(item: &serde_json::Value, key: &str) -> Vec<ModLine> {
     let Some(arr) = item.get(key).and_then(|v| v.as_array()) else { return Vec::new() };
     let category = key.strip_suffix("Mods").unwrap_or(key);
     let hashes = item.get("extended").and_then(|e| e.get("hashes")).and_then(|h| h.get(category)).and_then(|h| h.as_array());
+    // Plain strings: extended.mods.<category>[i] = {name, tier, magnitudes: [{hash, min, max}]},
+    // and extended.hashes.<category>[line] = [stat hash, [indices into that list]]
+    let ext_mods = item.get("extended").and_then(|e| e.get("mods")).and_then(|m| m.get(category)).and_then(|m| m.as_array());
     let mut out = Vec::new();
     for (idx, entry) in arr.iter().enumerate() {
         let mut domain = String::new();
@@ -4057,14 +4219,42 @@ fn parse_mod_array(item: &serde_json::Value, key: &str) -> Vec<ModLine> {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string();
+        let mut ext_sources: Vec<(Option<String>, String)> = Vec::new();
+        let mut ranges: Vec<[f64; 2]> = Vec::new();
+        let mut mutated = false;
         let (desc, sources): (Option<&str>, Vec<(Option<String>, String)>) = match entry {
-            serde_json::Value::String(s) => (Some(s.as_str()), Vec::new()),
+            serde_json::Value::String(s) => {
+                let feeding: Vec<&serde_json::Value> = hashes
+                    .and_then(|h| h.get(idx))
+                    .and_then(|e| e.get(1))
+                    .and_then(|v| v.as_array())
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|i| i.as_u64())
+                    .filter_map(|i| ext_mods.and_then(|m| m.get(i as usize)))
+                    .collect();
+                ext_sources = feeding
+                    .iter()
+                    .filter_map(|m| {
+                        let tier = m.get("tier").and_then(|t| t.as_str()).filter(|t| !t.is_empty())?;
+                        let name = m.get("name").and_then(|n| n.as_str()).filter(|n| !n.is_empty()).map(str::to_string);
+                        Some((name, tier.to_string()))
+                    })
+                    .collect();
+                ranges = sum_magnitudes(feeding.into_iter(), &stat_id).unwrap_or_default();
+                (Some(s.as_str()), Vec::new())
+            }
             serde_json::Value::Object(o) => {
+                if let Some(mods) = o.get("mods").and_then(|m| m.as_array()) {
+                    let hash = o.get("hash").and_then(|h| h.as_str()).unwrap_or("");
+                    ranges = sum_magnitudes(mods.iter(), hash.strip_prefix("stat.").unwrap_or(hash)).unwrap_or_default();
+                }
                 domain = o.get("domain").and_then(|d| d.as_str()).unwrap_or("").to_string();
                 if let Some(h) = o.get("hash").and_then(|h| h.as_str()) {
                     stat_id = h.strip_prefix("stat.").unwrap_or(h).to_string();
                 }
                 let flag = |k: &str| o.get("flags").and_then(|f| f.get(k)).and_then(|v| v.as_bool()).unwrap_or(false);
+                mutated = flag("mutated");
                 if flag("desecrated") {
                     domain = "desecrated".to_string();
                 } else if flag("fractured") && domain.is_empty() {
@@ -4089,8 +4279,23 @@ fn parse_mod_array(item: &serde_json::Value, key: &str) -> Vec<ModLine> {
         };
         let Some(desc) = desc else { continue };
         let tier = sources.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join(" + ");
-        for line in strip_markup(desc).split('\n').map(str::trim).filter(|l| !l.is_empty()) {
-            out.push(ModLine { text: line.to_string(), tier: tier.clone(), sources: sources.clone(), domain: domain.clone(), stat_id: stat_id.clone() });
+        let stripped = strip_markup(desc);
+        let lines: Vec<&str> = stripped.split('\n').map(str::trim).filter(|l| !l.is_empty()).collect();
+        // A multi-line entry's magnitudes can't be assigned to its lines
+        if lines.len() != 1 {
+            ranges.clear();
+        }
+        for line in lines {
+            out.push(ModLine {
+                text: line.to_string(),
+                tier: tier.clone(),
+                sources: sources.clone(),
+                domain: domain.clone(),
+                stat_id: stat_id.clone(),
+                ext_sources: ext_sources.clone(),
+                ranges: ranges.clone(),
+                mutated,
+            });
         }
     }
     out
@@ -4130,10 +4335,19 @@ pub struct MatchedMod {
     pub tier: String,
     /// "explicit", "desecrated", "rune", "pseudo", ...
     pub kind: String,
+    /// The line's stat id ("explicit.stat_123", "pseudo.pseudo_total_life")
+    pub id: String,
+    /// The stat key without its category: what `ResultColumn.key` matches
+    pub stat: String,
+    /// Numbers shown in the line ("Adds 2 to 63" → [2, 63])
+    pub values: Vec<f64>,
+    /// A corruption-mutated (PoE2) / Foulborn (PoE1) mod
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub mutated: bool,
 }
 
 /// The item's lines (all mod categories, incl. pseudo) whose stat is searched.
-fn matched_mods(item: &serde_json::Value, keys: &std::collections::HashSet<String>) -> Vec<MatchedMod> {
+fn matched_mods(item: &serde_json::Value, keys: &std::collections::HashSet<String>, is_poe2: bool) -> Vec<MatchedMod> {
     if keys.is_empty() {
         return Vec::new();
     }
@@ -4149,16 +4363,224 @@ fn matched_mods(item: &serde_json::Value, keys: &std::collections::HashSet<Strin
             }
             let kind = if !l.domain.is_empty() { l.domain.clone() } else { key.trim_end_matches("Mods").to_string() };
             if !out.iter().any(|m| m.text == l.text) {
-                out.push(MatchedMod { text: l.text, tier: l.tier, kind });
+                let (values, _) = template_values(&l.text, stat_template(&l.stat_id, is_poe2).as_deref());
+                out.push(MatchedMod {
+                    mutated: l.mutated,
+                    values,
+                    stat: stat_key(&l.stat_id).to_string(),
+                    id: l.stat_id,
+                    text: l.text,
+                    tier: l.tier,
+                    kind,
+                });
             }
         }
     }
     out
 }
 
+/// One mod line of a listing, for the expanded result view (grouped there into
+/// implicit / augment / prefixes / suffixes ...).
+#[derive(Debug, Clone, Serialize, PartialEq, Default)]
+pub struct ModDetail {
+    /// enchant, implicit, rune, explicit, fractured, crafted, desecrated, scourge, utility
+    pub section: String,
+    pub text: String,
+    /// "P1", "S3", "P4 + P2"; "" if unknown
+    pub tier: String,
+    /// "prefix" | "suffix" | "" (no tier: unique, implicit, crafted ...)
+    pub affix: String,
+    /// Every affix feeding the line ("" when unnamed). A line can come from
+    /// two affixes (Dazzling P4 + Archon's P2) and one hybrid affix can feed two
+    /// lines (Cerberus'), so affixes are counted over these names, not lines.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub affix_names: Vec<String>,
+    /// The tier of each of those affixes ("P4", "S2"): a line can be fed by a
+    /// prefix AND a suffix (PoE1 flat accuracy: prefix + "of Shining" suffix),
+    /// so each affix is counted on its own side
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub affix_tiers: Vec<String>,
+    /// The line's domain where it differs from the section (PoE2 desecrated
+    /// mods inside the explicit list)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub domain: String,
+    /// Roll range of each number in the line, for its tier: [low, high]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ranges: Vec<[f64; 2]>,
+    /// The line's stat is one the search filtered on
+    pub searched: bool,
+    /// The stat key without its category ("stat_123"), "" if unknown: lines
+    /// of different listings with the same stat line up in the comparison
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub stat: String,
+    /// The line's values (numbers at the template's "#" positions; see template_values)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<f64>,
+    /// The trade-site template when the line matches it ("" otherwise)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub template: String,
+    /// A corruption-mutated (PoE2) / Foulborn (PoE1) mod
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub mutated: bool,
+}
+
+/// Every mod line of a listing with tier, affix side, roll range and whether it
+/// was searched. Order: as the trade site shows the sections.
+fn mod_details(item: &serde_json::Value, keys: &std::collections::HashSet<String>, tiers: &TierData, is_poe2: bool) -> Vec<ModDetail> {
+    const SECTIONS: &[(&str, &str)] = &[
+        ("enchantMods", "enchant"), ("implicitMods", "implicit"), ("runeMods", "rune"),
+        ("fracturedMods", "fractured"), ("explicitMods", "explicit"), ("craftedMods", "crafted"),
+        ("desecratedMods", "desecrated"), ("scourgeMods", "scourge"), ("utilityMods", "utility"),
+        // PoE2 unrevealed desecrated mods: [{"description": "Suffix05"}] (verified Dec 1 2026)
+        ("veiledMods", "veiled"),
+    ];
+    let mut out = Vec::new();
+    for (key, section) in SECTIONS {
+        // PoE1 plain strings without extended.mods: tier labels from parse_tier_data
+        let fallback_tiers: &[String] = match *section {
+            "explicit" => &tiers.explicit_tiers,
+            "fractured" => &tiers.fractured_tiers,
+            "implicit" => &tiers.implicit_tiers,
+            _ => &[],
+        };
+        for (i, l) in parse_mod_array(item, key).into_iter().enumerate() {
+            if *section == "veiled" {
+                // A hidden mod: only its side is known ("Suffix05"). It fills a slot.
+                let side = if l.text.to_lowercase().starts_with("prefix") { "prefix" } else { "suffix" };
+                out.push(ModDetail {
+                    section: "veiled".into(),
+                    text: format!("Unrevealed desecrated {}", side),
+                    affix: side.into(),
+                    affix_names: vec![format!("unrevealed:{}", l.text)],
+                    affix_tiers: vec![if side == "prefix" { "P".into() } else { "S".into() }],
+                    domain: "desecrated".into(),
+                    ..Default::default()
+                });
+                continue;
+            }
+            let sources = if l.sources.is_empty() { &l.ext_sources } else { &l.sources };
+            let tier = if !l.tier.is_empty() {
+                l.tier.clone()
+            } else if !sources.is_empty() {
+                sources.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join(" + ")
+            } else {
+                fallback_tiers.get(i).cloned().unwrap_or_default()
+            };
+            let affix = match tier.chars().next() {
+                Some('P') => "prefix",
+                Some('S') => "suffix",
+                _ => "",
+            };
+            let domain = if l.domain.is_empty() || l.domain == *section || (*section == "explicit" && l.domain == "explicit") {
+                String::new()
+            } else {
+                l.domain.clone()
+            };
+            let (values, template) = template_values(&l.text, stat_template(&l.stat_id, is_poe2).as_deref());
+            out.push(ModDetail {
+                section: section.to_string(),
+                ranges: checked_ranges(&l.text, &l.ranges),
+                searched: !l.stat_id.is_empty() && keys.contains(stat_key(&l.stat_id)),
+                stat: stat_key(&l.stat_id).to_string(),
+                values,
+                template: template.unwrap_or_default(),
+                mutated: l.mutated,
+                affix_names: sources.iter().map(|(n, _)| n.clone().unwrap_or_default()).collect(),
+                affix_tiers: sources.iter().map(|(_, t)| t.clone()).collect(),
+                affix: affix.to_string(),
+                tier,
+                domain,
+                text: l.text,
+            });
+        }
+    }
+    out
+}
+
+/// A column of the result list: one value the search filtered on.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct ResultColumn {
+    /// "stat": a stat filter (values from the listing's mod lines);
+    /// "prop": a numeric item filter (values from the listing's properties / item level)
+    pub kind: String,
+    /// stat: the stat key without its category ("stat_123", "pseudo_total_life"),
+    /// matched against `MatchedMod.stat`; prop: the filter id ("ilvl", "es", "dps")
+    pub key: String,
+    /// The filter id as sent ("explicit.stat_123"); prop: same as key
+    pub id: String,
+    /// Trade-site wording ("#% increased Critical Hit Chance"); prop: a label ("Energy Shield")
+    pub text: String,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+}
+
+/// Numeric item filters shown as result columns (ids as in both games'
+/// `/data/filters`), in display order.
+const PROP_COLUMNS: &[(&str, &str)] = &[
+    ("dps", "DPS"), ("pdps", "Physical DPS"), ("edps", "Elemental DPS"),
+    ("aps", "Attacks per Second"), ("crit", "Critical Hit Chance"),
+    ("ar", "Armour"), ("ev", "Evasion"), ("es", "Energy Shield"), ("ward", "Ward"),
+    ("block", "Block"), ("spirit", "Spirit"),
+    ("gem_level", "Gem Level"), ("quality", "Quality"), ("ilvl", "Item Level"),
+];
+
+/// The columns of a search's result list: every enabled stat filter (enabled,
+/// non-"not" groups; each stat once) with its trade wording, then the numeric
+/// item filters that have a min or max.
+pub fn result_columns(request: &serde_json::Value, is_poe2: bool) -> Vec<ResultColumn> {
+    let query = &request["query"];
+    let mut cols: Vec<ResultColumn> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for g in query["stats"].as_array().into_iter().flatten() {
+        if g["disabled"] == true || g["type"] == "not" {
+            continue;
+        }
+        for f in g["filters"].as_array().into_iter().flatten() {
+            if f["disabled"] == true {
+                continue;
+            }
+            let Some(id) = f["id"].as_str() else { continue };
+            let key = stat_key(id).to_string();
+            if !seen.insert(key.clone()) {
+                continue;
+            }
+            let text = crate::services::filter_service::find_entry_by_id(id, is_poe2)
+                .map(|e| e.text)
+                .unwrap_or_else(|| id.to_string());
+            cols.push(ResultColumn {
+                kind: "stat".into(),
+                key,
+                id: id.to_string(),
+                text,
+                min: f["value"]["min"].as_f64(),
+                max: f["value"]["max"].as_f64(),
+            });
+        }
+    }
+    // Filter groups are an object (GGG's compact queries use [] for none)
+    if let Some(groups) = query["filters"].as_object() {
+        for (pid, label) in PROP_COLUMNS {
+            let found = groups.values().find_map(|g| {
+                if g["disabled"] == true {
+                    return None;
+                }
+                let f = &g["filters"][*pid];
+                let (min, max) = (f["min"].as_f64(), f["max"].as_f64());
+                (min.is_some() || max.is_some()).then_some((min, max))
+            });
+            if let Some((min, max)) = found {
+                cols.push(ResultColumn { kind: "prop".into(), key: pid.to_string(), id: pid.to_string(), text: label.to_string(), min, max });
+            }
+        }
+    }
+    cols
+}
+
 /// Tier number of a label like "P2" / "S10"
+/// Tier number of a label like "P2" / "S10"; None for "P0" (essence / crafted
+/// mods carry tier 0 = no tier: not a T3+ mod)
 fn tier_number(label: &str) -> Option<u32> {
-    label.get(1..).and_then(|n| n.parse().ok())
+    label.get(1..).and_then(|n| n.parse().ok()).filter(|n| *n > 0)
 }
 
 /// Tier data from inline mod objects (PoE2 format), or None when the item's
@@ -4199,9 +4621,14 @@ fn inline_tier_data(item: &serde_json::Value) -> Option<TierData> {
     Some(data)
 }
 
-/// Parse tier data from the extended.mods and extended.hashes fields of a fetch result.
-/// Uses extended.hashes for display-order mapping (matches {category}Mods text arrays).
-/// Returns both aggregate counts (T1/T2/T3+) and per-mod tier labels by category.
+/// Parse tier data from the extended.mods and extended.hashes fields of a fetch result
+/// (plain-string format, PoE1).
+/// - Counts (T1/T2/T3+) are per AFFIX: each `extended.mods.<category>` entry is
+///   one affix. A hybrid affix feeds two display lines and a line can come from
+///   two affixes, so counting display lines (and only a line's first affix) was
+///   wrong both ways (fixed Dec 1 2026).
+/// - Per-line tier labels list every affix feeding the line ("P4 + P2"), in
+///   display order via `extended.hashes` (["stat id", [mod indices]]).
 fn parse_tier_data(item: &serde_json::Value) -> TierData {
     let mut data = TierData {
         t1: 0, t2: 0, t3plus: 0,
@@ -4209,105 +4636,51 @@ fn parse_tier_data(item: &serde_json::Value) -> TierData {
         fractured_tiers: Vec::new(),
         implicit_tiers: Vec::new(),
     };
-
-    let ext = match item.get("extended") {
-        Some(e) => e,
-        None => return data,
-    };
-    let mods = match ext.get("mods") {
-        Some(m) => m,
-        None => return data,
-    };
-
+    let Some(ext) = item.get("extended") else { return data };
+    let Some(mods_obj) = ext.get("mods").and_then(|m| m.as_object()) else { return data };
     let hashes = ext.get("hashes");
-    let mods_obj = match mods.as_object() {
-        Some(o) => o,
-        None => return data,
-    };
+    let tier_of = |entry: &serde_json::Value| entry.get("tier").and_then(|v| v.as_str()).unwrap_or("").to_string();
 
-    // Categories we care about for per-mod tier labels
-    let tier_categories = ["explicit", "implicit", "fractured"];
-
-    for category in &tier_categories {
-        let mod_arr = match mods_obj.get(*category).and_then(|v| v.as_array()) {
-            Some(a) => a,
-            None => continue,
-        };
-
-        // Build tier lookup: internal index → tier string (e.g. "P1", "S2")
-        let tier_lookup: Vec<&str> = mod_arr.iter()
-            .map(|entry| entry.get("tier").and_then(|v| v.as_str()).unwrap_or(""))
-            .collect();
-
-        // Try to use extended.hashes for display-order mapping
-        let display_tiers: Vec<String> = if let Some(hash_arr) = hashes
-            .and_then(|h| h.get(*category))
-            .and_then(|v| v.as_array())
-        {
-            // Each hash entry: ["stat_hash_id", [mod_index, ...]]
-            // The array is in display order; mod_index points into extended.mods.{category}
-            hash_arr.iter().map(|entry| {
-                let mod_idx = entry.get(1)
-                    .and_then(|v| v.as_array())
-                    .and_then(|arr| arr.first())
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(0) as usize;
-
-                if mod_idx < tier_lookup.len() {
-                    tier_lookup[mod_idx].to_string()
-                } else {
-                    String::new()
-                }
-            }).collect()
-        } else {
-            // Fallback: use internal order if hashes not available
-            tier_lookup.iter().map(|s| s.to_string()).collect()
-        };
-
-        // Accumulate T1/T2/T3+ counts and store display-ordered tier labels
-        for tier_str in &display_tiers {
-            if !tier_str.is_empty() {
-                let tier_num = tier_str.chars().skip(1).collect::<String>()
-                    .parse::<u32>().unwrap_or(99);
-                match tier_num {
-                    1 => data.t1 += 1,
-                    2 => data.t2 += 1,
-                    _ => data.t3plus += 1,
-                }
+    // Counts: every affix once
+    for mod_list in mods_obj.values() {
+        for entry in mod_list.as_array().into_iter().flatten() {
+            match tier_number(&tier_of(entry)) {
+                Some(1) => data.t1 += 1,
+                Some(2) => data.t2 += 1,
+                Some(_) => data.t3plus += 1,
+                None => {}
             }
         }
+    }
 
-        match *category {
+    // Labels per display line
+    for category in ["explicit", "implicit", "fractured"] {
+        let Some(mod_arr) = mods_obj.get(category).and_then(|v| v.as_array()) else { continue };
+        let display_tiers: Vec<String> = match hashes.and_then(|h| h.get(category)).and_then(|v| v.as_array()) {
+            Some(hash_arr) => hash_arr
+                .iter()
+                .map(|entry| {
+                    entry.get(1)
+                        .and_then(|v| v.as_array())
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|i| i.as_u64())
+                        .filter_map(|i| mod_arr.get(i as usize))
+                        .map(|m| tier_of(m))
+                        .filter(|t| !t.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" + ")
+                })
+                .collect(),
+            // Fallback: internal order if hashes are not available
+            None => mod_arr.iter().map(|m| tier_of(m)).collect(),
+        };
+        match category {
             "explicit" => data.explicit_tiers = display_tiers,
             "fractured" => data.fractured_tiers = display_tiers,
-            "implicit" => data.implicit_tiers = display_tiers,
-            _ => {}
+            _ => data.implicit_tiers = display_tiers,
         }
     }
-
-    // Also count tiers from other categories (crafted, enchant, etc.) that we don't track per-mod
-    for (category, mod_list) in mods_obj {
-        if tier_categories.contains(&category.as_str()) {
-            continue; // Already counted above
-        }
-        if let Some(arr) = mod_list.as_array() {
-            for mod_entry in arr {
-                let tier_str = mod_entry.get("tier")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                if !tier_str.is_empty() {
-                    let tier_num = tier_str.chars().skip(1).collect::<String>()
-                        .parse::<u32>().unwrap_or(99);
-                    match tier_num {
-                        1 => data.t1 += 1,
-                        2 => data.t2 += 1,
-                        _ => data.t3plus += 1,
-                    }
-                }
-            }
-        }
-    }
-
     data
 }
 
@@ -4326,6 +4699,24 @@ pub async fn fetch_trade_results(
         .and_then(|c| c.as_ref().filter(|(_, p2)| *p2 == is_poe2).map(|(r, _)| searched_stat_keys(r)))
         .unwrap_or_default();
     fetch_items(query_id, result_ids, is_poe2, &searched_keys).await
+}
+
+/// Item states that are `?bool, always true if present` on GGG's Item object
+/// (developer docs, `reference/`). Shown as chips on the result cards.
+pub const ITEM_STATES: &[&str] = &[
+    "corrupted", "duplicated", "split", "sanctified", "unmodifiable", "unmodifiableExceptChaos",
+    "mutated", "fractured", "synthesised", "searing", "tangled",
+];
+
+/// `&pseudos[]=pseudo.<key>` for every searched pseudo stat. A fetch returns
+/// `pseudoMods` ONLY for the pseudo stats named this way (verified Dec 1 2026:
+/// without it the field is absent), so pseudo values never reached the cards.
+fn pseudos_param(searched_keys: &std::collections::HashSet<String>) -> String {
+    let mut keys: Vec<&String> = searched_keys.iter().filter(|k| k.starts_with("pseudo_")).collect();
+    keys.sort();
+    keys.iter()
+        .map(|k| format!("&pseudos[]={}", urlencoding::encode(&format!("pseudo.{}", k))))
+        .collect()
 }
 
 /// Fetch up to 10 listings of a search (`query_id`), marking the lines of the
@@ -4366,8 +4757,8 @@ pub async fn fetch_items_as(
 
     let fetch_base = if is_poe2 { "trade2" } else { "trade" };
     let url = format!(
-        "https://www.pathofexile.com/api/{}/fetch/{}?query={}",
-        fetch_base, ids_param, urlencoding::encode(query_id)
+        "https://www.pathofexile.com/api/{}/fetch/{}?query={}{}",
+        fetch_base, ids_param, urlencoding::encode(query_id), pseudos_param(searched_keys)
     );
 
     log_to_file(&format!("--- Fetching item details ---"));
@@ -4459,6 +4850,7 @@ pub async fn fetch_items_as(
             log_to_file(&format!("  [TierDiag] explicitMods: {:?}", lines));
         }
         let tier_data = inline_tier_data(&result.item).unwrap_or_else(|| parse_tier_data(&result.item));
+        let details = mod_details(item, searched_keys, &tier_data, is_poe2);
 
         TradeResultItem {
             id: result.id,
@@ -4474,12 +4866,16 @@ pub async fn fetch_items_as(
                 d.iter().any(|x| !x.is_empty() && x != "explicit").then_some(d)
             },
             is_poe2,
-            matched_mods: matched_mods(item, searched_keys),
+            matched_mods: matched_mods(item, searched_keys, is_poe2),
+            mod_details: details,
             frame_type: get_i32("frameType").unwrap_or(0),
+            rarity: get_str("rarity").filter(|r| !r.is_empty()),
             // Enhanced item fields
             ilvl: get_i32("ilvl"),
             corrupted: get_bool("corrupted"),
-            mirrored: get_bool("mirrored"),
+            // GGG's field is "duplicated" (there is no "mirrored"): Mirrored was never shown before Dec 1 2026
+            mirrored: get_bool("duplicated").or_else(|| get_bool("mirrored")),
+            states: ITEM_STATES.iter().filter(|k| get_bool(k) == Some(true)).map(|k| k.to_string()).collect(),
             identified: get_bool("identified"),
             synthesised: get_bool("synthesised"),
             // Mod arrays
@@ -5304,8 +5700,16 @@ mod search_correctness_tests {
              "hash": "stat.desecrated.stat_4052037485", "mods": [{"name": "Dazzling", "tier": "P4"}]},
             {"description": "+1 to Something", "hash": "stat.explicit.stat_1", "mods": []}
         ]});
-        let m = matched_mods(&item, &keys);
-        assert_eq!(m, vec![MatchedMod { text: "+85 to maximum Energy Shield".into(), tier: "P4".into(), kind: "desecrated".into() }]);
+        let m = matched_mods(&item, &keys, true);
+        assert_eq!(m, vec![MatchedMod {
+            text: "+85 to maximum Energy Shield".into(),
+            tier: "P4".into(),
+            kind: "desecrated".into(),
+            id: "desecrated.stat_4052037485".into(),
+            stat: "stat_4052037485".into(),
+            values: vec![85.0],
+            mutated: false,
+        }]);
 
         // PoE1 strings: stat ids from extended.hashes (display order)
         let item = serde_json::json!({
@@ -5316,8 +5720,215 @@ mod search_correctness_tests {
                 "pseudo": [["pseudo.pseudo_total_life", null]]
             }}
         });
-        let texts: Vec<String> = matched_mods(&item, &keys).into_iter().map(|m| m.text).collect();
+        let texts: Vec<String> = matched_mods(&item, &keys, false).into_iter().map(|m| m.text).collect();
         assert_eq!(texts, vec!["+70 total maximum Life", "+85 to maximum Energy Shield"]);
+    }
+
+    #[test]
+    fn desecrated_hybrid_line_from_a_real_fetch() {
+        // Victory Curtain (Dec 1 2026 fetch, api_trade_log.txt)
+        let item = serde_json::json!({"explicitMods": [
+            {"description": "+85 to maximum [EnergyShield|Energy Shield]", "flags": {"desecrated": true}, "domain": "desecrated",
+             "hash": "stat.desecrated.stat_4052037485",
+             "mods": [{"name": "Dazzling", "tier": "P4", "level": 60, "magnitudes": [{"min": "61", "max": "73"}]},
+                      {"name": "Archon's", "tier": "P2", "level": 60, "magnitudes": [{"min": "21", "max": "25"}]}]}
+        ]});
+        let tiers = inline_tier_data(&item).unwrap();
+        let d = mod_details(&item, &Default::default(), &tiers, true);
+        assert_eq!(d[0].domain, "desecrated");
+        // Both affixes feeding the line are kept (only the first was, before)
+        assert_eq!(d[0].affix_names, vec!["Dazzling".to_string(), "Archon's".to_string()]);
+        assert_eq!(d[0].affix_tiers, vec!["P4".to_string(), "P2".to_string()]);
+    }
+
+    #[test]
+    fn poe1_tiers_count_affixes_not_lines() {
+        // A hybrid (index 0: Armour + Life) feeds two lines, and the Life line is
+        // also fed by a second affix (index 1); a suffix (index 2) has its own line.
+        let item = serde_json::json!({
+            "explicitMods": ["+50 to Armour", "+60 to maximum Life", "+40% to Fire Resistance"],
+            "extended": {
+                "mods": {"explicit": [
+                    {"name": "Stout", "tier": "P1"},
+                    {"name": "Virile", "tier": "P2"},
+                    {"name": "of the Furnace", "tier": "S1"}
+                ]},
+                "hashes": {"explicit": [
+                    ["explicit.stat_armour", [0]],
+                    ["explicit.stat_life", [0, 1]],
+                    ["explicit.stat_fire", [2]]
+                ]}
+            }
+        });
+        let t = parse_tier_data(&item);
+        // 3 affixes: 2 at T1 (Stout, of the Furnace), 1 at T2 (Virile). Counting
+        // lines with their first affix gave T1 = 3 (Stout twice) and T2 = 0.
+        assert_eq!((t.t1, t.t2, t.t3plus), (2, 1, 0));
+        assert_eq!(t.explicit_tiers, vec!["P1", "P1 + P2", "S1"]);
+    }
+
+    #[test]
+    fn unrevealed_and_essence_mods_from_a_real_fetch() {
+        // PoE2 body armours (Dec 1 2026): an essence mod and an unrevealed suffix
+        let item = serde_json::json!({"desecrated": true,
+            "explicitMods": [
+                {"description": "10% increased maximum Life", "flags": {"crafted": true}, "domain": "crafted",
+                 "hash": "stat.crafted.stat_983749596", "mods": [{"name": "Essences", "tier": "P0", "magnitudes": [{"min": "8", "max": "10"}]}]},
+                {"description": "+28 to [Intelligence|Intelligence]", "domain": "explicit", "hash": "stat.explicit.stat_328541901",
+                 "mods": [{"name": "of the Savant", "tier": "S2"}]}
+            ],
+            "veiledMods": [{"description": "Suffix05"}]});
+        let tiers = inline_tier_data(&item).unwrap();
+        assert_eq!((tiers.t1, tiers.t2, tiers.t3plus), (0, 1, 0), "P0 (essence) is not a T3+ mod");
+        let d = mod_details(&item, &Default::default(), &tiers, true);
+        let essence = d.iter().find(|l| l.text.contains("maximum Life")).unwrap();
+        assert_eq!((essence.domain.as_str(), essence.affix.as_str()), ("crafted", "prefix"));
+        let hidden = d.iter().find(|l| l.section == "veiled").unwrap();
+        assert_eq!((hidden.text.as_str(), hidden.affix.as_str(), hidden.domain.as_str()), ("Unrevealed desecrated suffix", "suffix", "desecrated"));
+        assert_eq!(hidden.affix_tiers, vec!["S".to_string()]);
+    }
+
+    #[test]
+    fn mutated_mod_from_a_real_fetch() {
+        // Snakepit (PoE2, Dec 1 2026): the mutated mod is in explicitMods, flagged
+        let item = serde_json::json!({"mutated": true, "corrupted": true, "explicitMods": [
+            {"description": "15% reduced Mana Cost [Efficiency]", "flags": {"mutated": true}, "domain": "explicit",
+             "hash": "stat.explicit.stat_4101445926", "mods": [{"magnitudes": [{"min": "-30", "max": "30"}]}]},
+            {"description": "12% increased Cast Speed", "domain": "explicit", "hash": "stat.explicit.stat_2891184298",
+             "mods": [{"magnitudes": [{"min": "10", "max": "15"}]}]}
+        ]});
+        let d = mod_details(&item, &Default::default(), &parse_tier_data(&item), true);
+        assert_eq!((d[0].mutated, d[1].mutated), (true, false));
+        let keys: std::collections::HashSet<String> = ["stat_4101445926".to_string()].into();
+        assert!(matched_mods(&item, &keys, true)[0].mutated);
+    }
+
+    #[test]
+    fn template_values_skip_fixed_numbers() {
+        let t = "#% chance for Spell Skills to fire 2 additional Projectiles";
+        let (v, used) = template_values("16% chance for Spell Skills to fire 2 additional Projectiles", Some(t));
+        assert_eq!((v, used.as_deref()), (vec![16.0], Some(t)));
+        // "+#": the sign belongs to the value
+        assert_eq!(template_values("+45% to Fire Resistance", Some("+#% to Fire Resistance")).0, vec![45.0]);
+        assert_eq!(template_values("-10% to Fire Resistance", Some("+#% to Fire Resistance")).0, vec![-10.0]);
+        assert_eq!(template_values("Adds 2 to 63 Lightning Damage", Some("Adds # to # Lightning Damage")).0, vec![2.0, 63.0]);
+        // Another wording (reduced vs increased) or no template: every number, no template
+        let (v, used) = template_values("12% reduced Attribute Requirements", Some("#% increased Attribute Requirements"));
+        assert_eq!((v, used), (vec![12.0], None));
+        assert_eq!(template_values("Gain 2 Rage per 5 hits", None).0, vec![2.0, 5.0]);
+    }
+
+    #[test]
+    fn line_numbers_and_range_checks() {
+        assert_eq!(line_numbers("Adds 2 to 63 Lightning damage to Attacks"), vec![2.0, 63.0]);
+        assert_eq!(line_numbers("-10% to Fire Resistance"), vec![-10.0]);
+        assert_eq!(line_numbers("+1.5% to Critical Hit Chance"), vec![1.5]);
+        // Value inside its range: kept (ordered low..high)
+        assert_eq!(checked_ranges("40% increased Armour", &[[42.0, 39.0]]), vec![[39.0, 42.0]]);
+        // "reduced" is stat -20: the range is shown as the line reads it
+        assert_eq!(checked_ranges("20% reduced Attribute Requirements", &[[-25.0, -15.0]]), vec![[15.0, 25.0]]);
+        // Another unit (per minute) or a count mismatch: dropped, never contradicting the text
+        assert!(checked_ranges("Regenerate 5 Life per second", &[[300.0, 360.0]]).is_empty());
+        assert!(checked_ranges("Adds 2 to 63 Lightning damage", &[[1.0, 3.0]]).is_empty());
+        assert_eq!(checked_ranges("Adds 2 to 63 Lightning damage", &[[1.0, 3.0], [55.0, 65.0]]), vec![[1.0, 3.0], [55.0, 65.0]]);
+    }
+
+    #[test]
+    fn mod_details_carry_tier_side_range_and_search() {
+        let keys: std::collections::HashSet<String> = ["stat_2451402625".to_string()].into();
+        // PoE2 object format: a hybrid affix on two lines, a desecrated suffix, an augment
+        let item = serde_json::json!({
+            "runeMods": [{"description": "Bonded: 20% increased Projectile Damage", "hash": "stat.rune.stat_7"}],
+            "explicitMods": [
+                {"description": "40% increased [Armour|Armour] and [Evasion|Evasion]", "domain": "explicit",
+                 "hash": "stat.explicit.stat_2451402625",
+                 "mods": [{"name": "Cerberus'", "tier": "P1", "magnitudes": [{"min": "39", "max": "42"}]}]},
+                {"description": "+35 to maximum Mana", "domain": "explicit", "hash": "stat.explicit.stat_1050105434",
+                 "mods": [{"name": "Cerberus'", "tier": "P1", "magnitudes": [{"min": "33", "max": "39"}]}]},
+                {"description": "+45% to Lightning Resistance", "domain": "desecrated", "hash": "stat.desecrated.stat_1671376347",
+                 "mods": [{"name": "of the Thunderhead", "tier": "S1", "magnitudes": [{"min": "41", "max": "45"}]}]}
+            ]
+        });
+        let tiers = inline_tier_data(&item).unwrap();
+        let d = mod_details(&item, &keys, &tiers, true);
+        assert_eq!(d.len(), 4);
+        assert_eq!((d[0].section.as_str(), d[0].affix.as_str()), ("rune", ""));
+        assert_eq!((d[1].tier.as_str(), d[1].affix.as_str()), ("P1", "prefix"));
+        assert_eq!(d[1].ranges, vec![[39.0, 42.0]]);
+        assert_eq!(d[1].stat, "stat_2451402625");
+        assert!(d[1].searched && !d[2].searched);
+        assert_eq!(d[1].affix_names, d[2].affix_names, "a hybrid affix is recognisable on both lines");
+        assert_eq!((d[3].affix.as_str(), d[3].domain.as_str()), ("suffix", "desecrated"));
+        assert!(d[1].domain.is_empty(), "plain explicit has no extra domain");
+
+        // PoE1 strings: tier, name and range from extended.mods via extended.hashes
+        let item = serde_json::json!({
+            "explicitMods": ["Adds 2 to 63 Lightning Damage to Attacks", "+20 to Strength"],
+            "extended": {
+                "mods": {"explicit": [
+                    {"name": "of Ixchel's Torment", "tier": "S2", "magnitudes": []},
+                    {"name": "Electrocuting", "tier": "P3", "magnitudes": [
+                        {"hash": "explicit.stat_1754445556", "min": 1, "max": 3},
+                        {"hash": "explicit.stat_1754445556", "min": 55, "max": 65}]}
+                ]},
+                "hashes": {"explicit": [["explicit.stat_1754445556", [1]], ["explicit.stat_4080418644", [0]]]}
+            }
+        });
+        let tiers = parse_tier_data(&item);
+        let d = mod_details(&item, &Default::default(), &tiers, false);
+        assert_eq!((d[0].tier.as_str(), d[0].affix.as_str()), ("P3", "prefix"));
+        assert_eq!(d[0].ranges, vec![[1.0, 3.0], [55.0, 65.0]]);
+        assert_eq!(d[0].affix_names, vec!["Electrocuting".to_string()]);
+        assert_eq!((d[1].tier.as_str(), d[1].affix.as_str()), ("S2", "suffix"));
+        assert!(d[1].ranges.is_empty());
+    }
+
+    #[test]
+    fn sort_keys_and_pseudo_fetch_param() {
+        for ok in ["price", "stat.explicit.stat_3372524247", "stat.pseudo.pseudo_total_life", "es", "ilvl", "gem_level"] {
+            assert!(valid_sort_key(ok), "{ok}");
+        }
+        for bad in ["", "stat.explicit", "es; drop", "stat.explicit.stat_1\"}", "Price", "statgroup.0.x.y"] {
+            assert!(!valid_sort_key(bad), "{bad}");
+        }
+        let keys: std::collections::HashSet<String> =
+            ["stat_1".to_string(), "pseudo_total_life".to_string(), "pseudo_total_elemental_resistance".to_string()].into();
+        assert_eq!(
+            pseudos_param(&keys),
+            "&pseudos[]=pseudo.pseudo_total_elemental_resistance&pseudos[]=pseudo.pseudo_total_life"
+        );
+        assert_eq!(pseudos_param(&Default::default()), "");
+    }
+
+    #[test]
+    fn result_columns_follow_the_query() {
+        let request = serde_json::json!({"query": {
+            "stats": [
+                {"type": "and", "filters": [
+                    {"id": "explicit.stat_587431675", "value": {"min": 17}},
+                    {"id": "pseudo.pseudo_total_life"},
+                    {"id": "explicit.stat_9", "disabled": true}
+                ]},
+                {"type": "count", "value": {"min": 1}, "filters": [{"id": "desecrated.stat_587431675"}, {"id": "explicit.stat_3"}]},
+                {"type": "not", "filters": [{"id": "explicit.stat_1"}]},
+                {"type": "and", "disabled": true, "filters": [{"id": "explicit.stat_2"}]}
+            ],
+            "filters": {
+                "misc_filters": {"filters": {"ilvl": {"min": 80}, "corrupted": {"option": "true"}}},
+                "equipment_filters": {"filters": {"es": {"min": 100, "max": 300}, "ar": {}}},
+                "type_filters": {"disabled": true, "filters": {"quality": {"min": 20}}}
+            }
+        }});
+        let cols = result_columns(&request, true);
+        let keys: Vec<&str> = cols.iter().map(|c| c.key.as_str()).collect();
+        // Each stat once (the count group repeats one), no disabled / not stats;
+        // props with a bound in display order, none from a disabled group
+        assert_eq!(keys, vec!["stat_587431675", "pseudo_total_life", "stat_3", "es", "ilvl"]);
+        assert_eq!(cols[0].min, Some(17.0));
+        assert_eq!((cols[3].kind.as_str(), cols[3].min, cols[3].max), ("prop", Some(100.0), Some(300.0)));
+        // GGG's compact form: "filters": []
+        let compact = serde_json::json!({"query": {"filters": [], "stats": []}});
+        assert!(result_columns(&compact, false).is_empty());
     }
 
     #[test]

@@ -383,6 +383,13 @@ export function initialSelections(item: ItemData | null, isPoe2: boolean): Filte
   if (item.flag.map && item.flag.blight_ravaged) set("map_filters", "map_uberblighted", { option: "true" });
   else if (item.flag.map && item.flag.blighted) set("map_filters", "map_blighted", { option: "true" });
   if (item.flag.gem && item.flag.imbued) set("misc_filters", "gem_imbued", { option: "true" });
+  // Twice corrupted: find twice-corrupted items (Corrupted: Yes comes from the typed toggle)
+  if (item.flag.twice_corrupted) set("misc_filters", "twice_corrupted", { option: "true" });
+  // Sanctified (PoE2): its values were rerolled and it can't be modified, like corrupted
+  if (item.is_poe2 && item.flag.sanctified) set("misc_filters", "sanctified", { option: "true" });
+  // PoE2 unrevealed desecrated mod: no stat to search; the trade site's
+  // "Unrevealed" filter is misc_filters.veiled (PoE1's veiled mods are stats)
+  if (item.is_poe2 && item.flag.veiled) set("misc_filters", "veiled", { option: "true" });
   // Sockets / Link Groups: pre-filled from the item; switched on for 5+ (as before)
   if (item.socket_count) set("socket_filters", "sockets", { enabled: item.socket_count >= 5, min: item.socket_count });
   if (item.largest_link) set("socket_filters", "links", { enabled: item.largest_link >= 5, min: item.largest_link });

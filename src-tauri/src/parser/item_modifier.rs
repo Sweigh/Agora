@@ -94,7 +94,9 @@ impl ModKind {
             ModKind::Rune
         } else if text_lower.contains("unique") {
             ModKind::Unique
-        } else if text_lower.contains("enchant") {
+        } else if text_lower.contains("enchant") || text_lower.contains("corruption enhancement") {
+            // PoE2 Vaal Orb outcome "{ Corruption Enhancement — Caster, Speed }":
+            // the trade site files it under Enchant (enchantMods, verified Dec 1 2026)
             ModKind::Enchant
         } else {
             ModKind::Unknown
@@ -112,6 +114,72 @@ static TIER_REGEX: LazyLock<Regex> = LazyLock::new(|| {
 /// Also captures optional "Fractured" qualifier: { Fractured Suffix Modifier ... }
 static MOD_DESCRIPTOR_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^\{\s*(?:(Fractured)\s+)?(Prefix|Suffix|Implicit|Rune|Augment|Unique|Crafted|Enchant)\s+Modifier").unwrap()
+});
+
+/// "{ Vaal Unique Modifier — Mana }": a Vaal cultivation modifier (PoE2, Fate
+/// of the Vaal): a Vaal Cultivation Orb / the Temple's Altar of Sacrifice
+/// replaces 1-2 mods of a corrupted Vaal unique. The trade API calls them
+/// "mutated". Game data (RePoE): 204 `UniqueMutatedVaal*` mods generated as
+/// unique, plus 28 `HandWrapsUniqueMutatedVaal*` generated as prefix/suffix,
+/// so "Vaal Prefix/Suffix Modifier" counts too. Also any descriptor saying "Mutated".
+static MUTATED_DESCRIPTOR_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\{\s*vaal\s+(?:unique|prefix|suffix)\s+modifier\b|\bmutated\b").unwrap()
+});
+
+/// Words a descriptor may carry before "Modifier" ("{ Fractured Suffix Modifier ...",
+/// "{ Searing Exarch Implicit Modifier ..."). Anything else is a mechanic Agora
+/// doesn't know yet: it is kept in `descriptor_unknown` and logged with the
+/// search, so a new mechanic shows up in api_trade_log.txt instead of being
+/// silently read as its base kind (how "Vaal Unique Modifier" went unnoticed).
+const KNOWN_DESCRIPTOR_WORDS: &[&str] = &[
+    "prefix", "suffix", "implicit", "unique", "rune", "augment", "crafted", "master", "enchant",
+    "fractured", "vaal", "searing", "exarch", "eater", "of", "worlds", "shaper", "elder",
+    "crusader", "redeemer", "hunter", "warlord", "essence", "corruption", "enhancement",
+    "desecrated",
+];
+
+/// The descriptor's kind words (before "Modifier", the tags "—", a name '"' or
+/// "(") that aren't in KNOWN_DESCRIPTOR_WORDS ("" → None). Not every
+/// descriptor says "Modifier" ("{ Corruption Enhancement — Caster, Speed }").
+fn unknown_descriptor_words(descriptor: &str) -> Option<String> {
+    let body = descriptor.trim().trim_start_matches('{').trim_end_matches('}');
+    let end = ["Modifier", "\u{2014}", "\"", "("]
+        .iter()
+        .filter_map(|m| body.find(m))
+        .min()
+        .unwrap_or(body.len());
+    let head = &body[..end];
+    let unknown: Vec<&str> = head
+        .split_whitespace()
+        .filter(|w| !KNOWN_DESCRIPTOR_WORDS.contains(&w.to_lowercase().as_str()))
+        .collect();
+    (!unknown.is_empty()).then(|| unknown.join(" "))
+}
+
+fn is_mutated_descriptor(descriptor: &str) -> bool {
+    MUTATED_DESCRIPTOR_REGEX.is_match(descriptor)
+}
+
+/// "Runic Ward: 387", "Energy Shield: 91 (augmented)": a label and only a number
+static PROPERTY_VALUE_LINE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^[A-Z][A-Za-z' ]*:\s*[+-]?\d[\d.,]*%?(?:\s*\((?:augmented|unmet)\))?$").unwrap()
+});
+
+/// "{ Crafted Prefix Modifier "Essences" — Life }" (PoE2 essences) and PoE1
+/// "{ Master Crafted Suffix Modifier ... }": a crafted mod. The trade site
+/// files it under Crafted (PoE2: domain "crafted", tier "P0", verified Dec 1 2026).
+static CRAFTED_DESCRIPTOR_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\{\s*(?:master\s+)?crafted\s+(?:prefix|suffix)\s+modifier\b").unwrap()
+});
+
+/// "reduced" / "less" wording: the line shows a magnitude of a negative stat
+static REDUCED_WORDING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(?:reduced|less)\b").unwrap());
+
+/// "{ Desecrated Prefix Modifier "Queen's" (Tier: 1) }": a revealed desecrated mod
+/// (advanced copy; the plain copy marks the line "(desecrated)"). Found by the
+/// unknown-descriptor log on its first real item, Dec 1 2026.
+static DESECRATED_DESCRIPTOR_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\{\s*desecrated\s+(?:prefix|suffix)\s+modifier\b").unwrap()
 });
 
 /// Regex to extract tier number from descriptor line
@@ -235,6 +303,15 @@ pub struct ItemModifier {
     /// Whether this mod's value exceeds normal tier range due to mirrored (Kalandra) amplification.
     #[serde(default, skip_serializing_if = "is_false")]
     pub mirrored_beyond_range: bool,
+
+    /// The value is outside its tier's range because the item is sanctified
+    /// (PoE2): tier data is kept, the UI shows an "S" badge
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub sanctified_beyond_range: bool,
+
+    /// Descriptor words Agora doesn't recognise (a new mechanic): logged with the search
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub descriptor_unknown: Option<String>,
 }
 
 /// Helper for serde skip_serializing_if on bool fields
@@ -292,18 +369,37 @@ impl ItemModifier {
             all_tiers: None,
             tier_data_failed: false,
             mirrored_beyond_range: false,
+            sanctified_beyond_range: false,
+            descriptor_unknown: None,
         };
 
         // First, parse affix flags (crafted, implicit, etc.)
         modifier.affix_flag = AffixFlag::parse(line);
+        // PoE2 marks a corruption-mutated mod in its descriptor, not on the value
+        // line ("(mutated)" is PoE1 Foulborn): "{ Vaal Unique Modifier — Mana }"
+        // (verified with an advanced copy of a corrupted Snakepit, Dec 1 2026).
+        // The trade API calls it "mutated" (flags.mutated); that word also counts.
+        if descriptor.is_some_and(is_mutated_descriptor) {
+            modifier.affix_flag.mutated = true;
+        }
+        modifier.descriptor_unknown = descriptor.and_then(unknown_descriptor_words);
+        if descriptor.is_some_and(|d| CRAFTED_DESCRIPTOR_REGEX.is_match(d)) {
+            modifier.affix_flag.crafted = true;
+        }
+        if descriptor.is_some_and(|d| DESECRATED_DESCRIPTOR_REGEX.is_match(d)) {
+            modifier.affix_flag.desecrated = true;
+        }
 
         // If descriptor indicated "Fractured", propagate to affix_flag and mod_kind.
         // With Advanced Mod Descriptions, (fractured) doesn't appear on the value line —
         // it's only in the descriptor line (e.g., "{ Fractured Suffix Modifier ... }").
         if is_fractured_descriptor {
+            // "{ Fractured Prefix Modifier ... }": fracturing locks an existing
+            // prefix / suffix, so the side stays the kind (badge PREFIX, tier
+            // data, T1/T2 counts) and "fractured" is the flag (its own clickable
+            // badge, the Fractured search category). Until Dec 1 2026 the kind
+            // became Fractured: two "Fractured" badges and the side was lost.
             modifier.affix_flag.fractured = true;
-            modifier.mod_kind = ModKind::Fractured;
-            modifier.tier_label = make_tier_label(ModKind::Fractured, modifier.tier);
         }
 
         // Sync descriptor-derived mod_kind to affix_flag.
@@ -375,6 +471,7 @@ impl ItemModifier {
             if let (Some(min_match), Some(max_match)) = (caps.get(1), caps.get(2)) {
                 self.tier_min = min_match.as_str().parse().ok();
                 self.tier_max = max_match.as_str().parse().ok();
+                self.order_copied_range(text.as_str());
 
                 // Remove the tier range from text
                 if let Some(start) = caps.get(0) {
@@ -412,6 +509,28 @@ impl ItemModifier {
             if let (Some(min_match), Some(max_match)) = (caps.get(1), caps.get(2)) {
                 self.tier_min = min_match.as_str().parse().ok();
                 self.tier_max = max_match.as_str().parse().ok();
+                self.order_copied_range(text);
+            }
+        }
+    }
+
+    /// A copied range with min > max. On a "reduced" / "less" line the game
+    /// prints the magnitudes of the stat's range in the stat's own order:
+    /// "50(50-5)% reduced Duration of Ailments on You" is the stat -50..-5
+    /// (game data: base_all_ailment_duration_on_self_+%), i.e. 5% to 50%
+    /// reduced. Agora shows the magnitude (50), so the range is swapped to
+    /// 5..50. On any other line min > max is unreadable and is dropped.
+    /// (A range crossing zero is printed with its signs: "25(-30-30)% increased".)
+    fn order_copied_range(&mut self, text: &str) {
+        if let (Some(lo), Some(hi)) = (self.tier_min, self.tier_max) {
+            if lo > hi {
+                if REDUCED_WORDING.is_match(text) {
+                    self.tier_min = Some(hi);
+                    self.tier_max = Some(lo);
+                } else {
+                    self.tier_min = None;
+                    self.tier_max = None;
+                }
             }
         }
     }
@@ -706,6 +825,7 @@ fn is_property_line(line: &str) -> bool {
         "evasion rating:",
         "evasion:",
         "ward:",
+        "runic ward:",
         "spirit:",
         "block:",
         "block chance:",
@@ -768,6 +888,12 @@ fn is_property_line(line: &str) -> bool {
     if property_prefixes.iter().any(|p| line_lower.starts_with(p)) {
         return true;
     }
+    // Any other "Label: <number>" line is a property too ("Runic Ward: 387" was
+    // read as a mod, Dec 1 2026). A mod never ends right after "label: number"
+    // ("Bonded: +40 to maximum Life" goes on after the number).
+    if PROPERTY_VALUE_LINE.is_match(line) {
+        return true;
+    }
 
     // ========================================
     // Category 8: Weapon Type Lines (bare)
@@ -813,6 +939,61 @@ fn is_property_line(line: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn mutated_descriptor_marks_the_mod() {
+        for desc in ["{ Vaal Unique Modifier — Mana }", "{ Vaal Unique Modifier }", "{ Vaal Prefix Modifier \"Hale\" (Tier: 2) }",
+                     "{ Vaal Suffix Modifier }", "{ Unique Modifier — Mutated }"] {
+            let m = ItemModifier::parse_with_descriptor("25(-30-30)% increased Mana Cost Efficiency", Some(desc));
+            assert!(m.affix_flag.mutated, "{desc}");
+        }
+        let m = ItemModifier::parse_with_descriptor("14(10-15)% increased Cast Speed", Some("{ Unique Modifier — Caster, Speed }"));
+        assert!(!m.affix_flag.mutated);
+        // "Vaal Implicit" isn't a cultivation mod (none exist in the game data)
+        let m = ItemModifier::parse_with_descriptor("+20 to Spirit", Some("{ Vaal Implicit Modifier }"));
+        assert!(!m.affix_flag.mutated);
+    }
+
+    #[test]
+    fn unknown_descriptor_words_are_reported() {
+        assert_eq!(unknown_descriptor_words("{ Prefix Modifier \"Hale\" (Tier: 2) — Life }"), None);
+        assert_eq!(unknown_descriptor_words("{ Fractured Suffix Modifier \"of the Bear\" (Tier: 3) }"), None);
+        assert_eq!(unknown_descriptor_words("{ Searing Exarch Implicit Modifier (Grand) }"), None);
+        assert_eq!(unknown_descriptor_words("{ Vaal Unique Modifier — Mana }"), None);
+        assert_eq!(unknown_descriptor_words("{ Master Crafted Prefix Modifier }"), None);
+        // A mechanic Agora doesn't know yet
+        assert_eq!(unknown_descriptor_words("{ Sanctified Prefix Modifier }").as_deref(), Some("Sanctified"));
+        let m = ItemModifier::parse_with_descriptor("+50 to maximum Life", Some("{ Corrupted Implicit Modifier }"));
+        assert_eq!(m.descriptor_unknown.as_deref(), Some("Corrupted"));
+        // No "Modifier": stop at the tags; tags are never reported
+        assert_eq!(unknown_descriptor_words("{ Corruption Enhancement \u{2014} Caster, Speed }"), None);
+        assert_eq!(unknown_descriptor_words("{ Strange Thing \u{2014} Caster }").as_deref(), Some("Strange Thing"));
+    }
+
+    #[test]
+    fn copied_range_order() {
+        // Reduced: magnitudes in stat order → swapped
+        let m = ItemModifier::parse("50(50-5)% reduced Duration of Ailments on You");
+        assert_eq!((m.tier_min, m.tier_max), (Some(5.0), Some(50.0)));
+        // A range crossing zero keeps its signs
+        let m = ItemModifier::parse("25(-30-30)% increased Mana Cost Efficiency");
+        assert_eq!((m.tier_min, m.tier_max), (Some(-30.0), Some(30.0)));
+        // min > max on an "increased" line can't be read → dropped
+        let m = ItemModifier::parse("40(45-35)% increased Armour");
+        assert_eq!((m.tier_min, m.tier_max), (None, None));
+        // Normal ranges untouched
+        let m = ItemModifier::parse("15(10-20)% reduced Attribute Requirements");
+        assert_eq!((m.tier_min, m.tier_max), (Some(10.0), Some(20.0)));
+    }
+
+    #[test]
+    fn corruption_enhancement_is_an_enchant() {
+        let m = ItemModifier::parse_with_descriptor("13(10-15)% increased Cast Speed", Some("{ Corruption Enhancement \u{2014} Caster, Speed }"));
+        assert_eq!(m.mod_kind, ModKind::Enchant);
+        assert!(m.affix_flag.enchant, "searched in the trade site's Enchant category");
+        assert!(m.descriptor_unknown.is_none());
+    }
+
 
     #[test]
     fn negative_inline_ranges_are_stripped() {
@@ -1275,10 +1456,10 @@ Adds 10 to 20 Cold Damage to Attacks
             "Regenerate 102.9 Life per second",
             Some(r#"{ Fractured Suffix Modifier "of Recuperation" (Tier: 3) — Life }"#),
         );
-        assert_eq!(modifier.mod_kind, ModKind::Fractured);
+        assert_eq!(modifier.mod_kind, ModKind::Suffix, "fracturing keeps the side");
         assert!(modifier.affix_flag.fractured);
         assert_eq!(modifier.tier, Some(3));
-        assert_eq!(modifier.tier_label, Some("F3".to_string()));
+        assert_eq!(modifier.tier_label, Some("S3".to_string()));
     }
 
     #[test]
@@ -1287,10 +1468,10 @@ Adds 10 to 20 Cold Damage to Attacks
             "Adds 5 to 10 Fire Damage",
             Some(r#"{ Fractured Prefix Modifier "Heated" (Tier: 5) — Elemental, Damage, Fire }"#),
         );
-        assert_eq!(modifier.mod_kind, ModKind::Fractured);
+        assert_eq!(modifier.mod_kind, ModKind::Prefix, "fracturing keeps the side");
         assert!(modifier.affix_flag.fractured);
         assert_eq!(modifier.tier, Some(5));
-        assert_eq!(modifier.tier_label, Some("F5".to_string()));
+        assert_eq!(modifier.tier_label, Some("P5".to_string()));
     }
 
     #[test]
@@ -1318,9 +1499,9 @@ Regenerate 102.9(96.1-128) Life per second"#;
 
         let mods = parse_mod_section(section);
         assert_eq!(mods.len(), 1);
-        assert_eq!(mods[0].mod_kind, ModKind::Fractured);
+        assert_eq!(mods[0].mod_kind, ModKind::Suffix);
         assert!(mods[0].affix_flag.fractured);
         assert_eq!(mods[0].tier, Some(3));
-        assert_eq!(mods[0].tier_label, Some("F3".to_string()));
+        assert_eq!(mods[0].tier_label, Some("S3".to_string()));
     }
 }

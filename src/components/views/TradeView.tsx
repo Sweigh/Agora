@@ -5,11 +5,12 @@
 
 import { Show, For, createSignal, createEffect, onCleanup } from "solid-js";
 import type { Accessor, JSX } from "solid-js";
-import type { ItemData, TradeResultItem, ModHighlightTierType, StatFilters, DescriptionLine, FilterSearchResult, AdditionalModFilter } from "../../types";
+import type { ItemData, TradeResultItem, ResultColumn, ModHighlightTierType, StatFilters, DescriptionLine, FilterSearchResult, AdditionalModFilter } from "../../types";
 import type { ItemSearchResult, PseudoKey, PseudoFilterState } from "../../types/trade";
 import { ItemHeader } from "../item";
 import { ModList, AdditionalModFilters, PseudoModList } from "../mods";
-import { TradeResults } from "../results";
+import { TradeResults, ComparisonPanel } from "../results";
+import { visibleColumns } from "../../utils/resultColumns";
 import { searchCategories, getCategoryLabel } from "../../utils/itemCategoryMap";
 import type { CategoryEntry } from "../../utils/itemCategoryMap";
 import { TradeFilterSections } from "../trade/TradeFilterSections";
@@ -17,8 +18,9 @@ import { StatGroupsEditor } from "../trade/StatGroupsEditor";
 import { SaveSearchButton } from "../trade/SaveSearchButton";
 import type { StatGroupState } from "../../utils/statGroups";
 import type { FilterGroupDef, FilterSelectionState } from "../../utils/tradeFilters";
+import type { ResultSort } from "../../utils/resultColumns";
 
-type TradeTab = 'filters' | 'results' | 'browser';
+type TradeTab = 'filters' | 'results' | 'browser' | 'compare';
 
 interface TradeViewProps {
   // Item data
@@ -64,6 +66,12 @@ interface TradeViewProps {
   isSearching: boolean;
   searchError: string | null;
   tradeResults: TradeResultItem[];
+  /** What the results' search filtered on (columns of the result list) */
+  resultColumns?: ResultColumn[];
+  /** How the results are sorted, and re-sorting by a column */
+  resultSort?: ResultSort;
+  onSortResults?: (col: ResultColumn | null) => void;
+  sortingKey?: string | null;
   totalResults: number;
 
   // Callbacks
@@ -151,6 +159,8 @@ interface TradeViewProps {
   starredItems: Map<string, TradeResultItem>;
   onToggleStar: (id: string) => void;
   onClearStarred: () => void;
+  /** Compare tab: show a starred listing's card in the Search tab */
+  onShowResult?: (id: string) => void;
   expandedResultId: string | null;
   onToggleExpand: (id: string) => void;
   descriptiveAffixLabels?: boolean;
@@ -550,6 +560,18 @@ export function TradeView(props: TradeViewProps) {
                 <span class="trade-tabs__refresh-icon">&#x21bb;</span>
               </Show>
             </button>
+            {/* Starred listings side by side (the comparison used to push the results down) */}
+            <button
+              class="trade-tabs__tab"
+              classList={{ 'trade-tabs__tab--active': props.activeTab === 'compare' }}
+              onClick={() => props.onTabChange('compare')}
+              title="Compare the listings you starred (☆) in Search"
+            >
+              Compare
+              <Show when={props.starredItems.size > 0}>
+                <span class="trade-tabs__badge">{props.starredItems.size}</span>
+              </Show>
+            </button>
             {/* Not on the Trade Site tab: the native webview would cover the form */}
             <Show when={props.activeTab !== 'browser'}>
               <SaveSearchButton
@@ -658,6 +680,7 @@ export function TradeView(props: TradeViewProps) {
                 modSearchability={props.modSearchability}
                 uniqueKindMods={props.uniqueKindMods}
                 descriptiveAffixLabels={props.descriptiveAffixLabels}
+                isPoe2={props.item!.is_poe2}
                 isJewel={props.item!.flag.jewel && !props.item!.flag.item_class.toLowerCase().includes("abyss")}
                 searchByTier={props.searchByTier}
                 onSetModsEnabled={props.onSetModsEnabled}
@@ -722,6 +745,24 @@ export function TradeView(props: TradeViewProps) {
             </Show>
           </div>
 
+          {/* Compare Tab Content: the decision matrix of starred listings */}
+          <Show when={props.activeTab === 'compare'}>
+            <div class="trade-tab-content">
+              <ComparisonPanel
+                starredItems={props.starredItems}
+                onRemoveStar={props.onToggleStar}
+                onClearAll={props.onClearStarred}
+                columns={visibleColumns(props.resultColumns, [...props.starredItems.values()])}
+                priceInBase={props.priceInBase}
+                onShowListing={props.onShowResult}
+                canShowListing={(id) => props.tradeResults.some((r) => r.id === id)}
+                onPurchaseClick={props.onPurchaseClick}
+                purchaseStates={props.purchaseStates}
+                isTradeAuthed={props.isTradeAuthed}
+              />
+            </div>
+          </Show>
+
           {/* Results Tab Content - always rendered, hidden via CSS for scroll preservation */}
           <div class="trade-tab-content" classList={{ 'trade-tab-content--hidden': props.activeTab !== 'results' }}>
             {/* Trade Results */}
@@ -729,6 +770,11 @@ export function TradeView(props: TradeViewProps) {
               <TradeResults
                 priceInBase={props.priceInBase}
                 results={props.tradeResults}
+                columns={props.resultColumns}
+                sort={props.resultSort}
+                onSort={props.onSortResults}
+                sortingKey={props.sortingKey}
+                total={props.totalResults}
                 isLoading={props.isSearching}
                 error={props.searchError}
                 starredItems={props.starredItems}

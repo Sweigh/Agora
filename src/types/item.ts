@@ -65,6 +65,8 @@ export interface ItemModifier {
   tier_data_failed?: boolean;
   /** Whether value exceeds normal range due to Kalandra mirroring */
   mirrored_beyond_range?: boolean;
+  /** Value outside its tier range because the item is sanctified (PoE2) */
+  sanctified_beyond_range?: boolean;
 }
 
 /** Item type/state flags */
@@ -81,9 +83,13 @@ export interface ItemFlag {
   divination_card: boolean;
   identified: boolean;
   corrupted: boolean;
+  /** "Twice Corrupted" (PoE2): also `corrupted` */
+  twice_corrupted?: boolean;
   mirrored: boolean;
   unmodifiable: boolean;
   split: boolean;
+  /** "Sanctified" (PoE2): rerolled values, can't be modified */
+  sanctified?: boolean;
   synthesised: boolean;
   // Misc trade filter flags
   foulborn: boolean;

@@ -83,6 +83,64 @@ export interface SearchResult {
   query_id: string;
   result_ids: string[];
   total: number;
+  /** What the search filtered on: the result list's columns */
+  columns: ResultColumn[];
+}
+
+/** A column of the result list: one value the search filtered on (trade_api::ResultColumn) */
+export interface ResultColumn {
+  /** "stat": from the listing's mod lines; "prop": from its properties / item level */
+  kind: 'stat' | 'prop';
+  /** stat: stat key without category ("stat_123"), matched with MatchedMod.stat; prop: filter id ("es") */
+  key: string;
+  /** Filter id as sent ("explicit.stat_123") */
+  id: string;
+  /** Trade wording ("#% increased Critical Hit Chance") or a property label */
+  text: string;
+  min: number | null;
+  max: number | null;
+}
+
+/** A listing's line matching a searched stat */
+export interface MatchedMod {
+  text: string;
+  tier: string;
+  /** "explicit", "desecrated", "rune", "pseudo", ... */
+  kind: string;
+  /** Stat id of the line ("explicit.stat_123") */
+  id: string;
+  /** Stat key without category: matches ResultColumn.key */
+  stat: string;
+  /** Numbers shown in the line */
+  values: number[];
+  /** A corruption-mutated (PoE2) / Foulborn (PoE1) mod */
+  mutated?: boolean;
+}
+
+/** One mod line for the expanded view (trade_api::ModDetail) */
+export interface ModDetail {
+  /** 'veiled': a PoE2 unrevealed desecrated mod (only its side is known) */
+  section: 'enchant' | 'implicit' | 'rune' | 'explicit' | 'fractured' | 'crafted' | 'desecrated' | 'scourge' | 'utility' | 'veiled';
+  text: string;
+  tier: string;
+  affix: 'prefix' | 'suffix' | '';
+  /** Every affix feeding the line ("" when unnamed): affixes are counted over these */
+  affix_names?: string[];
+  /** The tier of each of those affixes ("P4", "S2"): each counts on its own side */
+  affix_tiers?: string[];
+  /** Set where the line's domain differs from its section (desecrated inside explicit) */
+  domain?: string;
+  /** Roll range of each number in the line for its tier */
+  ranges?: [number, number][];
+  searched: boolean;
+  /** Stat key without category ("stat_123"): lines up the same stat across listings */
+  stat?: string;
+  /** The line's values: numbers at the template's "#" positions (fixed numbers in the wording excluded) */
+  values?: number[];
+  /** Trade-site template when the line matches it ("#% chance ... fire 2 additional Projectiles") */
+  template?: string;
+  /** A corruption-mutated (PoE2) / Foulborn (PoE1) mod */
+  mutated?: boolean;
 }
 
 /** Item property from fetch API (e.g., "Armour", "Quality") */
@@ -119,14 +177,21 @@ export interface TradeResultItem {
   explicit_mod_domains?: string[];
   is_poe2?: boolean;
   /** Lines matching the searched stats: text, tier label, kind ("explicit", "desecrated", "pseudo", ...) */
-  matched_mods?: { text: string; tier: string; kind: string }[];
+  matched_mods?: MatchedMod[];
+  /** Every mod line with tier, affix side, roll range (expanded view) */
+  mod_details?: ModDetail[];
   frame_type: number;
+  /** GGG's rarity text ("Normal", "Magic", "Rare", "Unique"); prefer it via itemFrame() */
+  rarity?: string;
   // Enhanced item fields
   ilvl?: number;
   corrupted?: boolean;
   mirrored?: boolean;
   identified?: boolean;
   synthesised?: boolean;
+  /** Item states GGG flags (trade_api::ITEM_STATES): "corrupted", "duplicated"
+   *  (mirrored), "split", "sanctified", "unmodifiable", "mutated" (Foulborn) ... */
+  states?: string[];
   // Mod arrays
   implicit_mods?: string[];
   explicit_mods?: string[];
@@ -275,6 +340,8 @@ export interface LiveSearchInfo {
   item_count: number;
   /** The trade query it watches (see utils/querySummary.ts) */
   query: unknown;
+  /** What the query filters on: the feed's columns */
+  columns?: ResultColumn[];
 }
 
 /** One listing in the live feed */

@@ -32,6 +32,7 @@ permissions = [
   "allow-search-items",
   "allow-build-trade-query",
   "allow-search-trade-query",
+  "allow-resort-last-search",
   "allow-list-saved-searches",
   "allow-save-search",
   "allow-delete-saved-search",

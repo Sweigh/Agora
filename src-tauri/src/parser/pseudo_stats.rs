@@ -151,6 +151,8 @@ mod tests {
 
     fn make_mod(text: &str, values: Vec<f64>) -> ItemModifier {
         ItemModifier {
+            descriptor_unknown: None,
+            sanctified_beyond_range: false,
             raw_text: text.to_string(),
             parsed_text: text.to_string(),
             affix_flag: super::super::affix_flag::AffixFlag::default(),

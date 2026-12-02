@@ -31,6 +31,7 @@ import type {
   ItemCopiedPayload,
   LeagueResult,
   TradeResultItem,
+  ResultColumn,
   SearchResult,
   ModAdjustment,
   StatFilter,
@@ -55,6 +56,8 @@ import { emptySelections, initialSelections, toApiSelections, typedStatFiltersFo
 import type { FilterGroupDef, FilterSelectionState } from "./utils/tradeFilters";
 import { toApiStatGroups } from "./utils/statGroups";
 import type { StatGroupState } from "./utils/statGroups";
+import { PRICE_SORT, nextSort, type ResultSort } from "./utils/resultColumns";
+import { showResultCard } from "./components/results/TradeResults";
 import type { ItemSearchResult, PseudoKey, PseudoFilterState } from "./types/trade";
 import { PSEUDO_ROWS } from "./components/mods/PseudoModList";
 
@@ -113,7 +116,7 @@ function AppRefactored() {
     setShowSettings(true);
   };
 
-  type TradeTab = 'filters' | 'results' | 'browser';
+  type TradeTab = 'filters' | 'results' | 'browser' | 'compare';
   const [activeTradeTab, setActiveTradeTab] = createSignal<TradeTab>('filters');
   const [tradeUrl, setTradeUrl] = createSignal<string | null>(null);
   let browserContainerEl: HTMLDivElement | undefined;
@@ -430,6 +433,12 @@ function AppRefactored() {
   const [isSearching, setIsSearching] = createSignal(false);
   const [searchError, setSearchError] = createSignal<string | null>(null);
   const [tradeResults, setTradeResults] = createSignal<TradeResultItem[]>([]);
+  /** What the current results' search filtered on: the result list's columns */
+  const [resultColumns, setResultColumns] = createSignal<ResultColumn[]>([]);
+  /** How the results are sorted (a column header re-runs the search sorted by it) */
+  const [resultSort, setResultSort] = createSignal<ResultSort>(PRICE_SORT);
+  /** Sort key of a re-sort in progress (header shows "…", other headers wait) */
+  const [sortingKey, setSortingKey] = createSignal<string | null>(null);
   const [totalResults, setTotalResults] = createSignal(0);
   // Pagination state
   const [allResultIds, setAllResultIds] = createSignal<string[]>([]);
@@ -1216,7 +1225,10 @@ function AppRefactored() {
   // Purchase: check trade-site login (shows "Checking..." until the first answer).
   // Runs when a search starts if the status is still unknown, and again after
   // each search to stay current. Loads only the trade home page (no API calls).
-  const triggerAuthCheck = async () => {
+  // No answer within 15 s (a lost page-title message, a page that never
+  // loaded): ask once more instead of showing "Checking..." forever.
+  let authRetryTimer: ReturnType<typeof setTimeout> | undefined;
+  const triggerAuthCheck = async (retry = true) => {
     try {
       await invoke("check_trade_auth", {
         tradeUrl: searchInfo()?.tradeUrl ?? "", // unused by the backend
@@ -1224,6 +1236,12 @@ function AppRefactored() {
       });
     } catch (e) {
       console.error("Auth check failed:", e);
+    }
+    if (retry) {
+      if (authRetryTimer) clearTimeout(authRetryTimer);
+      authRetryTimer = setTimeout(() => {
+        if (isTradeAuthed() === null) void triggerAuthCheck(false);
+      }, 15000);
     }
   };
 
@@ -2342,6 +2360,7 @@ function AppRefactored() {
 
   /** Clear the previous search's results before a new search starts. */
   const resetResultsForSearch = () => {
+    setResultSort(PRICE_SORT);
     setIsSearching(true);
     setSearchError(null);
     setTradeResults([]);
@@ -2363,6 +2382,7 @@ function AppRefactored() {
    *  Shared by handleSearch and saved searches. */
   const applySearchResult = async (searchResult: SearchResult, league: string, isPoe2: boolean, stale: () => boolean) => {
     setTotalResults(searchResult.total);
+    setResultColumns(searchResult.columns ?? []);
     // Store search info and ALL result IDs for pagination
     setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: searchResult.trade_url });
     setAllResultIds(searchResult.result_ids);
@@ -2390,6 +2410,39 @@ function AppRefactored() {
 
     // Trigger auth check in background (for Purchase Now button)
     triggerAuthCheck();
+  };
+
+  /** A result column header (or Price, null) was clicked: re-run the shown
+   *  search sorted by it (1 search), so the order covers every listing, not just
+   *  the loaded page. The current results stay until the new page arrives. */
+  const sortResults = async (col: ResultColumn | null) => {
+    const next = nextSort(resultSort(), col);
+    await runSort(next);
+  };
+
+  const runSort = async (next: ResultSort) => {
+    if (sortingKey() || !searchInfo()) return;
+    const gen = tradeGen;
+    const stale = () => gen !== tradeGen;
+    const isPoe2 = activeIsPoe2();
+    setSortingKey(next.key);
+    setSearchError(null);
+    try {
+      const league = formatLeagueForApi();
+      const res = await invoke<SearchResult>("resort_last_search", { sortKey: next.key, direction: next.dir, isPoe2, league });
+      if (stale()) return;
+      setExpandedResultId(null);
+      setResultSort(next);
+      await applySearchResult(res, league, isPoe2, stale);
+    } catch (e) {
+      console.error("Sorting the results failed:", e);
+      if (!stale()) {
+        const queued = resumeAfterCheck(e, () => { if (!stale()) void runSort(next); });
+        if (!queued) showToast({ title: "Couldn't sort the results", message: String(e), type: "error" });
+      }
+    } finally {
+      setSortingKey(null);
+    }
   };
 
   // ---- Saved searches (stored as GGG queries; see utils/savedSearches.ts) ----
@@ -3015,6 +3068,17 @@ function AppRefactored() {
                   isSearching={isSearching()}
                   searchError={searchError()}
                   tradeResults={tradeResults()}
+                  resultColumns={resultColumns()}
+                  onShowResult={(id) => {
+                    // Straight to the Search tab (no re-search), the listing
+                    // expanded, then scrolled to the top once its details have rendered
+                    setActiveTradeTab('results');
+                    setExpandedResultId(id);
+                    requestAnimationFrame(() => requestAnimationFrame(() => showResultCard(id, true)));
+                  }}
+                  resultSort={resultSort()}
+                  onSortResults={sortResults}
+                  sortingKey={sortingKey()}
                   totalResults={totalResults()}
                   onSetModsEnabled={setModsEnabled}
                   onToggleAllMods={toggleAllMods}

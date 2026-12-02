@@ -1,0 +1,60 @@
+/**
+ * PurchaseButton - "Purchase Now" (travel to the seller's hideout) for one
+ * listing: result cards and the Compare tab. Only one purchase can be pending
+ * at a time (single shared trade webview, the result event carries no listing
+ * id), so `blocked` disables it while another listing's purchase runs.
+ */
+
+import type { TradeResultItem } from "../../types";
+
+export type PurchaseState = 'idle' | 'loading' | 'success' | 'error';
+
+interface PurchaseButtonProps {
+  result: TradeResultItem;
+  onPurchase: (result: TradeResultItem) => void;
+  state?: PurchaseState;
+  /** Another listing's purchase is pending */
+  blocked?: boolean;
+  /** Trade-site login: null = still checking */
+  isTradeAuthed?: boolean | null;
+}
+
+function purchaseLabel(isAuthed: boolean | null | undefined, state: PurchaseState | undefined): string {
+  const s = state ?? 'idle';
+  if (s === 'loading') return 'Navigating to H/O...';
+  if (s === 'success') return 'Success!';
+  if (s === 'error') return 'Failed - Retry';
+  if (isAuthed === null) return 'Checking...';
+  if (isAuthed === false) return 'Login to Purchase';
+  return 'Purchase Now';
+}
+
+export function PurchaseButton(props: PurchaseButtonProps) {
+  const disabled = () => props.state === 'loading' || !!props.blocked || props.isTradeAuthed === null;
+  return (
+    <button
+      class="trade-result-row__purchase-btn"
+      classList={{
+        'trade-result-row__purchase-btn--loading': props.state === 'loading',
+        'trade-result-row__purchase-btn--success': props.state === 'success',
+        'trade-result-row__purchase-btn--error': props.state === 'error',
+        'trade-result-row__purchase-btn--login': props.isTradeAuthed === false && props.state !== 'loading',
+        'trade-result-row__purchase-btn--checking': props.isTradeAuthed === null && props.state !== 'loading',
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (!disabled()) props.onPurchase(props.result);
+      }}
+      disabled={disabled()}
+    >
+      {purchaseLabel(props.isTradeAuthed, props.state)}
+    </button>
+  );
+}
+
+/** True while any listing's purchase is pending */
+export function purchasePending(states: Map<string, PurchaseState> | undefined): boolean {
+  if (!states) return false;
+  for (const s of states.values()) if (s === 'loading') return true;
+  return false;
+}

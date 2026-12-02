@@ -100,6 +100,12 @@ impl AffixFlag {
         if line_lower == "veiled prefix" || line_lower == "veiled suffix" {
             flag.veiled = true;
         }
+        // PoE2 unrevealed desecrated mod: a placeholder with no stat. The trade
+        // site's filter for it is "Unrevealed" (misc_filters.veiled)
+        if line_lower == "desecrated prefix" || line_lower == "desecrated suffix" {
+            flag.veiled = true;
+            flag.desecrated = true;
+        }
 
         flag.parsed_data = parsed;
         flag

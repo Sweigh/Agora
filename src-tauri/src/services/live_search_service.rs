@@ -64,6 +64,8 @@ pub struct LiveSearchInfo {
     pub item_count: u32,
     /// The trade query (shown as a summary in the Live tab)
     pub query: serde_json::Value,
+    /// What the query filters on: the feed's columns (trade_api::result_columns)
+    pub columns: Vec<trade_api::ResultColumn>,
 }
 
 #[derive(Clone, Serialize)]
@@ -204,6 +206,7 @@ pub async fn start(
         started_at: now_secs(),
         item_count: 0,
         query: query.clone(),
+        columns: result.columns.clone(),
     };
     log(&format!("start {} \"{}\" ({} existing listings)", id, info.name, result.total));
     let searched_keys = trade_api::searched_stat_keys(&request);
@@ -250,6 +253,7 @@ pub async fn update(app: AppHandle, id: &str, name: Option<String>, query: serde
         e.queue.clear();
         e.info.query = query;
         e.info.trade_url = result.trade_url;
+        e.info.columns = result.columns;
         if let Some(n) = name.map(|n| n.trim().chars().take(100).collect::<String>()).filter(|n| !n.is_empty()) {
             e.info.name = n;
         }

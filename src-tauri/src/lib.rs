@@ -819,6 +819,8 @@ fn try_augment_with_group(
     name: &str,
     pos: usize,
     is_mirrored: bool,
+    // Sanctified (PoE2): rerolled values can land outside the tier range
+    is_sanctified: bool,
 ) -> AugmentResult {
     // Find the tier entry matching this mod's affix name
     let matched_entry = group.tiers.iter()
@@ -975,6 +977,10 @@ fn try_augment_with_group(
                     // Kalandra mirroring can amplify/invert values beyond normal range.
                     // Keep tier data for comparison, flag for distinct UI badge.
                     m.mirrored_beyond_range = true;
+                } else if is_sanctified {
+                    // Sanctification rerolls values outside the tier range: the
+                    // tier is still right, the value isn't an error
+                    m.sanctified_beyond_range = true;
                 } else {
                     let nearest = if primary_val < scaled_min { scaled_min } else { scaled_max };
                     let distance = (primary_val - nearest).abs();
@@ -1077,7 +1083,8 @@ fn augment_parsed_item(item: &mut ItemData, is_poe2: bool) {
     // Augment mods with tier data from ModTiers JSON
     for (i, m) in item.all_mods.iter_mut().enumerate() {
         // Only regular prefix/suffix mods get tier data — crafted, enchant,
-        // implicit, unique, fractured etc. come from different mod pools
+        // implicit, unique etc. come from different mod pools. Fractured
+        // prefixes / suffixes are included: fracturing locks a regular roll.
         use parser::item_modifier::ModKind;
         if m.mod_kind != ModKind::Prefix && m.mod_kind != ModKind::Suffix {
             continue;
@@ -1107,7 +1114,7 @@ fn augment_parsed_item(item: &mut ItemData, is_poe2: bool) {
                 let pos = stat_positions[i];
 
                 // Try primary group first
-                let result = try_augment_with_group(m, &group, &name, pos, item.flag.mirrored);
+                let result = try_augment_with_group(m, &group, &name, pos, item.flag.mirrored, item.flag.sanctified);
 
                 // If primary failed, search for alternative groups (name collision fallback)
                 if result != AugmentResult::Success {
@@ -1126,7 +1133,7 @@ fn augment_parsed_item(item: &mut ItemData, is_poe2: bool) {
                         m.all_tier_min = None;
                         m.all_tier_max = None;
                         m.all_tiers = None;
-                        let alt_result = try_augment_with_group(m, alt_group, &name, pos, item.flag.mirrored);
+                        let alt_result = try_augment_with_group(m, alt_group, &name, pos, item.flag.mirrored, item.flag.sanctified);
                         if alt_result == AugmentResult::Success {
                             tier_validation_service::log_event(
                                 tier_validation_service::ValidationSeverity::Info,
@@ -1428,6 +1435,19 @@ async fn search_trade_query(
     trade_api::send_search_json(request, is_poe2, &league).await
 }
 
+/// Tauri command: re-run the results' search with another sort (a result
+/// column header was clicked). 1 search; the new query id replaces the old one
+/// for Load More and purchases, as any search does.
+#[tauri::command]
+async fn resort_last_search(
+    sort_key: String,
+    direction: String,
+    is_poe2: bool,
+    league: String,
+) -> Result<trade_api::SearchResult, String> {
+    trade_api::resort_last_search(&sort_key, &direction, is_poe2, &league).await
+}
+
 /// Tauri command: saved searches
 #[tauri::command]
 fn list_saved_searches() -> Vec<services::saved_search_service::SavedSearch> {
@@ -1674,6 +1694,15 @@ async fn reserve_trade_page_load() -> Result<(), String> {
 
 /// Internal helper: Ensure the trade-browser webview exists.
 /// Creates it with event handlers if it doesn't exist yet.
+/// "AGORA_AUTH_TRUE@@1764633600000" → "AGORA_AUTH_TRUE": the injected scripts
+/// add a unique "@@<time>" so every message is a title change.
+fn strip_title_nonce(title: &str) -> String {
+    match title.rfind("@@") {
+        Some(i) if i + 2 < title.len() && title[i + 2..].bytes().all(|b| b.is_ascii_digit()) => title[..i].to_string(),
+        _ => title.to_string(),
+    }
+}
+
 /// Returns Ok(true) if a new webview was created, Ok(false) if it already existed.
 fn ensure_trade_webview(
     app: &tauri::AppHandle,
@@ -1701,7 +1730,9 @@ fn ensure_trade_webview(
     // webview is separately blocked by the ACL (remote origin has no capability).
     .on_navigation(|url| matches!(url.scheme(), "https" | "about"))
     .on_document_title_changed(move |_webview, title| {
-        // Detect AGORA_ prefixed title changes for purchase/auth feedback
+        // Detect AGORA_ prefixed title changes for purchase/auth feedback.
+        // Messages end in "@@<time>" (unique, so a repeated answer is still a change)
+        let title = strip_title_nonce(&title);
         if let Some(status) = title.strip_prefix("AGORA_PURCHASE_") {
             if let Some(reason) = status.strip_prefix("DIRECT_FAILED:") {
                 // Direct hideout request rejected: fall back to the page-click method
@@ -1829,29 +1860,35 @@ fn build_auth_check_js(_is_poe2: bool) -> String {
         var attempts = 0;
         var maxAttempts = 10;
 
+        // The answer goes through document.title. Agora reads the title when its
+        // handler runs on the (possibly busy) main thread, so the message stays
+        // 3 s (it was 150 ms: answers got lost and "Checking..." never ended).
+        // The "@@<time>" suffix makes every answer a title change, even a repeat.
+        function report(answer) {
+            document.title = 'AGORA_AUTH_' + answer + '@@' + Date.now();
+            setTimeout(function() { document.title = origTitle; }, 3000);
+        }
+
         function checkAuth() {
             attempts++;
 
             // If we're on a login page, not authenticated
             if (window.location.pathname.includes('/login')) {
-                document.title = 'AGORA_AUTH_FALSE';
-                setTimeout(function() { document.title = origTitle; }, 150);
+                report('FALSE');
                 return;
             }
 
             // Logged in: account-related elements are present (verified selectors)
             var accountEl = document.querySelector('.shopCurrentCoinValue.account, ul.nav.nav-tabs.account');
             if (accountEl) {
-                document.title = 'AGORA_AUTH_TRUE';
-                setTimeout(function() { document.title = origTitle; }, 150);
+                report('TRUE');
                 return;
             }
 
             // Not logged in: login link is present
             var loginLink = document.querySelector('a[href*="/login"]');
             if (loginLink) {
-                document.title = 'AGORA_AUTH_FALSE';
-                setTimeout(function() { document.title = origTitle; }, 150);
+                report('FALSE');
                 return;
             }
 
@@ -1860,8 +1897,7 @@ fn build_auth_check_js(_is_poe2: bool) -> String {
                 setTimeout(checkAuth, 500);
             } else {
                 // Default to false if we can't determine
-                document.title = 'AGORA_AUTH_FALSE';
-                setTimeout(function() { document.title = origTitle; }, 150);
+                report('FALSE');
             }
         }
 
@@ -2002,8 +2038,9 @@ fn build_direct_purchase_js(api_base: &str, listing_id: &str, query_id: &str, kn
         var QUERY_ID = {};
         var KNOWN_TOKEN = {};
         function report(s) {{
-            document.title = 'AGORA_PURCHASE_' + s;
-            setTimeout(function() {{ document.title = origTitle; }}, 150);
+            // Kept 3 s with a unique suffix: see the auth check script
+            document.title = 'AGORA_PURCHASE_' + s + '@@' + Date.now();
+            setTimeout(function() {{ document.title = origTitle; }}, 3000);
         }}
         if (location.hostname !== 'www.pathofexile.com') {{
             report('DIRECT_FAILED:trade page not loaded (' + location.hostname + ')');
@@ -2173,14 +2210,14 @@ fn build_purchase_js(listing_id: &str, _is_poe2: bool) -> String {
                     btn.click();
                     // Delayed so the request diagnostics reach Agora first
                     setTimeout(function() {{
-                        document.title = 'AGORA_PURCHASE_SUCCESS';
-                        setTimeout(function() {{ document.title = origTitle; }}, 150);
+                        document.title = 'AGORA_PURCHASE_SUCCESS@@' + Date.now();
+                        setTimeout(function() {{ document.title = origTitle; }}, 3000);
                     }}, 400);
                     return;
                 }} else {{
                     if (attempts >= MAX_ATTEMPTS) {{
-                        document.title = 'AGORA_PURCHASE_ERROR:Button not found in listing row';
-                        setTimeout(function() {{ document.title = origTitle; }}, 150);
+                        document.title = 'AGORA_PURCHASE_ERROR:Button not found in listing row@@' + Date.now();
+                        setTimeout(function() {{ document.title = origTitle; }}, 3000);
                         return;
                     }}
                 }}
@@ -2197,8 +2234,8 @@ fn build_purchase_js(listing_id: &str, _is_poe2: bool) -> String {
                     + ' rows=' + rows.length
                     + ' sample_ids=' + ids.join(';')
                     + ' wanted=' + LISTING_ID.substring(0, 12);
-                document.title = 'AGORA_PURCHASE_ERROR:' + diag;
-                setTimeout(function() {{ document.title = origTitle; }}, 150);
+                document.title = 'AGORA_PURCHASE_ERROR:' + diag + '@@' + Date.now();
+                setTimeout(function() {{ document.title = origTitle; }}, 3000);
                 return;
             }}
 
@@ -4228,6 +4265,7 @@ pub fn run() {
             search_items,
             build_trade_query,
             search_trade_query,
+            resort_last_search,
             list_saved_searches,
             save_search,
             delete_saved_search,
@@ -4310,6 +4348,16 @@ pub fn run() {
 #[cfg(test)]
 mod lib_tests {
     use super::*;
+
+    #[test]
+    fn title_messages_lose_only_their_nonce() {
+        assert_eq!(strip_title_nonce("AGORA_AUTH_TRUE@@1764633600000"), "AGORA_AUTH_TRUE");
+        assert_eq!(strip_title_nonce("AGORA_PURCHASE_DIRECT_FAILED:seller Name#1234@@17"), "AGORA_PURCHASE_DIRECT_FAILED:seller Name#1234");
+        // Not a nonce: left alone
+        assert_eq!(strip_title_nonce("AGORA_AUTH_TRUE"), "AGORA_AUTH_TRUE");
+        assert_eq!(strip_title_nonce("Trade - Path of Exile@@"), "Trade - Path of Exile@@");
+        assert_eq!(strip_title_nonce("a@@b12"), "a@@b12");
+    }
 
     #[test]
     fn query_id_is_last_segment_of_trade_url() {

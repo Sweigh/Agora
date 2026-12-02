@@ -1261,16 +1261,6 @@ input:checked + .toggle-slider::before {
   column-gap: var(--spacing-xs);
 }
 
-.trade-result-row-wrapper {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: subgrid;
-}
-
-.trade-result-row-wrapper > .trade-result-detail {
-  grid-column: 1 / -1;
-}
-
 .trade-results__loading,
 .trade-results__empty,
 .trade-results__error {
@@ -2199,14 +2189,6 @@ input:checked + .toggle-slider::before {
    RESULTS TAB - ROW WRAPPER & EXPANSION
    ========================================= */
 
-.trade-result-row-wrapper {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-}
-
-.trade-result-row-wrapper:last-child {
-  border-bottom: none;
-}
-
 /* Star Button */
 .trade-result-row__star-btn {
   width: 22px;
@@ -2308,8 +2290,13 @@ input:checked + .toggle-slider::before {
    RESULTS TAB - INLINE DETAIL VIEW
    ========================================= */
 
-.trade-result-detail {
-  padding: var(--spacing-sm) var(--spacing-md);
+/* =========================================
+   EXPANDED RESULT (TradeResultDetail.tsx): what the card doesn't show.
+   Indented to the card body (8px padding + 22px lead + 10px gap).
+   ========================================= */
+
+.rd {
+  padding: 6px 10px 8px 40px;
   background: rgba(12, 12, 12, var(--opacity-background));
   border-top: 1px solid rgba(255, 255, 255, 0.05);
   animation: detailExpand 0.2s ease-out;
@@ -2326,116 +2313,136 @@ input:checked + .toggle-slider::before {
   }
 }
 
-.trade-result-detail__columns {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: var(--spacing-md);
-}
-
-/* Left column: meta info */
-.trade-result-detail__left {
-  min-width: 140px;
-}
-
-.trade-result-detail__meta-row {
+.rd__meta {
   display: flex;
-  gap: var(--spacing-sm);
-  padding: 1px 0;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin: 0 0 8px;
   font-size: var(--font-size-sm);
 }
 
-.trade-result-detail__meta-label {
-  color: rgba(143, 143, 143, var(--opacity-text));
-  flex-shrink: 0;
-  min-width: 52px;
+.rd__meta-item {
+  display: flex;
+  gap: 5px;
 }
 
-.trade-result-detail__meta-value {
+.rd__meta-item dt {
+  color: rgba(143, 143, 143, var(--opacity-text));
+}
+
+.rd__meta-item dd {
+  margin: 0;
+  color: rgba(224, 224, 224, var(--opacity-text));
+  font-variant-numeric: tabular-nums;
+}
+
+.rd__groups {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rd__group-title {
+  margin: 0 0 2px;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-accent-text);
+}
+
+.rd__group-count {
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
   color: rgba(160, 160, 160, var(--opacity-text));
 }
 
-.trade-result-detail__meta-value--highlight {
-  color: rgba(224, 224, 224, var(--opacity-text));
-  font-weight: 600;
+.rd__lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 
-.trade-result-detail__properties {
-  margin-top: var(--spacing-xs);
-  padding-top: var(--spacing-xs);
-  border-top: 1px solid rgba(255, 255, 255, 0.04);
-}
-
-/* Right column: mods */
-.trade-result-detail__right {
-  min-width: 0;
-}
-
-.trade-result-detail__mod-section {
-  margin-bottom: var(--spacing-sm);
-}
-
-.trade-result-detail__mod-section:last-child {
-  margin-bottom: 0;
-}
-
-.trade-result-detail__mod-section-title {
-  font-size: calc(10px * var(--text-scale));
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: rgba(175, 96, 37, var(--opacity-text));
-  margin-bottom: 2px;
-}
-
-.trade-result-detail__mod-row {
+.rd__line {
   display: flex;
   align-items: center;
-  gap: var(--spacing-xs);
-  padding: 1px 0;
-}
-
-.trade-result-detail__mod-row .tier-badge {
-  flex-shrink: 0;
-  font-size: calc(10px * var(--text-scale));
-  min-width: 32px;
-  text-align: center;
-}
-
-.trade-result-detail__mod-text {
+  gap: 6px;
+  padding: 1px 0 1px 6px;
+  border-left: 2px solid transparent;
   font-size: var(--font-size-sm);
-  color: rgba(192, 192, 192, var(--opacity-text));
   line-height: 1.4;
 }
 
-.trade-result-detail__mod-text--implicit {
-  color: rgba(184, 144, 152, var(--opacity-text));
+/* A stat the search filtered on */
+.rd__line--searched {
+  border-left-color: var(--color-accent-bright);
+  background: linear-gradient(90deg, rgba(175, 96, 37, 0.16), transparent 65%);
 }
 
-.trade-result-detail__mod-text--enchant {
-  color: rgba(136, 136, 255, var(--opacity-text));
+.rd__tier {
+  flex: 0 0 auto;
+  min-width: calc(34px * var(--text-scale));
 }
 
-.trade-result-detail__mod-text--fractured {
-  color: rgba(162, 145, 98, var(--opacity-text));
+.rd__tier .tier-badge {
+  font-size: var(--font-size-xs);
+  min-width: calc(30px * var(--text-scale));
 }
 
-.trade-result-detail__mod-text--crafted {
-  color: rgba(184, 152, 204, var(--opacity-text));
+.rd__text {
+  color: rgba(192, 192, 192, var(--opacity-text));
+  min-width: 0;
 }
 
-.trade-result-detail__mod-text--rune {
-  color: rgba(111, 139, 165, var(--opacity-text));
+.rd__line--searched .rd__text {
+  color: rgba(240, 234, 222, var(--opacity-text));
 }
 
-.trade-result-detail__mod-text--desecrated {
-  color: rgba(247, 85, 69, var(--opacity-text));
+.rd__line--implicit .rd__text { color: rgba(184, 144, 152, var(--opacity-text)); }
+.rd__line--enchant .rd__text { color: rgba(150, 150, 255, var(--opacity-text)); }
+.rd__line--rune .rd__text { color: rgba(140, 170, 200, var(--opacity-text)); }
+.rd__line--fractured .rd__text { color: rgba(180, 160, 110, var(--opacity-text)); }
+.rd__line--crafted .rd__text { color: rgba(184, 152, 204, var(--opacity-text)); }
+.rd__line--scourge .rd__text { color: rgba(255, 120, 120, var(--opacity-text)); }
+
+.rd__range {
+  font-size: var(--font-size-xs);
+  color: rgba(143, 143, 143, var(--opacity-text));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.trade-result-detail__mod-text--scourge {
-  color: rgba(255, 102, 102, var(--opacity-text));
+.rd__tag {
+  margin-left: 6px;
+  font-size: var(--font-size-xs);
+  color: rgba(160, 160, 160, var(--opacity-text));
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
-.trade-result-detail__no-mods {
+/* Mutated (PoE2 corruption) / Foulborn (PoE1) mods: the game's red, as text */
+.rd__tag--mutated,
+.rd__tag--foulborn {
+  padding: 0 4px;
+  border: 1px solid rgba(220, 60, 60, 0.5);
+  border-radius: 3px;
+  color: #ff7a7a;
+  background: rgba(210, 0, 0, 0.14);
+  font-weight: 600;
+}
+
+/* Desecrated mods: the trade site's green, as text (not colour alone) */
+.rd__tag--desecrated {
+  padding: 0 4px;
+  border: 1px solid rgba(150, 170, 40, 0.5);
+  border-radius: 3px;
+  color: #b6d14a;
+  background: rgba(150, 170, 40, 0.14);
+  font-weight: 600;
+}
+
+.rd__none {
   font-size: var(--font-size-sm);
   color: rgba(143, 143, 143, var(--opacity-text));
   font-style: italic;
@@ -2494,49 +2501,201 @@ input:checked + .toggle-slider::before {
   color: rgba(239, 68, 68, var(--opacity-text));
 }
 
-.comparison-panel__table-wrap {
-  overflow-x: auto;
+.comparison-panel__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 6px;
+  font-size: var(--font-size-xs);
+  color: rgba(200, 200, 200, var(--opacity-text));
+  cursor: pointer;
 }
 
-.comparison-panel__table {
+/* Compare tab: the matrix fills the tab (scrolls inside, header stays) */
+.comparison-panel--tab .comparison-panel__table-wrap {
+  max-height: calc(100vh - 170px);
+}
+
+.cmp__item-buy {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+
+.cmp__item-buy .trade-result-row__purchase-btn {
+  margin-left: 0;
+}
+
+.comparison-panel__hint {
+  margin: 0;
+  padding: 4px var(--spacing-md);
+  font-size: var(--font-size-xs);
+  color: rgba(160, 160, 160, var(--opacity-text));
+}
+
+/* Decision matrix (ComparisonPanel.tsx): sticky item header and row labels,
+   scrolls inside the panel so the results stay reachable */
+.comparison-panel__table-wrap {
+  overflow: auto;
+  max-height: 60vh;
+}
+
+/* Fixed layout: the label column is 170 px, the listings share the rest
+   equally; names wrap. It scrolls only when a listing column would get
+   narrower than 100 px (--cmp-n = number of listings). */
+.cmp {
+  table-layout: fixed;
   width: 100%;
-  border-collapse: collapse;
+  min-width: calc((170px + var(--cmp-n, 1) * 100px) * var(--text-scale));
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: var(--font-size-sm);
 }
 
-.comparison-panel__table th,
-.comparison-panel__table td {
-  padding: 3px var(--spacing-sm);
-  text-align: center;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+.cmp th,
+.cmp td {
+  padding: 3px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  text-align: right;
+  vertical-align: top;
 }
 
-.comparison-panel__label-col {
+.cmp thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: rgba(var(--agora-panel, 15, 13, 10), 0.97);
+  border-bottom: 1px solid rgba(175, 96, 37, 0.35);
+}
+
+.cmp thead .cmp__corner {
+  left: 0;
+  z-index: 3;
+  width: calc(170px * var(--text-scale));
+}
+
+/* Labels get a fixed share; the listing columns take the rest of the width */
+.cmp__label {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: calc(170px * var(--text-scale));
+  min-width: calc(120px * var(--text-scale));
+  max-width: calc(170px * var(--text-scale));
+  background: rgba(var(--agora-panel, 15, 13, 10), 0.97);
   text-align: left !important;
-  font-weight: 600;
-  color: rgba(160, 160, 160, var(--opacity-text));
-  white-space: nowrap;
-  padding-right: var(--spacing-md) !important;
+  font-weight: 500;
+  color: rgba(190, 190, 190, var(--opacity-text));
+  white-space: normal;
 }
 
-.comparison-panel__item-col {
-  max-width: 140px;
-  min-width: 80px;
+.cmp__tag {
+  margin-right: 5px;
+  vertical-align: 1px;
 }
 
-.comparison-panel__item-header {
+.cmp__item-head {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-xs);
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 6px;
 }
 
-.comparison-panel__item-name {
+/* Names wrap (2 lines) instead of widening the column */
+.cmp__item-name {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  font-weight: 700;
+}
+
+.cmp__item-actions {
+  display: inline-flex;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.cmp__item-base {
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+  color: rgba(160, 160, 160, var(--opacity-text));
+}
+
+.cmp__group th {
+  padding-top: 8px;
+  text-align: left;
+}
+
+.cmp__group-btn {
+  position: sticky;
+  left: 10px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-accent-text);
+  cursor: pointer;
+}
+
+.cmp__group-count {
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: rgba(160, 160, 160, var(--opacity-text));
+}
+
+.cmp__cell {
+  color: rgba(224, 224, 224, var(--opacity-text));
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* The value comes from a mutated (PoE2) / Foulborn (PoE1) mod */
+.cmp__mut {
+  margin-left: 4px;
+  color: #ff7a7a;
   font-weight: 600;
-  font-size: calc(11px * var(--text-scale));
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+/* The value comes from a desecrated mod */
+.cmp__desec {
+  margin-left: 4px;
+  color: #b6d14a;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.cmp__cell--none {
+  color: rgba(143, 143, 143, var(--opacity-text));
+}
+
+/* Best of the row: colour, weight and a tint (not colour alone) */
+.cmp__cell--best {
+  color: var(--color-success);
+  font-weight: 700;
+  background: rgba(74, 222, 128, 0.1);
+}
+
+/* Every listing the same: quieter, still readable */
+.cmp__row--same .cmp__cell {
+  color: rgba(175, 175, 175, var(--opacity-text));
+}
+
+.cmp__sub {
+  display: block;
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+  color: rgba(160, 160, 160, var(--opacity-text));
 }
 
 .comparison-panel__remove-btn {
@@ -2563,22 +2722,6 @@ input:checked + .toggle-slider::before {
   background: rgba(239, 68, 68, 0.1);
 }
 
-.comparison-panel__row-label {
-  text-align: left !important;
-  color: rgba(143, 143, 143, var(--opacity-text));
-  font-weight: 500;
-  white-space: nowrap;
-  padding-right: var(--spacing-md) !important;
-}
-
-.comparison-panel__cell {
-  color: rgba(192, 192, 192, var(--opacity-text));
-}
-
-.comparison-panel__best {
-  color: var(--color-success) !important;
-  font-weight: 700;
-}
 
 
 
@@ -2974,26 +3117,38 @@ input:checked + .toggle-slider::before {
   color: rgba(160, 160, 160, var(--opacity-text));
 }
 
-/* A desecrated (or other non-plain) mod inside the explicit list: marked like the
-   trade site (green-tinted row) plus its badge; the text keeps the explicit colour */
-.trade-result-detail__mod-row--desecrated {
-  background: linear-gradient(90deg, rgba(150, 170, 40, 0.22), rgba(150, 170, 40, 0.04) 70%, transparent);
-  border-radius: 3px;
-}
-
-.trade-result-detail__mod-row--fractured {
-  background: linear-gradient(90deg, rgba(162, 145, 98, 0.22), transparent 70%);
-  border-radius: 3px;
-}
-
 /* =========================================
-   RESULT CARDS (TradeResultRow.tsx): compact cards built for comparing listings
+   RESULT CARDS (TradeResultRow.tsx): built for comparing listings.
+   Every card and the column header (ResultColumnsHeader.tsx) share one grid,
+   so value cells line up down the list:
+     .rc        = lead (fixed) | body (1fr) | price (fixed)
+     .rc__body  = id, then cells below (narrow) or beside (wide, container query)
+     .rc__cells = fixed-width tracks (auto-fill): they wrap identically on every card
    ========================================= */
 
+.rc-list-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.rc-list,
 .trade-results__list.rc-list {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  container: rclist / inline-size;
+}
+
+.rc-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 0 0 4px;
+  padding: 3px 8px;
+  border-radius: 3px;
+  background: rgba(var(--agora-panel, 15, 13, 10), calc(0.85 * var(--opacity-background)));
+  font-size: var(--font-size-xs);
+  color: rgba(190, 190, 190, var(--opacity-text));
 }
 
 .rc-wrap {
@@ -3006,11 +3161,35 @@ input:checked + .toggle-slider::before {
   border-color: rgba(175, 96, 37, 0.6);
 }
 
+/* Scrolled to the top (Compare → Show): stay clear of the sticky column header */
+.rc-wrap {
+  scroll-margin-top: calc(64px * var(--text-scale));
+}
+
+.rc-wrap--flash {
+  animation: rc-flash 1.6s ease-out;
+}
+
+@keyframes rc-flash {
+  0%, 35% {
+    border-color: var(--color-accent-bright);
+    box-shadow: 0 0 0 2px rgba(232, 160, 80, 0.45);
+  }
+}
+
 .rc {
+  --rc-lead-w: 22px;
+  --rc-price-w: calc(112px * var(--text-scale));
+  --rc-cell-w: calc(70px * var(--text-scale));
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: var(--rc-lead-w) minmax(0, 1fr) var(--rc-price-w);
+  /* Narrow lists: the value row spans under the price too (at 150% text the
+     cells would otherwise stack one per row beside a wide price column) */
+  grid-template-areas:
+    "lead id price"
+    "lead cells cells";
   gap: 4px 10px;
-  padding: 6px 8px;
+  padding: 5px 8px;
   cursor: pointer;
   border-radius: 4px;
 }
@@ -3020,6 +3199,8 @@ input:checked + .toggle-slider::before {
 }
 
 .rc__lead {
+  grid-area: lead;
+  width: var(--rc-lead-w);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -3027,9 +3208,57 @@ input:checked + .toggle-slider::before {
 }
 
 .rc__body {
+  display: contents;
+}
+
+.rc__id {
+  grid-area: id;
+}
+
+.rc__cells,
+.rc__values,
+.rc__matched-text {
+  grid-area: cells;
+}
+
+.rc__price-col {
+  grid-area: price;
+}
+
+/* Wide lists: values beside the name. The id column's width depends only on
+   the body width, which is the same on every card and the header. */
+@container rclist (min-width: 680px) {
+  .rc {
+    grid-template-areas: "lead body price";
+  }
+
+  .rc__body {
+    grid-area: body;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px 14px;
+    align-content: start;
+    min-width: 0;
+  }
+
+  /* Wide enough for "ES 733 · chip · Beaten by <name> · 21d" on one line */
+  .rc__body--cols {
+    grid-template-columns: clamp(190px, 44%, 400px) minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .rc__id,
+  .rc__cells,
+  .rc__values,
+  .rc__matched-text {
+    grid-area: auto;
+  }
+}
+
+.rc__id {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
 }
 
@@ -3046,6 +3275,8 @@ input:checked + .toggle-slider::before {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  flex-shrink: 0;
+  max-width: 100%;
 }
 
 .rc__base {
@@ -3054,14 +3285,14 @@ input:checked + .toggle-slider::before {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
 }
 
-.rc__facts,
-.rc__tiers {
+.rc__meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 10px;
+  gap: 3px 10px;
   font-size: var(--font-size-sm);
 }
 
@@ -3078,61 +3309,141 @@ input:checked + .toggle-slider::before {
   letter-spacing: 0.04em;
 }
 
-.rc__tiers {
-  gap: 4px;
+.rc__age {
+  font-size: var(--font-size-xs);
+  color: rgba(190, 190, 190, var(--opacity-text));
+  font-variant-numeric: tabular-nums;
 }
 
-.rc__age {
-  margin-left: 6px;
+/* Over 30 days: the seller may be away */
+.rc__age--stale {
+  color: rgba(143, 143, 143, var(--opacity-text));
+  font-style: italic;
+}
+
+.rc__beaten {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
   font-size: var(--font-size-xs);
+  color: rgba(214, 178, 128, var(--opacity-text));
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rc__beaten:hover {
+  color: var(--color-accent-bright);
+}
+
+/* Value cells. auto-fit + 1fr: the columns share the free space (shorter eye
+   path to the price), capped per column so one or two don't scatter. Every
+   card and the header have the same width and count, so they stay aligned. */
+.rc__cells {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--rc-cell-w), 1fr));
+  gap: 2px 12px;
+  align-content: center;
+  min-width: 0;
+  max-width: calc(var(--rc-ncols, 1) * 130px * var(--text-scale));
+}
+
+/* Numbers right-aligned (digits line up, magnitudes compare at a glance) */
+.rc__cell {
+  text-align: right;
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  color: rgba(236, 232, 222, var(--opacity-text));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rc__cell--none {
+  font-weight: 400;
   color: rgba(143, 143, 143, var(--opacity-text));
 }
 
-.rc__matched {
-  list-style: none;
-  margin: 2px 0 0;
-  padding: 0;
+.rc__cell-mark {
+  margin-left: 2px;
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+  color: rgba(143, 143, 143, var(--opacity-text));
+  vertical-align: super;
+}
+
+/* Cells plus the searched stats that don't fit as columns (one row of columns
+   only: wrapped columns can't be matched to their header) */
+.rc__values {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.rc__extras {
   display: flex;
   flex-wrap: wrap;
-  gap: 3px 6px;
+  gap: 1px 12px;
+  font-size: var(--font-size-sm);
+  line-height: 1.35;
+  color: rgba(190, 196, 220, var(--opacity-text));
 }
 
-.rc__match {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 1px 6px 1px 2px;
-  border: 1px solid rgba(58, 58, 58, var(--opacity-background));
+.rc__extra {
+  white-space: nowrap;
+}
+
+.rc__extra strong {
+  font-weight: 700;
+  color: rgba(236, 232, 222, var(--opacity-text));
+  font-variant-numeric: tabular-nums;
+}
+
+/* "Sort by +N more": the searched stats that don't fit as columns */
+.rc-head__more {
+  max-width: calc(220px * var(--text-scale));
+  padding: 1px 4px;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--color-accent-text);
+  background: rgba(20, 18, 14, 0.9);
+  border: 1px solid rgba(175, 96, 37, 0.8);
   border-radius: 3px;
-  background: rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+}
+
+.rc-head__more option {
+  color: #e0e0e0;
+  font-weight: 400;
+}
+
+/* No columns (a live feed mixing searches): the searched lines as text */
+.rc__matched-text {
   font-size: var(--font-size-sm);
   color: rgba(200, 210, 255, var(--opacity-text));
+  line-height: 1.35;
 }
 
-.rc__match .tier-badge {
-  font-size: var(--font-size-xs);
+.rc__sep {
+  color: rgba(143, 143, 143, var(--opacity-text));
 }
 
-.rc__match--desecrated {
-  background: linear-gradient(90deg, rgba(150, 170, 40, 0.22), rgba(0, 0, 0, 0.25));
-}
-
-.rc__match--pseudo .rc__match-text {
-  color: rgba(224, 224, 224, var(--opacity-text));
-}
-
-.rc__match--rune .rc__match-text,
-.rc__match--augment .rc__match-text {
-  color: rgba(140, 170, 200, var(--opacity-text));
-}
-
+/* Price column: fixed width so every card's body (and cells) is the same width */
 .rc__price-col {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   justify-content: flex-start;
   gap: 3px;
-  min-width: calc(110px * var(--text-scale));
+  width: var(--rc-price-w);
+  min-width: 0;
 }
 
 .rc__price {
@@ -3163,12 +3474,220 @@ input:checked + .toggle-slider::before {
 
 .rc__price-col .trade-result-row__purchase-btn {
   margin-left: 0;
-  margin-top: 2px;
+  margin-top: 1px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Buy stays quiet until its card is hovered or focused (ten identical bright
+   buttons competed with the prices); always visible and keyboard-reachable */
+.rc:hover .trade-result-row__purchase-btn:not(:disabled):not([class*="purchase-btn--"]),
+.rc:focus-within .trade-result-row__purchase-btn:not(:disabled):not([class*="purchase-btn--"]) {
+  background: rgba(46, 139, 87, 0.2);
+  border-color: rgba(46, 139, 87, 0.6);
+  color: #4ade80;
+}
+
+/* Column header: once, above the list */
+.rc-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: rgba(var(--agora-panel, 15, 13, 10), 0.94);
+}
+
+.rc--head {
+  cursor: default;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  align-items: end;
+}
+
+.rc--head:hover {
+  background: none;
+}
+
+.rc-head__col,
+.rc-head__item,
+.rc-head__price {
+  font-size: var(--font-size-xs);
+  line-height: 1.2;
+  color: rgba(214, 196, 160, var(--opacity-text));
+  letter-spacing: 0.02em;
+}
+
+.rc-head__col {
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+  min-width: 0;
+  text-align: right;
+  cursor: help;
+}
+
+/* Category tag above the label (pseudo, implicit, augment ...) */
+.rc-head__text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  min-width: 0;
+}
+
+/* A stat's category when it isn't a plain explicit mod: "pseudo" (GGG's
+   computed totals), "implicit", "augment" ... (header and stat text) */
+.rc-tag {
+  display: inline-block;
+  padding: 0 4px;
+  border: 1px solid rgba(150, 170, 230, 0.45);
+  border-radius: 3px;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(185, 200, 240, var(--opacity-text));
+  background: rgba(110, 140, 220, 0.12);
+  white-space: nowrap;
+}
+
+.rc__extra .rc-tag {
+  margin-left: 5px;
+  vertical-align: 1px;
+}
+
+/* Sortable headers (Trade results): the label is the button. Declared after
+   .rc-head__col so its flex layout wins on header buttons. */
+.rc-head__sort {
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: var(--font-size-xs);
+  line-height: 1.2;
+  color: rgba(214, 196, 160, var(--opacity-text));
+  text-align: right;
+  cursor: pointer;
+}
+
+.rc-head__sort:hover:not(:disabled) .rc-head__label {
+  color: var(--color-accent-bright);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.rc-head__sort:disabled {
+  cursor: progress;
+}
+
+.rc-head__sort--active .rc-head__label {
+  color: var(--color-accent-bright);
+  font-weight: 700;
+}
+
+.rc-head__label {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.rc-head__arrow {
+  flex: 0 0 auto;
+  white-space: pre;
+  color: var(--color-accent-bright);
+}
+
+.rc-summary__sort {
+  color: var(--color-accent-text);
+}
+
+/* Narrow lists put the cells on their own row under name and price: no
+   "Item" or "Price" label there (the "Sort by +N more" menu stays) */
+.rc-head__item {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: flex-end;
+  align-self: end;
+  gap: 4px 10px;
+}
+
+.rc-head__item-label,
+.rc-head__price {
+  display: none;
+}
+
+@container rclist (min-width: 680px) {
+  .rc-head__item-label {
+    display: inline;
+  }
+
+  .rc-head__price {
+    display: flex;
+    justify-content: flex-end;
+  }
+}
+
+.rc--head {
+  row-gap: 0;
+}
+
+/* Screen readers: the column name before each value */
+.rc-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .influence-chip--desecrated {
   color: #b6d14a;
   background: rgba(150, 170, 40, 0.18);
+}
+
+.influence-chip--unidentified {
+  color: rgba(214, 214, 214, var(--opacity-text));
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* Item states that block crafting (always on the card, see statusChips) */
+.influence-chip--split {
+  color: #c9b3ff;
+  background: rgba(140, 100, 255, 0.16);
+}
+
+.influence-chip--sanctified {
+  color: #f2dc95;
+  background: rgba(220, 190, 90, 0.16);
+}
+
+.influence-chip--unmodifiable,
+.influence-chip--unmodifiable-chaos {
+  color: #ffab85;
+  background: rgba(230, 110, 60, 0.16);
+}
+
+.influence-chip--searing {
+  color: #ffb070;
+  background: rgba(230, 120, 40, 0.16);
+}
+
+.influence-chip--tangled {
+  color: #b5d98c;
+  background: rgba(110, 160, 60, 0.16);
 }
 
 /* Map/waystone pool: a line seen on the user's own maps but not in the known pool yet */

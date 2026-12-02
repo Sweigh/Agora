@@ -71,6 +71,7 @@
 
 .trade-tabs {
   display: flex;
+  flex-wrap: wrap; /* 4 tabs + Save / Live / Clear don't fit a narrow window on one line */
   align-items: center;
   gap: var(--spacing-sm);
   margin-bottom: var(--spacing-sm);

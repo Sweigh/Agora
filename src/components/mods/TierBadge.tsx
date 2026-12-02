@@ -9,13 +9,16 @@ import type { ItemModifier } from "../../types";
 interface TierBadgeProps {
   mod: ItemModifier;
   descriptive?: boolean;
+  /** Labels mutated mods "Mutated" (PoE2 corruption) or "Foulborn" (PoE1) */
+  isPoe2?: boolean;
 }
 
 /**
  * Get badge info from mod affix flags
  * When descriptive=true, returns full words instead of abbreviations
  */
-export function getModTypeBadge(mod: ItemModifier, descriptive?: boolean): { text: string; class: string; tooltip?: string } {
+export function getModTypeBadge(mod: ItemModifier, descriptive?: boolean, isPoe2?: boolean): { text: string; class: string; tooltip?: string } {
+  const mutated = isPoe2 === false ? "Foulborn" : "Mutated";
   if (descriptive) {
     if (mod.affix_flag.implicit) return { text: 'Implicit', class: 'tier-badge--implicit' };
     if (mod.affix_flag.crafted) return { text: 'Crafted', class: 'tier-badge--crafted' };
@@ -25,8 +28,8 @@ export function getModTypeBadge(mod: ItemModifier, descriptive?: boolean): { tex
     if (mod.affix_flag.augmented) return { text: 'Augmented', class: 'tier-badge--augmented' };
     if (mod.affix_flag.rune) return { text: 'Rune', class: 'tier-badge--rune' };
     if (mod.affix_flag.desecrated) return { text: 'Desecrated', class: 'tier-badge--desecrated' };
-    if (mod.affix_flag.mutated) return { text: 'Foulborn', class: 'tier-badge--mutated' };
-    if (mod.affix_flag.veiled) return { text: 'Veiled', class: 'tier-badge--veiled' };
+    if (mod.affix_flag.mutated) return { text: mutated, class: 'tier-badge--mutated' };
+    if (mod.affix_flag.veiled) return { text: isPoe2 === false ? 'Veiled' : 'Unrevealed', class: 'tier-badge--veiled' };
     return { text: 'Explicit', class: 'tier-badge--explicit' };
   }
   if (mod.affix_flag.implicit) return { text: 'Imp', class: 'tier-badge--implicit', tooltip: 'Implicit' };
@@ -37,13 +40,13 @@ export function getModTypeBadge(mod: ItemModifier, descriptive?: boolean): { tex
   if (mod.affix_flag.augmented) return { text: 'Aug', class: 'tier-badge--augmented', tooltip: 'Augmented' };
   if (mod.affix_flag.rune) return { text: 'Rune', class: 'tier-badge--rune', tooltip: 'Rune' };
   if (mod.affix_flag.desecrated) return { text: 'Desec', class: 'tier-badge--desecrated', tooltip: 'Desecrated' };
-  if (mod.affix_flag.mutated) return { text: 'Foul', class: 'tier-badge--mutated', tooltip: 'Foulborn' };
-  if (mod.affix_flag.veiled) return { text: 'Veil', class: 'tier-badge--veiled', tooltip: 'Veiled' };
+  if (mod.affix_flag.mutated) return { text: isPoe2 === false ? 'Foul' : 'Mut', class: 'tier-badge--mutated', tooltip: mutated };
+  if (mod.affix_flag.veiled) return { text: isPoe2 === false ? 'Veil' : 'Unrev', class: 'tier-badge--veiled', tooltip: isPoe2 === false ? 'Veiled' : 'Unrevealed desecrated mod' };
   return { text: 'Exp', class: 'tier-badge--explicit', tooltip: 'Explicit' };
 }
 
 export function TierBadge(props: TierBadgeProps) {
-  const badge = () => getModTypeBadge(props.mod, props.descriptive);
+  const badge = () => getModTypeBadge(props.mod, props.descriptive, props.isPoe2);
 
   return (
     <span class={`tier-badge ${badge().class}`} title={badge().tooltip}>

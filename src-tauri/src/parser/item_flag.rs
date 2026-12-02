@@ -18,6 +18,11 @@ pub struct ItemFlag {
     // Item type flags
     pub identified: bool,
     pub corrupted: bool,
+    /// "Twice Corrupted" (PoE2: a second corruption; the item is also `corrupted`)
+    pub twice_corrupted: bool,
+    /// "Sanctified" (PoE2): values rerolled, can land outside their tier ranges;
+    /// the item can't be modified any more
+    pub sanctified: bool,
     pub mirrored: bool,
     pub unmodifiable: bool,
     pub split: bool,
@@ -101,18 +106,27 @@ impl ItemFlag {
 
         // Status flags
         flag.identified = !text.contains("unidentified");
-        flag.corrupted = text.contains("\ncorrupted\n") || text.ends_with("\ncorrupted");
+        // A PoE2 item corrupted twice says "Twice Corrupted" instead of "Corrupted";
+        // it is corrupted all the same (it wasn't recognised before Dec 1 2026)
+        flag.twice_corrupted = text.contains("\ntwice corrupted\n") || text.ends_with("\ntwice corrupted");
+        flag.corrupted = text.contains("\ncorrupted\n") || text.ends_with("\ncorrupted") || flag.twice_corrupted;
         flag.mirrored = text.contains("\nmirrored\n") || text.ends_with("\nmirrored");
         flag.unmodifiable = text.contains("unmodifiable");
         flag.split = text.contains("\nsplit\n") || text.ends_with("\nsplit");
+        flag.sanctified = text.contains("\nsanctified\n") || text.ends_with("\nsanctified");
         flag.synthesised = text.contains("synthesised");
 
         // Additional misc trade filter flags
         flag.foulborn = text.contains("foulborn");  // Appears in item name prefix, not on own line
-        flag.foreseeing = text.contains("\nforeseeing\n") || text.ends_with("\nforeseeing");
+        // PoE2 shows "Hinekora's Lock" on an item that foresees its next currency
+        // result; the trade site calls that state "Foreseeing" (misc_filters.foreseeing)
+        flag.foreseeing = text.contains("\nforeseeing\n") || text.ends_with("\nforeseeing")
+            || text.contains("\nhinekora's lock\n") || text.ends_with("\nhinekora's lock");
         flag.fractured = text.contains("\nfractured\n") || text.ends_with("\nfractured")
             || text.contains("\nfractured item\n") || text.ends_with("\nfractured item");
-        flag.veiled = text.contains("\nveiled "); // "Veiled Prefix" or "Veiled Suffix"
+        flag.veiled = text.contains("\nveiled ") // "Veiled Prefix" or "Veiled Suffix"
+            // PoE2 unrevealed desecrated mods
+            || text.contains("\ndesecrated prefix") || text.contains("\ndesecrated suffix");
         flag.foil_variant = text.contains("\nfoil unique");
         flag.transfigured = text.contains("\ntransfigured\n") || text.ends_with("\ntransfigured");
         flag.crucible = text.contains("\ncrucible\n") || text.ends_with("\ncrucible");

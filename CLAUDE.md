@@ -38,6 +38,7 @@ Open items (Dec 1 2026):
 - **PoE1 pricing for "Covens" stopped refreshing.** `Data/PricingCache_Covens_poe1.json` was last fetched Nov 29 while PoE2 refreshes fine. The league may have ended or been renamed: check `league_service` / poe.ninja for the PoE1 league and the `[PricingRefresh]` console output.
 - **Purchase Now from the Live feed is untested.** Live listings are fetched logged in, so they should carry the hideout token and use the direct purchase path.
 - **Live searches don't survive a restart** (session-only). Offered to the user: restart them automatically at startup.
+- **Result cards redesign (Dec 1 2026) needs real-world testing** (see "Result Cards"). Checked with unit tests and a layout preview of real listings, not yet against live searches. Watch: header labels for unusual stats, roll ranges on PoE1 items (the `extended.mods` path is tested only with a synthetic item), and a stat that comes from both an augment and an explicit roll. Also untested in the app: column sorting (keys verified with direct API requests only).
 - `src/assets/logo.svg` is the SolidJS template logo, unused. It can be deleted. `src/styles/index.css` is not loaded (see the Agora theme notes).
 
 (Data file auto-update was done Nov 30 2026: see "Game Data Extraction Silently Failed After Patches".)
@@ -397,16 +398,42 @@ if let (Some(x), Some(y)) = (saved_x, saved_y) {
 - **Number inputs** use `components/trade/NumberBox.tsx`: wheel only while focused; uncontrolled while focused, because a controlled `type=number` wipes "1." mid-typing.
 - **Saved searches** and **live search**: see their own sections below.
 
-### Result Cards (Implemented Nov 30 2026)
+### Result Cards (Redesigned Dec 1 2026 for comparison)
 
-Trade results are compact cards (`components/results/TradeResultRow.tsx`), built so listings can be compared without expanding:
-- name and base;
-- key facts from the listing's own properties (`keyFacts`: DPS/pDPS/eDPS, defences, Spirit, quality, item level) plus status chips (incl. Desecrated);
-- tier counts and listing age;
-- the **matched mods**: the listing's lines for the stats you searched, with tiers;
-- the price, with **≈ value in the game's base unit** (PoE2 ex, PoE1 c, `priceInBase` from the live currency rates, `CURRENCY_NAMES` maps trade currency ids).
+The old cards (Nov 30) repeated each searched stat's full sentence on every card, gave identical chips colour on every listing, and showed tiers twice. The redesign shows only what differs between listings; logic in `utils/resultColumns.ts`, layout in `TradeResultRow.tsx` / `ResultColumnsHeader.tsx` / `TradeResults.tsx`.
+- **Columns = what the search filtered on.** `trade_api::result_columns(request)` (sent with `SearchResult.columns` and `LiveSearchInfo.columns`): every enabled stat of enabled, non-`not` groups (each stat key once, with its trade wording), then numeric item filters with a min/max (`PROP_COLUMNS`: DPS, defences, Spirit, gem level, quality, ilvl). The header names each column once in the **trade site's own "#" notation** (`shortLabel`: "#% inc ES", "+# max ES", "+#% Fire Res"; familiar from the stat filters, and it keeps "% increased" and flat versions of a stat apart). `columnLabels` guarantees no two columns read the same (first test: two columns both read "ES"). Full text and searched bounds are in the tooltip; cards show only the numbers, right-aligned.
+  - **Alignment:** every card and the header share one grid with fixed lead and price widths; cells are `auto-fit` tracks (min 70 px, capped at 130 px × columns via `--rc-ncols`), so they share the free space and wrap identically on every card. Narrow lists (container query `rclist` < 680 px) put the cells on their own row spanning under the price (`.rc__body` is `display: contents`); wide lists put them beside the name. Verified at 460 px and full width, text scale 100% and 150%: 0 misaligned cells.
+  - **Cell value** (`cellFor`): lines of the stat (`MatchedMod.stat`), preferring the filter's own category (explicit filter → the explicit roll); several lines are summed and marked Σ. Multi-value stats show "2–63" and compare by their average (as the trade API does). Columns no loaded listing has are hidden.
+  - **One row of columns only** (Dec 1 2026, after a 10-filter search wrapped into 3 rows nobody could read): `columnFit.ts` measures the header's value area (ResizeObserver) and `splitColumns` keeps as many columns as fit (70 px × text scale each); the sorted column always stays a column. The other searched stats are listed under each listing's values as **filled-in stat text** (`filledLabel`: "+#% Fire Res" + 40 → "+40% Fire Res"), which needs no header. **"Sort by +N more"** in the column header (the Item cell) sorts by a stat that isn't a column, which then becomes one (a menu in the line above the list was not found by the user). Labels are unique across all searched stats (`labelsWithin`).
+  - **Category tags** (`categoryTag`): stats that aren't plain explicit mods carry their category as a tag on the column header and the stat text: PSEUDO (GGG's computed totals), IMPLICIT, AUGMENT (PoE2 runes / soul cores; RUNE in PoE1), CRAFTED, FRACTURED, DESECRATED, ENCHANT ... Pseudo filters were indistinguishable before (user feedback, Dec 1 2026). Two columns with the same label in different categories are told apart by the tag; in the same category they show the full wording.
+  - **No tier colours in cells:** within one stat a higher tier always means a higher number, so tier colour only repeated the value. Tiers are in the expanded view.
+- **"Beaten by X"** (`findBeaten`, Trade tab only, `sortedByPrice`): another listing costs the same or less (`comparablePrice`: base unit from live rates) and is at least as good on every column **and on the card's defences / DPS / Spirit** (`FACT_KEYS`), cheaper or strictly better on one (max-only filters: lower is better; a missing stat is worse). The facts were added after the first real test: a River Raiment with better searched mods but 424 ES was "beating" robes with 733 ES. It links to a listing nothing beats (beating is transitive), and clicking scrolls to it. **Only valid with price-ascending results** (normal and saved searches both send `price: asc`): later pages cost more, so a mark never has to be taken back on Load More. Never hide or fade a beaten listing: it only covers the searched columns.
+- **Sort by any column** (header click, `ResultColumnsHeader` `onSort` → `resort_last_search`, 1 search): re-runs the shown search (`LAST_TRADE_REQUEST`) with another `sort`, so the order covers **every** listing, not just the loaded page. Like any table (`nextSort`): a new column sorts best first (desc; asc for max-only filters), Price cheapest first, and clicking the sorted header again reverses it (Price: most expensive first). Every new search starts cheapest first. "Beaten" marks only when cheapest first (`isCheapestFirst`). **Sort keys verified against the PoE2 API (Dec 1 2026):** `"stat.<filter id>"` for stats (`stat.explicit.stat_3372524247`: GGG sums the listing's lines of that category; `stat.pseudo.pseudo_total_elemental_resistance` works too) and the bare filter id for properties (`"es"`). `valid_sort_key` whitelists those shapes. In any other order the summary line says what the order is.
+- **Constant chips** (`commonChips`): non-critical status chips every loaded listing has are said once above the list ("All 10 loaded: Desecrated") and left off the cards. **Critical states are always on the card** (`StatusChip.critical`: Corrupted, Mirrored, Split, Sanctified, Unmodifiable, Unidentified). Folding Corrupted into the summary made it invisible on the listings (user feedback, Dec 1 2026). States come from GGG's item flags (`TradeResultItem.states`, `trade_api::ITEM_STATES`, from the Item object in `reference/`). "≈ value in base unit" only appears when the list mixes currencies.
+- **Card facts** (`cardFacts`): DPS / defences / Spirit (gems: level + quality) unless they are columns. Item level and quality moved to the expanded view. Age is always relative ("75d", italic and dimmer over 30 days, full date on hover). Buy stays quiet until its card is hovered or focused.
+- **Desecrated per mod:** every desecrated line carries a DESECRATED tag (expanded view, Compare tab), also when the whole item is desecrated (the trade site marks each one). It used to be tagged only on items mixing desecrated and plain mods, so on fully desecrated items you couldn't see which mods they were.
+- **Expanded view** (`TradeResultDetail.tsx`, from `TradeResultItem.mod_details` = `trade_api::mod_details`): one meta line with nothing the card shows; Enchant / Implicit / Augment; **Prefixes / Suffixes with "n of max"** (magic 1, rare 3, jewels 2; a hybrid affix counts once via `affix_name`); per line the tier, the **roll range of its tier** and a mark on searched stats. Ranges come from `magnitudes` (object format: the entry's `mods[]`; PoE1 strings: `extended.mods[<category>][i]` via `extended.hashes`), summed over the affixes feeding a line, and **kept only when every number in the line falls inside its range** (`checked_ranges`): some stats are stored per minute or negated. Desecrated is tagged per line only when the item mixes desecrated and plain mods.
+- **Live feed:** columns only when the visible feed comes from one search (different searches filter on different stats); otherwise the searched lines are listed as text. No "beaten" marks there (the feed is a sample, not price-sorted).
+- The price shows **≈ value in the game's base unit** (PoE2 ex, PoE1 c, `priceInBase` from the live currency rates, `CURRENCY_NAMES` maps trade currency ids).
 
-**Matched mods** (`trade_api::matched_mods`): searched keys come from the cached last request (`searched_stat_keys`: enabled stats of enabled, non-`not` groups). They are compared by the part after the category (`stat_key`), so an explicit search matches desecrated/fractured rolls. Line stat ids come from the object `hash`, or for plain strings from `extended.hashes.<category>[i][0]` (display order). `pseudoMods` are included.
+**Comparison (starred listings, Dec 1 2026)** (`ComparisonPanel.tsx`, built by `utils/compareMatrix.ts` `buildMatrix`): its own **Compare tab** in the Trade view (Filters / Search / Trade Site / Compare, badge = starred count). It used to sit above the results and pushed them down. Each listing's column has **Purchase Now** (`PurchaseButton.tsx`, shared with the cards: one purchase at a time), Show (switches to Search without re-searching, **expands the listing** and scrolls it to the top, below the sticky column header via `scroll-margin-top`; offered only while the card is loaded) and remove. Stars are cleared by a new search (as before) and kept by a re-sort. A decision matrix, one column per starred listing, rows grouped as:
+- **Verdict:** "Beaten by" with the list's rule (`findBeaten`) among the compared listings;
+- **Listing:** price (≈ base unit when currencies differ; best = cheapest), age, seller;
+- **Searched stats:** every searched stat, including those that aren't list columns, with tier and category tag; best respects max-only filters;
+- **Defences & properties:** DPS…item level (best = highest);
+- **Affixes:** prefixes / suffixes "n of max" (open slots), T1 / T2 counts. Counted over **every source of every line** (`ModDetail.affix_names`): one line can come from two affixes (Victory Curtain: "+85 max ES" = Dazzling P4 + Archon's P2) and a hybrid affix feeds two lines. Only the first source name was kept before, so Archon's was missed ("2 of 3" instead of "3 of 3"). Each source counts on **its own side** (`ModDetail.affix_tiers`, `lineAffixes`): a line can be fed by a prefix and a suffix (PoE1 flat accuracy: prefix + "of Shining" suffix), and is then listed under both;
+- **Status:** only states some listing has;
+- **Other mods:** every unsearched mod, aligned by `ModDetail.stat` (+ section), labelled with the trade template when the line matches it. Ranked by `modDirection` (Dec 1 2026; first shipped unranked): higher is better, except costs / requirements / reservation / damage taken / effects "on you" ("increased …" of those: lower is better) and downsides ("reduced X" of anything else, e.g. Movement Speed: lower is better). "reduced" of a harmful target (Attribute Requirements, Mana Cost) is good.
+
+**Ranking rule (`row`):** highlighted only when listings differ. For "higher", a listing **without** the value counts as worse (20% quality beats none; it was skipped before, so a row like 20% / — / 20% showed no best). For "lower", missing values aren't ranked.
+
+**Values at the template's "#" positions** (`trade_api::template_values` + `stat_template`, from the filter DB): "16% chance for Spell Skills to fire 2 additional Projectiles" is [16], not [16, 2] (it showed "16–2%" and compared the average). Used for `MatchedMod.values` and `ModDetail.values` / `template`. A line that doesn't match its template (e.g. "reduced" vs the template's "increased") falls back to every number.
+
+Best cells are marked by colour, weight and a tint (not colour alone). "Only differences" hides rows where every listing is the same; group titles collapse. The table uses a fixed layout: labels 170 px, the listings share the rest equally and names wrap (2 lines). It scrolls sideways only below 100 px per listing (`--cmp-n`); before, names never wrapped and the table scrolled even with room to spare. Values from desecrated mods say "desecrated" under the tier. The tab bar wraps in narrow windows (4 tabs + Save / Live / Clear).
+
+**`tsc` does not catch Solid compile errors.** A nested `<>` fragment inside an element passed `tsc --noEmit` but failed vite-plugin-solid ("Fragments can only be used top level in JSX"), which breaks the whole app. After JSX changes, also load the changed modules through the Vite dev server (each must return 200). Affix helpers (`maxAffixes`, `affixCount`, `affixLines`) and `comparablePrice` live in `resultColumns.ts`, shared with the expanded view and the list.
+
+**Matched mods** (`trade_api::matched_mods`): searched keys come from the cached last request (`searched_stat_keys`: enabled stats of enabled, non-`not` groups). They are compared by the part after the category (`stat_key`), so an explicit search matches desecrated/fractured rolls. Line stat ids come from the object `hash`, or for plain strings from `extended.hashes.<category>[i][0]` (display order). `pseudoMods` are included. Each carries `id`, `stat` and the line's numbers (`values`) for the cells. **Pseudo values need `&pseudos[]=pseudo.<key>` on the fetch URL** (`pseudos_param`, added Dec 1 2026; verified: without it the fetch has no `pseudoMods` at all), so before that pseudo stats never reached the cards.
 
 ### Saved Searches (Implemented Nov 30 2026)
 
@@ -1312,6 +1339,94 @@ The Mods-view "Copy" regex (`utils/stashRegex.ts`) is what players rely on to ke
 **Prevention:**
 - **Never fake a browser to get past a Cloudflare challenge** (browser user agents, copying `cf_clearance` into Agora's own client): that is bot-detection evasion, and GGG asks tools to identify themselves honestly. The legitimate route is the one above: the user passes the check in a real browser view, and requests are made BY that browser view.
 - When a 429 looks wrong, check `rate_limit_log.txt` for `cf-mitigated` / `server: cloudflare` with an HTML body before touching limiter logic.
+
+### Sanctified Items (Fixed — Dec 1 2026)
+
+A PoE2 item ending in "Sanctified" has rerolled values that can lie **outside their tier range** ("187(189-208)% increased Spell Damage", "63(49-54)%"), and it can't be modified any more. It wasn't recognised at all.
+- `ItemFlag.sanctified`; `initialSelections` pre-sets `misc_filters.sanctified` (PoE2), like Corrupted.
+- Tier validation (`lib.rs` `try_augment_with_group`, `is_sanctified`): an out-of-range value is not a "value out of range" error (which dropped the tier data) but `sanctified_beyond_range`, shown as an **S** badge (like mirrored's **K**).
+- **Search default never stricter than the item itself** (`smartDefaults.applyTierBoundaryAdjustments`): the default was the tier's weakest roll (189), which excluded the item being priced (187). Now `min(tier floor, own value)` (negative stats: `max`). For normal items the value is inside its tier, so nothing changes.
+- **Slider track includes the item's own value** (`ModSlider` `withOwn`), so an out-of-range roll isn't clamped by the browser.
+- Test `poe2_sanctified_staff` (also covers crafted suffixes with tiers, a crafted hybrid and a desecrated prefix).
+
+### Revealed Desecrated Mods, Inverted Ranges, Hinekora's Lock (Fixed — Dec 1 2026)
+
+From one PoE2 jacket (advanced copy):
+- **`{ Desecrated Prefix Modifier "Queen's" (Tier: 1) }`** wasn't flagged desecrated: "Desecrated" was an unknown header word. The new `[Descriptor] unrecognised` log caught it on its first real item. `DESECRATED_DESCRIPTOR_REGEX` sets `affix_flag.desecrated` (→ Desecrated search category, same as the "(desecrated)" line marker); "desecrated" is now a known word.
+- **"50(50-5)% reduced Duration of Ailments on You"**: not a broken range. Game data (RePoE `SoulInfluenceReducedAilmentDurationAgainstYou`): stat `base_all_ailment_duration_on_self_+%` **−50..−5** (5% to 50% reduced). On "reduced"/"less" lines the copy prints the **magnitudes in the stat's order**, so min > max. `order_copied_range` swaps them to 5..50 (Agora shows magnitudes). On other lines min > max is unreadable and dropped. A range crossing zero is printed with signs ("25(-30-30)% increased"). (The first fix dropped the range; corrected the same day after the user pointed out the real range.)
+- **"Hinekora's Lock"** (footer line): the item foresees its next currency result; the trade site calls this **Foreseeing** (`misc_filters.foreseeing`; a live search returned items with `"foreseeing": true`, none mentioning Hinekora). The line now sets `ItemFlag.foreseeing`, so the Foreseeing toggle is pre-set.
+
+### Fractured Mods Showed Two "Fractured" Badges (Fixed — Dec 1 2026)
+
+`{ Fractured Prefix Modifier ... }` set `mod_kind = Fractured`, so the kind badge said FRACTURED next to the clickable Fractured toggle (search as fractured / explicit), and the side was lost. Fracturing **locks** an existing prefix/suffix, so the kind now stays Prefix/Suffix and `affix_flag.fractured` carries the fractured part (search category, toggle badge, `smartDefaults`). Side effects (intended): fractured mods get tier data (`lib.rs` tier augmentation skipped every non-Prefix/Suffix kind) and count in the T1/T2/T3+ summary (`ModList`). The non-advanced "(fractured)" line marker has no side, so it stays `ModKind::Fractured`.
+
+### "ffi" Disappeared in Bold / Italic / Small-Caps Text (Fixed — Dec 1 2026)
+
+"Desecrated Suffix" rendered as "Desecrated Su  x" (and "Efficiency" as "E  ciency"). **Fontin Bold, Italic and SmallCaps map "ffi" to an empty ligature glyph**; Regular has no such ligature. It was verified in a browser by rendering each style with ligatures on and off. Fix: `font-variant-ligatures: no-common-ligatures` on `*` in `base.css`. "ffi" is the only ligature these fonts apply, so nothing else changes. **Don't re-enable ligatures** (e.g. `font-variant-ligatures: normal` on a component) while the app uses these font files.
+
+Also: the price check's unrevealed / veiled mod row now has its own UNREVEALED (PoE1: VEILED) badge next to SUFFIX/PREFIX. `TierBadge` only shows when a mod has no kind label.
+
+### Unrevealed Desecrated Mods, Essence Mods, "Runic Ward" (Fixed — Dec 1 2026)
+
+Found with an advanced copy of a PoE2 Runeforged Vile Robe; the trade formats were verified with live fetches.
+- **"Runic Ward: 387" was read as a mod.** The property-line list didn't know Runic Ward (a Runeforged base property). Added it, and any line that is only "Label: number[%] [(augmented|unmet)]" is now a property (`PROPERTY_VALUE_LINE`).
+- **Essence mods** have the header `{ Crafted Prefix Modifier "Essences" — Life }`. The header regex only knew "Crafted Modifier", so the mod was a plain prefix searched as **explicit**. Trade data files it as `domain: "crafted"`, `crafted.stat_…`, tier **"P0"**. `CRAFTED_DESCRIPTOR_REGEX` sets `affix_flag.crafted` → Crafted category; `tier_number` ignores tier 0, so essence mods aren't counted as T3+. Results tag them "Crafted".
+- **Unrevealed desecrated mods:** the clipboard shows `{ Suffix Modifier "of the Veil" }` + `Desecrated Suffix`; trade data has a separate `veiledMods: [{"description": "Suffix05"}]` (only the side). The trade filter is **"Unrevealed" = `misc_filters.veiled`** (PoE1's veiled id; PoE1 veiled mods are stats, PoE2's have none).
+  - Clipboard: "Desecrated Prefix/Suffix" → `affix_flag.veiled` + `desecrated`, `ItemFlag.veiled`. Not searched as a stat; `initialSelections` pre-sets Unrevealed: Yes (PoE2). Badge "Unrevealed" (PoE1: "Veiled").
+  - Results: `veiledMods` → `ModDetail` section `veiled` ("Unrevealed desecrated suffix", affix side from the id). It fills its slot in the prefix/suffix counts; chip "Unrevealed".
+
+### PoE2 Corruption Enhancements Searched as Explicit (Fixed — Dec 1 2026)
+
+A Vaal Orb can add a **corruption enhancement**. Its advanced-copy header has no "Modifier" and no kind word: `{ Corruption Enhancement — Caster, Speed }` (verified with a copied corrupted staff). `ModKind::from_descriptor` found no kind word, so the mod was Unknown and searched as an **explicit** stat, which only matches items with an explicit roll of that stat. The trade site files it under **Enchant** (`enchantMods`, `enchant.stat_2891184298`, same 10–15 range; verified with a live fetch). "corruption enhancement" now maps to `ModKind::Enchant` → `affix_flag.enchant` → Enchant category. Tests: `corruption_enhancement_is_an_enchant`, `poe2_corruption_enhancement_is_an_enchant` (full clipboard). The game data has 108 such `Corruption*` item mods (generation `corrupted`).
+
+`unknown_descriptor_words` now stops at the first of "Modifier", "—", a quoted name or "(", since not every header says "Modifier".
+
+**Twice Corrupted (fixed the same day):** a PoE2 item corrupted twice ends with "Twice Corrupted" instead of "Corrupted". `ItemFlag.corrupted` only matched a line that was exactly "corrupted", so such items counted as **not corrupted** (Corrupted toggle off in the search). Now `twice_corrupted` is detected and implies `corrupted`; `initialSelections` pre-sets the trade filter `misc_filters.twice_corrupted`. Test `poe2_twice_corrupted_ring` (full clipboard: 2 corruption enhancements, the "-1 Prefix / +1 Suffix Modifier allowed" implicits, 6 explicits).
+
+### Mutated Mods (PoE2 Corruption) Shown as Unique / "Foulborn" (Fixed — Dec 1 2026)
+
+PoE2 corruption can mutate a unique's mod (Snakepit: "25% increased Mana Cost Efficiency", range −30–30). GGG calls it **mutated**, the same word as PoE1's Foulborn mods.
+- **Trade data (verified with a live fetch):** the mod stays in `explicitMods`, domain "explicit", with `"flags": {"mutated": true}`; the item has `"mutated": true`. **There is no "Mutated" filter category in PoE2** (FiltersTwo.json), so the mod is searched as its explicit stat (`explicit.stat_4101445926`), which returns mutated listings. The search was already right; only the labels were wrong.
+- **Results:** `ModLine` / `ModDetail` / `MatchedMod.mutated` from `flags.mutated`. Expanded view and Compare tab tag the mod; the item chip says **"Mutated" in PoE2 and "Foulborn" in PoE1** (`mutatedLabel`). It said "Foulborn" in PoE2.
+- **Clipboard (Filters tab):** PoE1 marks the line "(mutated)" (`AffixFlag`). PoE2's value line has no marker; the descriptor says **`{ Vaal Unique Modifier — Mana }`** (verified with an advanced copy of a corrupted Snakepit; test `poe2_vaal_unique_modifier_is_mutated`). `MUTATED_DESCRIPTOR_REGEX` (`item_modifier.rs`) matches "Vaal Unique Modifier" or the word "Mutated" and sets `affix_flag.mutated`. The first fix guessed "Mutated" in the header and didn't match: get the real clipboard text before writing a parser rule.
+- Mod rows / badges get `isPoe2` (ModList → ModRow → TierBadge) for the label.
+- **What they are (researched Dec 1 2026):** Vaal **cultivation modifiers**, from the PoE2 0.4 league *Fate of the Vaal*. A Vaal Cultivation Orb (from the Temple of Atziri's Alchemy Lab) or the Temple's Altar of Sacrifice replaces 1–2 mods of a corrupted *Vaal unique* with cultivation mods (poe2wiki: "Vaal cultivation modifier"; trade filter "Cultivated Vaal Unique"). Game data (RePoE `poe2/mods.min.json`): **204 `UniqueMutatedVaal*` mods (generation unique) + 28 `HandWrapsUniqueMutatedVaal*` (generation prefix / suffix)**, so the parser also accepts "Vaal Prefix/Suffix Modifier" (the hand-wrap header is unverified). 207 of their 236 lines match an Explicit trade stat; the rest aren't offered by the trade site (or are worded differently), and Agora shows them as not searchable.
+- **Detection doesn't depend on a mod list:** any "{ Vaal Unique/Prefix/Suffix Modifier }" header (clipboard) and every `flags.mutated` (trade data) is marked, so future cultivation mods are covered. PoE1's 365 `MutatedUnique*` mods are Foulborn ("(mutated)" on the line).
+- **New header words are logged:** a descriptor word not in `KNOWN_DESCRIPTOR_WORDS` (`parser/item_modifier.rs`) goes into `ItemModifier.descriptor_unknown` and is logged as `[Descriptor] unrecognised: '…'` in `api_trade_log.txt` with each search. "Vaal" went unnoticed because unknown words were silently ignored and the mod read as its base kind. When a new league adds a mechanic, check that log.
+
+### Hybrid Mods Miscounted (Fixed — Dec 1 2026)
+
+Affixes are not display lines: one hybrid affix can feed two lines, one line can come from two affixes (Victory Curtain "+85 max ES" = Dazzling P4 + Archon's P2), and a line can come from a prefix and a suffix (PoE1 accuracy).
+- **Prefix / suffix counts** used each line's first source and its side → counted over every source, each on its own side (`affix_names` + `affix_tiers`).
+- **PoE1 T1/T2/T3+ counts** (`parse_tier_data`) counted display lines with only their first affix (a hybrid twice, a second affix never) → counts every `extended.mods` entry once (each entry is one affix); line labels list all sources ("P1 + P2").
+- PoE2 counts (`inline_tier_data`) and the stash scan score already counted every source, deduped by affix name.
+- **Known limit:** a source without a name can't be recognised on its second line, so an unnamed hybrid would count twice. No unnamed source has been seen in real data.
+
+**Prevention:** count affixes over sources (name + own tier letter), never over lines.
+
+### Purchase Stuck on "Checking..." (Fixed — Dec 1 2026)
+
+**Issue:** every Purchase Now button (Search and Compare tabs) stayed on "Checking..." for the whole session, so nothing could be bought.
+
+**Root cause:** the trade webview's injected scripts answer through `document.title` (`AGORA_AUTH_TRUE`, `AGORA_PURCHASE_…`) and **restored the original title after 150 ms**. Agora's `on_document_title_changed` handler reads the title *when it runs* on the main thread, not the title that fired the event. Whenever the main thread was busy for more than 150 ms (rendering a large result list or the comparison table), the handler read the restored title and the answer was lost. The login status stayed `null` ("Checking...", buttons disabled) for the rest of the session. Purchase answers had the same race and showed up as a 30 s timeout "Failed" even after a successful purchase.
+
+**Fix:** every message stays **3 s** and ends in a unique `@@<time>` (a repeated identical answer is still a title change); `strip_title_nonce` removes it before the handler parses the message. The frontend re-runs the login check once if no answer arrives within 15 s (`triggerAuthCheck`).
+
+**Prevention:** never pass state through the page title with a short-lived value. The reader runs late on a busy main thread, so keep the message for seconds and make it unique.
+
+### Runeforged Items Shown as Normal (Fixed — Dec 1 2026)
+
+PoE2 Runeforged bases arrive with a `frameType` Agora didn't know, so rares showed white with "3" instead of "3 of 3" affixes. `TradeResultItem.rarity` now carries GGG's `rarity` text, and `itemFrame(item)` prefers it over `frame_type` (name colour, `maxAffixes`). Gem / currency checks still use `frame_type` (4 = gem).
+
+### Mirrored and Pseudo Values Never Shown on Results (Fixed — Dec 1 2026)
+
+**Issues:** (1) No listing ever showed "Mirrored". (2) Pseudo stats (e.g. "+# total maximum Life") searched as filters never appeared on result cards. Both were found while building the column view.
+
+**Root causes:** (1) `fetch_items_as` read `item.mirrored`, but GGG's field is **`duplicated`** (developer docs, Item object; `reference/`). Split, sanctified, unmodifiable and Foulborn (`mutated`) weren't read at all. (2) A trade fetch returns `pseudoMods` **only for the pseudo stats named with `&pseudos[]=` on the fetch URL**; Agora never sent it. Verified with a live request: without the parameter the field is absent, with it `+180% total Elemental Resistance` comes back.
+
+**Fix:** `mirrored` reads `duplicated` (falls back to `mirrored`); every documented state flag goes into `TradeResultItem.states` (`ITEM_STATES`); `pseudos_param(searched_keys)` adds the pseudo stats of the search to every fetch (normal, Load More and live).
+
+**Prevention:** check field names against `reference/Developer Docs - Path of Exile.html` (Item object) instead of guessing. When a searched value is missing from results, check whether the fetch needs to ask for it.
 
 ### JS Escaping in `webview.eval()` (Fixed)
 
