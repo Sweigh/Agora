@@ -39,6 +39,8 @@ export type {
   CurrencyHistoryResponse,
   HourlyPricePoint,
   ChartDataPoint,
+  ItemDescription,
+  PairRate,
   FilterSearchResult,
   AdditionalModFilter,
   LiveSearchInfo,

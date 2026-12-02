@@ -317,6 +317,21 @@ export interface HistoryPairData {
 /** Full history response containing all available pairs */
 export interface CurrencyHistoryResponse {
   pairs: HistoryPairData[];
+  /** Latest daily rate of each currency the item really traded in (cross-rate check) */
+  latest_rates?: PairRate[];
+  /** Units traded per day point, all pairs together (volume bars) */
+  daily_volume?: { daysAgo: number; units: number }[];
+}
+
+/** One trading pair's latest daily rate (poe.ninja details) */
+export interface PairRate {
+  /** "chaos" | "divine" | "exalted" */
+  id: string;
+  /** Units of that currency per item */
+  rate: number;
+  /** That day's volume in the primary currency (PoE1 chaos, PoE2 Divine) */
+  volume: number;
+  daysAgo: number;
 }
 
 /** Timestamped price point from hourly pricing updates (session-only) */
@@ -332,6 +347,22 @@ export interface ChartDataPoint {
   time: number;           // Unix seconds for lightweight-charts UTCTimestamp
   value: number;
   volume?: number | null; // Trade volume (only present for hourly data points)
+  /** The same price in the other denominations, for the chart tooltip */
+  alt?: { label: string; value: number }[];
+}
+
+/** In-game description of a currency-type item (RePoE; item_description_service.rs) */
+export interface ItemDescription {
+  item_class: string;
+  description: string[];
+  directions: string;
+  stack_size: number | null;
+  /** Runes / soul cores: effect per equipment slot */
+  effects: { target: string; lines: string[] }[];
+  required_level: number | null;
+  limit: string | null;
+  /** Gem tags ("Support", "Lineage", "Attack") */
+  tags: string[];
 }
 
 /** A filter entry returned by the search_filters Tauri command */

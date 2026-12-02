@@ -22,6 +22,7 @@ import "./styles/components.css";
 import "./styles/views.css";
 import "./styles/settings.css";
 import "./styles/toast.css";
+import "./styles/market.css";
 // Agora theme (texture, architecture, inscriptions): must stay LAST
 import "./styles/theme-agora.css";
 
@@ -75,6 +76,8 @@ import { initLiveSearch, liveUnseen, setLiveViewVisible, startLiveSearch, update
 import { queryTitle } from "./utils/querySummary";
 import type { LiveSearchInfo } from "./types";
 import { showToast } from "./components/Toast";
+import { evaluateAlerts, loadMarket, setMarketToast, unseenAlertCount } from "./utils/market";
+import { computeSignals } from "./utils/marketSignals";
 import { CURRENCY_NAMES } from "./utils/tradeResultUtils";
 import { queryStatIds, queryToEditorState } from "./utils/savedSearches";
 import type { DecodedTradeUrl, SavedSearch } from "./utils/savedSearches";
@@ -612,6 +615,9 @@ function AppRefactored() {
   const [converterTo, setConverterTo] = createSignal("Divine Orb");
   const [converterResult, setConverterResult] = createSignal<number | null>(null);
 
+  /** Recent price snapshots kept in memory (matches price_history_service::RECENT_WINDOW_SECS) */
+  const RECENT_HISTORY_SECS = 50 * 3600;
+
   // Hourly price history — persisted to disk, keyed by currency name
   // Captures timestamped price snapshots from pricing refreshes for intra-day chart data
   const [hourlyPriceHistory, setHourlyPriceHistory] = createSignal<Map<string, HourlyPricePoint[]>>(new Map());
@@ -623,10 +629,14 @@ function AppRefactored() {
     const timestamp = Math.floor(new Date(fetchTime.replace(' ', 'T')).getTime() / 1000);
     if (isNaN(timestamp)) return;
 
+    // Only the recent window stays in memory (signals use 48 h, the 24h change
+    // 18-30 h); charts load older points per item (load_price_history_items).
+    const cutoff = timestamp - RECENT_HISTORY_SECS;
     setHourlyPriceHistory(prev => {
       const next = new Map(prev);
       for (const item of items) {
-        const points = next.get(item.name) || [];
+        const kept = next.get(item.name) || [];
+        const points = kept.length > 0 && kept[0].timestamp < cutoff ? kept.filter(p => p.timestamp >= cutoff) : kept;
         // Dedup: skip if last point for this currency is < 5 minutes old
         const lastTs = points.length > 0 ? points[points.length - 1].timestamp : 0;
         if (timestamp - lastTs < 300) continue;
@@ -647,6 +657,7 @@ function AppRefactored() {
   let unlistenItemCopied: UnlistenFn | null = null;
   let unlistenOpenSettings: UnlistenFn | null = null;
   let unlistenOpenLive: UnlistenFn | null = null;
+  let unlistenOpenCurrency: UnlistenFn | null = null;
   let unlistenCloudflare: UnlistenFn | null = null;
   let unlistenWindowMove: UnlistenFn | null = null;
   let unlistenWindowResize: UnlistenFn | null = null;
@@ -1420,6 +1431,16 @@ function AppRefactored() {
         setShowSettings(true);
       });
 
+      // Market tools: in-app alert toasts, and a clicked price-alert notification
+      setMarketToast((t) => showToast(t));
+      void loadMarket();
+      unlistenOpenCurrency = await listen<{ is_poe2: boolean; name: string }>("open-currency", async (e) => {
+        setShowSettings(false);
+        if (e.payload.is_poe2 !== currentGameIsPoe2()) await loadLeagues(e.payload.is_poe2, true);
+        setCurrentView('currency');
+        focusCurrency(e.payload.name);
+      });
+
       // Live searches hotkey / tray item / clicked live alert
       unlistenOpenLive = await listen("open-live", () => {
         setShowSettings(false);
@@ -1516,6 +1537,8 @@ function AppRefactored() {
         // Prefer explicit game/league tags when the backend provides them; fall back
         // to inferring the game from the high-tier currency name.
         const snapshotIsPoe2 = snapshot.is_poe2 ?? (snapshot.high_tier_currency_name !== "Divine Orb");
+        // Price alerts: checked for both games, not only the one on screen
+        void evaluateAlerts(snapshot, snapshotIsPoe2 === currentGameIsPoe2() ? hourlyPriceHistory() : new Map());
         if (snapshotIsPoe2 !== currentGameIsPoe2()) {
           return; // Ignore snapshots for the other game version
         }
@@ -1538,47 +1561,22 @@ function AppRefactored() {
       unlistenSignalSummary = await listen("signal-summary-requested", async () => {
         const items = pricingStore.items;
         const history = hourlyPriceHistory();
-        if (items.length === 0 || history.size === 0) {
+        if (items.length === 0) {
           await invoke("show_desktop_toast", {
             title: "Signal Summary",
-            message: "No pricing data or history available yet.",
+            message: "No pricing data available yet.",
             toastType: "warning",
             durationMs: 3000,
           });
           return;
         }
 
-        // Inline simplified outlier detection (same algorithm as CurrencyView)
-        const now = Math.floor(Date.now() / 1000);
-        const cutoff = now - (48 * 3600);
-
-        const median = (arr: number[]) => {
-          const s = [...arr].sort((a, b) => a - b);
-          const m = Math.floor(s.length / 2);
-          return s.length % 2 !== 0 ? s[m] : (s[m - 1] + s[m]) / 2;
-        };
-
+        // Same signals as the Currency table (utils/marketSignals.ts): moderate
+        // or strong, thin markets left out
         const signals: { name: string; pct: number; direction: 'buy' | 'sell' }[] = [];
-
-        for (const item of items) {
-          const points = (history.get(item.name) || [])
-            .filter((p: HourlyPricePoint) => p.timestamp >= cutoff)
-            .map((p: HourlyPricePoint) => p.chaosValue);
-          if (points.length < 6) continue;
-
-          const med = median(points);
-          const mad = median(points.map((v: number) => Math.abs(v - med))) * 1.4826;
-          if (mad === 0 || med === 0) continue;
-
-          const score = (item.chaos_value - med) / mad;
-          const pct = ((item.chaos_value - med) / med) * 100;
-
-          if (Math.abs(score) >= 1.8) {
-            signals.push({
-              name: item.name,
-              pct,
-              direction: score < 0 ? 'buy' : 'sell',
-            });
+        for (const [name, sig] of computeSignals(items, history)) {
+          if ((sig.strength === 'strong' || sig.strength === 'moderate') && !sig.thin && sig.direction !== 'neutral') {
+            signals.push({ name, pct: sig.pctDeviation, direction: sig.direction });
           }
         }
 
@@ -1672,6 +1670,7 @@ function AppRefactored() {
     unlistenItemCopied?.();
     unlistenOpenSettings?.();
     unlistenOpenLive?.();
+    unlistenOpenCurrency?.();
     unlistenCloudflare?.();
     unlistenWindowMove?.();
     unlistenWindowResize?.();
@@ -2881,6 +2880,7 @@ function AppRefactored() {
 
   /** Apply a pricing snapshot to the store */
   const applyPricingSnapshot = (snapshot: PricingSnapshot) => {
+    void evaluateAlerts(snapshot, hourlyPriceHistory());
     setPricingStore(reconcile({
       items: snapshot.items,
       categories: snapshot.categories,
@@ -3083,7 +3083,7 @@ function AppRefactored() {
             onViewChange={handleNavChange}
             disabledItems={new Set<ViewType>()}
             hiddenItems={hiddenNavItems()}
-            counts={{ live: liveUnseen() }}
+            counts={{ live: liveUnseen(), currency: unseenAlertCount() }}
           />
 
           {/* View Content */}

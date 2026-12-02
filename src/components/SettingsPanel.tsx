@@ -130,6 +130,19 @@ export function SettingsPanel(props: Props) {
   const [textScale, setTextScale] = createSignal(100);
   const [autoCloseOnBlur, setAutoCloseOnBlur] = createSignal(true);
   const [descriptiveAffixLabels, setDescriptiveAffixLabels] = createSignal(false);
+  // Start with Windows (in the tray): price alerts only run while Agora runs
+  const [autostart, setAutostart] = createSignal(false);
+  const [autostartError, setAutostartError] = createSignal<string | null>(null);
+  invoke<boolean>("get_autostart").then(setAutostart).catch(() => {});
+  const updateAutostart = async (enabled: boolean) => {
+    setAutostartError(null);
+    try {
+      setAutostart(await invoke<boolean>("set_autostart", { enabled }));
+    } catch (err) {
+      setAutostartError(String(err));
+      invoke<boolean>("get_autostart").then(setAutostart).catch(() => {});
+    }
+  };
   // Game install paths
   const [poe1Path, setPoe1Path] = createSignal<string>('');
   const [poe2Path, setPoe2Path] = createSignal<string>('');
@@ -707,6 +720,30 @@ export function SettingsPanel(props: Props) {
                 <p class="text-xs text-poe-muted mt-1">
                   Scales all text; spacing and layout stay the same
                 </p>
+              </div>
+
+              {/* Start with Windows */}
+              <div class="mb-6">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <label class="text-sm text-poe-text block">Start with Windows</label>
+                    <p class="text-xs text-poe-muted mt-1">
+                      Starts Agora quietly in the tray when you sign in, so hotkeys, live searches and price alerts are ready
+                    </p>
+                  </div>
+                  <label class="toggle-switch">
+                    <input
+                      type="checkbox"
+                      checked={autostart()}
+                      aria-label="Start with Windows"
+                      onChange={(e) => updateAutostart(e.currentTarget.checked)}
+                    />
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+                <Show when={autostartError()}>
+                  <p class="text-xs mt-1" style={{ color: "#fca5a5" }} role="alert">{autostartError()}</p>
+                </Show>
               </div>
 
               {/* Auto-close on focus loss */}

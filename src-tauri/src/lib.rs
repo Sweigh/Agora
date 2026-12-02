@@ -576,7 +576,8 @@ async fn show_desktop_toast(
     action: Option<String>,
 ) -> Result<(), String> {
     let duration = duration_ms.unwrap_or(5000);
-    let action = action.filter(|a| a == "live");
+    // "live" (Live tab) or "currency:<1|2>:<name>" (a currency's price alert)
+    let action = action.filter(|a| a == "live" || (a.starts_with("currency:") && a.len() <= 300));
     tauri::async_runtime::spawn(async move {
         show_toast_window_with_action(&app, title, message, toast_type, duration, action).await;
     });
@@ -589,8 +590,20 @@ async fn show_desktop_toast(
 fn toast_clicked(app: tauri::AppHandle) {
     let action = TOAST_ACTION.lock().ok().and_then(|a| a.clone());
     if let Some((generation, action)) = action {
-        if generation == TOAST_GENERATION.load(Ordering::SeqCst) && action == "live" {
-            open_live_view(&app, ShowMode::Focus);
+        if generation == TOAST_GENERATION.load(Ordering::SeqCst) {
+            if action == "live" {
+                open_live_view(&app, ShowMode::Focus);
+            } else if let Some(rest) = action.strip_prefix("currency:") {
+                // "<1|2>:<name>": open the Currency view on that currency
+                if let Some((game, name)) = rest.split_once(':') {
+                    show_main_window(&app, ShowMode::Focus);
+                    let _ = app.emit_to(
+                        "main",
+                        "open-currency",
+                        serde_json::json!({ "is_poe2": game == "2", "name": name }),
+                    );
+                }
+            }
         }
     }
 }
@@ -2847,6 +2860,107 @@ fn prefetch_unique_prices(league: String, is_poe2: bool) {
     services::unique_pricing_service::prefetch(&league, is_poe2);
 }
 
+/// Command-line flag the autostart entry launches Agora with
+const AUTOSTART_ARG: &str = "--autostart";
+
+/// True when Windows started Agora at login (see AUTOSTART_ARG)
+fn started_quietly() -> bool {
+    static QUIET: once_cell::sync::Lazy<bool> =
+        once_cell::sync::Lazy::new(|| std::env::args().any(|a| a == AUTOSTART_ARG));
+    *QUIET
+}
+
+/// Tauri command: is "Start with Windows" on?
+#[tauri::command]
+fn get_autostart(app: tauri::AppHandle) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+/// Tauri command: turn "Start with Windows" on / off (HKCU Run key). Release
+/// builds only: a dev build would register target\debug\agoratauri.exe.
+#[tauri::command]
+fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    if cfg!(debug_assertions) && enabled {
+        return Err("Start with Windows is only available in the installed app, not in a development build.".to_string());
+    }
+    let launcher = app.autolaunch();
+    let result = if enabled { launcher.enable() } else { launcher.disable() };
+    result.map_err(|e| e.to_string())?;
+    launcher.is_enabled().map_err(|e| e.to_string())
+}
+
+/// Tauri command: save a CSV export (the portfolio's trades). The backend asks
+/// where with the system save dialog and writes the file itself, so the page
+/// never chooses a path to write. Returns the saved path, or None if cancelled.
+#[tauri::command]
+async fn save_csv_export(app: tauri::AppHandle, default_name: String, content: String) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    const MAX_BYTES: usize = 20 * 1024 * 1024;
+    if content.len() > MAX_BYTES {
+        return Err("The export is too large".to_string());
+    }
+    let name: String = default_name
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == '.' || c == ' ' { c } else { '_' })
+        .take(80)
+        .collect();
+    let name = if name.to_lowercase().ends_with(".csv") { name } else { format!("{}.csv", name) };
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog().file().set_file_name(&name).add_filter("CSV", &["csv"]).blocking_save_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(picked) = picked else { return Ok(None) };
+    let mut path = picked.into_path().map_err(|e| e.to_string())?;
+    if path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()) != Some("csv".to_string()) {
+        path.set_extension("csv");
+    }
+    // UTF-8 BOM so Excel reads accented / special characters correctly
+    let mut bytes = vec![0xEF, 0xBB, 0xBF];
+    bytes.extend_from_slice(content.as_bytes());
+    services::fs_util::write_atomic(&path, &bytes).map_err(|e| format!("Couldn't save {}: {}", path.display(), e))?;
+    Ok(Some(path.display().to_string()))
+}
+
+/// Tauri command: the market tools' data (alerts, alert log, watchlists, ledger)
+#[tauri::command]
+fn get_market_data() -> services::market_service::MarketData {
+    services::market_service::get()
+}
+
+/// Tauri command: save the market tools' data (the frontend sends it whole)
+#[tauri::command]
+fn save_market_data(data: services::market_service::MarketData) -> Result<(), String> {
+    services::market_service::save(data)
+}
+
+/// Tauri command: the stackable items of one PoE1 stash tab, summed per type
+/// (portfolio: value a currency tab). One account-limited stash request.
+#[tauri::command]
+async fn fetch_stash_tab_stacks(
+    league: String,
+    tab_index: u32,
+    tab_id: String,
+) -> Result<Vec<stash_service::StashStack>, String> {
+    stash_service::fetch_tab_stacks(&league, tab_index, &tab_id).await
+}
+
+/// Tauri command: in-game descriptions of currency-type items (Currency view
+/// icon tooltips), from RePoE. A stale copy is returned at once and refreshed in
+/// the background; `item-descriptions-updated` (is_poe2) fires if it changed.
+#[tauri::command]
+async fn get_item_descriptions(
+    app: tauri::AppHandle,
+    is_poe2: bool,
+) -> Result<std::collections::HashMap<String, services::item_description_service::ItemDescription>, String> {
+    services::item_description_service::get_descriptions(is_poe2, move || {
+        let _ = app.emit_to("main", "item-descriptions-updated", is_poe2);
+    })
+    .await
+}
+
 /// Tauri command: Convert between two currencies using poe.ninja pricing data
 #[tauri::command]
 async fn convert_currency(
@@ -2864,19 +2978,31 @@ async fn fetch_currency_history(
     league: String,
     api_type: String,
     details_id: String,
+    is_poe2: Option<bool>,
 ) -> Result<ninja_pricing_service::CurrencyHistoryResponse, String> {
-    ninja_pricing_service::fetch_currency_history(&league, &api_type, &details_id).await
+    ninja_pricing_service::fetch_currency_history(&league, &api_type, &details_id, is_poe2.unwrap_or(false)).await
 }
 
-/// Tauri command: Load persisted hourly price history for a league/game.
-/// Returns a map of currency name -> array of price points.
-/// Trims entries older than 14 days before returning.
+/// Tauri command: the recent local price history of every currency in a
+/// league (last 50 h: signals and the 24h change). Charts load an item's full
+/// series with `load_price_history_items`.
 #[tauri::command]
 fn load_hourly_price_history(
     league: String,
     is_poe2: bool,
 ) -> HashMap<String, Vec<price_history_service::HourlyPricePoint>> {
-    price_history_service::load_price_history(&league, is_poe2)
+    price_history_service::load_recent(&league, is_poe2)
+}
+
+/// Tauri command: the full stored local price history of some currencies
+/// (up to 150 days, thinned with age; see price_history_service)
+#[tauri::command]
+fn load_price_history_items(
+    league: String,
+    is_poe2: bool,
+    names: Vec<String>,
+) -> HashMap<String, Vec<price_history_service::HourlyPricePoint>> {
+    price_history_service::load_items(&league, is_poe2, &names)
 }
 
 // =============================================================================
@@ -3656,7 +3782,13 @@ pub fn run() {
             });
         }))
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_dialog::init());
+        .plugin(tauri_plugin_dialog::init())
+        // Start with Windows: launched with AUTOSTART_ARG, Agora starts quietly
+        // (no splash, no "ready" toast; the window stays hidden)
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![AUTOSTART_ARG]),
+        ));
     let builder = if updater_configured {
         builder.plugin(tauri_plugin_updater::Builder::new().build())
     } else {
@@ -3671,6 +3803,13 @@ pub fn run() {
             // Initialize rate limiter with app handle for event emission
             rate_limit_service::init(app.handle().clone());
             services::browser_bridge::init(app.handle());
+
+            // Started with Windows: no splash (it's always-on-top) at login
+            if started_quietly() {
+                if let Some(splash) = app.get_webview_window("splashscreen") {
+                    let _ = splash.close();
+                }
+            }
 
             // Position splash screen at bottom-center of primary monitor, then show it
             if let Some(splash) = app.get_webview_window("splashscreen") {
@@ -4045,7 +4184,8 @@ pub fn run() {
                 close_splash_with_fade(app_handle.clone()).await;
 
                 // A pinned window is meant to stay on screen: show it again
-                if config_service::get_window_pinned() {
+                // (not when started with Windows: that start is meant to be quiet)
+                if config_service::get_window_pinned() && !started_quietly() {
                     let app_for_show = app_handle.clone();
                     let _ = app_handle.run_on_main_thread(move || show_main_window(&app_for_show, ShowMode::NoActivate));
                 }
@@ -4056,7 +4196,10 @@ pub fn run() {
                 // Send startup notification via toast window (system-level popup at screen corner)
                 // Main window stays hidden until user triggers a hotkey
                 let notification = results.build_notification();
-                emit_startup_notification(&app_handle, notification);
+                // A quiet start (with Windows) only speaks up when something went wrong
+                if !started_quietly() || notification.notification_type != "success" {
+                    emit_startup_notification(&app_handle, notification);
+                }
 
                 // In-app updates: one check per launch, after the startup toast
                 // has had its turn. Release builds only (a dev build would offer
@@ -4336,9 +4479,17 @@ pub fn run() {
             fetch_currency_pricing,
             lookup_unique_price,
             prefetch_unique_prices,
+            get_item_descriptions,
+            get_market_data,
+            get_autostart,
+            save_csv_export,
+            set_autostart,
+            save_market_data,
+            fetch_stash_tab_stacks,
             fetch_currency_history,
             convert_currency,
             load_hourly_price_history,
+            load_price_history_items,
             show_desktop_toast,
             fetch_stash_tabs,
             fetch_stash_tab_items,

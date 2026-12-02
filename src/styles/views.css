@@ -645,15 +645,22 @@
   margin-bottom: var(--spacing-xs);
 }
 
+.currency-view__detail-icon-wrap {
+  display: inline-flex;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  cursor: help;
+}
+
 .currency-view__detail-icon {
-  width: 28px;
-  height: 28px;
+  width: calc(36px * var(--text-scale));
+  height: calc(36px * var(--text-scale));
   object-fit: contain;
   flex-shrink: 0;
 }
 
 .currency-view__detail-name {
-  font-size: var(--font-size-lg);
+  font-size: var(--font-size-xl);
   font-weight: 600;
   color: #ffe4b5;
   flex: 1;
@@ -671,14 +678,14 @@
 }
 
 .currency-view__detail-value {
-  font-size: calc(22px * var(--text-scale));
+  font-size: calc(24px * var(--text-scale));
   font-weight: 700;
   color: var(--color-accent-bright);
   font-variant-numeric: tabular-nums;
 }
 
 .currency-view__detail-value-label {
-  font-size: calc(12px * var(--text-scale));
+  font-size: calc(14px * var(--text-scale));
   font-weight: 500;
   color: var(--color-text-secondary);
   margin-left: 3px;
@@ -689,7 +696,7 @@
   flex-wrap: wrap;
   gap: var(--spacing-xs) var(--spacing-md);
   margin-bottom: var(--spacing-xs);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-base);
   color: var(--color-text-secondary);
 }
 
@@ -712,18 +719,18 @@
 }
 
 .currency-view__detail-volume {
-  font-size: var(--font-size-xs);
+  font-size: calc(12px * var(--text-scale));
   color: var(--color-text-muted);
 }
 
 .currency-view__detail-traded-via {
-  font-size: var(--font-size-xs);
+  font-size: calc(12px * var(--text-scale));
   color: var(--color-text-muted);
   font-style: italic;
 }
 
 .currency-view__detail-change {
-  font-size: var(--font-size-xs);
+  font-size: calc(12px * var(--text-scale));
   font-weight: 600;
   padding: 1px 6px;
   border-radius: var(--radius-sm);
@@ -744,7 +751,7 @@
   padding: var(--spacing-sm);
   text-align: center;
   color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
 }
 
 .currency-view__description {
@@ -753,7 +760,7 @@
 }
 
 .currency-view__desc-line {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-base);
   line-height: 1.4;
   padding: 1px 0;
 }
@@ -783,7 +790,7 @@
   background: rgba(239, 68, 68, 0.1);
   border-radius: var(--radius-sm);
   color: var(--color-error);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
 }
 
 /* --- Pricing Table Section --- */
@@ -793,6 +800,8 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
+  /* Narrow windows drop the sparklines (see the container query below) */
+  container: cvtable / inline-size;
 }
 
 .currency-view__pricing-header {
@@ -806,14 +815,16 @@
 
 .currency-view__search-input {
   box-sizing: border-box;
-  height: calc(1.4em + 8px); /* same height as the category select beside it */
-  padding: 3px 8px;
-  font-size: var(--font-size-xs);
+  height: calc(1.4em + 10px); /* same height as the category select beside it */
+  padding: 4px 10px;
+  font-size: var(--font-size-base);
   background: var(--color-bg-dark);
   color: var(--color-text-primary);
   border: 1px solid var(--color-border-input);
   border-radius: 3px;
-  width: 140px;
+  flex: 1 1 260px;
+  min-width: 140px;
+  max-width: 440px;
 }
 
 .currency-view__search-input:focus {
@@ -827,15 +838,15 @@
 
 .currency-view__category-select {
   box-sizing: border-box;
-  height: calc(1.4em + 8px);
+  height: calc(1.4em + 10px);
   padding: 2px 8px;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-base);
   background: var(--color-bg-dark);
   border: 1px solid var(--color-border-input);
   border-radius: var(--radius-sm);
   color: var(--color-text-primary);
   cursor: pointer;
-  min-width: 100px;
+  min-width: 150px;
 }
 
 .currency-view__category-select:hover {
@@ -843,18 +854,16 @@
 }
 
 .currency-view__data-source {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
-  opacity: 0.7;
   white-space: nowrap;
   margin-right: var(--spacing-sm);
 }
 
 .currency-view__data-info {
   margin-left: auto;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
-  opacity: 0.7;
   white-space: nowrap;
 }
 
@@ -864,10 +873,10 @@
   border-radius: var(--radius-sm);
   color: var(--color-text-muted);
   cursor: pointer;
-  font-size: calc(12px * var(--text-scale));
-  padding: 2px 6px;
+  font-size: calc(14px * var(--text-scale));
+  padding: 4px 8px;
   line-height: 1;
-  min-width: 26px;
+  min-width: 30px;
   text-align: center;
   transition: color 0.15s, border-color 0.15s;
   flex-shrink: 0;
@@ -886,14 +895,31 @@
 .currency-view__pricing-table {
   flex: 1;
   overflow-y: auto;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-base);
+  /* Columns: star, icon, name, N value columns, volume, 24h, 7d, signal */
+  --cv-values: 2;
+  --cv-value-w: calc(84px * var(--text-scale));
+  --cv-7d-w: calc(116px * var(--text-scale));
+}
+
+/* PoE2: Chaos, Exalted and Divine */
+.currency-view__pricing-table--divine {
+  --cv-values: 3;
 }
 
 .currency-view__pricing-row {
   display: grid;
-  grid-template-columns: 22px 24px 1fr 48px 48px 34px 34px 34px 38px;
-  gap: var(--spacing-xs);
-  padding: 3px var(--spacing-md);
+  grid-template-columns:
+    calc(24px * var(--text-scale))
+    calc(32px * var(--text-scale))
+    minmax(120px, 1fr)
+    repeat(var(--cv-values), var(--cv-value-w))
+    calc(48px * var(--text-scale))
+    calc(64px * var(--text-scale))
+    var(--cv-7d-w)
+    calc(64px * var(--text-scale));
+  gap: var(--spacing-sm);
+  padding: 5px var(--spacing-md);
   align-items: center;
   cursor: pointer;
   border-bottom: 1px solid rgba(255, 255, 255, 0.02);
@@ -906,6 +932,7 @@
 
 .currency-view__pricing-row--header {
   color: var(--color-text-muted);
+  font-size: calc(12px * var(--text-scale));
   font-weight: 600;
   border-bottom: 1px solid var(--color-border);
   padding-bottom: var(--spacing-xs);
@@ -927,7 +954,7 @@
 }
 
 .currency-view__sort-arrow {
-  font-size: calc(10px * var(--text-scale));
+  font-size: calc(11px * var(--text-scale));
   margin-left: 2px;
 }
 
@@ -944,7 +971,7 @@
   box-shadow: inset 0 0 0 2px var(--color-accent-bright);
   border-radius: var(--radius-md);
   /* scrollIntoView lands it below the sticky column header, not under it */
-  scroll-margin-top: calc(28px * var(--text-scale));
+  scroll-margin-top: calc(36px * var(--text-scale));
 }
 
 /* Outlier signal row highlights */
@@ -971,7 +998,7 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  font-size: calc(14px * var(--text-scale));
+  font-size: calc(16px * var(--text-scale));
   color: var(--color-text-muted);
   opacity: 0.45;
   transition: opacity 0.15s, color 0.15s, transform 0.15s;
@@ -994,14 +1021,15 @@
 }
 
 .currency-view__currency-icon {
-  width: 20px;
-  height: 20px;
+  width: calc(28px * var(--text-scale));
+  height: calc(28px * var(--text-scale));
   object-fit: contain;
+  cursor: help;
 }
 
 .currency-view__icon-placeholder {
-  width: 20px;
-  height: 20px;
+  width: calc(28px * var(--text-scale));
+  height: calc(28px * var(--text-scale));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1024,18 +1052,22 @@
   font-variant-numeric: tabular-nums;
 }
 
+.currency-view__pcol--divine {
+  color: var(--color-text-primary);
+}
+
 .currency-view__pcol--volume {
   text-align: right;
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
-  font-size: calc(11px * var(--text-scale));
+  font-size: calc(12px * var(--text-scale));
 }
 
 .currency-view__pcol--change {
   text-align: right;
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
-  font-size: calc(11px * var(--text-scale));
+  font-size: calc(12px * var(--text-scale));
 }
 
 .currency-view__change--positive {
@@ -1055,6 +1087,22 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  gap: 6px;
+}
+
+.currency-view__change-7d {
+  min-width: calc(44px * var(--text-scale));
+  text-align: right;
+}
+
+/* Narrow windows: the 7-day % without its sparkline */
+@container cvtable (max-width: 760px) {
+  .currency-view__pricing-table {
+    --cv-7d-w: calc(56px * var(--text-scale));
+  }
+  .currency-view__pcol--sparkline-cell .currency-view__sparkline {
+    display: none;
+  }
 }
 
 /* Signal (deviation) column */
@@ -1062,7 +1110,7 @@
   text-align: right;
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
-  font-size: calc(11px * var(--text-scale));
+  font-size: calc(12px * var(--text-scale));
 }
 
 .currency-view__signal--buy {
@@ -1078,7 +1126,7 @@
   display: flex;
   align-items: center;
   gap: var(--spacing-xs);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   flex-shrink: 0;
 }
 
@@ -1106,7 +1154,7 @@
   gap: var(--spacing-sm);
   padding: var(--spacing-md);
   justify-content: center;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 
@@ -1122,8 +1170,8 @@
 }
 
 .currency-view__range-btn {
-  padding: 2px 8px;
-  font-size: calc(10px * var(--text-scale));
+  padding: 3px 10px;
+  font-size: calc(12px * var(--text-scale));
   font-weight: 600;
   background: var(--color-bg-elevated);
   color: var(--color-text-muted);
@@ -1175,7 +1223,7 @@
 
 .currency-view__history-chart-wrapper {
   position: relative;
-  height: 180px;
+  height: 220px;
   width: 100%;
 }
 
@@ -1196,8 +1244,8 @@
   background: var(--color-bg-elevated);
   border: 1px solid var(--color-border-light);
   border-radius: var(--radius-sm);
-  padding: 4px 8px;
-  font-size: calc(11px * var(--text-scale));
+  padding: 5px 9px;
+  font-size: calc(12px * var(--text-scale));
   line-height: 1.4;
   white-space: nowrap;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
@@ -1205,7 +1253,13 @@
 
 .chart-tooltip__time {
   color: var(--color-text-muted);
-  font-size: calc(10px * var(--text-scale));
+  font-size: calc(11px * var(--text-scale));
+}
+
+/* The same moment in the other denominations */
+.chart-tooltip__alt {
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .chart-tooltip__price {
@@ -1215,11 +1269,11 @@
 
 .chart-tooltip__volume {
   color: var(--color-accent-light);
-  font-size: calc(10px * var(--text-scale));
+  font-size: calc(11px * var(--text-scale));
 }
 
 .currency-view__drilldown-label {
-  font-size: calc(11px * var(--text-scale));
+  font-size: calc(12px * var(--text-scale));
   font-weight: 600;
   color: var(--color-accent-bright);
   padding: 2px 8px;
@@ -1227,10 +1281,9 @@
 
 .currency-view__drilldown-hint {
   text-align: center;
-  font-size: calc(10px * var(--text-scale));
+  font-size: calc(11px * var(--text-scale));
   color: var(--color-text-muted);
   padding: 2px 0;
-  opacity: 0.8;
 }
 
 .currency-view__loading {
@@ -1278,7 +1331,7 @@
 
 .currency-view__converter-toggle {
   padding: 4px 0;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--color-text-muted);
   background: transparent;
@@ -1299,9 +1352,9 @@
 }
 
 .currency-view__converter-input {
-  width: 52px;
+  width: 64px;
   padding: 4px 6px;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-base);
   background: rgba(0, 0, 0, 0.3);
   border: 1px solid var(--color-border-input);
   border-radius: var(--radius-sm);
@@ -1329,7 +1382,7 @@
 .currency-view__converter-currency {
   width: 100%;
   padding: 4px 6px;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-base);
   background: rgba(0, 0, 0, 0.3);
   border: 1px solid var(--color-border-input);
   border-radius: var(--radius-sm);
@@ -1371,7 +1424,7 @@
 
 .currency-view__converter-result {
   padding: 2px var(--spacing-xs);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-base);
   font-weight: 600;
   color: var(--color-accent-bright);
   text-align: center;
@@ -1380,7 +1433,7 @@
 .currency-view__converter-result--empty {
   color: var(--color-text-muted);
   font-weight: 400;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
 }
 
 /* Autocomplete dropdown for converter */
@@ -1410,7 +1463,7 @@
   align-items: center;
   gap: var(--spacing-xs);
   padding: 4px var(--spacing-sm);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-base);
   color: var(--color-text-primary);
   cursor: pointer;
   transition: background 0.1s;
@@ -3211,3 +3264,79 @@
    the layout as if the wrapper weren't there. */
 .view-keepalive { display: contents; }
 .view-keepalive--hidden { display: none; }
+
+/* =========================================
+   CURRENCY ICON TOOLTIP (in-game description)
+   Rendered in a Portal on <body>; positioned by CurrencyView.
+   ========================================= */
+
+.currency-tip {
+  position: fixed;
+  z-index: 10000;
+  visibility: hidden; /* until positioned */
+  pointer-events: none;
+  width: max-content;
+  max-width: min(420px, calc(100vw - 16px));
+  background: rgba(8, 7, 6, 0.97);
+  border: 1px solid #5c4a2e;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.7);
+  font-family: var(--font-family-poe);
+  text-align: center;
+}
+
+.currency-tip__name {
+  padding: 6px 14px;
+  font-size: calc(16px * var(--text-scale));
+  color: #c8b68c; /* PoE currency name colour, lightened to stay above 7:1 */
+  background: linear-gradient(180deg, rgba(92, 74, 46, 0.55), rgba(40, 32, 20, 0.55));
+  border-bottom: 1px solid #5c4a2e;
+}
+
+.currency-tip__body {
+  padding: 6px 14px 8px;
+  font-size: calc(13px * var(--text-scale));
+  line-height: 1.45;
+}
+
+.currency-tip__props {
+  color: var(--color-text-muted);
+}
+
+.currency-tip__class,
+.currency-tip__tags {
+  color: var(--color-text-muted);
+}
+
+.currency-tip__value {
+  color: var(--color-text-primary);
+}
+
+.currency-tip__section {
+  margin-top: 6px;
+  padding-top: 6px;
+  /* PoE's separator: a thin bronze line fading at both ends */
+  background: linear-gradient(90deg, transparent, #6b5636, transparent) top / 100% 1px no-repeat;
+}
+
+.currency-tip__props:empty + .currency-tip__section {
+  margin-top: 0;
+  padding-top: 0;
+  background: none;
+}
+
+.currency-tip__desc {
+  color: #9fb8e6; /* PoE's item-effect blue, 9:1 on the tooltip background */
+}
+
+.currency-tip__effect {
+  color: #9fb8e6;
+}
+
+.currency-tip__effect-target {
+  color: var(--color-text-secondary);
+}
+
+.currency-tip__directions {
+  color: var(--color-text-muted);
+  font-style: italic;
+}

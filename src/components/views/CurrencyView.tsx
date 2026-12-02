@@ -8,10 +8,56 @@
  */
 
 import { Show, For, createSignal, createMemo, onMount, createEffect, onCleanup, on, untrack } from "solid-js";
+import { Portal } from "solid-js/web";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { pressable } from "../../utils/a11y";
-import { createChart, LineSeries, type IChartApi, type UTCTimestamp } from "lightweight-charts";
-import type { ItemData, PricingItem, CurrencyHistoryPoint, CurrencyHistoryResponse, HourlyPricePoint, ChartDataPoint } from "../../types";
+import { createChart, HistogramSeries, LineSeries, TickMarkType, type IChartApi, type UTCTimestamp } from "lightweight-charts";
+import type { ItemData, PricingItem, CurrencyHistoryPoint, CurrencyHistoryResponse, HourlyPricePoint, ChartDataPoint, ItemDescription } from "../../types";
+import { computeSignals, median, robustChange, signalReading, TREND_ARROW, THIN_UNITS_PER_HOUR, type DeviationSignal } from "../../utils/marketSignals";
+import { alertsFor, defaultAlert, loadMarket, toggleInWatchlist, saveWatchlist, newId, unseenAlertCount, watchlistsFor, describeAlert, type PriceAlert } from "../../utils/market";
+import { AlertEditor } from "../currency/AlertEditor";
+import { AlertsPanel } from "../currency/AlertsPanel";
+import { PortfolioPanel } from "../currency/PortfolioPanel";
+import { TradeForm } from "../currency/TradeForm";
+import { FlipCalculator } from "../currency/FlipCalculator";
+import { PairRates } from "../currency/PairRates";
+import { CompareChart } from "../currency/CompareChart";
+import { MarketSummary, type LastVisit } from "../currency/MarketSummary";
+
+/** Prices at the start of the previous session, per game + league (read once per
+ *  session, then replaced by this session's first prices) */
+const visitBaselines = new Map<string, LastVisit | null>();
+
+/** Chart / price denomination. 'highTier' = Divine in PoE1, Exalted in PoE2;
+ *  'divine' exists only in PoE2 (derived from the Divine Orb's chaos price). */
+type ChartMode = 'chaos' | 'highTier' | 'divine';
+
+/** Divine values: tiny fractions are noise in a price list */
+function formatDivine(value: number): string {
+  if (value <= 0) return "—";
+  if (value < 0.01) return "<0.01";
+  return formatValue(value);
+}
+
+/** RePoE item classes as the game names them */
+const ITEM_CLASS_LABELS: Record<string, string> = {
+  StackableCurrency: "Stackable Currency",
+  SoulCore: "Augment",
+  MapFragment: "Map Fragment",
+  UncutSkillGemStackable: "Uncut Skill Gem",
+  UncutReservationGemStackable: "Uncut Spirit Gem",
+  UncutSupportGemStackable: "Uncut Support Gem",
+  IncubatorStackable: "Incubator",
+  DelveSocketableCurrency: "Resonator",
+  DelveStackableSocketableCurrency: "Resonator",
+  Expedition2Logbooks: "Logbook",
+  ConventionTreasure: "Currency",
+};
+
+function itemClassLabel(cls: string): string {
+  return ITEM_CLASS_LABELS[cls] ?? cls.replace(/([a-z])([A-Z])/g, "$1 $2");
+}
 
 // Value formatting helpers (ported from C# CurrencyRateViewModel)
 function formatValue(value: number): string {
@@ -34,6 +80,7 @@ function formatVolume(value: number): string {
 /** Determine decimal precision based on the magnitude of values in the dataset */
 function autoPrecision(values: number[]): { precision: number; minMove: number } {
   const maxVal = Math.max(...values.filter(v => v > 0), 0);
+  if (maxVal >= 1000)  return { precision: 0, minMove: 1 };
   if (maxVal >= 1)     return { precision: 2, minMove: 0.01 };
   if (maxVal >= 0.01)  return { precision: 4, minMove: 0.0001 };
   if (maxVal >= 0.001) return { precision: 5, minMove: 0.00001 };
@@ -76,130 +123,35 @@ function formatLocalTime(isoDate: string): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
 }
 
-// --- Outlier Detection (Modified Z-Score with Volume Dampening) ---
-
-function arrMedian(arr: number[]): number {
-  const sorted = [...arr].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 !== 0
-    ? sorted[mid]
-    : (sorted[mid - 1] + sorted[mid]) / 2;
-}
-
-function medianAbsoluteDeviation(arr: number[], med: number): number {
-  const deviations = arr.map(v => Math.abs(v - med));
-  return arrMedian(deviations) * 1.4826; // Scale constant for normal distribution equivalence
-}
-
-interface DeviationSignal {
-  score: number;             // Modified z-score (negative = below average, positive = above)
-  pctDeviation: number;      // % deviation from median for display
-  direction: 'buy' | 'sell' | 'neutral';
-  strength: 'strong' | 'moderate' | 'weak' | 'none';
-  medianPrice: number;
-  dataPoints: number;
-  volumeConfidence: 'high' | 'low' | 'none';
-}
-
-const WINDOW_HOURS = 48;
-const MIN_POINTS = 6;
-
-function computeDeviationSignals(
-  items: PricingItem[],
-  history: Map<string, HourlyPricePoint[]>,
-): Map<string, DeviationSignal> {
-  const result = new Map<string, DeviationSignal>();
-  const cutoff = Math.floor(Date.now() / 1000) - (WINDOW_HOURS * 3600);
-
-  const noSignal = (dataPoints: number): DeviationSignal => ({
-    score: 0, pctDeviation: 0, direction: 'neutral', strength: 'none',
-    medianPrice: 0, dataPoints, volumeConfidence: 'none',
-  });
-
-  // Pre-compute category median volumes for dampening
-  const categoryVolumes = new Map<string, number[]>();
-  for (const item of items) {
-    if (item.volume != null && item.volume > 0) {
-      const vols = categoryVolumes.get(item.category) || [];
-      vols.push(item.volume);
-      categoryVolumes.set(item.category, vols);
-    }
-  }
-  const categoryMedianVol = new Map<string, number>();
-  for (const [cat, vols] of categoryVolumes) {
-    categoryMedianVol.set(cat, arrMedian(vols));
-  }
-
-  for (const item of items) {
-    const points = (history.get(item.name) || [])
-      .filter(p => p.timestamp >= cutoff)
-      .map(p => p.chaosValue);
-
-    if (points.length < MIN_POINTS) {
-      result.set(item.name, noSignal(points.length));
-      continue;
-    }
-
-    const med = arrMedian(points);
-    const mad = medianAbsoluteDeviation(points, med);
-
-    if (mad === 0 || med === 0) {
-      result.set(item.name, noSignal(points.length));
-      continue;
-    }
-
-    let score = (item.chaos_value - med) / mad;
-    const pctDeviation = ((item.chaos_value - med) / med) * 100;
-
-    // Volume dampening: low-volume currencies get weakened signals
-    const catMedVol = categoryMedianVol.get(item.category) || 0;
-    let volumeConfidence: 'high' | 'low' | 'none' = 'none';
-    if (item.volume != null && catMedVol > 0) {
-      const volRatio = item.volume / catMedVol;
-      volumeConfidence = volRatio >= 0.5 ? 'high' : 'low';
-      if (volRatio < 1.0) {
-        score *= Math.max(0.3, volRatio);
-      }
-    }
-
-    const absScore = Math.abs(score);
-    const strength: DeviationSignal['strength'] =
-      absScore >= 2.5 ? 'strong' :
-      absScore >= 1.8 ? 'moderate' :
-      absScore >= 1.2 ? 'weak' : 'none';
-    const direction: DeviationSignal['direction'] =
-      score < -1.2 ? 'buy' : score > 1.2 ? 'sell' : 'neutral';
-
-    result.set(item.name, {
-      score, pctDeviation, direction, strength,
-      medianPrice: med, dataPoints: points.length, volumeConfidence,
-    });
-  }
-
-  return result;
-}
+// --- Signals (utils/marketSignals.ts) ---
 
 function formatDeviation(pct: number): string {
   const sign = pct > 0 ? '+' : '';
   if (Math.abs(pct) >= 100) return `${sign}${pct.toFixed(0)}%`;
-  if (Math.abs(pct) >= 10) return `${sign}${pct.toFixed(1)}%`;
   return `${sign}${pct.toFixed(1)}%`;
 }
 
+const TREND_TEXT = { up: 'up', down: 'down', flat: 'flat' } as const;
+
 function signalTooltip(signal: DeviationSignal, currentPrice: number): string {
-  if (signal.strength === 'none' && signal.dataPoints < MIN_POINTS) {
-    return `Not enough data (${signal.dataPoints}/${MIN_POINTS} points).\nKeep Agora running to collect price history.`;
+  const base = signal.baseline === '7d' ? '7-day median' : '48h median';
+  if (signal.erratic) {
+    return `Noisy price data: poe.ninja's value for this item swung more than 4× within 48 hours (a few trades, or a bad reading), so no signal is given.
+Current: ${formatValue(currentPrice)} chaos`;
   }
-  if (signal.strength === 'none') {
-    return `Price is within normal range.\n48h median: ${formatValue(signal.medianPrice)} chaos\nData points: ${signal.dataPoints}`;
+  if (signal.baseline === 'none') {
+    return `Not enough data: no poe.ninja sparkline and fewer than 6 of Agora's own price records in 48 h.`;
   }
   const lines = [
     `Current: ${formatValue(currentPrice)} chaos`,
-    `48h median: ${formatValue(signal.medianPrice)} chaos`,
-    `Deviation: ${formatDeviation(signal.pctDeviation)}`,
-    `Volume: ${signal.volumeConfidence === 'high' ? 'High' : signal.volumeConfidence === 'low' ? 'Low' : 'N/A'}`,
-    `Data points: ${signal.dataPoints}`,
+    `${base}: ${formatValue(signal.medianPrice)} chaos (${formatDeviation(signal.pctDeviation)})`,
   ];
+  if (signal.trend) lines.push(`7-day trend: ${TREND_TEXT[signal.trend]}`);
+  const reading = signal.strength !== 'none' ? signalReading(signal) : null;
+  if (reading) lines.push(`${signal.strength[0].toUpperCase()}${signal.strength.slice(1)} ${signal.direction} signal: ${reading}`);
+  else lines.push('Within its normal range');
+  if (signal.thin) lines.push(`Thin market: under ${THIN_UNITS_PER_HOUR} traded per hour, so the price is easy to move and the signal is weakened.`);
+  else if (signal.volumeConfidence === 'low') lines.push('Low volume for its category: the signal is weakened.');
   return lines.join('\n');
 }
 
@@ -209,41 +161,21 @@ function compute24hChanges(
   items: PricingItem[],
   history: Map<string, HourlyPricePoint[]>,
 ): Map<string, number> {
+  // Median-smoothed (robustChange): one bad poe.ninja value on either end used
+  // to show moves like -99.6% / +2369% (Dec 1 2026). Today's price counts as
+  // the newest reading.
   const result = new Map<string, number>();
   const now = Math.floor(Date.now() / 1000);
-  const cutoff24h = now - (24 * 3600);
-  // Accept data from 18h–30h ago as the "24h ago" reference point
-  const windowStart = now - (30 * 3600);
-
   for (const item of items) {
     const points = history.get(item.name);
-    if (!points || points.length === 0) continue;
-
-    // Find the oldest point in the 18h–30h window as our baseline
-    const baselinePoints = points
-      .filter(p => p.timestamp >= windowStart && p.timestamp <= cutoff24h)
-      .sort((a, b) => a.timestamp - b.timestamp);
-
-    if (baselinePoints.length === 0) continue;
-
-    // Use the point closest to 24h ago
-    const target24h = cutoff24h;
-    let closest = baselinePoints[0];
-    let closestDist = Math.abs(closest.timestamp - target24h);
-    for (const p of baselinePoints) {
-      const dist = Math.abs(p.timestamp - target24h);
-      if (dist < closestDist) {
-        closest = p;
-        closestDist = dist;
-      }
-    }
-
-    if (closest.chaosValue > 0) {
-      const change = ((item.chaos_value - closest.chaosValue) / closest.chaosValue) * 100;
-      result.set(item.name, change);
-    }
+    if (!points || points.length === 0 || item.chaos_value <= 0) continue;
+    const last = points[points.length - 1];
+    const series = last.timestamp >= now - 300
+      ? points
+      : [...points, { timestamp: now, chaosValue: item.chaos_value, highTierValue: item.high_tier_value }];
+    const change = robustChange(series, now, 24 * 3600);
+    if (change != null) result.set(item.name, change);
   }
-
   return result;
 }
 
@@ -254,7 +186,11 @@ interface HistoryChartProps {
   showLocalTime: boolean; // true when "Today" or drill-down is active — show local time on x-axis
   onDataPointClick?: (timestamp: number) => void; // Called when user clicks a data point (for drill-down)
   chaosPrice?: number; // Current chaos price for converting volume to unit count
+  /** Short unit of the plotted values ("c", "ex", "div"), shown in the tooltip */
+  unit?: string;
 }
+
+const CHART_HEIGHT = 220;
 
 function HistoryChart(props: HistoryChartProps) {
   let containerRef!: HTMLDivElement;
@@ -279,7 +215,7 @@ function HistoryChart(props: HistoryChartProps) {
     const showTime = props.showLocalTime || hasIntradayData(sorted);
 
     // Build the tick mark formatter based on display mode
-    let tickMarkFormatter: ((time: any) => string) | undefined;
+    let tickMarkFormatter: ((time: any, tickMarkType?: TickMarkType) => string) | undefined;
     if (props.showLocalTime) {
       // "Today" / drill-down mode: show local time (e.g., "2:00 PM")
       tickMarkFormatter = (time: any) => {
@@ -288,8 +224,13 @@ function HistoryChart(props: HistoryChartProps) {
         return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
       };
     } else {
-      // Overview mode: show dates (e.g., "Feb 20")
-      tickMarkFormatter = (time: any) => {
+      // Overview mode: dates (e.g., "Feb 20"). Hourly data (PoE2 ranges) gets
+      // time ticks between the day ticks: those show the hour, not the same
+      // date again ("Nov 30 · Nov 30 · Nov 30").
+      tickMarkFormatter = (time: any, tickMarkType?: TickMarkType) => {
+        if (typeof time === 'number' && (tickMarkType === TickMarkType.Time || tickMarkType === TickMarkType.TimeWithSeconds)) {
+          return new Date(time * 1000).toLocaleTimeString([], { hour: 'numeric' });
+        }
         let epochMs: number;
         if (typeof time === 'number') {
           epochMs = time * 1000;
@@ -308,13 +249,13 @@ function HistoryChart(props: HistoryChartProps) {
     const chart = createChart(containerRef, {
       autoSize: true,
       width: containerRef.clientWidth || 300,
-      height: 180,
+      height: CHART_HEIGHT,
       handleScale: false,
       handleScroll: false,
       layout: {
         background: { color: 'transparent' },
-        textColor: '#999',
-        fontSize: 11,
+        textColor: '#a3a3a3',
+        fontSize: 12,
         attributionLogo: false,
       },
       grid: {
@@ -369,6 +310,23 @@ function HistoryChart(props: HistoryChartProps) {
       }))
     );
 
+    // Volume (units traded) as bars along the bottom fifth, on their own scale.
+    // Shows whether a move came on real trading or on a handful of trades.
+    const withVolume = sorted.filter(p => p.volume != null && p.volume > 0);
+    if (withVolume.length >= 2) {
+      const volumeSeries = chart.addSeries(HistogramSeries, {
+        color: 'rgba(175, 96, 37, 0.35)',
+        priceScaleId: 'volume',
+        priceFormat: { type: 'volume' },
+        priceLineVisible: false,
+        lastValueVisible: false,
+      });
+      chart.priceScale('volume').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 }, visible: false });
+      // Keep the price line clear of the bars
+      series.priceScale().applyOptions({ scaleMargins: { top: 0.08, bottom: 0.25 } });
+      volumeSeries.setData(withVolume.map(p => ({ time: p.time as UTCTimestamp, value: p.volume! })));
+    }
+
     chart.timeScale().fitContent();
 
     // Build timestamp → ChartDataPoint lookup for tooltip volume data
@@ -417,13 +375,19 @@ function HistoryChart(props: HistoryChartProps) {
       }
 
       // Build tooltip content
+      // Values are numbers and fixed labels (no item text), so innerHTML is safe
+      const unit = props.unit ? ` ${props.unit}` : '';
       let html = `<div class="chart-tooltip__time">${timeStr}</div>`;
-      html += `<div class="chart-tooltip__price">${price.toFixed(pricePrecision)}</div>`;
+      html += `<div class="chart-tooltip__price">${formatValue(price)}${unit}</div>`;
+      for (const alt of dataPoint?.alt ?? []) {
+        if (alt.value > 0) {
+          const v = alt.label === 'div' ? formatDivine(alt.value) : formatValue(alt.value);
+          html += `<div class="chart-tooltip__alt">${v} ${alt.label}</div>`;
+        }
+      }
+      // Chart volumes are units traded (per hour, the table's Vol scale)
       if (volume != null && volume > 0) {
-        const volDisplay = props.chaosPrice && props.chaosPrice > 0
-          ? `${formatVolume(unitVolume(volume, props.chaosPrice))}/hr`
-          : `${formatVolume(volume)}`;
-        html += `<div class="chart-tooltip__volume">Vol: ${volDisplay}</div>`;
+        html += `<div class="chart-tooltip__volume">Vol: ${formatVolume(volume)}/hr</div>`;
       }
       tooltipRef.innerHTML = html;
       tooltipRef.style.display = 'block';
@@ -438,7 +402,7 @@ function HistoryChart(props: HistoryChartProps) {
         left = param.point.x - tooltipWidth - 12;
       }
       let top = param.point.y - tooltipHeight / 2;
-      top = Math.max(0, Math.min(top, (containerRef.clientHeight || 180) - tooltipHeight));
+      top = Math.max(0, Math.min(top, (containerRef.clientHeight || CHART_HEIGHT) - tooltipHeight));
 
       tooltipRef.style.left = `${left}px`;
       tooltipRef.style.top = `${top}px`;
@@ -491,8 +455,8 @@ interface SparklineProps {
 }
 
 function Sparkline(props: SparklineProps) {
-  const w = props.width ?? 36;
-  const h = props.height ?? 14;
+  const w = props.width ?? 52;
+  const h = props.height ?? 18;
   const padding = 1;
 
   const points = createMemo(() => {
@@ -522,7 +486,7 @@ function Sparkline(props: SparklineProps) {
           points={points()}
           fill="none"
           stroke={props.positive ? '#22c55e' : '#ef4444'}
-          stroke-width="1.2"
+          stroke-width="1.4"
           stroke-linejoin="round"
           stroke-linecap="round"
         />
@@ -707,7 +671,7 @@ interface CurrencyViewProps {
 
 }
 
-type SortColumn = 'name' | 'chaos' | 'highTier' | 'volume' | 'volumeUnit' | 'change24h' | 'change' | 'signal';
+type SortColumn = 'name' | 'chaos' | 'highTier' | 'divine' | 'volume' | 'volumeUnit' | 'change24h' | 'change' | 'signal';
 type SortDirection = 'asc' | 'desc';
 
 export function CurrencyView(props: CurrencyViewProps) {
@@ -715,6 +679,65 @@ export function CurrencyView(props: CurrencyViewProps) {
   const [pricingLoaded, setPricingLoaded] = createSignal(false);
   const [refreshCooldown, setRefreshCooldown] = createSignal(0);
   const [currencySearch, setCurrencySearch] = createSignal("");
+
+  // Market tools
+  const [tab, setTab] = createSignal<'prices' | 'alerts' | 'portfolio'>('prices');
+  const [watchlistFilter, setWatchlistFilter] = createSignal<string>(""); // "" = no filter
+  const [alertEditing, setAlertEditing] = createSignal<{ alert: PriceAlert; existing: boolean } | null>(null);
+  const [tradeForm, setTradeForm] = createSignal<{ currency: string; side: 'buy' | 'sell' } | null>(null);
+  const [compareWith, setCompareWith] = createSignal<string[]>([]);
+  const [comparePicking, setComparePicking] = createSignal(false);
+  const [showFlip, setShowFlip] = createSignal(false);
+  const [showRates, setShowRates] = createSignal(false);
+  const [watchMenu, setWatchMenu] = createSignal(false);
+  // Right-click menu on a table row (also the keyboard's Menu key / Shift+F10)
+  const [ctxMenu, setCtxMenu] = createSignal<{ name: string; x: number; y: number } | null>(null);
+  let ctxRef: HTMLDivElement | undefined;
+  const openCtxMenu = (e: MouseEvent, name: string) => {
+    e.preventDefault();
+    let { clientX: x, clientY: y } = e;
+    if (x === 0 && y === 0) {
+      // Keyboard-opened: next to the row
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      x = r.left + 40; y = r.bottom;
+    }
+    setCtxMenu({ name, x, y });
+    requestAnimationFrame(() => {
+      if (!ctxRef) return;
+      const w = ctxRef.offsetWidth, h = ctxRef.offsetHeight;
+      ctxRef.style.left = `${Math.max(4, Math.min(x, window.innerWidth - w - 4))}px`;
+      ctxRef.style.top = `${Math.max(4, Math.min(y, window.innerHeight - h - 4))}px`;
+      ctxRef.querySelector('button')?.focus();
+    });
+  };
+  const closeCtx = () => setCtxMenu(null);
+  const onDocDown = (e: MouseEvent) => { if (ctxMenu() && ctxRef && !ctxRef.contains(e.target as Node)) closeCtx(); };
+  const onDocKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && ctxMenu()) closeCtx(); };
+  document.addEventListener('mousedown', onDocDown, true);
+  document.addEventListener('keydown', onDocKey);
+  window.addEventListener('blur', closeCtx);
+  onCleanup(() => {
+    document.removeEventListener('mousedown', onDocDown, true);
+    document.removeEventListener('keydown', onDocKey);
+    window.removeEventListener('blur', closeCtx);
+  });
+  void loadMarket();
+  const watchlists = createMemo(() => watchlistsFor(props.isPoe2));
+  createEffect(on(() => props.isPoe2, () => { setWatchlistFilter(""); setCompareWith([]); }, { defer: true }));
+  createEffect(on(() => props.highlightedCurrency, () => { setCompareWith([]); setComparePicking(false); setWatchMenu(false); }, { defer: true }));
+  const openAlertFor = (name: string) => {
+    const existing = alertsFor(props.isPoe2, name);
+    setAlertEditing(existing.length === 1
+      ? { alert: existing[0], existing: true }
+      : { alert: defaultAlert(props.isPoe2, name), existing: false });
+  };
+  const [newListName, setNewListName] = createSignal("");
+  const newWatchlistWith = (name: string) => {
+    const title = newListName().trim();
+    if (!title) return;
+    saveWatchlist({ id: newId(), name: title.slice(0, 60), is_poe2: props.isPoe2, items: [name] });
+    setNewListName("");
+  };
 
   // Column sorting state
   const [sortColumn, setSortColumn] = createSignal<SortColumn>('chaos');
@@ -758,14 +781,41 @@ export function CurrencyView(props: CurrencyViewProps) {
   };
 
   // Outlier detection signals
+  // Over the whole table (category medians don't depend on the filter)
   const signalMap = createMemo(() =>
-    computeDeviationSignals(props.pricingItems, props.hourlyPriceHistory)
+    computeSignals(props.allPricingItems, props.hourlyPriceHistory)
   );
 
   // 24h change computed from hourly history
   const change24hMap = createMemo(() =>
-    compute24hChanges(props.pricingItems, props.hourlyPriceHistory)
+    compute24hChanges(props.allPricingItems, props.hourlyPriceHistory)
   );
+
+  // "What changed": the previous session's prices for this game + league
+  const [lastVisit, setLastVisit] = createSignal<LastVisit | null>(null);
+  createEffect(() => {
+    const items = props.allPricingItems;
+    if (items.length === 0 || !props.league) return;
+    const key = `agora.market.lastVisit.${props.isPoe2 ? 'poe2' : 'poe1'}.${props.league}`;
+    if (!visitBaselines.has(key)) {
+      let prev: LastVisit | null = null;
+      try { prev = JSON.parse(localStorage.getItem(key) ?? 'null'); } catch { prev = null; }
+      visitBaselines.set(key, prev && typeof prev.time === 'number' && prev.prices ? prev : null);
+      try {
+        localStorage.setItem(key, JSON.stringify({
+          time: Math.floor(Date.now() / 1000),
+          prices: Object.fromEntries(items.filter(i => i.chaos_value > 0).map(i => [i.name, i.chaos_value])),
+        }));
+      } catch { /* storage full: no comparison next time */ }
+    }
+    setLastVisit(visitBaselines.get(key) ?? null);
+  });
+  const watchedNames = createMemo(() => {
+    const fromLists = [...new Set(watchlists().flatMap(w => w.items))];
+    return fromLists.length > 0
+      ? { names: fromLists, label: 'Your watchlists' }
+      : { names: [...props.currencyFavorites], label: 'Your favourites' };
+  });
 
   const sortedPricingItems = createMemo(() => {
     const searchText = currencySearch().toLowerCase().trim();
@@ -775,7 +825,8 @@ export function CurrencyView(props: CurrencyViewProps) {
           searchTerms.every(term => item.name.toLowerCase().includes(term))
         )
       : props.pricingItems;
-    const items = [...baseItems];
+    const wl = watchlistFilter() ? watchlists().find(w => w.id === watchlistFilter()) : null;
+    const items = wl ? baseItems.filter(i => wl.items.includes(i.name)) : [...baseItems];
     const col = sortColumn();
     const dir = sortDirection();
     const signals = signalMap();
@@ -802,6 +853,10 @@ export function CurrencyView(props: CurrencyViewProps) {
           break;
         case 'highTier':
           cmp = a.high_tier_value - b.high_tier_value;
+          break;
+        case 'divine':
+          // Same order as Chaos (one rate converts every row)
+          cmp = a.chaos_value - b.chaos_value;
           break;
         case 'volume':
           cmp = (a.volume ?? -1) - (b.volume ?? -1);
@@ -895,7 +950,7 @@ export function CurrencyView(props: CurrencyViewProps) {
   const [historyData, setHistoryData] = createSignal<CurrencyHistoryResponse | null>(null);
   const [isLoadingHistory, setIsLoadingHistory] = createSignal(false);
   const [historyError, setHistoryError] = createSignal<string | null>(null);
-  const [chartMode, setChartMode] = createSignal<'chaos' | 'highTier'>('chaos');
+  const [chartMode, setChartMode] = createSignal<ChartMode>('chaos');
   const [historyRange, setHistoryRange] = createSignal<'today' | '7d' | '14d' | '30d' | 'all'>('7d');
   const [defaultHistoryRange, setDefaultHistoryRange] = createSignal<'today' | '7d' | '14d' | '30d' | 'all'>('7d');
   const [defaultSavedFlash, setDefaultSavedFlash] = createSignal<string | null>(null);
@@ -921,7 +976,8 @@ export function CurrencyView(props: CurrencyViewProps) {
       return;
     }
 
-    const fetchKey = `${item.name}:${league}`;
+    const isPoe2 = props.isPoe2;
+    const fetchKey = `${item.name}:${league}:${isPoe2}`;
     if (fetchKey === lastHistoryFetch) return;
     lastHistoryFetch = fetchKey;
     const requestId = ++historyRequestId;
@@ -935,6 +991,7 @@ export function CurrencyView(props: CurrencyViewProps) {
         league,
         apiType: item.ninja_api_type,
         detailsId: item.details_id,
+        isPoe2,
       });
       if (requestId !== historyRequestId) return; // superseded
       setHistoryData(data);
@@ -954,17 +1011,120 @@ export function CurrencyView(props: CurrencyViewProps) {
   const highTierPairId = () =>
     props.highTierName.toLowerCase().includes('exalted') ? 'exalted' : 'divine';
 
-  // Get native history points for the selected denomination.
-  // Uses the actual pair data from poe.ninja — no conversion between currencies.
-  // This shows real trade data for each denomination independently.
-  const getActiveHistory = (): CurrencyHistoryPoint[] => {
+  /** The chart's denominations: PoE1 chaos / divine; PoE2 chaos / exalted / divine */
+  const denominations = createMemo<{ mode: ChartMode; label: string; short: string }[]>(() =>
+    props.isPoe2
+      ? [
+          { mode: 'chaos', label: 'Chaos', short: 'c' },
+          { mode: 'highTier', label: 'Exalted', short: 'ex' },
+          { mode: 'divine', label: 'Divine', short: 'div' },
+        ]
+      : [
+          { mode: 'chaos', label: 'Chaos', short: 'c' },
+          { mode: 'highTier', label: props.highTierName.split(' ')[0], short: 'div' },
+        ]
+  );
+  const modeInfo = (mode: ChartMode) => denominations().find(d => d.mode === mode) ?? denominations()[0];
+
+  // Chaos per Divine now (PoE2 Divine values are derived from it)
+  const divineChaos = createMemo(() =>
+    props.allPricingItems.find(i => i.name === 'Divine Orb')?.chaos_value ?? 0
+  );
+  /** An item's value in Divine Orbs (PoE2; PoE1's high_tier_value already is) */
+  const divineValue = (item: PricingItem): number => {
+    if (!props.isPoe2) return item.high_tier_value;
+    const rate = divineChaos();
+    return rate > 0 ? item.chaos_value / rate : 0;
+  };
+
+  // Local snapshots: the app keeps only the last ~50 h of every currency
+  // (props.hourlyPriceHistory: signals, 24h change); the selected currency's
+  // full stored series (up to 150 days, thinned with age) is loaded here.
+  // PoE2 also loads the Divine Orb's, to convert old points to Divines.
+  const [longHistory, setLongHistory] = createSignal<Map<string, HourlyPricePoint[]>>(new Map());
+  let longHistoryRequest = 0;
+  createEffect(() => {
+    const name = props.highlightedCurrency;
+    const league = props.league;
+    const isPoe2 = props.isPoe2;
+    const request = ++longHistoryRequest;
+    if (!name) { setLongHistory(new Map()); return; }
+    const names = isPoe2 && name !== 'Divine Orb' ? [name, 'Divine Orb'] : [name];
+    invoke<Record<string, HourlyPricePoint[]>>("load_price_history_items", { league, isPoe2, names })
+      .then((r) => { if (request === longHistoryRequest) setLongHistory(new Map(Object.entries(r))); })
+      .catch((err) => console.warn("Price history unavailable:", err));
+  });
+
+  /** A currency's local snapshots: the stored series, then the live recent ones */
+  const localSeries = (name: string): HourlyPricePoint[] => {
+    const recent = props.hourlyPriceHistory.get(name) ?? [];
+    const stored = longHistory().get(name) ?? [];
+    if (stored.length === 0) return recent;
+    const firstRecent = recent.length > 0 ? recent[0].timestamp : Infinity;
+    return [...stored.filter(p => p.timestamp < firstRecent), ...recent];
+  };
+
+  // The Divine Orb's snapshots, oldest first, for divineChaosAt
+  const divineSeries = createMemo(() =>
+    props.isPoe2 ? localSeries('Divine Orb').filter(p => p.chaosValue > 0) : []
+  );
+
+  /** Chaos per Divine at a past moment: the Divine Orb's own snapshot nearest
+   *  to it (within 3 h; a day for the daily tier), else today's rate */
+  const divineChaosAt = (timestamp: number): number => {
+    const points = divineSeries();
+    if (points.length > 0) {
+      // Binary search for the first point at or after the timestamp
+      let lo = 0, hi = points.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (points[mid].timestamp < timestamp) lo = mid + 1; else hi = mid;
+      }
+      const candidates = [points[lo - 1], points[lo]].filter((p): p is HourlyPricePoint => !!p);
+      const best = candidates.reduce((a, b) =>
+        Math.abs(a.timestamp - timestamp) <= Math.abs(b.timestamp - timestamp) ? a : b);
+      const maxGap = Date.now() / 1000 - timestamp > 14 * 86400 ? 86400 : 3 * 3600;
+      if (Math.abs(best.timestamp - timestamp) <= maxGap) return best.chaosValue;
+    }
+    return divineChaos();
+  };
+
+  /** One hourly snapshot in the selected denomination, with the others for the tooltip */
+  const hourlyToChartPoint = (hp: HourlyPricePoint, mode: ChartMode): ChartDataPoint => {
+    const values: Partial<Record<ChartMode, number>> = { chaos: hp.chaosValue, highTier: hp.highTierValue };
+    if (props.isPoe2) {
+      const rate = divineChaosAt(hp.timestamp);
+      values.divine = rate > 0 ? hp.chaosValue / rate : 0;
+    }
+    return {
+      time: hp.timestamp,
+      value: values[mode] ?? 0,
+      // Units traded: the snapshot's chaos-equivalent volume at its own price
+      volume: hp.volume != null && hp.chaosValue > 0 ? hp.volume / hp.chaosValue : null,
+      alt: denominations()
+        .filter(d => d.mode !== mode)
+        .map(d => ({ label: d.short, value: values[d.mode] ?? 0 })),
+    };
+  };
+
+  // poe.ninja's daily history in a denomination. PoE1: the real pair data.
+  // PoE2: three complete series the backend derived from the most-traded pair
+  // of each day (fetch_poe2_history), so Divine has its own pair too.
+  const getPairHistory = (mode: ChartMode): CurrencyHistoryPoint[] => {
     const response = historyData();
     if (!response || response.pairs.length === 0) return [];
 
-    const targetId = chartMode() === 'chaos' ? 'chaos' : highTierPairId();
+    const targetId = mode === 'chaos' ? 'chaos' : mode === 'divine' ? 'divine' : highTierPairId();
     const pair = response.pairs.find(p => p.id === targetId);
 
     return (pair && pair.points.length > 0) ? pair.points : [];
+  };
+  const getActiveHistory = (): CurrencyHistoryPoint[] => getPairHistory(chartMode());
+
+  /** Days covered by an overview range (null = all) */
+  const rangeDays = (): number | null => {
+    const range = historyRange();
+    return range === '7d' ? 7 : range === '14d' ? 14 : range === '30d' ? 30 : null;
   };
 
   // Filter history points by the selected time range (excludes 'today' which is handled separately)
@@ -972,64 +1132,57 @@ export function CurrencyView(props: CurrencyViewProps) {
     const points = getActiveHistory();
     const range = historyRange();
     if (range === 'all' || range === 'today') return points;
-    const maxDays = range === '7d' ? 7 : range === '14d' ? 14 : 30;
+    const maxDays = rangeDays() ?? 30;
     return points.filter(p => p.daysAgo <= maxDays);
   };
 
-  // Get hourly points for the highlighted currency in the selected denomination
-  const getHourlyChartPoints = (): ChartDataPoint[] => {
+  // Hourly points of the highlighted currency since a moment, in the selected denomination
+  const getHourlyPointsSince = (cutoff: number): ChartDataPoint[] => {
     const currencyName = props.highlightedCurrency;
     if (!currencyName) return [];
-
-    const hourlyPoints = props.hourlyPriceHistory.get(currencyName) || [];
-    if (hourlyPoints.length === 0) return [];
-
     const mode = chartMode();
-    const cutoff = Math.floor(Date.now() / 1000) - 86400; // 24 hours ago
-
-    return hourlyPoints
+    return localSeries(currencyName)
       .filter(hp => hp.timestamp >= cutoff)
-      .map(hp => ({
-        time: hp.timestamp,
-        value: mode === 'chaos' ? hp.chaosValue : hp.highTierValue,
-        volume: hp.volume,
-      }));
+      .map(hp => hourlyToChartPoint(hp, mode))
+      .filter(p => p.value > 0);
   };
+
+  // Get hourly points for the highlighted currency in the selected denomination
+  const getHourlyChartPoints = (): ChartDataPoint[] =>
+    getHourlyPointsSince(Math.floor(Date.now() / 1000) - 86400); // 24 hours ago
 
   // Get hourly data points for a specific date (for drill-down view)
   const getHourlyPointsForDate = (dateMidnightUtc: number): ChartDataPoint[] => {
-    const currencyName = props.highlightedCurrency;
-    if (!currencyName) return [];
-
-    const hourlyPoints = props.hourlyPriceHistory.get(currencyName) || [];
-    if (hourlyPoints.length === 0) return [];
-
-    const mode = chartMode();
     const dayEnd = dateMidnightUtc + 86400;
-
-    return hourlyPoints
-      .filter(hp => hp.timestamp >= dateMidnightUtc && hp.timestamp < dayEnd)
-      .map(hp => ({
-        time: hp.timestamp,
-        value: mode === 'chaos' ? hp.chaosValue : hp.highTierValue,
-        volume: hp.volume,
-      }));
+    return getHourlyPointsSince(dateMidnightUtc).filter(p => p.time < dayEnd);
   };
 
-  // Convert daily history (daysAgo-based) to timestamp-based ChartDataPoints
+  // Convert daily history (daysAgo-based) to timestamp-based ChartDataPoints,
+  // with the other denominations' value of the same day for the tooltip
   const dailyToChartPoints = (daily: CurrencyHistoryPoint[]): ChartDataPoint[] => {
     const now = new Date();
     const todayMidnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
     const todayMidnightSecs = Math.floor(todayMidnight / 1000);
 
+    const mode = chartMode();
+    const others = denominations()
+      .filter(d => d.mode !== mode)
+      .map(d => ({ short: d.short, byDay: new Map(getPairHistory(d.mode).map(p => [p.daysAgo, p.value])) }));
+
+    const volumeByDay = new Map((historyData()?.daily_volume ?? []).map(v => [v.daysAgo, v.units]));
+
     return daily.map(p => ({
       time: todayMidnightSecs - (p.daysAgo * 86400),
       value: p.value,
+      volume: volumeByDay.get(p.daysAgo) ?? null,
+      alt: others
+        .map(o => ({ label: o.short, value: o.byDay.get(p.daysAgo) ?? 0 }))
+        .filter(a => a.value > 0),
     }));
   };
 
-  // Get chart data based on current mode: overview (daily only), today (hourly), or drill-down (hourly for one day)
-  const getMergedChartData = (): ChartDataPoint[] => {
+  // Get chart data based on current mode: overview (daily + local detail), today (local), or drill-down (local, one day)
+  const mergedChartData = createMemo((): ChartDataPoint[] => {
     const range = historyRange();
     const drillDate = drillDownDate();
 
@@ -1043,10 +1196,26 @@ export function CurrencyView(props: CurrencyViewProps) {
       return getHourlyPointsForDate(drillDate);
     }
 
-    // Overview mode (7d, 14d, 30d, All): only daily data from poe.ninja
-    const dailyPoints = getFilteredHistory();
-    return dailyToChartPoints(dailyPoints);
-  };
+    // Overview mode (7d, 14d, 30d, All): poe.ninja's daily prices (the whole
+    // league, no gaps) with Agora's own snapshots wherever it has them (more
+    // detail for the recent days). A daily point is used only where no local
+    // snapshot lies within a day of it, so the two never overlap.
+    const days = rangeDays();
+    const local = getHourlyPointsSince(days != null ? Math.floor(Date.now() / 1000) - days * 86400 : 0);
+    const daily = dailyToChartPoints(getFilteredHistory());
+    if (daily.length === 0) return local;
+    const localTimes = local.map(p => p.time).sort((a, b) => a - b);
+    const nearLocal = (t: number) => {
+      let lo = 0, hi = localTimes.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (localTimes[mid] < t - 86400) lo = mid + 1; else hi = mid;
+      }
+      return lo < localTimes.length && localTimes[lo] <= t + 86400;
+    };
+    return [...daily.filter(p => !nearLocal(p.time)), ...local].sort((a, b) => a.time - b.time);
+  });
+  const getMergedChartData = () => mergedChartData();
 
   // Calculate % change across the selected time range using merged data
   const periodChange = (): number | null => {
@@ -1078,8 +1247,10 @@ export function CurrencyView(props: CurrencyViewProps) {
 
     // Check if we have hourly data for this date
     const hourlyData = getHourlyPointsForDate(midnightUtc);
-    if (hourlyData.length === 0) {
-      setDrillDownHint("No hourly data recorded for this date");
+    if (hourlyData.length < 2) {
+      setDrillDownHint(hourlyData.length === 0
+        ? "No hourly data recorded for this date"
+        : "Only the day's closing price is kept for this date");
       setTimeout(() => setDrillDownHint(null), 3000);
       return;
     }
@@ -1099,7 +1270,7 @@ export function CurrencyView(props: CurrencyViewProps) {
     const histData = historyData();
     const hasHistory = histData && histData.pairs.length > 0;
     const hasHourly = props.highlightedCurrency
-      ? (props.hourlyPriceHistory.get(props.highlightedCurrency)?.length ?? 0) > 0
+      ? localSeries(props.highlightedCurrency).length > 0
       : false;
     return !!(hasHistory || hasHourly);
   };
@@ -1123,11 +1294,17 @@ export function CurrencyView(props: CurrencyViewProps) {
     // Look up in allPricingItems (unfiltered) so it works even if category filter hides the item
     const item = props.allPricingItems.find(i => i.name === name);
     if (item) {
-      // Default chart to most-traded denomination, once per selected currency
-      if (chartModeSetFor !== name) {
-        chartModeSetFor = name;
+      // Default denomination, once per selected currency: PoE2 items worth a
+      // Divine or more in Divines (six-digit exalted prices are hard to read),
+      // otherwise the most-traded denomination
+      const key = `${props.isPoe2}:${name}`;
+      if (chartModeSetFor !== key) {
+        chartModeSetFor = key;
         const mvCurrency = item.max_volume_currency;
-        setChartMode(mvCurrency && mvCurrency !== 'chaos' ? 'highTier' : 'chaos');
+        setChartMode(
+          props.isPoe2 && divineValue(item) >= 1 ? 'divine'
+            : mvCurrency && mvCurrency !== 'chaos' ? 'highTier' : 'chaos'
+        );
       }
       untrack(() => fetchHistory(item, league));
     }
@@ -1147,8 +1324,8 @@ export function CurrencyView(props: CurrencyViewProps) {
     const peers = props.allPricingItems.filter(i => i.category === p.category && i.chaos_value > 0);
     if (peers.length < 2) return null;
     const rank = peers.filter(i => i.chaos_value > p.chaos_value).length + 1;
-    const median = arrMedian(peers.map(i => i.chaos_value));
-    return { rank, total: peers.length, category: p.category, vsMedian: median > 0 ? p.chaos_value / median : null };
+    const categoryMedian = median(peers.map(i => i.chaos_value));
+    return { rank, total: peers.length, category: p.category, vsMedian: categoryMedian > 0 ? p.chaos_value / categoryMedian : null };
   });
 
   // Value of the checked stack ("Stack Size: 15/20")
@@ -1158,8 +1335,69 @@ export function CurrencyView(props: CurrencyViewProps) {
     const n = item?.stack_size ?? 0;
     if (!item || !p || n <= 1 || p.chaos_value <= 0) return null;
     if (item.type_line.toLowerCase() !== p.name.toLowerCase()) return null;
-    return { n, chaos: n * p.chaos_value, high: n * p.high_tier_value };
+    return { n, chaos: n * p.chaos_value, high: n * p.high_tier_value, divine: n * divineValue(p) };
   });
+
+  // --- In-game descriptions (icon tooltips) ---
+  const [descriptions, setDescriptions] = createSignal<Map<string, ItemDescription>>(new Map());
+  let descriptionsGen = 0;
+  const loadDescriptions = async (isPoe2: boolean) => {
+    const gen = ++descriptionsGen;
+    try {
+      const table = await invoke<Record<string, ItemDescription>>("get_item_descriptions", { isPoe2 });
+      if (gen === descriptionsGen) setDescriptions(new Map(Object.entries(table)));
+    } catch (err) {
+      console.warn("Item descriptions unavailable:", err);
+    }
+  };
+  createEffect(on(() => props.isPoe2, (isPoe2) => {
+    setDescriptions(new Map());
+    loadDescriptions(isPoe2);
+  }));
+  let unlistenDescriptions: (() => void) | undefined;
+  let disposed = false;
+  onMount(async () => {
+    const unlisten = await listen<boolean>("item-descriptions-updated", (e) => {
+      if (e.payload === props.isPoe2) loadDescriptions(props.isPoe2);
+    });
+    if (disposed) unlisten(); else unlistenDescriptions = unlisten;
+  });
+  onCleanup(() => { disposed = true; unlistenDescriptions?.(); });
+
+  /** What the tooltip shows for a currency: RePoE's text, else the copied item's */
+  const tooltipFor = (name: string): { desc: ItemDescription | null; copied: ItemData['description'] | null } | null => {
+    const desc = descriptions().get(name) ?? null;
+    const item = props.currencyItem;
+    const copied = !desc && item && item.type_line === name && item.description?.length ? item.description : null;
+    return desc || copied ? { desc, copied } : null;
+  };
+
+  // One floating tooltip, positioned next to the hovered / focused icon
+  const [tip, setTip] = createSignal<{ name: string; rect: DOMRect } | null>(null);
+  let tipRef: HTMLDivElement | undefined;
+  const showTip = (name: string, anchor: Element | null | undefined) => {
+    if (!anchor || !tooltipFor(name)) { setTip(null); return; }
+    setTip({ name, rect: anchor.getBoundingClientRect() });
+  };
+  const hideTip = () => setTip(null);
+  // Keep it inside the window: right of the icon, else left; shifted up near the bottom
+  createEffect(() => {
+    const t = tip();
+    if (!t || !tipRef) return;
+    const el = tipRef;
+    const gap = 10;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    let left = t.rect.right + gap;
+    if (left + w > window.innerWidth - 4) left = Math.max(4, t.rect.left - w - gap);
+    let top = t.rect.top + t.rect.height / 2 - h / 2;
+    top = Math.max(4, Math.min(top, window.innerHeight - h - 4));
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+    el.style.visibility = 'visible';
+  });
+  // A scroll moves the icon away from the tooltip
+  const onScrollHide = () => { if (tip()) hideTip(); if (ctxMenu()) closeCtx(); };
 
   // A currency price check: show the checked currency even if the search box
   // was filtering it out, and scroll its row into view once rendered
@@ -1167,6 +1405,8 @@ export function CurrencyView(props: CurrencyViewProps) {
   // Not deferred: the first check may be what mounts this view.
   createEffect(on(() => props.focusSeq, (seq) => {
     if (!seq) return;
+    setTab('prices');
+    setWatchlistFilter("");
     setCurrencySearch("");
     requestAnimationFrame(() => {
       tableRef?.querySelector('.currency-view__pricing-row--highlighted')
@@ -1181,14 +1421,137 @@ export function CurrencyView(props: CurrencyViewProps) {
   };
 
   return (
-    <div class="currency-view">
+    <div class="currency-view" onScroll={onScrollHide}>
+      {/* In-game style description, next to the hovered / focused icon */}
+      <Show when={tip()}>
+        {(t) => {
+          const info = () => tooltipFor(t().name);
+          return (
+            <Portal>
+              <div class="currency-tip" id="currency-item-tooltip" role="tooltip" ref={tipRef}>
+                <div class="currency-tip__name">{t().name}</div>
+                <div class="currency-tip__body">
+                  <Show when={info()?.desc}>
+                    {(d) => (
+                      <>
+                        <div class="currency-tip__props">
+                          <Show when={d().item_class}>
+                            <div class="currency-tip__class">{itemClassLabel(d().item_class)}</div>
+                          </Show>
+                          <Show when={d().tags.length > 0}>
+                            <div class="currency-tip__tags">{d().tags.join(', ')}</div>
+                          </Show>
+                          <Show when={d().stack_size}>
+                            <div class="currency-tip__prop">Stack Size: <span class="currency-tip__value">{d().stack_size}</span></div>
+                          </Show>
+                          <Show when={d().limit}>
+                            <div class="currency-tip__prop">Limit: <span class="currency-tip__value">{d().limit}</span></div>
+                          </Show>
+                          <Show when={d().required_level}>
+                            <div class="currency-tip__prop">Requires: Level <span class="currency-tip__value">{d().required_level}</span></div>
+                          </Show>
+                        </div>
+                        <Show when={d().description.length > 0}>
+                          <div class="currency-tip__section">
+                            <For each={d().description}>{(line) => <div class="currency-tip__desc">{line}</div>}</For>
+                          </div>
+                        </Show>
+                        <Show when={d().effects.length > 0}>
+                          <div class="currency-tip__section">
+                            <For each={d().effects}>
+                              {(eff) => (
+                                <For each={eff.lines}>
+                                  {(line, i) => (
+                                    <div class="currency-tip__effect">
+                                      <Show when={i() === 0}>
+                                        <span class="currency-tip__effect-target">{eff.target}: </span>
+                                      </Show>
+                                      {line}
+                                    </div>
+                                  )}
+                                </For>
+                              )}
+                            </For>
+                          </div>
+                        </Show>
+                        <Show when={d().directions}>
+                          <div class="currency-tip__section currency-tip__directions">{d().directions}</div>
+                        </Show>
+                      </>
+                    )}
+                  </Show>
+                  <Show when={info()?.copied}>
+                    {(lines) => (
+                      <div class="currency-tip__section">
+                        <For each={lines()}>
+                          {(line) => (
+                            <div class={`currency-view__desc-line currency-view__desc-line--${line.category}`}>{line.text}</div>
+                          )}
+                        </For>
+                      </div>
+                    )}
+                  </Show>
+                </div>
+              </div>
+            </Portal>
+          );
+        }}
+      </Show>
+
+      {/* Prices | Alerts | Portfolio */}
+      <div class="currency-tabs" role="tablist" aria-label="Currency tools">
+        <button role="tab" class="currency-tabs__tab" aria-selected={tab() === 'prices'} classList={{ 'currency-tabs__tab--on': tab() === 'prices' }} onClick={() => setTab('prices')}>Prices</button>
+        <button role="tab" class="currency-tabs__tab" aria-selected={tab() === 'alerts'} classList={{ 'currency-tabs__tab--on': tab() === 'alerts' }} onClick={() => setTab('alerts')}>
+          Alerts
+          <Show when={unseenAlertCount() > 0 && tab() !== 'alerts'}>
+            <span class="currency-tabs__badge" aria-label={`${unseenAlertCount()} new`}>{unseenAlertCount()}</span>
+          </Show>
+        </button>
+        <button role="tab" class="currency-tabs__tab" aria-selected={tab() === 'portfolio'} classList={{ 'currency-tabs__tab--on': tab() === 'portfolio' }} onClick={() => setTab('portfolio')}>Portfolio</button>
+      </div>
+
+      <Show when={tab() === 'alerts'}>
+        <AlertsPanel isPoe2={props.isPoe2} items={props.allPricingItems}
+          onOpenCurrency={(n) => { props.onHighlightCurrency(n); setTab('prices'); }} />
+      </Show>
+      <Show when={tab() === 'portfolio'}>
+        <PortfolioPanel isPoe2={props.isPoe2} league={props.league} items={props.allPricingItems}
+          onOpenCurrency={(n) => { props.onHighlightCurrency(n); setTab('prices'); }} />
+      </Show>
+
+      {/* The Prices tab stays mounted while hidden (the table is large) */}
+      <div class="currency-view__tab" classList={{ 'currency-view__tab--hidden': tab() !== 'prices' }}>
+      <Show when={props.allPricingItems.length > 0}>
+        <MarketSummary
+          items={props.allPricingItems}
+          history={props.hourlyPriceHistory}
+          isPoe2={props.isPoe2}
+          signals={signalMap()}
+          watched={watchedNames().names}
+          watchedLabel={watchedNames().label}
+          lastVisit={lastVisit()}
+          onOpen={(n) => props.onHighlightCurrency(n)}
+        />
+      </Show>
+
       {/* Section A: Currency Detail Panel */}
       <Show when={props.highlightedCurrency && (selectedPricing() || props.currencyItem)}>
         <div class="currency-view__detail-panel">
           {/* Row 1: icon + name + pricing values */}
           <div class="currency-view__detail-header">
             <Show when={selectedPricing()?.icon}>
-              <img src={selectedPricing()!.icon!} alt="" class="currency-view__detail-icon" />
+              <span
+                class="currency-view__detail-icon-wrap"
+                tabIndex={tooltipFor(props.highlightedCurrency!) ? 0 : -1}
+                aria-label={`${props.highlightedCurrency}: item description`}
+                aria-describedby={tip()?.name === props.highlightedCurrency ? "currency-item-tooltip" : undefined}
+                onMouseEnter={(e) => showTip(props.highlightedCurrency!, e.currentTarget)}
+                onMouseLeave={hideTip}
+                onFocus={(e) => showTip(props.highlightedCurrency!, e.currentTarget)}
+                onBlur={hideTip}
+              >
+                <img src={selectedPricing()!.icon!} alt="" class="currency-view__detail-icon" />
+              </span>
             </Show>
             <span class="currency-view__detail-name">
               {props.highlightedCurrency}
@@ -1198,6 +1561,14 @@ export function CurrencyView(props: CurrencyViewProps) {
                 <span class="currency-view__detail-value-label" style={{ color: "var(--color-text-muted)" }}>No pricing data available</span>
               }>
                 <div class="currency-view__detail-values">
+                  {/* PoE2: worth a Divine or more → its Divine price first (PoE1's
+                      second value already is Divines) */}
+                  <Show when={props.isPoe2 && divineValue(selectedPricing()!) >= 1}>
+                    <span class="currency-view__detail-value" title={`At ${formatValue(divineChaos())} Chaos per Divine`}>
+                      {formatDivine(divineValue(selectedPricing()!))}
+                      <span class="currency-view__detail-value-label"> Divine</span>
+                    </span>
+                  </Show>
                   <span class="currency-view__detail-value">
                     {formatValue(selectedPricing()!.chaos_value)}
                     <span class="currency-view__detail-value-label"> Chaos</span>
@@ -1218,6 +1589,9 @@ export function CurrencyView(props: CurrencyViewProps) {
                 <span class="currency-view__detail-stack" title="Value of the stack you checked">
                   Stack of {stackValue()!.n}: {formatValue(stackValue()!.chaos)} Chaos
                   {' · '}{formatValue(stackValue()!.high)} {props.highTierName.split(' ')[0]}
+                  <Show when={props.isPoe2 && stackValue()!.divine >= 1}>
+                    {' · '}{formatDivine(stackValue()!.divine)} Divine
+                  </Show>
                 </span>
               </Show>
               <Show when={categoryRank()}>
@@ -1229,6 +1603,66 @@ export function CurrencyView(props: CurrencyViewProps) {
                   <Show when={categoryRank()!.vsMedian != null}>
                     {' · '}{formatValue(categoryRank()!.vsMedian!)}× the category median
                   </Show>
+                </span>
+              </Show>
+            </div>
+          </Show>
+
+          {/* Market tools for this currency */}
+          <Show when={selectedPricing()}>
+            <div class="currency-actions">
+              <button class="market-btn market-btn--small" onClick={() => openAlertFor(props.highlightedCurrency!)}
+                title={alertsFor(props.isPoe2, props.highlightedCurrency!).map(a => describeAlert(a)).join('\n') || 'Get notified about this currency'}>
+                🔔 {alertsFor(props.isPoe2, props.highlightedCurrency!).length > 0 ? `Alerts (${alertsFor(props.isPoe2, props.highlightedCurrency!).length})` : 'Set alert'}
+              </button>
+              <Show when={alertsFor(props.isPoe2, props.highlightedCurrency!).length > 1}>
+                <button class="market-btn market-btn--small" onClick={() => setAlertEditing({ alert: defaultAlert(props.isPoe2, props.highlightedCurrency!), existing: false })}>+ Alert</button>
+              </Show>
+              <button class="market-btn market-btn--small" onClick={() => setTradeForm({ currency: props.highlightedCurrency!, side: 'buy' })}>Log trade</button>
+              <span class="currency-actions__menu">
+                <button class="market-btn market-btn--small" aria-expanded={watchMenu()} onClick={() => setWatchMenu(v => !v)}>
+                  ☆ Watchlist{watchlists().filter(w => w.items.includes(props.highlightedCurrency!)).length > 0 ? ` (${watchlists().filter(w => w.items.includes(props.highlightedCurrency!)).length})` : ''} ▾
+                </button>
+                <Show when={watchMenu()}>
+                  <div class="currency-actions__dropdown" role="menu">
+                    <For each={watchlists()}>
+                      {(w) => (
+                        <label class="market-check" role="menuitemcheckbox" aria-checked={w.items.includes(props.highlightedCurrency!)}>
+                          <input type="checkbox" checked={w.items.includes(props.highlightedCurrency!)}
+                            onChange={() => toggleInWatchlist(w.id, props.highlightedCurrency!)} />
+                          {w.name}
+                        </label>
+                      )}
+                    </For>
+                    <div class="currency-actions__new">
+                      <input
+                        value={newListName()}
+                        maxLength={60}
+                        placeholder="New watchlist, e.g. My flips"
+                        aria-label="New watchlist name"
+                        onInput={(e) => setNewListName(e.currentTarget.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') newWatchlistWith(props.highlightedCurrency!); if (e.key === 'Escape') setWatchMenu(false); }}
+                      />
+                      <button class="market-btn market-btn--small" disabled={!newListName().trim()}
+                        onClick={() => newWatchlistWith(props.highlightedCurrency!)}>Add</button>
+                    </div>
+                  </div>
+                </Show>
+              </span>
+              <button class="market-btn market-btn--small" aria-pressed={comparePicking() || compareWith().length > 0}
+                disabled={compareWith().length >= 2}
+                onClick={() => setComparePicking(v => !v)}
+                title="Overlay up to two other currencies on the chart, as % change">
+                ⇄ Compare
+              </button>
+              <Show when={comparePicking()}>
+                <span class="currency-actions__picker">
+                  <CurrencyAutocomplete
+                    value=""
+                    items={props.allPricingItems.filter(i => i.name !== props.highlightedCurrency && !compareWith().includes(i.name))}
+                    placeholder="Compare with…"
+                    onChange={(n) => { setCompareWith(c => [...c, n].slice(0, 2)); setComparePicking(false); }}
+                  />
                 </span>
               </Show>
             </div>
@@ -1365,20 +1799,21 @@ export function CurrencyView(props: CurrencyViewProps) {
                 </span>
               </Show>
               <span class="currency-view__controls-spacer" />
-              <button
-                class="currency-view__range-btn"
-                classList={{ 'currency-view__range-btn--active': chartMode() === 'chaos' }}
-                onClick={() => { setChartMode('chaos'); setDrillDownDate(null); }}
-              >
-                Chaos
-              </button>
-              <button
-                class="currency-view__range-btn"
-                classList={{ 'currency-view__range-btn--active': chartMode() === 'highTier' }}
-                onClick={() => { setChartMode('highTier'); setDrillDownDate(null); }}
-              >
-                {props.highTierName.split(' ')[0]}
-              </button>
+              <For each={denominations()}>
+                {(d) => (
+                  <button
+                    class="currency-view__range-btn"
+                    classList={{ 'currency-view__range-btn--active': chartMode() === d.mode }}
+                    aria-pressed={chartMode() === d.mode}
+                    onClick={() => { setChartMode(d.mode); setDrillDownDate(null); }}
+                    title={d.mode === 'divine'
+                      ? "Prices in Divine Orbs, converted at the Divine Orb's Chaos price at each moment"
+                      : `Prices in ${d.label} Orbs`}
+                  >
+                    {d.label}
+                  </button>
+                )}
+              </For>
             </div>
             <Show when={drillDownHint()}>
               <div class="currency-view__drilldown-hint">{drillDownHint()}</div>
@@ -1389,21 +1824,65 @@ export function CurrencyView(props: CurrencyViewProps) {
                   ? 'No hourly data captured yet. Data is collected each time pricing refreshes.'
                   : drillDownDate() != null
                     ? 'No hourly data recorded for this date. Data is captured during active sessions.'
-                    : `No ${chartMode() === 'chaos' ? 'Chaos' : props.highTierName.split(' ')[0]} history available.`}
+                    : `No ${modeInfo(chartMode()).label} history available.`}
               </div>
             }>
-              <HistoryChart
-                data={getMergedChartData()}
-                showLocalTime={historyRange() === 'today' || drillDownDate() != null}
-                onDataPointClick={drillDownDate() == null && historyRange() !== 'today' ? handleChartClick : undefined}
-                chaosPrice={selectedPricing()?.chaos_value}
-              />
+              <Show when={compareWith().length > 0} fallback={
+                <HistoryChart
+                  data={getMergedChartData()}
+                  showLocalTime={historyRange() === 'today' || drillDownDate() != null}
+                  onDataPointClick={drillDownDate() == null && historyRange() !== 'today' ? handleChartClick : undefined}
+                  chaosPrice={selectedPricing()?.chaos_value}
+                  unit={modeInfo(chartMode()).short}
+                />
+              }>
+                <div class="compare-chips">
+                  <span class="market-hint">% change since the start of the range:</span>
+                  <For each={compareWith()}>
+                    {(n) => (
+                      <span class="compare-chip">
+                        {n}
+                        <button class="compare-chip__x" aria-label={`Stop comparing ${n}`} onClick={() => setCompareWith(c => c.filter(x => x !== n))}>×</button>
+                      </span>
+                    )}
+                  </For>
+                </div>
+                <CompareChart
+                  names={[props.highlightedCurrency!, ...compareWith()]}
+                  items={props.allPricingItems}
+                  isPoe2={props.isPoe2}
+                  league={props.league}
+                  range={historyRange()}
+                  pairId={chartMode() === 'chaos' ? 'chaos' : chartMode() === 'divine' ? 'divine' : highTierPairId()}
+                  recentHistory={props.hourlyPriceHistory}
+                />
+              </Show>
             </Show>
           </Show>
           <Show when={!isLoadingHistory() && !historyError() && !hasChartData() &&
             selectedPricing() && !selectedPricing()!.details_id}>
             <div class="currency-view__history-unavailable">
               History not available for this currency.
+            </div>
+          </Show>
+
+          <Show when={selectedPricing() && selectedPricing()!.chaos_value > 0}>
+            <div class="currency-tools">
+              <button class="currency-tools__toggle" aria-expanded={showFlip()} onClick={() => setShowFlip(v => !v)}>
+                {showFlip() ? '\u25be' : '\u25b8'} Flip calculator
+              </button>
+              <Show when={showFlip()}>
+                <FlipCalculator item={selectedPricing()!} items={props.allPricingItems} isPoe2={props.isPoe2}
+                  signal={signalMap().get(selectedPricing()!.name)} />
+              </Show>
+              <Show when={(historyData()?.latest_rates?.length ?? 0) > 0}>
+                <button class="currency-tools__toggle" aria-expanded={showRates()} onClick={() => setShowRates(v => !v)}>
+                  {showRates() ? '\u25be' : '\u25b8'} Rates by currency (cross-rate check)
+                </button>
+                <Show when={showRates()}>
+                  <PairRates rates={historyData()!.latest_rates!} item={selectedPricing()!} items={props.allPricingItems} isPoe2={props.isPoe2} />
+                </Show>
+              </Show>
             </div>
           </Show>
 
@@ -1416,7 +1895,7 @@ export function CurrencyView(props: CurrencyViewProps) {
           <input
             class="currency-view__search-input"
             type="text"
-            placeholder="Search..."
+            placeholder="Search currencies..."
             aria-label="Search currencies"
             value={currencySearch()}
             onInput={(e) => setCurrencySearch(e.currentTarget.value)}
@@ -1431,6 +1910,18 @@ export function CurrencyView(props: CurrencyViewProps) {
               {(cat) => <option value={cat} selected={cat === props.selectedCategory}>{cat}</option>}
             </For>
           </select>
+          <Show when={watchlists().length > 0}>
+            <select
+              class="currency-view__category-select"
+              aria-label="Watchlist"
+              onChange={(e) => setWatchlistFilter(e.currentTarget.value)}
+            >
+              <option value="" selected={watchlistFilter() === ""}>All currencies</option>
+              <For each={watchlists()}>
+                {(w) => <option value={w.id} selected={watchlistFilter() === w.id}>☆ {w.name} ({w.items.length})</option>}
+              </For>
+            </select>
+          </Show>
           <span class="currency-view__data-info">
             <Show when={props.pricingDataSource}>
               <span class="currency-view__data-source">{props.pricingDataSource}</span>
@@ -1456,7 +1947,12 @@ export function CurrencyView(props: CurrencyViewProps) {
         </Show>
 
         <Show when={props.pricingItems.length > 0}>
-          <div class="currency-view__pricing-table" ref={tableRef}>
+          <div
+            class="currency-view__pricing-table"
+            classList={{ 'currency-view__pricing-table--divine': props.isPoe2 }}
+            ref={tableRef}
+            onScroll={onScrollHide}
+          >
             <div class="currency-view__pricing-row currency-view__pricing-row--header">
               <span class="currency-view__pcol--fav" title={"Click the star on any row to pin it to the top.\nFavorites are remembered between sessions."}>&starf;</span>
               <span class="currency-view__pcol--icon"></span>
@@ -1484,6 +1980,16 @@ export function CurrencyView(props: CurrencyViewProps) {
               >
                 {props.highTierName.split(' ')[0]}<Show when={sortArrow('highTier')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('highTier')}</span></Show>
               </span>
+              <Show when={props.isPoe2}>
+                <span
+                  class="currency-view__pcol--value currency-view__pcol--sortable"
+                  onClick={() => toggleSort('divine')}
+                  {...pressable(() => toggleSort('divine'))}
+                  title={`Current value in Divine Orbs (at ${formatValue(divineChaos())} Chaos per Divine).\nClick to sort by value.`}
+                >
+                  Divine<Show when={sortArrow('divine')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('divine')}</span></Show>
+                </span>
+              </Show>
               <span
                 class="currency-view__pcol--volume currency-view__pcol--sortable"
                 onClick={() => toggleSort('volume')}
@@ -1514,9 +2020,9 @@ export function CurrencyView(props: CurrencyViewProps) {
                 class="currency-view__pcol--signal currency-view__pcol--sortable"
                 onClick={() => toggleSort('signal')}
                 {...pressable(() => toggleSort('signal'))}
-                title={"Price deviation from 48h median.\nGreen = below average (buy opportunity).\nAmber = above average (sell opportunity).\nUses volume-weighted statistical analysis.\nNeeds 6+ data points to activate."}
+                title={"Price vs. its 7-day median (poe.ninja; Agora's 48h record when there's no sparkline).\nGreen = below average (buy opportunity).\nAmber = above average (sell opportunity).\n↗ / ↘ = the 7-day trend. Muted = thin market (under 1 traded per hour).\nWeakened for low-volume items. Hover a value for its reading."}
               >
-                &Delta;<Show when={sortArrow('signal')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('signal')}</span></Show>
+                Signal<Show when={sortArrow('signal')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('signal')}</span></Show>
               </span>
             </div>
             <For each={sortedPricingItems()}>
@@ -1535,6 +2041,15 @@ export function CurrencyView(props: CurrencyViewProps) {
                     }}
                     onClick={() => handlePricingRowClick(item)}
                     {...pressable(() => handlePricingRowClick(item))}
+                    onFocus={(e) => {
+                      // Keyboard focus shows the icon's tooltip (not a mouse click's focus)
+                      if (e.currentTarget.matches(':focus-visible')) {
+                        showTip(item.name, e.currentTarget.querySelector('.currency-view__pcol--icon'));
+                      }
+                    }}
+                    onBlur={hideTip}
+                    onContextMenu={(e) => openCtxMenu(e, item.name)}
+                    aria-describedby={tip()?.name === item.name ? "currency-item-tooltip" : undefined}
                   >
                     <span
                       class="currency-view__pcol--fav"
@@ -1547,14 +2062,26 @@ export function CurrencyView(props: CurrencyViewProps) {
                     >
                       &starf;
                     </span>
-                    <span class="currency-view__pcol--icon">
+                    <span
+                      class="currency-view__pcol--icon"
+                      onMouseEnter={(e) => showTip(item.name, e.currentTarget)}
+                      onMouseLeave={hideTip}
+                    >
                       <Show when={item.icon} fallback={<span class="currency-view__icon-placeholder">?</span>}>
                         <img src={item.icon!} alt="" class="currency-view__currency-icon" loading="lazy" />
                       </Show>
                     </span>
-                    <span class="currency-view__pcol--name">{item.name}</span>
+                    <span class="currency-view__pcol--name">
+                      {item.name}
+                      <Show when={alertsFor(props.isPoe2, item.name).some(a => a.enabled)}>
+                        <span class="currency-view__bell" title={alertsFor(props.isPoe2, item.name).filter(a => a.enabled).map(a => describeAlert(a)).join('\n')} aria-label="Has a price alert"> 🔔</span>
+                      </Show>
+                    </span>
                     <span class="currency-view__pcol--value">{item.chaos_value > 0 ? formatValue(item.chaos_value) : '\u2014'}</span>
                     <span class="currency-view__pcol--value">{item.high_tier_value > 0 ? formatValue(item.high_tier_value) : '\u2014'}</span>
+                    <Show when={props.isPoe2}>
+                      <span class="currency-view__pcol--value currency-view__pcol--divine">{formatDivine(divineValue(item))}</span>
+                    </Show>
                     <span class="currency-view__pcol--volume" title={volumeTooltip(item)}>
                       {item.volume != null
                         ? sortColumn() === 'volume'
@@ -1581,10 +2108,15 @@ export function CurrencyView(props: CurrencyViewProps) {
                     >
                       {(() => {
                         const sparkData = item.sparkline_data ?? computeSyntheticSparkline(item.name, props.hourlyPriceHistory);
-                        if (sparkData && sparkData.filter(v => v != null).length >= 2) {
-                          return <Sparkline data={sparkData} positive={(item.change_7d ?? 0) >= 0} />;
-                        }
-                        return item.change_7d != null ? formatChange(item.change_7d) : '\u2014';
+                        const hasSpark = !!sparkData && sparkData.filter(v => v != null).length >= 2;
+                        return (
+                          <>
+                            {hasSpark && <Sparkline data={sparkData!} positive={(item.change_7d ?? 0) >= 0} />}
+                            <span class="currency-view__change-7d">
+                              {item.change_7d != null ? formatChange(item.change_7d) : '\u2014'}
+                            </span>
+                          </>
+                        );
                       })()}
                     </span>
                     <span
@@ -1592,11 +2124,14 @@ export function CurrencyView(props: CurrencyViewProps) {
                       classList={{
                         'currency-view__signal--buy': signal()?.direction === 'buy',
                         'currency-view__signal--sell': signal()?.direction === 'sell',
+                        'currency-view__signal--thin': !!signal()?.thin && signal()!.strength !== 'none',
+                        'currency-view__signal--noisy': !!signal()?.erratic,
                       }}
                       title={signal() ? signalTooltip(signal()!, item.chaos_value) : ''}
                     >
-                      {signal() && signal()!.strength !== 'none'
-                        ? formatDeviation(signal()!.pctDeviation)
+                      {signal()?.erratic ? 'noisy'
+                        : signal() && signal()!.strength !== 'none'
+                        ? `${formatDeviation(signal()!.pctDeviation)}${signal()!.trend ? ` ${TREND_ARROW[signal()!.trend!]}` : ''}`
                         : '\u2014'}
                     </span>
                   </div>
@@ -1669,6 +2204,40 @@ export function CurrencyView(props: CurrencyViewProps) {
           </div>
         </Show>
       </div>
+      </div>
+
+      <Show when={ctxMenu()}>
+        {(m) => (
+          <Portal>
+            <div class="currency-ctx" role="menu" aria-label={`${m().name} actions`} ref={ctxRef}
+              style={{ left: `${m().x}px`, top: `${m().y}px` }}>
+              <div class="currency-ctx__title">{m().name}</div>
+              <button role="menuitem" onClick={() => { const n = m().name; closeCtx(); openAlertFor(n); }}>🔔 Set price alert…</button>
+              <button role="menuitem" onClick={() => { const n = m().name; closeCtx(); setTradeForm({ currency: n, side: 'buy' }); }}>Log a trade…</button>
+              <Show when={props.highlightedCurrency && props.highlightedCurrency !== m().name && compareWith().length < 2 && !compareWith().includes(m().name)}>
+                <button role="menuitem" onClick={() => { const n = m().name; closeCtx(); setCompareWith(c => [...c, n].slice(0, 2)); }}>
+                  ⇄ Compare with {props.highlightedCurrency}
+                </button>
+              </Show>
+              <For each={watchlists()}>
+                {(w) => (
+                  <button role="menuitem" onClick={() => { const n = m().name; closeCtx(); toggleInWatchlist(w.id, n); }}>
+                    {w.items.includes(m().name) ? `☆ Remove from ${w.name}` : `☆ Add to ${w.name}`}
+                  </button>
+                )}
+              </For>
+            </div>
+          </Portal>
+        )}
+      </Show>
+
+      <Show when={alertEditing()}>
+        {(ed) => <AlertEditor alert={ed().alert} existing={ed().existing} items={props.allPricingItems} onClose={() => setAlertEditing(null)} />}
+      </Show>
+      <Show when={tradeForm()}>
+        {(tf) => <TradeForm isPoe2={props.isPoe2} league={props.league} items={props.allPricingItems}
+          currency={tf().currency} side={tf().side} onClose={() => setTradeForm(null)} />}
+      </Show>
     </div>
   );
 }

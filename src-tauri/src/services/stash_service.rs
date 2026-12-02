@@ -80,6 +80,9 @@ pub struct CharWindowItem {
     pub w: u32,
     #[serde(default)]
     pub h: u32,
+    /// Stackable items (currency, fragments...)
+    #[serde(rename = "stackSize", default)]
+    pub stack_size: Option<u32>,
 }
 
 // ============================================================
@@ -416,6 +419,44 @@ async fn get_stash_page(
 /// index is not `tab_id`, the request is repeated once with the current index.
 /// Otherwise the wrong tab's items were stored under `tab_id` and the `retain`
 /// below wiped the real ones. Normal case: still one request per tab.
+/// One stack in a stash tab (portfolio valuation)
+#[derive(Debug, Clone, Serialize)]
+pub struct StashStack {
+    pub type_line: String,
+    pub stack_size: u32,
+}
+
+/// Every stackable item of one tab (PoE1 currency / fragment tabs), summed per
+/// type: the portfolio values them with the currency prices. One stash request.
+pub async fn fetch_tab_stacks(league: &str, tab_index: u32, tab_id: &str) -> Result<Vec<StashStack>, String> {
+    let session_id = config_service::get_poe_session_id().ok_or("No POESESSID configured.")?;
+    let account = config_service::get_poe_account_name().ok_or("No account name configured.")?;
+    let cookie = session_cookie(&session_id)?;
+    let index = lookup_tab_index(league, tab_id).await.unwrap_or(tab_index);
+    let data = get_stash_page(&cookie, league, &account, index).await?;
+    if let Some(tabs) = data.tabs.as_ref() {
+        update_tab_index(league, tabs).await;
+        match find_tab_by_id(tabs, tab_id) {
+            Some((current, _)) if current == index => {}
+            Some(_) => return Err("The stash tab moved: reload the tab list and try again.".to_string()),
+            None => return Err("That stash tab no longer exists: reload the tab list.".to_string()),
+        }
+    }
+    Ok(sum_stacks(&data.items))
+}
+
+fn sum_stacks(items: &[CharWindowItem]) -> Vec<StashStack> {
+    let mut totals: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
+    for item in items {
+        let name = item.type_line.trim();
+        if name.is_empty() {
+            continue;
+        }
+        *totals.entry(name.to_string()).or_default() += item.stack_size.unwrap_or(1).max(1);
+    }
+    totals.into_iter().map(|(type_line, stack_size)| StashStack { type_line, stack_size }).collect()
+}
+
 pub async fn fetch_tab_items(
     league: &str,
     tab_index: u32,
@@ -927,5 +968,25 @@ mod tests {
         assert!(cookie.is_sensitive());
         assert_eq!(cookie.to_str().unwrap(), "POESESSID=abc123");
         assert!(session_cookie("bad\nvalue").is_err());
+    }
+}
+
+#[cfg(test)]
+mod stack_tests {
+    use super::*;
+
+    #[test]
+    fn stacks_are_summed_per_type() {
+        let items: Vec<CharWindowItem> = serde_json::from_str(
+            r#"[{"typeLine":"Divine Orb","stackSize":7},{"typeLine":"Divine Orb","stackSize":10},
+                {"typeLine":"Chaos Orb","stackSize":3},{"typeLine":"Some Map"},{"typeLine":"  "}]"#,
+        )
+        .unwrap();
+        let stacks = sum_stacks(&items);
+        let get = |n: &str| stacks.iter().find(|s| s.type_line == n).map(|s| s.stack_size);
+        assert_eq!(get("Divine Orb"), Some(17));
+        assert_eq!(get("Chaos Orb"), Some(3));
+        assert_eq!(get("Some Map"), Some(1), "unstacked items count once");
+        assert_eq!(stacks.len(), 3);
     }
 }

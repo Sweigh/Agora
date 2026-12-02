@@ -434,10 +434,6 @@ const POE2_SCOUT_TYPES: &[(&str, &str)] = &[
     ("UncutGems", "Uncut Gems"),
 ];
 
-/// Hardcoded scouting report icon (same as C# Strings.Cdn.ScoutingReport).
-/// All scouting reports share this generic icon since Currency.json has no individual images.
-const SCOUTING_REPORT_ICON: &str = "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvU2NvdXRpbmdSZXBvcnQiLCJ3IjoxLCJoIjoxLCJzY2FsZSI6MX1d/584635f3c8/ScoutingReport.png";
-
 // ============================================================================
 // poe.ninja Exchange API response types (PoE1)
 // Unified format for ALL types (Currency, Fragment, Oil, Scarab, etc.)
@@ -745,24 +741,11 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
 
-    // Supplementary: Scouting Reports from CurrencyOverview API
-    // The Exchange API has no ScoutingReport type, but CurrencyOverview does
-    if let Some(p) = progress {
-        p("Fetching Scouting Report prices...");
-    }
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    match fetch_poe1_scouting_reports(league).await {
-        Ok(items) if !items.is_empty() => {
-            println!("[NinjaPricing] PoE1 Scouting Reports: {} items", items.len());
-            populated_categories.push("Scouting Reports".to_string());
-            all_items.extend(items);
-        }
-        Ok(_) => println!("[NinjaPricing] PoE1 Scouting Reports: 0 items"),
-        Err(e) => {
-            eprintln!("[NinjaPricing] PoE1 Scouting Reports failed: {}", e);
-            failed_categories.push("Scouting Reports".to_string());
-        }
-    }
+    // (Scouting Reports used to come from poe.ninja's old CurrencyOverview API,
+    // /api/data/currencyoverview. It returns 404 now, and that failure marked every
+    // PoE1 snapshot as partial, so PoE1 prices were never cached and refetched on
+    // every 10-minute check. Removed Dec 1 2026; the exchange API has no
+    // scouting-report type.)
 
     // Build categories: "All" + only categories that returned items
     let mut categories: Vec<String> = vec!["All".to_string()];
@@ -948,10 +931,11 @@ async fn fetch_exchange_category(
                 chaos_value: line.primary_value * to_chaos,
                 high_tier_value: 0.0, // calculated later by the caller
                 change_7d: line.sparkline.as_ref().map(|s| s.total_change),
-                // Price history (fetch_currency_history) only supports the PoE1
-                // details endpoint, so leave these unset for PoE2 (history hidden).
-                ninja_api_type: if is_poe2 { None } else { Some(api_name.to_string()) },
-                details_id: if is_poe2 { None } else { item_info.and_then(|i| i.details_id.clone()) },
+                // Daily price history (fetch_currency_history): the details
+                // endpoint takes the overview type and the item's detailsId slug
+                // (both games; PoE2's history is converted, see fetch_poe2_history)
+                ninja_api_type: Some(api_name.to_string()),
+                details_id: item_info.and_then(|i| i.details_id.clone()),
                 volume: if line.volume_primary_value > 0.0 { Some(line.volume_primary_value * to_chaos) } else { None },
                 max_volume_currency: line.max_volume_currency.clone(),
                 max_volume_rate: line.max_volume_rate,
@@ -961,102 +945,6 @@ async fn fetch_exchange_category(
         .collect();
 
     Ok((items, data.core))
-}
-
-// ============================================================================
-// poe.ninja CurrencyOverview API (legacy/data API)
-// Used as supplementary source for items not in the Exchange API (e.g., Scouting Reports)
-// ============================================================================
-
-#[derive(Debug, Deserialize)]
-struct NinjaCurrencyOverviewResponse {
-    #[serde(default)]
-    lines: Vec<NinjaCurrencyOverviewLine>,
-    #[serde(rename = "currencyDetails", default)]
-    currency_details: Vec<NinjaCurrencyDetail>,
-}
-
-#[derive(Debug, Deserialize)]
-struct NinjaCurrencyOverviewLine {
-    #[serde(rename = "currencyTypeName", default)]
-    currency_type_name: String,
-    #[serde(rename = "chaosEquivalent", default)]
-    chaos_equivalent: f64,
-    #[serde(rename = "detailsId", default)]
-    details_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct NinjaCurrencyDetail {
-    name: String,
-    #[serde(default)]
-    icon: Option<String>,
-    #[serde(rename = "tradeId", default)]
-    #[allow(dead_code)]
-    trade_id: Option<String>,
-}
-
-/// Fetch Scouting Reports from poe.ninja's CurrencyOverview API.
-/// The Exchange API has no ScoutingReport type, but CurrencyOverview includes them
-/// under type=Currency alongside all other currency items.
-async fn fetch_poe1_scouting_reports(league: &str) -> Result<Vec<PricingItem>, String> {
-    let url = format!(
-        "https://poe.ninja/api/data/currencyoverview?league={}&type=Currency",
-        urlencoding::encode(league)
-    );
-
-    let resp = pricing_client().get(&url).send().await
-        .map_err(|e| format!("HTTP error: {}", e))?;
-
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {}", resp.status()));
-    }
-
-    let data: NinjaCurrencyOverviewResponse = resp.json().await
-        .map_err(|e| format!("JSON parse error: {}", e))?;
-
-    // Build icon lookup from currencyDetails
-    let mut icon_lookup: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
-    for detail in &data.currency_details {
-        if let Some(ref icon) = detail.icon {
-            icon_lookup.insert(&detail.name, icon.as_str());
-        }
-    }
-
-    // Filter to only Scouting Report items
-    let items: Vec<PricingItem> = data.lines.iter()
-        .filter(|line| line.currency_type_name.contains("Scouting Report"))
-        .filter(|line| line.chaos_equivalent > 0.0)
-        .map(|line| {
-            // Icon: CurrencyOverview detail > currency_service > hardcoded fallback
-            let icon = icon_lookup.get(line.currency_type_name.as_str())
-                .map(|img| {
-                    if img.starts_with("http") { img.to_string() }
-                    else { format!("https://web.poecdn.com{}", img) }
-                })
-                .or_else(|| currency_service::get_icon_url(&line.currency_type_name, false))
-                .unwrap_or_else(|| SCOUTING_REPORT_ICON.to_string());
-
-            PricingItem {
-                id: line.details_id.clone().unwrap_or_else(||
-                    line.currency_type_name.to_lowercase().replace(' ', "-")),
-                name: line.currency_type_name.clone(),
-                icon: Some(icon),
-                category: "Scouting Reports".to_string(),
-                chaos_value: line.chaos_equivalent,
-                high_tier_value: 0.0, // calculated later in fetch_poe1_pricing
-                change_7d: None,      // CurrencyOverview doesn't have sparklines
-                ninja_api_type: Some("Currency".to_string()),
-                details_id: line.details_id.clone(),
-                volume: None,
-                max_volume_currency: None,
-                max_volume_rate: None,
-                sparkline_data: None,
-            }
-        })
-        .collect();
-
-    Ok(items)
 }
 
 // ============================================================================
@@ -1333,6 +1221,9 @@ struct NinjaExchangePair {
 struct NinjaExchangeHistoryEntry {
     timestamp: String,
     rate: f64,
+    /// That day's trade volume in the primary currency (PoE2: Divine)
+    #[serde(rename = "volumePrimaryValue", default)]
+    volume_primary_value: f64,
 }
 
 /// A single data point returned to the frontend for charting
@@ -1355,6 +1246,85 @@ pub struct HistoryPairData {
 #[derive(Debug, Clone, Serialize)]
 pub struct CurrencyHistoryResponse {
     pub pairs: Vec<HistoryPairData>,
+    /// The latest day of each pair the item really traded in, as poe.ninja
+    /// reports it (for the cross-rate check: PoE2's `pairs` are derived)
+    #[serde(default)]
+    pub latest_rates: Vec<PairRate>,
+    /// Units traded per day point, all pairs together (volume bars under the chart)
+    #[serde(default)]
+    pub daily_volume: Vec<DailyVolume>,
+}
+
+/// One day's trading volume in units of the item. poe.ninja's volume is in
+/// the primary currency (PoE1 chaos, PoE2 Divine), summed over every pair and
+/// divided by that day's price in the primary currency. Same scale as the
+/// table's Vol column (which Agora labels "per hour").
+#[derive(Debug, Clone, Serialize)]
+pub struct DailyVolume {
+    #[serde(rename = "daysAgo")]
+    pub days_ago: i32,
+    pub units: f64,
+}
+
+/// Sum each day's volume over all pairs and divide by the day's price in the
+/// primary currency (`price_on`; days without a price are left out)
+fn daily_volume(
+    details: &NinjaExchangeDetailsResponse,
+    price_on: impl Fn(chrono::NaiveDate) -> Option<f64>,
+) -> Vec<DailyVolume> {
+    let mut totals: std::collections::BTreeMap<chrono::NaiveDate, f64> = std::collections::BTreeMap::new();
+    for pair in &details.pairs {
+        for e in &pair.history {
+            if let Some(day) = parse_day(&e.timestamp) {
+                if e.volume_primary_value.is_finite() && e.volume_primary_value > 0.0 {
+                    *totals.entry(day).or_default() += e.volume_primary_value;
+                }
+            }
+        }
+    }
+    let today = chrono::Utc::now().date_naive();
+    totals
+        .into_iter()
+        .rev()
+        .filter_map(|(day, vol)| {
+            let price = price_on(day).filter(|p| p.is_finite() && *p > 0.0)?;
+            Some(DailyVolume { days_ago: (today - day).num_days().max(0) as i32, units: vol / price })
+        })
+        .collect()
+}
+
+/// One pair's latest daily rate
+#[derive(Debug, Clone, Serialize)]
+pub struct PairRate {
+    /// "chaos" / "divine" / "exalted"
+    pub id: String,
+    /// Units of that currency per item
+    pub rate: f64,
+    /// That day's volume in the primary currency (PoE1 chaos, PoE2 Divine)
+    pub volume: f64,
+    #[serde(rename = "daysAgo")]
+    pub days_ago: i32,
+}
+
+/// The newest entry of each pair (the response lists newest first, but don't rely on it)
+fn latest_rates(details: &NinjaExchangeDetailsResponse) -> Vec<PairRate> {
+    details
+        .pairs
+        .iter()
+        .filter_map(|pair| {
+            let newest = pair
+                .history
+                .iter()
+                .filter(|e| e.rate.is_finite() && e.rate > 0.0)
+                .max_by(|a, b| a.timestamp.cmp(&b.timestamp))?;
+            Some(PairRate {
+                id: pair.id.clone(),
+                rate: newest.rate,
+                volume: if newest.volume_primary_value.is_finite() { newest.volume_primary_value } else { 0.0 },
+                days_ago: days_ago_from_timestamp(&newest.timestamp),
+            })
+        })
+        .collect()
 }
 
 /// Convert an ISO timestamp (e.g. "2026-02-23T00:00:00Z") to days ago from today.
@@ -1369,6 +1339,29 @@ fn days_ago_from_timestamp(timestamp: &str) -> i32 {
     }
 }
 
+async fn fetch_exchange_details(
+    game: &str,
+    league: &str,
+    api_type: &str,
+    details_id: &str,
+) -> Result<NinjaExchangeDetailsResponse, String> {
+    let url = format!(
+        "https://poe.ninja/{}/api/economy/exchange/current/details?league={}&type={}&id={}",
+        game,
+        urlencoding::encode(league),
+        urlencoding::encode(api_type),
+        urlencoding::encode(details_id)
+    );
+    println!("[NinjaPricing] Fetching history: {} type={}, details_id={}", game, api_type, details_id);
+
+    let resp = pricing_client().get(&url).send().await
+        .map_err(|e| format!("HTTP error: {}", e))?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+    resp.json().await.map_err(|e| format!("JSON parse error: {}", e))
+}
+
 /// Fetch historical pricing data for any item type from poe.ninja.
 /// Uses the unified exchange/details endpoint with detailsId slug.
 /// Returns all available pairs (e.g. "chaos", "divine") so the frontend
@@ -1377,25 +1370,12 @@ pub async fn fetch_currency_history(
     league: &str,
     api_type: &str,
     details_id: &str,
+    is_poe2: bool,
 ) -> Result<CurrencyHistoryResponse, String> {
-    let url = format!(
-        "https://poe.ninja/poe1/api/economy/exchange/current/details?league={}&type={}&id={}",
-        urlencoding::encode(league),
-        urlencoding::encode(api_type),
-        urlencoding::encode(details_id)
-    );
-
-    println!("[NinjaPricing] Fetching history: type={}, details_id={}", api_type, details_id);
-
-    let resp = pricing_client().get(&url).send().await
-        .map_err(|e| format!("HTTP error: {}", e))?;
-
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {}", resp.status()));
+    if is_poe2 {
+        return fetch_poe2_history(league, api_type, details_id).await;
     }
-
-    let data: NinjaExchangeDetailsResponse = resp.json().await
-        .map_err(|e| format!("JSON parse error: {}", e))?;
+    let data = fetch_exchange_details("poe1", league, api_type, details_id).await?;
 
     let pairs: Vec<HistoryPairData> = data.pairs.iter().map(|pair| {
         let points: Vec<NinjaHistoryPoint> = pair.history.iter().map(|entry| {
@@ -1415,7 +1395,242 @@ pub async fn fetch_currency_history(
     }).collect();
 
     println!("[NinjaPricing] History: {} pairs for {} ({})", pairs.len(), details_id, api_type);
-    Ok(CurrencyHistoryResponse { pairs })
+    let chaos_by_day: std::collections::BTreeMap<chrono::NaiveDate, f64> = data
+        .pairs
+        .iter()
+        .filter(|p| p.id == "chaos")
+        .flat_map(|p| p.history.iter())
+        .filter_map(|e| parse_day(&e.timestamp).map(|d| (d, e.rate)))
+        .collect();
+    let volume = daily_volume(&data, |day| chaos_by_day.get(&day).copied());
+    Ok(CurrencyHistoryResponse { pairs, latest_rates: latest_rates(&data), daily_volume: volume })
+}
+
+// ----------------------------------------------------------------------------
+// PoE2 daily history
+//
+// PoE2's details have a daily rate per pair ("divine", "chaos", "exalted";
+// rate = units of that currency per item), but the pairs are sparse and some
+// days are junk: Mirror of Kalandra has 88 divine days, 4 chaos and no exalted;
+// Omen of Whittling's exalted pair said 8,250 ex with zero volume when it
+// traded at ~6,500. So per day the most-traded pair (volumePrimaryValue) is
+// converted to Divine with the Divine Orb's own daily rates (its "exalted" /
+// "chaos" pairs = ex / c per Divine), and all three series are derived from
+// that, so every chart denomination has the whole league.
+// ----------------------------------------------------------------------------
+
+/// The Divine Orb's daily exchange rates, by UTC date
+#[derive(Debug, Default, Clone)]
+struct DivineRates {
+    exalted: std::collections::BTreeMap<chrono::NaiveDate, f64>,
+    chaos: std::collections::BTreeMap<chrono::NaiveDate, f64>,
+}
+
+/// Rate on a day, else the nearest day's (within a week)
+fn rate_near(map: &std::collections::BTreeMap<chrono::NaiveDate, f64>, day: chrono::NaiveDate) -> Option<f64> {
+    if let Some(v) = map.get(&day) {
+        return Some(*v);
+    }
+    let before = map.range(..day).next_back();
+    let after = map.range(day..).next();
+    let pick = match (before, after) {
+        (Some(b), Some(a)) => if (day - *b.0) <= (*a.0 - day) { b } else { a },
+        (Some(b), None) => b,
+        (None, Some(a)) => a,
+        (None, None) => return None,
+    };
+    ((day - *pick.0).num_days().abs() <= 7).then_some(*pick.1)
+}
+
+fn parse_day(timestamp: &str) -> Option<chrono::NaiveDate> {
+    chrono::NaiveDate::parse_from_str(&timestamp[..10.min(timestamp.len())], "%Y-%m-%d").ok()
+}
+
+fn divine_rates_from(details: &NinjaExchangeDetailsResponse) -> DivineRates {
+    let mut rates = DivineRates::default();
+    for pair in &details.pairs {
+        let target = match pair.id.as_str() {
+            "exalted" => &mut rates.exalted,
+            "chaos" => &mut rates.chaos,
+            _ => continue,
+        };
+        for e in &pair.history {
+            if let Some(day) = parse_day(&e.timestamp) {
+                if e.rate.is_finite() && e.rate > 0.0 {
+                    target.insert(day, e.rate);
+                }
+            }
+        }
+    }
+    rates
+}
+
+/// The Divine Orb's rates per league, refreshed hourly (one request shared by
+/// every chart)
+static POE2_DIVINE_RATES: once_cell::sync::Lazy<
+    std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, DivineRates)>>,
+> = once_cell::sync::Lazy::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+async fn poe2_divine_rates(league: &str) -> Result<DivineRates, String> {
+    if let Some((at, rates)) = POE2_DIVINE_RATES.lock().ok().and_then(|m| m.get(league).cloned()) {
+        if at.elapsed() < std::time::Duration::from_secs(3600) {
+            return Ok(rates);
+        }
+    }
+    let details = fetch_exchange_details("poe2", league, "Currency", "divine-orb").await?;
+    let rates = divine_rates_from(&details);
+    if rates.exalted.is_empty() && rates.chaos.is_empty() {
+        return Err("poe.ninja returned no Divine Orb history".to_string());
+    }
+    if let Ok(mut m) = POE2_DIVINE_RATES.lock() {
+        m.insert(league.to_string(), (std::time::Instant::now(), rates.clone()));
+    }
+    Ok(rates)
+}
+
+/// Build the three daily series (divine / exalted / chaos) from an item's
+/// sparse pairs. Pure: see the module comment above.
+fn build_poe2_history(item: &NinjaExchangeDetailsResponse, rates: &DivineRates) -> CurrencyHistoryResponse {
+    // Per day: (value in Divine, volume, pair priority) of the best pair
+    let mut best: std::collections::BTreeMap<chrono::NaiveDate, (f64, f64, u8)> = std::collections::BTreeMap::new();
+    for pair in &item.pairs {
+        let priority = match pair.id.as_str() {
+            "divine" => 3,
+            "chaos" => 2,
+            "exalted" => 1,
+            _ => continue,
+        };
+        for e in &pair.history {
+            let Some(day) = parse_day(&e.timestamp) else { continue };
+            if !e.rate.is_finite() || e.rate <= 0.0 {
+                continue;
+            }
+            let in_divine = match pair.id.as_str() {
+                "divine" => Some(e.rate),
+                "chaos" => rate_near(&rates.chaos, day).map(|c| e.rate / c),
+                _ => rate_near(&rates.exalted, day).map(|x| e.rate / x),
+            };
+            let Some(v) = in_divine.filter(|v| v.is_finite() && *v > 0.0) else { continue };
+            let vol = if e.volume_primary_value.is_finite() { e.volume_primary_value.max(0.0) } else { 0.0 };
+            let better = match best.get(&day) {
+                None => true,
+                // More volume wins; on equal volume (e.g. both 0) the Divine pair
+                Some(&(_, bv, bp)) => vol > bv || (vol == bv && priority > bp),
+            };
+            if better {
+                best.insert(day, (v, vol, priority));
+            }
+        }
+    }
+
+    let today = chrono::Utc::now().date_naive();
+    let mut divine = Vec::new();
+    let mut exalted = Vec::new();
+    let mut chaos = Vec::new();
+    let volume = daily_volume(item, |day| best.get(&day).map(|b| b.0));
+    for (day, (v, _, _)) in best.iter().rev() {
+        let days_ago = (today - *day).num_days().max(0) as i32;
+        let point = |value: f64| NinjaHistoryPoint { count: 0, value, days_ago };
+        divine.push(point(*v));
+        if let Some(x) = rate_near(&rates.exalted, *day) {
+            exalted.push(point(v * x));
+        }
+        if let Some(c) = rate_near(&rates.chaos, *day) {
+            chaos.push(point(v * c));
+        }
+    }
+    CurrencyHistoryResponse {
+        pairs: vec![
+            HistoryPairData { id: "divine".into(), points: divine },
+            HistoryPairData { id: "exalted".into(), points: exalted },
+            HistoryPairData { id: "chaos".into(), points: chaos },
+        ],
+        latest_rates: latest_rates(item),
+        daily_volume: volume,
+    }
+}
+
+async fn fetch_poe2_history(league: &str, api_type: &str, details_id: &str) -> Result<CurrencyHistoryResponse, String> {
+    let (item, rates) = tokio::join!(
+        fetch_exchange_details("poe2", league, api_type, details_id),
+        poe2_divine_rates(league)
+    );
+    let history = build_poe2_history(&item?, &rates?);
+    println!(
+        "[NinjaPricing] PoE2 history for {}: {} days",
+        details_id,
+        history.pairs.first().map_or(0, |p| p.points.len())
+    );
+    Ok(history)
+}
+
+#[cfg(test)]
+mod poe2_history_tests {
+    use super::*;
+
+    fn details(json: &str) -> NinjaExchangeDetailsResponse {
+        serde_json::from_str(json).unwrap()
+    }
+
+    fn day_ago(n: i64) -> String {
+        (chrono::Utc::now().date_naive() - chrono::Duration::days(n)).format("%Y-%m-%dT00:00:00Z").to_string()
+    }
+
+    #[test]
+    fn most_traded_pair_wins_and_all_denominations_are_derived() {
+        let (d0, d1) = (day_ago(0), day_ago(1));
+        let divine = details(&format!(r#"{{"pairs":[
+            {{"id":"exalted","history":[{{"timestamp":"{d0}","rate":400,"volumePrimaryValue":100}},{{"timestamp":"{d1}","rate":410,"volumePrimaryValue":100}}]}},
+            {{"id":"chaos","history":[{{"timestamp":"{d0}","rate":12.5,"volumePrimaryValue":100}},{{"timestamp":"{d1}","rate":13,"volumePrimaryValue":100}}]}}]}}"#));
+        let rates = divine_rates_from(&divine);
+        // Omen: the exalted pair is junk (no volume) today; yesterday only chaos traded
+        let omen = details(&format!(r#"{{"pairs":[
+            {{"id":"divine","history":[{{"timestamp":"{d0}","rate":16,"volumePrimaryValue":4000}}]}},
+            {{"id":"exalted","history":[{{"timestamp":"{d0}","rate":8250,"volumePrimaryValue":0}}]}},
+            {{"id":"chaos","history":[{{"timestamp":"{d1}","rate":195,"volumePrimaryValue":500}}]}}]}}"#));
+        let h = build_poe2_history(&omen, &rates);
+        let pair = |id: &str| h.pairs.iter().find(|p| p.id == id).unwrap().points.clone();
+        let div = pair("divine");
+        assert_eq!(div.len(), 2);
+        assert_eq!((div[0].days_ago, div[0].value), (0, 16.0), "today: the traded divine pair, not 8250 ex");
+        assert_eq!(div[1].days_ago, 1);
+        assert!((div[1].value - 15.0).abs() < 1e-9, "yesterday: 195 c / 13 c per div");
+        let ex = pair("exalted");
+        assert_eq!(ex[0].value, 6400.0);
+        assert!((ex[1].value - 15.0 * 410.0).abs() < 1e-6);
+        assert_eq!(pair("chaos")[0].value, 200.0);
+    }
+
+    #[test]
+    fn daily_volume_is_units_over_all_pairs() {
+        let d0 = day_ago(0);
+        let rates = divine_rates_from(&details(&format!(
+            r#"{{"pairs":[{{"id":"chaos","history":[{{"timestamp":"{d0}","rate":10,"volumePrimaryValue":1}}]}}]}}"#
+        )));
+        // 4 div/unit; 30 + 10 div of volume across two pairs → 10 units
+        let item = details(&format!(r#"{{"pairs":[
+            {{"id":"divine","history":[{{"timestamp":"{d0}","rate":4,"volumePrimaryValue":30}}]}},
+            {{"id":"chaos","history":[{{"timestamp":"{d0}","rate":40,"volumePrimaryValue":10}}]}}]}}"#));
+        let h = build_poe2_history(&item, &rates);
+        assert_eq!(h.daily_volume.len(), 1);
+        assert_eq!(h.daily_volume[0].days_ago, 0);
+        assert!((h.daily_volume[0].units - 10.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn missing_divine_rate_uses_the_nearest_day() {
+        let rates = divine_rates_from(&details(&format!(
+            r#"{{"pairs":[{{"id":"exalted","history":[{{"timestamp":"{}","rate":300,"volumePrimaryValue":1}}]}}]}}"#,
+            day_ago(3)
+        )));
+        let item = details(&format!(
+            r#"{{"pairs":[{{"id":"exalted","history":[{{"timestamp":"{}","rate":600,"volumePrimaryValue":5}}]}}]}}"#,
+            day_ago(0)
+        ));
+        let h = build_poe2_history(&item, &rates);
+        assert_eq!(h.pairs[0].points[0].value, 2.0);
+        assert!(h.pairs[2].points.is_empty(), "no chaos rate known: no chaos series");
+    }
 }
 
 // ============================================================================
@@ -1562,5 +1777,34 @@ mod tests {
         assert!(!is_cacheable_snapshot(&snapshot(items, warning)));
         // Only the synthetic Chaos Orb row: never cached
         assert!(!is_cacheable_snapshot(&snapshot(vec![item("Chaos Orb", 1.0)], None)));
+    }
+}
+
+/// Check against saved poe.ninja responses:
+/// `AGORA_NINJA_DIR=<dir with d_divine-orb.json, d_mirror.json, d_omen.json>
+///  cargo test poe2_history_real -- --ignored --nocapture`
+#[cfg(test)]
+mod poe2_history_real_tests {
+    use super::*;
+
+    #[test]
+    #[ignore]
+    fn poe2_history_real() {
+        let dir = std::env::var("AGORA_NINJA_DIR").expect("AGORA_NINJA_DIR");
+        let load = |f: &str| -> NinjaExchangeDetailsResponse {
+            serde_json::from_slice(&std::fs::read(std::path::Path::new(&dir).join(f)).unwrap()).unwrap()
+        };
+        let rates = divine_rates_from(&load("d_divine-orb.json"));
+        for f in ["d_mirror.json", "d_omen.json", "d_divine-orb.json"] {
+            let h = build_poe2_history(&load(f), &rates);
+            for p in &h.pairs {
+                let first = p.points.first().map(|x| x.value);
+                let last = p.points.last().map(|x| (x.days_ago, x.value));
+                println!("{} {}: {} days, today {:?}, oldest {:?}", f, p.id, p.points.len(), first, last);
+            }
+            {
+                println!("{} volume today {:?} units", f, h.daily_volume.first().map(|v| (v.days_ago, v.units)));
+            }
+        }
     }
 }
