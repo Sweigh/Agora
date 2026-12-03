@@ -26,6 +26,9 @@ use crate::services::{config_service, filter_service, mod_matching};
 /// Mod entry from mods.min.json — only fields we need
 #[derive(Deserialize)]
 struct RePoEMod {
+    /// Affix name ("of Schisms", "Azmeri's"); part of a magic item's name
+    #[serde(default)]
+    name: String,
     #[serde(default)]
     domain: String,
     #[serde(default)]
@@ -44,6 +47,40 @@ struct RePoEMod {
 struct RePoEStat {
     #[serde(default)]
     id: String,
+    /// Roll range. 0..0 = a hidden stat (the game shows no line for it)
+    #[serde(default)]
+    min: f64,
+    #[serde(default)]
+    max: f64,
+}
+
+/// One entry of RePoE's `stat_translations/tablet_stat_descriptions.min.json`:
+/// the tooltip wordings of one (or several) stats, chosen by the rolled value
+/// ("Map contains an additional Essence" for 1, "Map contains {0} additional
+/// Essences" for 2+). A mod's own `text` shows only one of them.
+#[derive(Deserialize)]
+struct StatTranslation {
+    #[serde(default)]
+    ids: Vec<String>,
+    #[serde(default, rename = "English")]
+    english: Vec<TranslationVariant>,
+}
+
+#[derive(Deserialize)]
+struct TranslationVariant {
+    /// One condition per id, in `ids` order
+    #[serde(default)]
+    condition: Vec<TranslationCondition>,
+    #[serde(default)]
+    string: String,
+}
+
+#[derive(Deserialize, Default)]
+struct TranslationCondition {
+    #[serde(default)]
+    min: Option<f64>,
+    #[serde(default)]
+    max: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -102,7 +139,13 @@ fn never_a_pool_line(normalized: &str, is_poe2: bool) -> bool {
 /// 10: classifies lines (`kind`: reward / delirium / desecrated); negative ranges
 /// 11: keeps PoE2 Precursor Tablet lines (`kind` "tablet", hidden) so a checked
 ///     tablet's mods are never "New" waystone mods
-const CACHE_VERSION: u32 = 11;
+/// 12: PoE2 tablet mods as their own list (`poe2_tablets`: tablet types, roll
+///     ranges, every in-game wording) for the Mods view's Tablets tab
+const CACHE_VERSION: u32 = 12;
+
+/// RePoE's tooltip wordings of PoE2 tablet stats
+const TABLET_TRANSLATIONS_URL: &str =
+    "https://repoe-fork.github.io/poe2/stat_translations/tablet_stat_descriptions.min.json";
 
 /// How often the RePoE pool is re-checked (startup + a background loop while
 /// Agora runs). Checks are conditional (ETag / Last-Modified): an unchanged
@@ -138,12 +181,41 @@ struct CachedAreaLine {
     kind: String,
 }
 
+/// A PoE2 Precursor Tablet mod (RePoE domain "tablet")
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+struct CachedTabletMod {
+    /// RePoE mod id ("TowerAbyss4AdditionalChance")
+    id: String,
+    /// Affix name ("of Schisms"); appears in magic tablets' names
+    #[serde(default)]
+    name: String,
+    /// "prefix" / "suffix" (listed), "unique" (unique tablets and the tablets'
+    /// built-in "Adds Abysses to a Map" lines: never listed)
+    affix: String,
+    /// Tooltip text with roll ranges ("Map has (20-40)% chance to contain four
+    /// additional Abysses"); several stat lines joined with " / "
+    display: String,
+    /// Every wording the game can show for this mod at its roll range, each
+    /// split into its physical tooltip lines, numbers as "#"
+    wordings: Vec<Vec<String>>,
+    /// Tablet types it rolls on ("abyss", "breach", "map_boss" …); empty =
+    /// every tablet (RePoE spawn tag "default")
+    #[serde(default)]
+    types: Vec<String>,
+    /// No spawn weight: no longer rolls, but older tablets can still have it
+    #[serde(default)]
+    legacy: bool,
+}
+
 #[derive(Serialize, Deserialize, Default)]
 struct AreaModCache {
     #[serde(default)]
     version: u32,
     poe1: Vec<CachedAreaLine>,
     poe2: Vec<CachedAreaLine>,
+    /// PoE2 tablet mods (empty for PoE1, which has no tablets of this kind)
+    #[serde(default)]
+    poe2_tablets: Vec<CachedTabletMod>,
     /// Unix seconds of each game's last successful check (download or 304; 0 = unknown)
     #[serde(default)]
     poe1_fetched: u64,
@@ -167,7 +239,7 @@ struct Validators {
 /// Result of a (conditional) RePoE download
 enum Download {
     NotModified,
-    Fresh { lines: Vec<CachedAreaLine>, validators: Validators },
+    Fresh { lines: Vec<CachedAreaLine>, tablets: Vec<CachedTabletMod>, validators: Validators },
 }
 
 fn now_secs() -> u64 {
@@ -205,7 +277,41 @@ pub struct AreaModEntry {
     pub kind: String,
 }
 
+/// A PoE2 tablet mod for the Mods view's Tablets tab
+#[derive(Serialize, Clone, Debug)]
+pub struct TabletModEntry {
+    /// "tablet.<RePoE mod id>": the key the user's mark is saved under
+    pub id: String,
+    /// Tooltip text with roll ranges
+    pub text: String,
+    /// Affix name ("of Schisms")
+    pub name: String,
+    /// "prefix" or "suffix"
+    pub affix: String,
+    /// Tablet types it rolls on ("abyss", "breach", "delirium", "expedition",
+    /// "ritual", "incursion", "map_boss", "generic"); empty = every tablet
+    pub types: Vec<String>,
+    /// No longer rolls (no spawn weight); older tablets can still have it
+    pub legacy: bool,
+    /// Marked as wanted by the user
+    pub marked: bool,
+    /// Every in-game wording (each split into tooltip lines, numbers as "#"):
+    /// the stash search must match all of them
+    pub game_lines: Vec<Vec<String>>,
+}
+
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct TabletModList {
+    pub mods: Vec<TabletModEntry>,
+    /// Other text found on tablets: the built-in "Adds Abysses to a Map" /
+    /// "# uses remaining" lines and unique tablets' mods. The stash search must
+    /// not match these, or it would highlight tablets that have no marked mod.
+    pub other_lines: Vec<String>,
+}
+
 // ===== Static Caches =====
+
+static TABLET_MODS: Lazy<RwLock<Vec<CachedTabletMod>>> = Lazy::new(|| RwLock::new(Vec::new()));
 
 static AREA_MODS_POE1: Lazy<RwLock<Vec<CachedAreaLine>>> =
     Lazy::new(|| RwLock::new(Vec::new()));
@@ -314,11 +420,12 @@ pub async fn load_map_mod_data(is_poe2: bool) {
     let label = if is_poe2 { "PoE2" } else { "PoE1" };
 
     // Try disk cache first
-    if let Some((lines, _fetched)) = load_from_cache(is_poe2) {
+    if let Some((lines, tablets, _fetched)) = load_from_cache(is_poe2) {
         let count = lines.len();
         if let Ok(mut guard) = get_mods_static(is_poe2).write() {
             *guard = lines;
         }
+        set_tablets(is_poe2, tablets);
         println!("[AreaMods] Loaded {} {} area mod lines from cache", count, label);
         return;
     }
@@ -326,12 +433,13 @@ pub async fn load_map_mod_data(is_poe2: bool) {
     // Download from RePoE
     match download_and_process(is_poe2, None).await {
         Ok(Download::NotModified) => {} // can't happen without validators
-        Ok(Download::Fresh { lines, validators }) => {
+        Ok(Download::Fresh { lines, tablets, validators }) => {
             let count = lines.len();
-            save_to_cache(is_poe2, &lines, &validators);
+            save_to_cache(is_poe2, &lines, &tablets, &validators);
             if let Ok(mut guard) = get_mods_static(is_poe2).write() {
                 *guard = lines;
             }
+            set_tablets(is_poe2, tablets);
             println!(
                 "[AreaMods] Downloaded and cached {} {} area mod lines from RePoE",
                 count, label
@@ -358,12 +466,13 @@ pub async fn refresh_map_mod_data_if_stale(is_poe2: bool) -> bool {
             println!("[AreaMods] {} pool unchanged on RePoE", label);
             false
         }
-        Ok(Download::Fresh { lines, validators }) if !lines.is_empty() => {
+        Ok(Download::Fresh { lines, tablets, validators }) if !lines.is_empty() => {
             let count = lines.len();
-            save_to_cache(is_poe2, &lines, &validators);
+            save_to_cache(is_poe2, &lines, &tablets, &validators);
             if let Ok(mut guard) = get_mods_static(is_poe2).write() {
                 *guard = lines;
             }
+            set_tablets(is_poe2, tablets);
             prune_seen(is_poe2);
             println!("[AreaMods] Refreshed {} {} area mod lines from RePoE", count, label);
             true
@@ -492,6 +601,194 @@ pub fn get_area_mods(is_poe2: bool) -> Vec<AreaModEntry> {
     );
 
     results
+}
+
+fn set_tablets(is_poe2: bool, tablets: Vec<CachedTabletMod>) {
+    if !is_poe2 {
+        return;
+    }
+    if let Ok(mut guard) = TABLET_MODS.write() {
+        *guard = tablets;
+    }
+}
+
+/// PoE2 tablet mods for the Mods view's Tablets tab, with the user's marks.
+/// Empty for PoE1 and before the pool has loaded.
+pub fn get_tablet_mods(is_poe2: bool) -> TabletModList {
+    if !is_poe2 {
+        return TabletModList::default();
+    }
+    let tablets = TABLET_MODS.read().map(|g| g.clone()).unwrap_or_default();
+    let mut list = TabletModList::default();
+    for t in &tablets {
+        if t.affix == "prefix" || t.affix == "suffix" {
+            let id = format!("tablet.{}", t.id);
+            let marked = config_service::is_tablet_mod_marked(&id, &t.display);
+            list.mods.push(TabletModEntry {
+                id,
+                text: t.display.clone(),
+                name: t.name.clone(),
+                affix: t.affix.clone(),
+                types: t.types.clone(),
+                legacy: t.legacy,
+                marked,
+                game_lines: t.wordings.clone(),
+            });
+        } else {
+            for line in t.wordings.iter().flatten() {
+                if !list.other_lines.contains(line) {
+                    list.other_lines.push(line.clone());
+                }
+            }
+        }
+    }
+    list.mods.sort_by(|a, b| a.text.to_lowercase().cmp(&b.text.to_lowercase()));
+    list
+}
+
+// ===== Tablet mods =====
+
+/// "tower_augment_abyss" → "abyss"; "default" (every tablet) → None
+fn tablet_type_of_tag(tag: &str) -> Option<&str> {
+    tag.strip_prefix("tower_augment_").filter(|t| !t.is_empty())
+}
+
+/// The mod's text with its roll ranges, markup expanded, one line per stat
+/// ("Map has (20-40)% chance to contain four additional Abysses")
+fn tablet_display_text(text: &str) -> String {
+    static BRACKET_RE: Lazy<regex::Regex> = Lazy::new(|| regex::Regex::new(r"\[(?:[^\]\|]*\|)?([^\]]+)\]").unwrap());
+    text.split('\n')
+        .map(|l| BRACKET_RE.replace_all(l.trim(), "$1").into_owned())
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join(" / ")
+}
+
+/// Does a translation condition allow some value of the range `lo..=hi`?
+fn condition_overlaps(c: &TranslationCondition, lo: f64, hi: f64) -> bool {
+    c.min.map_or(true, |m| hi >= m) && c.max.map_or(true, |m| lo <= m)
+}
+
+/// Every tooltip wording the game can show for this mod: for each stat it
+/// actually rolls (hidden 0..0 stats show nothing), every translation variant
+/// whose condition its roll range can meet. The mod's own RePoE text is always
+/// included too (it covers stats missing from the translations file).
+/// Each wording is split into its tooltip lines, numbers replaced by "#".
+fn tablet_wordings(m: &RePoEMod, translations: &[StatTranslation]) -> Vec<Vec<String>> {
+    static PLACEHOLDER_RE: Lazy<regex::Regex> = Lazy::new(|| regex::Regex::new(r"\{\d+(?::[^}]*)?\}").unwrap());
+    let mut out: Vec<Vec<String>> = Vec::new();
+    let mut push = |raw: &str| {
+        let parts: Vec<String> = raw.split('\n').map(clean_line_for_display).filter(|p| !p.is_empty()).collect();
+        if !parts.is_empty() && !out.contains(&parts) {
+            out.push(parts);
+        }
+    };
+    // RePoE's own text: one tooltip line per stat line
+    for line in m.text.split('\n').map(str::trim).filter(|l| !l.is_empty()) {
+        push(line);
+    }
+    let range_of = |id: &str| m.stats.iter().find(|s| s.id == id).map(|s| (s.min.min(s.max), s.min.max(s.max)));
+    for t in translations {
+        // Only translations of a stat this mod rolls with a non-zero value
+        let rolls = t.ids.iter().any(|id| range_of(id).is_some_and(|(lo, hi)| lo != 0.0 || hi != 0.0));
+        if !rolls {
+            continue;
+        }
+        let ranges: Vec<(f64, f64)> = t.ids.iter().map(|id| range_of(id).unwrap_or((0.0, 0.0))).collect();
+        let reachable: Vec<usize> = if ranges.len() == 1 && ranges[0].1 - ranges[0].0 <= 10_000.0 {
+            // The game shows the FIRST variant whose condition the value meets,
+            // so a catch-all variant listed after "increased" ({} = any value)
+            // only shows for values the earlier ones don't take
+            let (lo, hi) = ranges[0];
+            let mut hit: Vec<usize> = Vec::new();
+            let mut v = lo.ceil();
+            while v <= hi {
+                let first = t.english.iter().position(|var| {
+                    var.condition.first().map_or(true, |c| condition_overlaps(c, v, v))
+                });
+                if let Some(i) = first {
+                    if !hit.contains(&i) {
+                        hit.push(i);
+                    }
+                }
+                v += 1.0;
+            }
+            hit
+        } else {
+            // Several stats in one line: any variant whose conditions the ranges can meet
+            (0..t.english.len())
+                .filter(|&i| {
+                    ranges.iter().enumerate().all(|(k, (lo, hi))| {
+                        t.english[i].condition.get(k).map_or(true, |c| condition_overlaps(c, *lo, *hi))
+                    })
+                })
+                .collect()
+        };
+        for i in reachable {
+            let v = &t.english[i];
+            if !v.string.trim().is_empty() {
+                push(&PLACEHOLDER_RE.replace_all(&v.string, "#"));
+            }
+        }
+    }
+    out
+}
+
+/// The tablet mods of RePoE's mod list (domain "tablet")
+fn build_tablet_mods(mods: &HashMap<String, RePoEMod>, translations: &[StatTranslation]) -> Vec<CachedTabletMod> {
+    let mut out: Vec<CachedTabletMod> = Vec::new();
+    for (id, m) in mods {
+        if !m.is_tablet_mod() || m.text.trim().is_empty() {
+            continue;
+        }
+        let affix = match m.generation_type.as_str() {
+            "prefix" | "suffix" => m.generation_type.clone(),
+            _ => "unique".to_string(),
+        };
+        let weighted: Vec<&SpawnWeight> = m.spawn_weights.iter().filter(|w| w.weight > 0).collect();
+        // "default" = every tablet type; otherwise the tablet types listed
+        let types: Vec<String> = if weighted.iter().any(|w| w.tag == "default") {
+            Vec::new()
+        } else {
+            let mut t: Vec<String> = weighted.iter().filter_map(|w| tablet_type_of_tag(&w.tag)).map(str::to_string).collect();
+            t.sort();
+            t.dedup();
+            t
+        };
+        let wordings = tablet_wordings(m, translations);
+        if wordings.is_empty() {
+            continue;
+        }
+        out.push(CachedTabletMod {
+            id: id.clone(),
+            name: m.name.clone(),
+            legacy: affix != "unique" && weighted.is_empty(),
+            affix,
+            display: tablet_display_text(&m.text),
+            wordings,
+            types,
+        });
+    }
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    out
+}
+
+/// Download RePoE's tablet stat translations (small: ~55 KB). None on failure.
+async fn download_tablet_translations() -> Option<Vec<StatTranslation>> {
+    let response = super::http::client().get(TABLET_TRANSLATIONS_URL).send().await.ok()?;
+    if !response.status().is_success() {
+        println!("[AreaMods] Tablet translations: HTTP {}", response.status());
+        return None;
+    }
+    let bytes = response.bytes().await.ok()?;
+    match serde_json::from_slice::<Vec<StatTranslation>>(&bytes) {
+        Ok(t) if !t.is_empty() => Some(t),
+        Ok(_) => None,
+        Err(e) => {
+            println!("[AreaMods] Tablet translations unreadable: {}", e);
+            None
+        }
+    }
 }
 
 // ===== Lines seen on maps/waystones but not in the pool =====
@@ -823,6 +1120,31 @@ async fn download_and_process(is_poe2: bool, validators: Option<&Validators>) ->
         println!("[AreaMods] + {} tablet lines (hidden; recognised, never \"New\")", tablet_count);
     }
 
+    // The Tablets tab's list. Without the translations file each mod keeps only
+    // its RePoE wording, which can miss the game's wording for some rolls
+    // ("an additional Essence" vs "2 additional Essences"): keep the previous
+    // list then, if there is one.
+    let tablets = if is_poe2 {
+        match download_tablet_translations().await {
+            Some(translations) => build_tablet_mods(&mods, &translations),
+            None => {
+                let previous = TABLET_MODS.read().map(|g| g.clone()).unwrap_or_default();
+                if previous.is_empty() {
+                    println!("[AreaMods] Tablet translations unavailable: tablet mods use RePoE's text only");
+                    build_tablet_mods(&mods, &[])
+                } else {
+                    println!("[AreaMods] Tablet translations unavailable: keeping the previous tablet list");
+                    previous
+                }
+            }
+        }
+    } else {
+        Vec::new()
+    };
+    if is_poe2 {
+        println!("[AreaMods] {} tablet mods ({} listed)", tablets.len(), tablets.iter().filter(|t| t.affix != "unique").count());
+    }
+
     println!(
         "[AreaMods] Found {} raw area mods → {} raw lines → {} unique lines for {}",
         raw_mod_count,
@@ -831,11 +1153,11 @@ async fn download_and_process(is_poe2: bool, validators: Option<&Validators>) ->
         label
     );
 
-    Ok(Download::Fresh { lines: area_lines, validators: new_validators })
+    Ok(Download::Fresh { lines: area_lines, tablets, validators: new_validators })
 }
 
-/// Load cached area mod lines (and their download time) from disk
-fn load_from_cache(is_poe2: bool) -> Option<(Vec<CachedAreaLine>, u64)> {
+/// Load cached area mod lines, tablet mods and the download time from disk
+fn load_from_cache(is_poe2: bool) -> Option<(Vec<CachedAreaLine>, Vec<CachedTabletMod>, u64)> {
     let path = get_cache_path()?;
     if !path.exists() {
         return None;
@@ -853,16 +1175,16 @@ fn load_from_cache(is_poe2: bool) -> Option<(Vec<CachedAreaLine>, u64)> {
         return None;
     }
 
-    let (lines, fetched) = if is_poe2 {
-        (cache.poe2, cache.poe2_fetched)
+    let (lines, tablets, fetched) = if is_poe2 {
+        (cache.poe2, cache.poe2_tablets, cache.poe2_fetched)
     } else {
-        (cache.poe1, cache.poe1_fetched)
+        (cache.poe1, Vec::new(), cache.poe1_fetched)
     };
     if lines.is_empty() {
         return None;
     }
 
-    Some((lines, fetched))
+    Some((lines, tablets, fetched))
 }
 
 /// Save area mod lines to disk cache (preserves other game version's data)
@@ -895,7 +1217,7 @@ fn touch_cache(is_poe2: bool) {
     }
 }
 
-fn save_to_cache(is_poe2: bool, lines: &[CachedAreaLine], validators: &Validators) {
+fn save_to_cache(is_poe2: bool, lines: &[CachedAreaLine], tablets: &[CachedTabletMod], validators: &Validators) {
     let Some(path) = get_cache_path() else {
         return;
     };
@@ -920,6 +1242,7 @@ fn save_to_cache(is_poe2: bool, lines: &[CachedAreaLine], validators: &Validator
     cache.version = CACHE_VERSION;
     if is_poe2 {
         cache.poe2 = lines.to_vec();
+        cache.poe2_tablets = tablets.to_vec();
         cache.poe2_fetched = now_secs();
         cache.poe2_validators = validators.clone();
     } else {
@@ -939,6 +1262,115 @@ fn save_to_cache(is_poe2: bool, lines: &[CachedAreaLine], validators: &Validator
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Translations in RePoE's tablet_stat_descriptions shape (real entries, Dec 2 2026)
+    fn tablet_translations() -> Vec<StatTranslation> {
+        serde_json::from_str(r#"[
+          {"ids":["maps_with_powerful_bosses_additional_essence_+"],"English":[
+            {"condition":[{"min":1,"max":1}],"string":"Map contains an additional [Essence]"},
+            {"condition":[{}],"string":"Map contains {0} additional [Essence|Essences]"}]},
+          {"ids":["map_item_drop_rarity_+%"],"English":[
+            {"condition":[{"min":1}],"string":"{0}% increased [Rarity] of Items found in Map"},
+            {"condition":[{"max":-1}],"string":"{0}% reduced [Rarity] of Items found in Map"}]},
+          {"ids":["map_extra_monoliths"],"English":[
+            {"condition":[{"min":1,"max":1}],"string":"Map contains an additional [Essence]"},
+            {"condition":[{"min":2}],"string":"Map contains {0} additional [Essence|Essences]"}]},
+          {"ids":["map_chance_for_4_additional_abysses_%"],"English":[
+            {"condition":[{"min":1,"max":99}],"string":"Map has {0}% chance to contain four additional [ContainsAbyss|Abysses]"},
+            {"condition":[{"min":100}],"string":"Map contains four additional [ContainsAbyss|Abysses]"}]},
+          {"ids":["map_pack_size_+%"],"English":[
+            {"condition":[{"min":1}],"string":"{0}% increased Pack Size in Map"},
+            {"condition":[{}],"string":"{0}% reduced Pack Size in Map"}]},
+          {"ids":["map_affliction_secondary_wave_acceleration_+%"],"English":[
+            {"condition":[{"min":1}],"string":"[ContainsDelirium|Delirium] Fog in Map dissipates {0}% faster"},
+            {"condition":[{"max":-1}],"string":"[ContainsDelirium|Delirium] Fog in Map dissipates {0}% slower"}]}
+        ]"#).unwrap()
+    }
+
+    fn tablet_mods() -> HashMap<String, RePoEMod> {
+        serde_json::from_str(r#"{
+          "TowerMapBossAdditionalEssence": {"name":"of Crystals","domain":"tablet","generation_type":"suffix",
+            "text":"Map contains (1-2) additional [Essence|Essences]",
+            "spawn_weights":[{"tag":"tower_augment_map_boss","weight":1},{"tag":"default","weight":0}],
+            "stats":[{"id":"maps_with_powerful_bosses_additional_essence_+","min":1,"max":2},{"id":"map_contains_powerful_map_boss","min":0,"max":0}]},
+          "TowerAdditionalEssence1": {"name":"Crystallised","domain":"tablet","generation_type":"prefix",
+            "text":"Map contains an additional [Essence]",
+            "spawn_weights":[{"tag":"default","weight":1}],
+            "stats":[{"id":"map_extra_monoliths","min":1,"max":1},{"id":"map_item_drop_rarity_+%","min":0,"max":0}]},
+          "TowerAbyss4AdditionalChance": {"name":"of Schisms","domain":"tablet","generation_type":"suffix",
+            "text":"Map has (20-40)% chance to contain four additional [ContainsAbyss|Abysses]",
+            "spawn_weights":[{"tag":"tower_augment_abyss","weight":1}],
+            "stats":[{"id":"map_chance_for_4_additional_abysses_%","min":20,"max":40}]},
+          "TowerDeliriumFogPersistence": {"name":"of the Unending","domain":"tablet","generation_type":"suffix",
+            "text":"[ContainsDelirium|Delirium] Fog in Map dissipates (30-20)% slower",
+            "spawn_weights":[{"tag":"tower_augment_delirium","weight":1}],
+            "stats":[{"id":"map_affliction_secondary_wave_acceleration_+%","min":-30,"max":-20}]},
+          "TowerPackSizeIncrease1": {"name":"Breeding","domain":"tablet","generation_type":"prefix",
+            "text":"(5-7)% increased Pack Size in Map","spawn_weights":[{"tag":"default","weight":1}],
+            "stats":[{"id":"map_pack_size_+%","min":5,"max":7}]},
+          "TowerExpeditionRareMonsters": {"name":"of Ancient Fiends","domain":"tablet","generation_type":"suffix",
+            "text":"(25-35)% increased number of [Rarity|Rare] [ContainsExpedition|Expedition] Monsters in Map",
+            "spawn_weights":[],"stats":[{"id":"map_expedition_rare_monsters_+%","min":25,"max":35}]},
+          "TowerAddAbyssToMapsImplicit": {"name":"","domain":"tablet","generation_type":"unique",
+            "text":"Adds [ContainsAbyss|Abysses] to a Map \n10 uses remaining","spawn_weights":[],"stats":[]},
+          "SomeWaystoneMod": {"name":"x","domain":"area","generation_type":"prefix","text":"Area has patches of Ignited Ground","spawn_weights":[],"stats":[]}
+        }"#).unwrap()
+    }
+
+    fn tablet<'a>(list: &'a [CachedTabletMod], id: &str) -> &'a CachedTabletMod {
+        list.iter().find(|t| t.id == id).unwrap_or_else(|| panic!("{} missing", id))
+    }
+
+    /// Dec 2 2026: the game words a line by its value ("an additional Essence"
+    /// for 1, "2 additional Essences"), and RePoE's mod text shows only one form.
+    /// The stash search must match every form a marked mod can show.
+    #[test]
+    fn tablet_wordings_cover_every_roll_and_skip_hidden_stats() {
+        let list = build_tablet_mods(&tablet_mods(), &tablet_translations());
+        let boss = tablet(&list, "TowerMapBossAdditionalEssence");
+        assert_eq!(boss.wordings, vec![
+            vec!["Map contains # additional Essences".to_string()],
+            vec!["Map contains an additional Essence".to_string()],
+        ]);
+        assert_eq!(boss.types, vec!["map_boss".to_string()]);
+        assert_eq!(boss.display, "Map contains (1-2) additional Essences");
+
+        // The hidden 0..0 rarity stat shows no line
+        let prefix = tablet(&list, "TowerAdditionalEssence1");
+        assert_eq!(prefix.wordings, vec![vec!["Map contains an additional Essence".to_string()]]);
+        assert!(prefix.types.is_empty(), "default tag = every tablet");
+        assert!(!prefix.legacy);
+
+        // 20-40% never reaches the 100% wording
+        let abyss = tablet(&list, "TowerAbyss4AdditionalChance");
+        assert_eq!(abyss.wordings, vec![vec!["Map has #% chance to contain four additional Abysses".to_string()]]);
+
+        // The game shows the first variant that fits: the catch-all "reduced"
+        // after "increased" never shows for a 5-7% roll
+        let pack = tablet(&list, "TowerPackSizeIncrease1");
+        assert_eq!(pack.wordings, vec![vec!["#% increased Pack Size in Map".to_string()]]);
+
+        // A negative roll uses the "slower" wording, not "faster"
+        let fog = tablet(&list, "TowerDeliriumFogPersistence");
+        assert_eq!(fog.wordings, vec![vec!["Delirium Fog in Map dissipates #% slower".to_string()]]);
+    }
+
+    #[test]
+    fn tablet_mods_flag_legacy_and_unique_and_ignore_other_domains() {
+        let list = build_tablet_mods(&tablet_mods(), &tablet_translations());
+        assert!(list.iter().all(|t| t.id != "SomeWaystoneMod"));
+        let legacy = tablet(&list, "TowerExpeditionRareMonsters");
+        assert!(legacy.legacy, "no spawn weight = no longer rolls");
+        // Not in the translations: falls back to RePoE's text
+        assert_eq!(legacy.wordings, vec![vec!["#% increased number of Rare Expedition Monsters in Map".to_string()]]);
+        let implicit = tablet(&list, "TowerAddAbyssToMapsImplicit");
+        assert_eq!(implicit.affix, "unique");
+        assert!(!implicit.legacy);
+        assert_eq!(implicit.wordings, vec![
+            vec!["Adds Abysses to a Map".to_string()],
+            vec!["# uses remaining".to_string()],
+        ]);
+    }
 
     #[test]
     fn test_cache_staleness() {
@@ -1222,3 +1654,4 @@ mod tests {
     }
 
 }
+

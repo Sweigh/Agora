@@ -3854,3 +3854,33 @@ input:checked + .toggle-slider::before {
   color: rgba(147, 197, 253, var(--opacity-text));
   border: 1px solid rgba(96, 165, 250, 0.45);
 }
+
+/* Mods view → Tablets: each tablet type in its mechanic's colour, set as
+   --tablet-rgb (numeric RGB, so rgba() works) by a .tablet-type--<type> class.
+   Every colour is ≥ 4.9:1 on its own 12% tint over any row surface, marked
+   (green) rows included. */
+.tablet-type--any        { --tablet-rgb: 210, 201, 178; } /* parchment: every tablet */
+.tablet-type--abyss      { --tablet-rgb: 170, 222, 110; } /* the Abyss's sickly green */
+.tablet-type--breach     { --tablet-rgb: 214, 186, 255; } /* Xesht's violet */
+.tablet-type--delirium   { --tablet-rgb: 222, 226, 232; } /* the fog's pale white */
+.tablet-type--expedition { --tablet-rgb: 112, 224, 206; } /* Verisium teal */
+.tablet-type--ritual     { --tablet-rgb: 255, 170, 170; } /* blood red */
+.tablet-type--incursion  { --tablet-rgb: 236, 202, 104; } /* Vaal temple gold */
+.tablet-type--map_boss   { --tablet-rgb: 246, 180, 130; } /* boss / unique orange */
+.tablet-type--generic    { --tablet-rgb: 148, 212, 250; } /* Precursor tower glow */
+
+/* (The fallback colour is for a tablet type added later. Don't set
+   --tablet-rgb here: same specificity, later in the file, it would win over
+   the type classes.) */
+.tier-badge--tablet {
+  background: rgba(var(--tablet-rgb, 112, 224, 206), 0.12);
+  color: rgba(var(--tablet-rgb, 112, 224, 206), var(--opacity-text));
+  border: 1px solid rgba(var(--tablet-rgb, 112, 224, 206), 0.5);
+  white-space: nowrap;
+}
+
+/* Rolls on every tablet: no fill, so the mechanic-specific mods stand out */
+.tier-badge--tablet.tablet-type--any {
+  background: transparent;
+  border-color: rgba(var(--tablet-rgb), 0.35);
+}

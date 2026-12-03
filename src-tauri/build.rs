@@ -29,6 +29,8 @@ const COMMANDS: &[&str] = &[
     "get_mod_tier",
     "set_mod_tier",
     "get_area_mods",
+    "get_tablet_mods",
+    "set_tablet_mod_marked",
     "get_trade_filter_defs",
     "record_area_mod_lines",
     "search_items",

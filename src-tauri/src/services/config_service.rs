@@ -152,6 +152,13 @@ pub struct AgoraTauriConfig {
     #[serde(default)]
     pub poe2_waystone_mods: Vec<TieredModConfig>,
 
+    /// PoE2 tablet mods the user marked as wanted (Mods view → Tablets).
+    /// Kept apart from the waystone tiers: tablet and waystone lines can share
+    /// a trade stat ("Map / Area contains an additional Essence"), so one list
+    /// would mark both. `id` = "tablet.<RePoE mod id>".
+    #[serde(default)]
+    pub poe2_tablet_mods: Vec<TieredModConfig>,
+
     /// PoE1 map mod highlighting tiers (dangerous mods)
     #[serde(default)]
     pub dangerous_map_mods: Vec<TieredModConfig>,
@@ -279,6 +286,7 @@ impl Default for AgoraTauriConfig {
             selected_league_poe1: None,
             selected_league_poe2: None,
             poe2_waystone_mods: Vec::new(),
+            poe2_tablet_mods: Vec::new(),
             dangerous_map_mods: Vec::new(),
             hotkeys: default_hotkeys(),
             opacity: default_opacity(),
@@ -713,6 +721,33 @@ pub fn set_mod_tier(
                 id,
                 text: mod_text.to_string(),
                 tier,
+            });
+        }
+    })
+}
+
+/// Is this PoE2 tablet mod marked as wanted? By id, else by its text (a mod
+/// RePoE renamed keeps its mark while the wording is unchanged).
+pub fn is_tablet_mod_marked(id: &str, text: &str) -> bool {
+    let config = get_config();
+    let normalized = normalize_tier_text(text);
+    config.poe2_tablet_mods.iter().any(|m| m.id == id)
+        || (!normalized.is_empty() && config.poe2_tablet_mods.iter().any(|m| normalize_tier_text(&m.text) == normalized))
+}
+
+/// Mark / unmark a PoE2 tablet mod as wanted.
+pub fn set_tablet_mod_marked(id: &str, text: &str, marked: bool) -> Result<(), String> {
+    if id.is_empty() {
+        return Err("Missing tablet mod id".into());
+    }
+    let normalized = normalize_tier_text(text);
+    update_config(|config| {
+        config.poe2_tablet_mods.retain(|m| m.id != id && normalize_tier_text(&m.text) != normalized);
+        if marked {
+            config.poe2_tablet_mods.push(TieredModConfig {
+                id: id.to_string(),
+                text: text.to_string(),
+                tier: ModHighlightTier::Good,
             });
         }
     })

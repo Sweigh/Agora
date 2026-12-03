@@ -22,6 +22,12 @@
 
 import type { AreaModEntry } from "../types";
 
+/** Anything the regex is built from: a list text plus the game's wordings */
+export interface RegexEntry {
+  text: string;
+  game_lines?: string[][];
+}
+
 const MAX_LENGTH = 250;
 const MIN_SUBSTRING_LEN = 4;
 const CROSS_WORD_MIN_LEN = 5;
@@ -53,13 +59,13 @@ const ITEM_METADATA_STRINGS = [
 ];
 
 /** An entry's game wordings, each as its physical tooltip lines (lowercase). */
-function variantsOf(m: AreaModEntry): string[][] {
+function variantsOf(m: RegexEntry): string[][] {
   const v = m.game_lines && m.game_lines.length > 0 ? m.game_lines : [[m.text]];
   return v.map(parts => parts.map(p => p.toLowerCase()));
 }
 
 /** All tooltip lines of these entries (each physical line on its own). */
-function linesOf(mods: AreaModEntry[]): string[] {
+function linesOf(mods: RegexEntry[]): string[] {
   return mods.flatMap(m => variantsOf(m).flat());
 }
 
@@ -105,16 +111,48 @@ function longestUsableRun(parts: string[]): string | null {
   return best.length >= MIN_SUBSTRING_LEN ? best : null;
 }
 
-/** Snippet per marked wording; a snippet that contains a shorter chosen one is redundant. */
-function chooseSnippets(marked: AreaModEntry[], protectedTexts: string[], allowFallback: boolean) {
-  const bySnippet = new Map<string, AreaModEntry[]>();
-  const unmatchable: AreaModEntry[] = [];
-  const fallbacks: { mod: AreaModEntry; snippet: string }[] = [];
+/**
+ * When a wording has no unique snippet: the text that matches the FEWEST other
+ * lines (then the shortest text matching no more than that). For highlighting,
+ * where every extra match lights up another tablet: "% increased pack size"
+ * would match four other pack-size mods, "breaches in map have" one.
+ */
+function mostSpecificRun(parts: string[], protectedTexts: string[]): string | null {
+  const runs = parts.flatMap(p => p.split(/[^a-z ',%-]+/)).map(r => r.trim()).filter(r => r.length >= MIN_SUBSTRING_LEN && isUsable(r));
+  if (runs.length === 0) return null;
+  const hits = (c: string) => protectedTexts.filter(t => t.includes(c));
+  let best = runs[0];
+  let bestN = hits(best).length;
+  for (const r of runs.slice(1)) {
+    const n = hits(r).length;
+    if (n < bestN || (n === bestN && r.length > best.length)) { best = r; bestN = n; }
+  }
+  const target = new Set(hits(best));
+  for (let len = MIN_SUBSTRING_LEN; len < best.length; len++) {
+    for (let start = 0; start + len <= best.length; start++) {
+      const c = best.substring(start, start + len);
+      if (!isUsable(c)) continue;
+      const h = hits(c);
+      if (h.length === target.size && h.every(x => target.has(x))) return c;
+    }
+  }
+  return best;
+}
+
+/**
+ * Snippet per marked wording; a snippet that contains a shorter chosen one is redundant.
+ * fallback (no unique snippet): false = none (the mod is reported), "longest" =
+ * the longest usable run, "specific" = the run matching the fewest other lines.
+ */
+function chooseSnippets<T extends RegexEntry>(marked: T[], protectedTexts: string[], fallback: false | "longest" | "specific") {
+  const bySnippet = new Map<string, T[]>();
+  const unmatchable: T[] = [];
+  const fallbacks: { mod: T; snippet: string }[] = [];
   for (const m of marked) {
     for (const parts of variantsOf(m)) {
       let s = shortestUniqueSnippet(parts, protectedTexts);
-      if (!s && allowFallback) {
-        s = longestUsableRun(parts);
+      if (!s && fallback) {
+        s = fallback === "specific" ? mostSpecificRun(parts, protectedTexts) : longestUsableRun(parts);
         if (s) fallbacks.push({ mod: m, snippet: s });
       }
       if (!s) { unmatchable.push(m); continue; }
@@ -210,7 +248,7 @@ export function generateStashRegex(areaMods: AreaModEntry[], mode: RegexMode = 2
 
   // Exclusions may fall back to a broader snippet (over-filtering is safe);
   // inclusions may not (a broad "good" snippet would admit dangerous maps).
-  const ex = chooseSnippets(excluded, notExcludedLines, true);
+  const ex = chooseSnippets(excluded, notExcludedLines, "longest");
   const gd = chooseSnippets(good, notGoodLines, false);
 
   const overlaps = ex.fallbacks.map(f => ({
@@ -237,6 +275,39 @@ export function generateStashRegex(areaMods: AreaModEntry[], mode: RegexMode = 2
     overlaps,
     problems,
   };
+}
+
+/** What the waystone stash search would do with one mod, whatever is marked */
+export interface WaystoneModNote {
+  /** Hidden as Dangerous / Warning: other mods it can't be told apart from (hidden too) */
+  alsoHides: string[];
+  /** Hidden as Dangerous / Warning: no searchable text at all (it can't be hidden) */
+  unhideable: boolean;
+  /** Marked Good: its text also occurs in other mods, so it can't be required */
+  unrequirable: boolean;
+}
+
+/**
+ * WaystoneModNote for every mod that has something to say, by stat_id: each
+ * mod marked alone, once as Dangerous and once as Good. A property of the mod,
+ * so it's shown whether or not it's marked (~100 ms for the PoE2 pool; only
+ * recompute when the pool changes, not when a mark does).
+ */
+export function waystoneModNotes(areaMods: AreaModEntry[]): Map<string, WaystoneModNote> {
+  const out = new Map<string, WaystoneModNote>();
+  const blank = areaMods.map(m => ({ ...m, tier: 0 }));
+  for (let i = 0; i < blank.length; i++) {
+    const only = (tier: number) => blank.map((m, k) => (k === i ? { ...m, tier } : m));
+    const asBad = generateStashRegex(only(3), 0);
+    const asGood = generateStashRegex(only(1), 2);
+    const alsoHides = [...new Set(asBad.overlaps.flatMap(o => o.alsoMatches))];
+    const unhideable = asBad.unmatchable.length > 0;
+    const unrequirable = asGood.unrequirable.length > 0;
+    if (alsoHides.length > 0 || unhideable || unrequirable) {
+      out.set(areaMods[i].stat_id, { alsoHides, unhideable, unrequirable });
+    }
+  }
+  return out;
 }
 
 function groupLength(snips: string[], negated: boolean): number {
@@ -268,4 +339,79 @@ function fitToLimit(exSnips: string[], goodSnips: string[], limit: number) {
   const e = buildGroup(ex, true);
   const g = buildGroup(good, false);
   return { regex: e && g ? `${e} ${g}` : e || g, ex, good, droppedEx, droppedGood };
+}
+
+// ===== Tablets: highlight the ones with a wanted mod =====
+
+/**
+ * Text on every tablet (or on every tablet of a kind): a snippet matching one
+ * of these would highlight tablets with no wanted mod. Tablet names include
+ * the base ("Abyss Tablet") and, on magic tablets, the affix names.
+ */
+const TABLET_METADATA_STRINGS = [
+  "item class: tablet", "item class: tablets", "precursor tablet", "tablet",
+  "rarity: normal", "rarity: magic", "rarity: rare", "rarity: unique",
+  "item level:", "uses remaining", "corrupted", "unidentified", "mirrored",
+  "can be used in a map device to add modifiers to a map.",
+];
+
+export interface TabletRegexResult<T extends RegexEntry = RegexEntry> {
+  /** The search string ("" when nothing is marked) */
+  regex: string;
+  /** Marked mods left out because the search would pass 250 characters */
+  dropped: T[];
+  /** Marked mods with no usable search text at all (NOT found by the search) */
+  unmatchable: T[];
+  /** Marked mods whose search text also matches other lines: tablets with
+   *  those are highlighted too (better than missing a wanted one) */
+  overlaps: { mod: T; alsoMatches: string[] }[];
+  /** Self-check failures: a marked wording isn't matched, or every tablet is */
+  problems: string[];
+}
+
+/**
+ * Stash search that highlights tablets with at least one wanted mod
+ * ("snippet1|snippet2|…"). Unlike the waystone "require Good" group, a mod
+ * whose wording also occurs in an unmarked mod still gets a (broader) snippet:
+ * highlighting a few extra tablets is better than missing a valuable one. It
+ * is reported as an overlap.
+ *
+ * @param tabletMods every listed tablet mod (marked ones are searched for)
+ * @param isMarked   which ones are wanted
+ * @param otherLines other text found on tablets (built-in lines, unique tablets)
+ *                   and on items likely in the same tab (waystone mods)
+ */
+export function generateTabletRegex<T extends RegexEntry>(
+  tabletMods: T[], isMarked: (m: T) => boolean, otherLines: string[] = [],
+): TabletRegexResult<T> {
+  const marked = tabletMods.filter(isMarked);
+  if (marked.length === 0) return { regex: "", dropped: [], unmatchable: [], overlaps: [], problems: [] };
+  const unmarked = tabletMods.filter(m => !isMarked(m));
+  const extra = otherLines.map(l => l.toLowerCase()).concat(TABLET_METADATA_STRINGS);
+  const protectedLines = linesOf(unmarked).concat(extra);
+
+  const chosen = chooseSnippets(marked, protectedLines, "specific");
+  const overlaps = chosen.fallbacks.map(f => ({
+    mod: f.mod,
+    alsoMatches: [
+      ...unmarked.filter(m => variantsOf(m).flat().some(l => l.includes(f.snippet))).map(m => m.text),
+      ...otherLines.filter(l => l.toLowerCase().includes(f.snippet)),
+    ],
+  }));
+
+  const fitted = fitToLimit([], [...chosen.bySnippet.keys()], MAX_LENGTH);
+  const dropped = [...new Set(fitted.droppedGood.flatMap(sn => chosen.bySnippet.get(sn) ?? []))];
+  const kept = marked.filter(m => !dropped.includes(m) && !chosen.unmatchable.includes(m));
+
+  const problems: string[] = [];
+  for (const m of kept) {
+    for (const parts of variantsOf(m)) {
+      if (!parts.some(p => groupMatches(fitted.good, p))) problems.push(`not matched: ${m.text}`);
+    }
+  }
+  for (const meta of TABLET_METADATA_STRINGS) {
+    if (groupMatches(fitted.good, meta)) problems.push(`would highlight every tablet ("${meta}")`);
+  }
+
+  return { regex: fitted.regex, dropped, unmatchable: chosen.unmatchable, overlaps, problems };
 }

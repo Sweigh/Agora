@@ -27,6 +27,8 @@ permissions = [
   "allow-get-mod-tier",
   "allow-set-mod-tier",
   "allow-get-area-mods",
+  "allow-get-tablet-mods",
+  "allow-set-tablet-mod-marked",
   "allow-get-trade-filter-defs",
   "allow-record-area-mod-lines",
   "allow-search-items",

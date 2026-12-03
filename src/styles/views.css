@@ -655,6 +655,77 @@
   color: var(--color-accent-bright);
 }
 
+/* --- Waystones / Tablets switch (PoE2) --- */
+.mods-view__sections {
+  display: inline-flex;
+  align-self: flex-start;
+  flex-shrink: 0;
+  margin-bottom: var(--spacing-sm);
+  border: 1px solid var(--color-border-input);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+/* Tablet type filter chips: a dot in the mechanic's colour (see the
+   .tablet-type--* classes); the chip takes the colour when on */
+.mods-view__filter-chip--type::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  vertical-align: middle;
+  background: rgb(var(--tablet-rgb, 143, 143, 143));
+}
+
+.mods-view__filter-chip--type.mods-view__filter-chip--active {
+  border-color: rgba(var(--tablet-rgb, 175, 96, 37), 0.8);
+  color: rgb(var(--tablet-rgb, 212, 132, 63));
+  background: rgba(var(--tablet-rgb, 175, 96, 37), 0.12);
+}
+
+/* What the tablet search does (it has one mode, so a label, not a switch) */
+.mods-view__regex-what {
+  flex-shrink: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+/* Wanted tablet mods the search won't find: a count next to Copy */
+.mods-view__regex-missing {
+  font-size: calc(11px * var(--text-scale));
+  padding: 2px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 92, 92, 0.6);
+  background: rgba(210, 0, 0, 0.15);
+  color: #ffb3b3;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* Tablet rows: the text takes only its width so the details icon sits right after
+   it; the type badge is pushed to the row's right edge, so badges line up
+   whether or not a row has a "?" */
+.mod-row__text--fit {
+  flex: 0 1 auto;
+}
+
+.mod-row .tier-badge--tablet,
+.mod-row__text--fit + .tier-badge,
+.mod-row__text--fit + .info-tip + .tier-badge {
+  margin-left: auto;
+}
+
+/* Checked tablet: how many of its mods are wanted */
+.mods-view__wanted {
+  margin-left: 8px;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-success);
+}
+
 /* --- Scrollable area mod list --- */
 .mods-view__area-list {
   flex: 1;
@@ -2797,10 +2868,17 @@
 }
 
 /* Stash regex warnings: anything not filtered must be visible before copying */
+/* A direct child of the column-flex mod section: it must size to its content.
+   `flex-basis: 100%` (from when it sat in the wrapping search row) made it take
+   the section's whole height, and the mod list below shrank to nothing as soon
+   as a warning appeared (Dec 2 2026). Capped and scrollable, so several
+   warnings can't push the list off either. */
 .mods-view__regex-warnings {
-  flex-basis: 100%;
+  flex: 0 0 auto;
+  max-height: calc(130px * var(--text-scale));
+  overflow-y: auto;
   list-style: none;
-  margin: 4px 0 0;
+  margin: 4px 0 var(--spacing-xs);
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -3384,4 +3462,91 @@
 .currency-tip__directions {
   color: var(--color-text-muted);
   font-style: italic;
+}
+
+/* =========================================
+   INFO TIP (components/InfoTip.tsx): an "i" icon whose details show at once
+   on hover / focus, styled like the Currency view's item tooltip
+   ========================================= */
+
+.info-tip {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(16px * var(--text-scale));
+  height: calc(16px * var(--text-scale));
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: rgb(185, 173, 134); /* 8.4:1 on a row, like the filter labels */
+  cursor: help;
+}
+
+.info-tip svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.info-tip:hover,
+.info-tip--open {
+  color: var(--color-accent-bright);
+}
+
+.info-tip--warn {
+  color: #ff9c9c; /* 7:1 on a row */
+}
+
+.info-tip__pop {
+  position: fixed;
+  z-index: 10000;
+  visibility: hidden; /* until positioned */
+  pointer-events: none;
+  width: max-content;
+  max-width: min(380px, calc(100vw - 12px));
+  padding: 8px 12px;
+  background: rgba(8, 7, 6, 0.97);
+  border: 1px solid #5c4a2e;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.7);
+  text-align: left;
+}
+
+
+.info-tip__section + .info-tip__section {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(92, 74, 46, 0.6);
+}
+
+.info-tip__title {
+  font-family: 'Fontin SmallCaps', var(--font-family-poe);
+  font-size: calc(14px * var(--text-scale));
+  letter-spacing: 0.04em;
+  color: #c8b68c; /* as the currency tooltip's title, > 7:1 */
+}
+
+.info-tip__title--warn {
+  color: #ffb3b3;
+}
+
+.info-tip__items {
+  margin: 4px 0;
+  padding-left: 16px;
+  list-style: disc;
+  font-family: var(--font-family-poe);
+  font-size: var(--font-size-base);
+  color: rgb(222, 213, 190);
+}
+
+.info-tip__items li + li {
+  margin-top: 2px;
+}
+
+.info-tip__text {
+  margin-top: 2px;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  color: rgb(203, 192, 162);
 }

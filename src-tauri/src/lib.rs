@@ -2609,6 +2609,21 @@ fn get_area_mods(is_poe2: bool) -> Vec<area_mod_service::AreaModEntry> {
     area_mod_service::get_area_mods(is_poe2)
 }
 
+/// Tauri command: PoE2 tablet mods (Mods view → Tablets) with the user's marks
+#[tauri::command]
+fn get_tablet_mods(is_poe2: bool) -> area_mod_service::TabletModList {
+    area_mod_service::get_tablet_mods(is_poe2)
+}
+
+/// Tauri command: mark / unmark a PoE2 tablet mod as wanted
+#[tauri::command]
+fn set_tablet_mod_marked(id: String, text: String, marked: bool) -> Result<(), String> {
+    if !id.starts_with("tablet.") || id.len() > 200 || text.len() > 500 {
+        return Err("Invalid tablet mod".into());
+    }
+    config_service::set_tablet_mod_marked(&id, &text, marked)
+}
+
 /// Tauri command: Get all hotkey configurations
 #[tauri::command]
 fn get_hotkeys() -> Vec<config_service::HotkeyConfig> {
@@ -4493,6 +4508,8 @@ pub fn run() {
             get_mod_tier,
             set_mod_tier,
             get_area_mods,
+            get_tablet_mods,
+            set_tablet_mod_marked,
             get_trade_filter_defs,
             record_area_mod_lines,
             search_items,

@@ -49,6 +49,33 @@ export interface AreaModEntry {
   kind?: string;
 }
 
+/** A PoE2 tablet mod (Mods view → Tablets) */
+export interface TabletModEntry {
+  /** "tablet.<RePoE mod id>": the key the mark is saved under */
+  id: string;
+  /** Tooltip text with roll ranges */
+  text: string;
+  /** Affix name ("of Schisms") */
+  name: string;
+  /** "prefix" | "suffix" */
+  affix: string;
+  /** Tablet types it rolls on ("abyss", "map_boss", …); empty = every tablet */
+  types: string[];
+  /** No longer rolls (no spawn weight); older tablets can still have it */
+  legacy: boolean;
+  /** Marked as wanted */
+  marked: boolean;
+  /** Every in-game wording, each split into tooltip lines (numbers as "#") */
+  game_lines: string[][];
+}
+
+export interface TabletModList {
+  mods: TabletModEntry[];
+  /** Other text on tablets (built-in lines, unique tablets' mods): the stash
+   *  search must not match it */
+  other_lines: string[];
+}
+
 /** Startup notification payload from Rust */
 export interface StartupNotificationPayload {
   title: string;

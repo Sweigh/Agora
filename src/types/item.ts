@@ -112,6 +112,8 @@ export interface ItemFlag {
   flask: boolean;
   map: boolean;
   waystones: boolean;
+  /** PoE2 Precursor Tablet */
+  tablet: boolean;
   temple: boolean;
   shaper: boolean;
   elder: boolean;

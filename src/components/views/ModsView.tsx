@@ -4,12 +4,15 @@
  * Includes searchable list of all known area mods
  */
 
-import { Show, For, createSignal, createMemo, createEffect } from "solid-js";
-import type { ItemData, ModHighlightTierType, ItemModifier, AreaModEntry } from "../../types";
+import { Show, For, createSignal, createMemo, createEffect, on, untrack } from "solid-js";
+import type { ItemData, ModHighlightTierType, ItemModifier, AreaModEntry, TabletModEntry, TabletModList } from "../../types";
 import { ModHighlightTier } from "../../types";
 import { TierBadge } from "../mods";
 import { pressable } from "../../utils/a11y";
-import { generateStashRegex, type RegexMode } from "../../utils/stashRegex";
+import { generateStashRegex, waystoneModNotes, type RegexMode, type WaystoneModNote } from "../../utils/stashRegex";
+import { InfoTip, type InfoSection } from "../InfoTip";
+import { TabletModsPanel, TabletCheck, intrinsicNotes } from "./TabletModsPanel";
+import { tabletNameTexts } from "../../utils/tabletMods";
 
 interface ModsViewProps {
   item: ItemData | null;
@@ -20,7 +23,14 @@ interface ModsViewProps {
   areaMods?: AreaModEntry[];
   /** Callback when an area mod tier is cycled */
   onCycleAreaModTier?: (statId: string, text: string, newTier: number) => void;
+  /** PoE2 tablet mods (Tablets section); empty / absent for PoE1 */
+  tabletMods?: TabletModList | null;
+  /** Mark / unmark a tablet mod as wanted */
+  onToggleTabletMod?: (mod: TabletModEntry) => void;
 }
+
+type ModsSection = "waystones" | "tablets";
+const SECTION_KEY = "agora.mods.section";
 
 /** Get tier icon for display */
 function getTierIcon(tier: ModHighlightTierType): string {
@@ -46,12 +56,42 @@ export function ModsView(props: ModsViewProps) {
   const [searchQuery, setSearchQuery] = createSignal("");
   const [tierFilter, setTierFilter] = createSignal<Set<number>>(new Set());
 
+  // Waystones / Tablets (PoE2): remembered; a checked item switches to its own section
+  const [sectionRaw, setSectionRaw] = createSignal<ModsSection>(localStorage.getItem(SECTION_KEY) === "tablets" ? "tablets" : "waystones");
+  const setSection = (s: ModsSection) => {
+    setSectionRaw(s);
+    localStorage.setItem(SECTION_KEY, s);
+  };
+  const hasTablets = () => (props.tabletMods?.mods.length ?? 0) > 0;
+  /** The tablet list only exists in PoE2; PoE1 always shows its maps */
+  const section = (): ModsSection => (hasTablets() ? sectionRaw() : "waystones");
+  const checkedTablet = () => (props.item?.flag.tablet && hasTablets() ? props.item : null);
+  const checkedWaystone = () => (props.item && (props.item.flag.map || props.item.flag.waystones) ? props.item : null);
+
   // Clear search and tier filter on new lookup
   createEffect(() => {
-    props.item; // track dependency
+    const item = props.item; // track dependency
     setSearchQuery("");
     setTierFilter(new Set<number>());
+    if (item?.flag.tablet) setSection("tablets");
+    else if (item && (item.flag.map || item.flag.waystones)) setSection("waystones");
   });
+
+  /** Waystone pool lines, kept out of the tablet search (they share stash tabs) */
+  const waystoneLines = createMemo(() =>
+    (props.areaMods ?? []).flatMap(m => (m.game_lines && m.game_lines.length > 0 ? m.game_lines.flat() : [m.text])));
+
+  /** The tablet mods' identity: unchanged when a mark toggles, so the per-mod
+   *  notes below aren't recomputed on every click */
+  const tabletKey = createMemo(() => (props.tabletMods?.mods ?? []).map(m => m.id).join("|"));
+  /** Text the tablet search must not match (built-in / unique tablet lines,
+   *  waystone mods, tablet names) and each mod's own search notes */
+  const tabletSearchData = createMemo(on([tabletKey, waystoneLines], ([, ways]) => untrack(() => {
+    const list = props.tabletMods;
+    if (!list) return { otherLines: [] as string[], intrinsic: new Map() };
+    const otherLines = [...list.other_lines, ...ways, ...tabletNameTexts(list.mods)];
+    return { otherLines, intrinsic: intrinsicNotes(list.mods, otherLines) };
+  })));
 
   const toggleTierFilter = (tier: number) => {
     setTierFilter(prev => {
@@ -104,34 +144,24 @@ export function ModsView(props: ModsViewProps) {
   const stashRegex = () => regexResult()?.regex ?? "";
   /** A self-check failure: the regex would miss a marked mod. Never let it be copied. */
   const regexBroken = () => (regexResult()?.problems.length ?? 0) > 0;
-  const names = (ms: { text: string }[]) => ms.map(m => `"${m.text}"`).join(", ");
-  /** Everything the user must know before relying on the regex */
-  const regexWarnings = () => {
+  /** What the current search does wrong per marked mod (by stat_id): shown on
+   *  the mod's own row, not in a block above the list */
+  const regexMisses = createMemo(() => {
     const r = regexResult();
-    if (!r) return [];
-    const w: { level: "danger" | "info"; text: string }[] = [];
-    if (r.problems.length > 0) {
-      w.push({ level: "danger", text: `Self-check failed, so Copy is disabled: ${r.problems.join("; ")}` });
-    }
-    if (r.droppedExcluded.length > 0) {
-      w.push({ level: "danger", text: `${r.droppedExcluded.length} marked mod(s) don't fit in PoE's 250-character search and are NOT filtered out: ${names(r.droppedExcluded)}. Unmark some, or use "Dangerous" mode.` });
-    }
-    if (r.unmatchable.length > 0) {
-      w.push({ level: "danger", text: `No safe search text exists for ${names(r.unmatchable)}: NOT filtered.` });
-    }
-    if (r.unrequirable.length > 0) {
-      w.push({ level: "info", text: `Can't be required as a Good mod (its text also appears in other mods): ${names(r.unrequirable)}` });
-    }
-    if (r.droppedGood.length > 0) {
-      w.push({ level: "info", text: `Good mods left out for length (maps may still be shown): ${names(r.droppedGood)}` });
-    }
-    for (const o of r.overlaps) {
-      if (o.alsoMatches.length > 0) {
-        w.push({ level: "info", text: `${names([o.mod])} shares its wording with ${names(o.alsoMatches.map(t => ({ text: t })))}, which is filtered out too.` });
-      }
-    }
-    return w;
-  };
+    const map = new Map<string, Miss>();
+    if (!r) return map;
+    for (const m of r.droppedExcluded) map.set(m.stat_id, "notHidden");
+    for (const m of r.unmatchable) map.set(m.stat_id, "notHidden");
+    for (const m of r.droppedGood) if (!map.has(m.stat_id)) map.set(m.stat_id, "goodDropped");
+    return map;
+  });
+  /** Dangerous / Warning mods the search does NOT filter out: a waystone with one
+   *  can kill. Always visible next to Copy, not only on the (maybe scrolled) row. */
+  const notHiddenCount = () => [...regexMisses().values()].filter(v => v === "notHidden").length;
+  /** Per mod, what the search would do with it marked alone (recomputed when
+   *  the pool changes, not on a mark) */
+  const areaKey = createMemo(() => (props.areaMods ?? []).map(m => m.stat_id).join("|"));
+  const areaNotes = createMemo(on(areaKey, () => untrack(() => waystoneModNotes(props.areaMods ?? []))));
 
   const [copied, setCopied] = createSignal(false);
 
@@ -167,8 +197,52 @@ export function ModsView(props: ModsViewProps) {
 
   return (
     <div class="mods-view">
+      {/* Waystones / Tablets switch (PoE2, once the tablet list has loaded) */}
+      <Show when={hasTablets()}>
+        <div class="mods-view__sections" role="tablist" aria-label="Mod list">
+          <button
+            class="mods-view__regex-mode"
+            role="tab"
+            aria-selected={section() === "waystones"}
+            classList={{ 'mods-view__regex-mode--on': section() === "waystones" }}
+            onClick={() => setSection("waystones")}
+          >Waystones</button>
+          <button
+            class="mods-view__regex-mode"
+            role="tab"
+            aria-selected={section() === "tablets"}
+            classList={{ 'mods-view__regex-mode--on': section() === "tablets" }}
+            onClick={() => setSection("tablets")}
+          >Tablets</button>
+        </div>
+      </Show>
+
+      {/* Tablets: a checked tablet, then every tablet mod */}
+      <Show when={section() === "tablets" && props.tabletMods}>
+        {(list) => (
+          <>
+            <Show when={checkedTablet()}>
+              {(item) => (
+                <TabletCheck item={item()} list={list()} intrinsic={tabletSearchData().intrinsic} onToggle={(m) => props.onToggleTabletMod?.(m)} />
+              )}
+            </Show>
+            <Show when={checkedTablet()}>
+              <div class="mods-view__divider" />
+            </Show>
+            <TabletModsPanel
+              list={list()}
+              otherLines={tabletSearchData().otherLines}
+              intrinsic={tabletSearchData().intrinsic}
+              onToggle={(m) => props.onToggleTabletMod?.(m)}
+              resetKey={props.item}
+            />
+          </>
+        )}
+      </Show>
+
+      <Show when={section() === "waystones"}>
       {/* Item Mods Section (from current CTRL+X lookup) */}
-      <Show when={props.item && (props.item.flag.map || props.item.flag.waystones) ? props.item : null}>
+      <Show when={checkedWaystone()}>
         {(item) => (
           <div class="mods-view__item-section">
             {/* Minimal Header */}
@@ -259,7 +333,7 @@ export function ModsView(props: ModsViewProps) {
                     aria-checked={regexMode() === o.mode}
                     classList={{ 'mods-view__regex-mode--on': regexMode() === o.mode }}
                     onClick={() => setRegexMode(o.mode)}
-                    title={o.title}
+                    data-tip={o.title}
                   >
                     {o.label} <span class="mods-view__regex-count">({o.count()})</span>
                   </button>
@@ -267,7 +341,7 @@ export function ModsView(props: ModsViewProps) {
               </For>
             </div>
             <Show when={stashRegex()} fallback={<span class="mods-view__regex-empty">{regexEmptyHint()}</span>}>
-              <code class="mods-view__regex-text" title={stashRegex()}>{stashRegex()}</code>
+              <code class="mods-view__regex-text" data-tip-overflow data-tip={stashRegex()}>{stashRegex()}</code>
             </Show>
             <button
               class="mods-view__regex-copy"
@@ -277,12 +351,22 @@ export function ModsView(props: ModsViewProps) {
             >
               {copied() ? "Copied!" : "Copy"}
             </button>
+            <Show when={notHiddenCount() > 0}>
+              <button
+                class="mods-view__regex-missing"
+                role="alert"
+                onClick={() => { setTierFilter(new Set([2, 3])); setSearchQuery(""); }}
+                data-tip="Marked mods the search does NOT filter out: waystones with them still show. Their rows have a red details icon. Click to show the Dangerous and Warning mods."
+              >
+                {notHiddenCount()} not filtered
+              </button>
+            </Show>
           </div>
-          <Show when={regexWarnings().length > 0}>
+          <Show when={regexBroken()}>
             <ul class="mods-view__regex-warnings" role="alert">
-              <For each={regexWarnings()}>
-                {(w) => <li class={`mods-view__regex-warning mods-view__regex-warning--${w.level}`}>{w.text}</li>}
-              </For>
+              <li class="mods-view__regex-warning mods-view__regex-warning--danger">
+                Self-check failed, so Copy is disabled: {regexResult()?.problems.join("; ")}
+              </li>
             </ul>
           </Show>
 
@@ -299,7 +383,7 @@ export function ModsView(props: ModsViewProps) {
               <button
                 class="mods-view__search-clear"
                 onClick={() => setSearchQuery("")}
-                title="Clear search"
+                aria-label="Clear search" data-tip="Clear search"
               >
                 ×
               </button>
@@ -312,6 +396,7 @@ export function ModsView(props: ModsViewProps) {
               {(mod) => (
                 <AreaModRow
                   mod={mod}
+                  sections={waystoneSections(mod, areaNotes().get(mod.stat_id), regexMisses().get(mod.stat_id), regexMode())}
                   onCycleTier={() => {
                     if (props.onCycleAreaModTier) {
                       const nextTier = ((mod.tier + 1) % 4);
@@ -323,6 +408,8 @@ export function ModsView(props: ModsViewProps) {
             </For>
           </div>
         </div>
+      </Show>
+
       </Show>
 
       {/* Empty State (no item and no area mods) */}
@@ -418,7 +505,43 @@ function ModsViewRow(props: ModsViewRowProps) {
 }
 
 /** Single row for the area mod pool list */
-function AreaModRow(props: { mod: AreaModEntry; onCycleTier: () => void }) {
+type Miss = "notHidden" | "goodDropped";
+
+/** Everything worth knowing about a waystone mod for the stash search (warnings first) */
+function waystoneSections(mod: AreaModEntry, note: WaystoneModNote | undefined, miss: Miss | undefined, mode: RegexMode): InfoSection[] {
+  const out: InfoSection[] = [];
+  const excluded = mod.tier === 3 || (mode >= 1 && mod.tier === 2);
+  if (miss === "notHidden") {
+    out.push({
+      title: "NOT filtered out",
+      text: note?.unhideable
+        ? "No part of its text can be searched for safely, so waystones with this mod still show."
+        : "It doesn't fit in PoE's 250-character stash search, so waystones with this mod still show. Unmark some mods, or choose \"Hide Dangerous\".",
+      warn: true,
+    });
+  } else if (note?.unhideable) {
+    out.push({ title: "Can't be filtered out", text: "No part of its text can be searched for safely.", warn: excluded });
+  }
+  if (miss === "goodDropped") {
+    out.push({ title: "Not required", text: "Left out of the search for length, so waystones without it may still show." });
+  }
+  if (note && note.alsoHides.length > 0) {
+    out.push({
+      title: excluded ? "Also hides" : "Marked Dangerous / Warning, it also hides",
+      items: note.alsoHides,
+      text: "Their text overlaps, so the stash search can't hide one without the other.",
+    });
+  }
+  if (note?.unrequirable) {
+    out.push({
+      title: "Can't be required as Good",
+      text: "Every part of its text also appears in other mods, so the search can't require it. A Good mark on it is ignored.",
+    });
+  }
+  return out;
+}
+
+function AreaModRow(props: { mod: AreaModEntry; sections: InfoSection[]; onCycleTier: () => void }) {
   const tier = () => props.mod.tier as ModHighlightTierType;
 
   return (
@@ -435,14 +558,17 @@ function AreaModRow(props: { mod: AreaModEntry; onCycleTier: () => void }) {
         </span>
       </Show>
 
-      {/* Mod Text */}
-      <span class="mod-row__text">
+      {/* Mod Text, then its details icon (if any) right after it */}
+      <span class="mod-row__text mod-row__text--fit">
         {props.mod.text}
       </span>
+      <Show when={props.sections.length > 0}>
+        <InfoTip sections={props.sections} label="Mod details" warn={props.sections.some(x => x.warn)} />
+      </Show>
       <Show when={props.mod.kind === "delirium"}>
         <span
           class="tier-badge tier-badge--delirium"
-          title="Not a natural waystone roll: added by Delirium instilling, together with a &quot;Players in Area are #% Delirious&quot; line."
+          data-tip="Not a natural waystone roll: added by Delirium instilling, together with a &quot;Players in Area are #% Delirious&quot; line."
         >
           Delirium
         </span>
@@ -450,7 +576,7 @@ function AreaModRow(props: { mod: AreaModEntry; onCycleTier: () => void }) {
       <Show when={props.mod.kind === "desecrated"}>
         <span
           class="tier-badge tier-badge--desecrated"
-          title="Desecrated waystone mod (Preserved Vertebrae / Abyss)."
+          data-tip="Desecrated waystone mod (Preserved Vertebrae / Abyss)."
         >
           Desecrated
         </span>
@@ -458,7 +584,7 @@ function AreaModRow(props: { mod: AreaModEntry; onCycleTier: () => void }) {
       <Show when={props.mod.seen}>
         <span
           class="tier-badge tier-badge--seen"
-          title="Seen on one of your maps/waystones but not in the known mod list yet (e.g. new this league). It is replaced by the official entry once the list updates; your highlight carries over."
+          data-tip="Seen on one of your maps/waystones but not in the known mod list yet (e.g. new this league). It is replaced by the official entry once the list updates; your highlight carries over."
         >
           New
         </span>

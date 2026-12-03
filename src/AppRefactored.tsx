@@ -39,6 +39,8 @@ import type {
   StatFilters,
   ModHighlightTierType,
   AreaModEntry,
+  TabletModEntry,
+  TabletModList,
   StartupNotificationPayload,
   ViewType,
   ThemeId,
@@ -178,6 +180,8 @@ function AppRefactored() {
   const [searchByTier, setSearchByTier] = createSignal(false);
   // Area mod pool (all known map/waystone mods from RePoE)
   const [areaMods, setAreaMods] = createSignal<AreaModEntry[]>([]);
+  // PoE2 tablet mods (Mods view → Tablets); null for PoE1 / not loaded
+  const [tabletMods, setTabletMods] = createSignal<TabletModList | null>(null);
 
   // Additional (manually-added) stat filters from the filter search UI
   const [additionalFilters, setAdditionalFilters] = createStore<AdditionalModFilter[]>([]);
@@ -760,6 +764,7 @@ function AppRefactored() {
           clearPricingStore();
           setConverterResult(null);
           setAreaMods([]);
+          setTabletMods(null);
           pendingGameDataRefresh = true;
         }
       }
@@ -1734,7 +1739,8 @@ function AppRefactored() {
 
     // Mapcheck mode validation
     if (isMapCheckMode) {
-      if (!item || (!item.flag.map && !item.flag.waystones)) {
+      // PoE2 tablets too: the Mods view's Tablets tab shows their wanted mods
+      if (!item || (!item.flag.map && !item.flag.waystones && !(item.flag.tablet && isPoe2))) {
         return;
       }
     }
@@ -2189,12 +2195,32 @@ function AppRefactored() {
   const loadAreaMods = async () => {
     try {
       const isPoe2 = currentGameIsPoe2();
-      const mods = await invoke<AreaModEntry[]>("get_area_mods", { isPoe2 });
+      const [mods, tablets] = await Promise.all([
+        invoke<AreaModEntry[]>("get_area_mods", { isPoe2 }),
+        isPoe2
+          ? invoke<TabletModList>("get_tablet_mods", { isPoe2 }).catch(e => { console.error("Failed to load tablet mods:", e); return null; })
+          : Promise.resolve(null),
+      ]);
       // Game switched while loading — don't show the other game's mod pool
       if (isPoe2 !== currentGameIsPoe2()) return;
       setAreaMods(mods);
+      setTabletMods(tablets);
     } catch (e) {
       console.error("Failed to load area mods:", e);
+    }
+  };
+
+  /** Mark / unmark a PoE2 tablet mod as wanted (Mods view → Tablets) */
+  const toggleTabletMod = async (mod: TabletModEntry) => {
+    const marked = !mod.marked;
+    try {
+      await invoke("set_tablet_mod_marked", { id: mod.id, text: mod.text, marked });
+      setTabletMods(prev => prev && {
+        ...prev,
+        mods: prev.mods.map(m => (m.id === mod.id ? { ...m, marked } : m)),
+      });
+    } catch (e) {
+      console.error("Failed to save tablet mod mark:", e);
     }
   };
 
@@ -3246,6 +3272,8 @@ function AppRefactored() {
                   descriptiveAffixLabels={descriptiveAffixLabels()}
                   areaMods={areaMods()}
                   onCycleAreaModTier={cycleAreaModTier}
+                  tabletMods={tabletMods()}
+                  onToggleTabletMod={toggleTabletMod}
                 />
               </Show>
 

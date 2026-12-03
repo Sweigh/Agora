@@ -54,6 +54,8 @@ export type {
   ModHighlightTierType,
   TieredModConfig,
   AreaModEntry,
+  TabletModEntry,
+  TabletModList,
   StartupNotificationPayload,
 } from './config';
 
