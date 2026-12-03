@@ -52,7 +52,11 @@ Open items (Dec 1 2026):
 
 (Data file auto-update was done Nov 30 2026: see "Game Data Extraction Silently Failed After Patches".)
 
-**Backlog:** Price alerts to the phone via a Discord webhook (user's own webhook; sends only the currency name and price; Dec 1 2026). PoE2 stash analytics (see "PoE2 Stash View" — blocked by an undocumented trade API limit).
+**Backlog:** Price alerts to the phone via a Discord webhook (user's own webhook; sends only the currency name and price; Dec 1 2026). PoE2 stash analytics (see "PoE2 Stash View" — blocked by an undocumented trade API limit). **Character / build tracking** (Dec 2 2026; scope too large for now, revisit when direct API access is possible): track characters, gear value, gaps (resists, low-tier mods), weighted upgrade searches per slot, history between snapshots. Data sources found:
+  - **PoE1:** `character-window/get-characters`, `get-items`, `get-passive-skills` with the stored POESESSID (undocumented, long stable; not yet tested from Agora).
+  - **PoE2:** no reliable automated source. The `character-window` endpoints are PoE1 only. The official OAuth API (`GET /character/poe2/<name>`, scope `account:characters`, allowed for public clients) needs a registered client, and **GGG wasn't accepting OAuth applications** (Dec 2 2026). The website loads a character through `pathofexile2.com/internal-api/my-account/character/<id>?realm=poe2`; the same request made from the logged-in page returned **401** (the page sends something besides the cookie). Don't copy that credential; if ever used, let a hidden webview load the page and read the page's own response (like the Purchase request logging).
+  - **Path of Building codes** (user pastes; base64 + zlib XML, decodable offline) work for both games: items, tree, skills, probably PoB's computed stats (unverified).
+  - Real DPS / EHP upgrade deltas need PoB's calculation engine (headless Lua); not worth reimplementing.
 
 ## Agora.Json Data Generation Tool
 
