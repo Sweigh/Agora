@@ -94,7 +94,7 @@ export function FlipCalculator(props: FlipCalculatorProps) {
           <input type="number" min="1" step="1" value={qty()} onInput={(e) => setQty(Math.max(0, Math.floor(parseFloat(e.currentTarget.value) || 0)))} />
         </label>
         <button class="market-btn market-btn--small flip-calc__reset" onClick={prefill}
-          title="Buy at today's price, sell at the 7-day median (or the reverse if it's above its median)">
+          data-tip="Buy at today's price, sell at the 7-day median (or the reverse if it's above its median)">
           Reset
         </button>
       </div>

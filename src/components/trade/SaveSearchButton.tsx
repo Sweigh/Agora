@@ -55,7 +55,7 @@ export function SaveSearchButton(props: Props) {
       <button
         class="trade-tabs__clear-btn save-search__btn"
         aria-expanded={open()}
-        title={props.editing ? `Save changes to "${props.editing.name}"` : "Save this search"}
+        data-tip={props.editing ? `Save changes to "${props.editing.name}"` : "Save this search"}
         onClick={() => (open() ? setOpen(false) : openForm())}
       >
         {/* Same icon as the Saved nav item, as "⚡ Live" matches the Live tab */}

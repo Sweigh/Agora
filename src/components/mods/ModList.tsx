@@ -124,7 +124,7 @@ export function ModList(props: ModListProps) {
                 <Show when={dataIssueCount() > 0}>
                   <span
                     class="tier-count tier-count--data-issue"
-                    title={`${dataIssueCount()} mod(s) had tier data discarded due to validation failure. Check tier_validation_log.txt for details.`}
+                    data-tip={`${dataIssueCount()} mod(s) had tier data discarded due to validation failure. Check tier_validation_log.txt for details.`}
                   >
                     ?: {dataIssueCount()}
                   </span>
@@ -145,7 +145,7 @@ export function ModList(props: ModListProps) {
                 {...pressable(() => props.onToggleSearchByTier?.(), "switch")}
                 aria-checked={props.searchByTier === true}
                 aria-label="Search by tier instead of value"
-                title={props.searchByTier ? "Searching by tier (click for value mode)" : "Searching by value (click for tier mode)"}
+                data-tip={props.searchByTier ? "Searching by tier (click for value mode)" : "Searching by value (click for tier mode)"}
               >
                 <span
                   class="search-mode-toggle__option"
@@ -171,7 +171,7 @@ export function ModList(props: ModListProps) {
               {...pressable(props.onToggleAllMods, "switch")}
               aria-checked={allEnabled()}
               aria-label="Enable all mods"
-              title={allEnabled() ? "Disable all mods" : "Enable all mods"}
+              data-tip={allEnabled() ? "Disable all mods" : "Enable all mods"}
             >
               <span
                 class="search-mode-toggle__option"

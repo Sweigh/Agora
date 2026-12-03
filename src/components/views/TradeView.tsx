@@ -241,7 +241,7 @@ function CategorySelector(chipProps: {
           onBlur={() => { setTimeout(() => { setFocused(false); setOpen(false); }, 150); }}
         />
         <Show when={hasValue()}>
-          <button class="item-search-chip__clear" onClick={clear} title="Clear category">×</button>
+          <button class="item-search-chip__clear" onClick={clear} aria-label="Clear category" data-tip="Clear category">×</button>
         </Show>
       </div>
       <Show when={open() && results().length > 0}>
@@ -342,7 +342,7 @@ function ItemSearch(chipProps: {
           }}
         />
         <Show when={hasValue()}>
-          <button class="item-search-chip__clear" onClick={clear} title="Clear" aria-label="Clear item search">×</button>
+          <button class="item-search-chip__clear" onClick={clear} data-tip="Clear" aria-label="Clear item search">×</button>
         </Show>
       </div>
       <Show when={open() && results().length > 0}>
@@ -530,7 +530,7 @@ export function TradeView(props: TradeViewProps) {
                 <span class="trade-tabs__badge">{props.totalResults}</span>
               </Show>
               <Show when={props.searchError && props.activeTab === 'results'}>
-                <span class="trade-tabs__error" title={props.searchError!}>!</span>
+                <span class="trade-tabs__error" data-tip={props.searchError!}>!</span>
               </Show>
               <Show when={props.activeTab === 'results' && props.isSearching}>
                 <span class="trade-tabs__spinner" />
@@ -557,7 +557,7 @@ export function TradeView(props: TradeViewProps) {
                     ? 'Searching...'
                     : 'Trade Site'}
               <Show when={props.searchError && props.activeTab === 'browser'}>
-                <span class="trade-tabs__error" title={props.searchError!}>!</span>
+                <span class="trade-tabs__error" data-tip={props.searchError!}>!</span>
               </Show>
               <Show when={props.activeTab === 'browser' && props.isSearching}>
                 <span class="trade-tabs__spinner" />
@@ -571,7 +571,7 @@ export function TradeView(props: TradeViewProps) {
               class="trade-tabs__tab"
               classList={{ 'trade-tabs__tab--active': props.activeTab === 'compare' }}
               onClick={() => props.onTabChange('compare')}
-              title="Compare the listings you starred (☆) in Search"
+              data-tip="Compare the listings you starred (☆) in Search"
             >
               Compare
               <Show when={props.starredItems.size > 0}>
@@ -593,7 +593,7 @@ export function TradeView(props: TradeViewProps) {
                   classList={{ 'trade-tabs__live-btn--editing': !!props.editingLiveName }}
                   onClick={() => props.onGoLive!()}
                   disabled={props.isStartingLive}
-                  title={props.editingLiveName
+                  data-tip={props.editingLiveName
                     ? `Apply these filters to the live search "${props.editingLiveName}"`
                     : "Watch these filters live: new listings appear in the Live tab as soon as they're listed"}
                 >
@@ -603,7 +603,7 @@ export function TradeView(props: TradeViewProps) {
                   <button
                     class="trade-tabs__clear-btn"
                     aria-label="Stop editing the live search"
-                    title="Stop editing the live search (it keeps running unchanged)"
+                    data-tip="Stop editing the live search (it keeps running unchanged)"
                     onClick={() => props.onCancelLiveEdit!()}
                   >
                     ✕
@@ -829,7 +829,7 @@ export function TradeView(props: TradeViewProps) {
                 <button
                   class="trade-view__diag-btn"
                   onClick={() => props.onDiagnose?.()}
-                  title="Run DOM diagnostics on trade webview (check console)"
+                  data-tip="Run DOM diagnostics on trade webview (check console)"
                 >
                   Diag DOM
                 </button>

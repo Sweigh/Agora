@@ -319,7 +319,7 @@ export function ModSlider(props: ModSliderProps) {
           step={hasTierMode() ? 1 : computeStep()}
           value={hasTierMode() ? tierIndex() : value()}
           onInput={handleInput}
-          title={tooltipText()}
+          data-tip={tooltipText()}
         />
         <span
           class="mod-slider__thumb-value"

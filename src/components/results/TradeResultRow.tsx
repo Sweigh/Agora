@@ -142,7 +142,7 @@ export function TradeResultRow(props: TradeResultRowProps) {
             class="trade-result-row__expand-btn"
             aria-expanded={props.isExpanded}
             aria-label={props.isExpanded ? 'Collapse details' : 'Expand details'}
-            title={props.isExpanded ? 'Collapse details' : 'Expand details'}
+            data-tip={props.isExpanded ? 'Collapse details' : 'Expand details'}
           >
             {props.isExpanded ? '▲' : '▼'}
           </button>
@@ -153,7 +153,7 @@ export function TradeResultRow(props: TradeResultRowProps) {
               onClick={(e) => { e.stopPropagation(); props.onToggleStar!(props.result.id); }}
               aria-pressed={!!props.isStarred}
               aria-label={props.isStarred ? 'Remove from comparison' : 'Add to comparison'}
-              title={props.isStarred ? 'Remove from comparison' : 'Add to comparison'}
+              data-tip={props.isStarred ? 'Remove from comparison' : 'Add to comparison'}
             >
               {props.isStarred ? '★' : '☆'}
             </button>
@@ -163,26 +163,26 @@ export function TradeResultRow(props: TradeResultRowProps) {
         <div class="rc__body" classList={{ 'rc__body--cols': hasColumns() }}>
           <div class="rc__id">
             <div class="rc__title">
-              <span class={`rc__name ${getFrameTypeClass(itemFrame(props.result))}`} title={displayName()}>{displayName()}</span>
-              <Show when={showBase()}><span class="rc__base" title={props.result.type_line}>{props.result.type_line}</span></Show>
+              <span class={`rc__name ${getFrameTypeClass(itemFrame(props.result))}`} data-tip-overflow data-tip={displayName()}>{displayName()}</span>
+              <Show when={showBase()}><span class="rc__base" data-tip-overflow data-tip={props.result.type_line}>{props.result.type_line}</span></Show>
             </div>
             <div class="rc__meta">
               <For each={facts()}>
                 {(f) => (
-                  <span class="rc__fact" title={f.title}>
+                  <span class="rc__fact" data-tip={f.title}>
                     <span class="rc__fact-label">{f.label}</span> {f.display}
                   </span>
                 )}
               </For>
               <For each={chips()}>
-                {(c) => <span class={`influence-chip ${c.cls}`} title={c.title}>{c.label}</span>}
+                {(c) => <span class={`influence-chip ${c.cls}`} data-tip={c.title}>{c.label}</span>}
               </For>
               <Show when={props.beatenBy}>
                 {(b) => (
                   <button
                     class="rc__beaten"
                     onClick={(e) => { e.stopPropagation(); props.onShowListing?.(b().id); }}
-                    title={`${b().name || b().type_line} (${beatenPrice()}) costs the same or less and is at least as good on every searched column and on the defences / DPS shown on the cards. Unsearched mods aren't compared. Click to show it.`}
+                    data-tip={`${b().name || b().type_line} (${beatenPrice()}) costs the same or less and is at least as good on every searched column and on the defences / DPS shown on the cards. Unsearched mods aren't compared. Click to show it.`}
                   >
                     Beaten by {b().name || b().type_line}
                   </button>
@@ -197,7 +197,7 @@ export function TradeResultRow(props: TradeResultRowProps) {
                         <span
                           class="rc__check"
                           classList={{ "rc__check--error": st().state === "error" }}
-                          title={st().state === "error"
+                          data-tip={st().state === "error"
                             ? `Couldn't check this listing: ${st().message ?? "unknown error"}`
                             : `Agora checked this listing at ${new Date(st().at).toLocaleTimeString()} and it was still for sale. The age on the right is when it was listed.`}
                         >
@@ -208,7 +208,7 @@ export function TradeResultRow(props: TradeResultRowProps) {
                   >
                     <span
                       class="rc__gone"
-                      title={st().via === "purchase"
+                      data-tip={st().via === "purchase"
                         ? `Found gone when buying, at ${new Date(st().at).toLocaleTimeString()}: sold or taken down`
                         : `Gone when checked at ${new Date(st().at).toLocaleTimeString()}: sold or taken down`}
                     >
@@ -220,7 +220,7 @@ export function TradeResultRow(props: TradeResultRowProps) {
               <span
                 class="rc__age"
                 classList={{ 'rc__age--stale': isStaleListing(props.result.listed_time) }}
-                title={listedTitle(props.result.listed_time)}
+                data-tip={listedTitle(props.result.listed_time)}
               >
                 {formatAge(props.result.listed_time)}
               </span>
@@ -233,7 +233,7 @@ export function TradeResultRow(props: TradeResultRowProps) {
               <Show when={matched().length > 0}>
                 <div class="rc__matched-text" aria-label="Searched stats on this listing">
                   <For each={matched()}>
-                    {(m, i) => <><Show when={i() > 0}><span class="rc__sep" aria-hidden="true"> · </span></Show><span title={m.tier || undefined}>{m.text}</span></>}
+                    {(m, i) => <><Show when={i() > 0}><span class="rc__sep" aria-hidden="true"> · </span></Show><span data-tip={m.tier || undefined}>{m.text}</span></>}
                   </For>
                 </div>
               </Show>
@@ -246,7 +246,7 @@ export function TradeResultRow(props: TradeResultRowProps) {
                   <div
                     class="rc__cell"
                     classList={{ 'rc__cell--none': cell.value == null, 'rc__cell--multi': cell.multi }}
-                    title={cell.title}
+                    data-tip={cell.title}
                   >
                     <span class="rc-sr">{tag ? `${tag} ` : ""}{label}: </span>
                     {cell.display}
@@ -259,7 +259,7 @@ export function TradeResultRow(props: TradeResultRowProps) {
               <div class="rc__extras" aria-label="Other searched stats on this listing">
                 <For each={extras()}>
                   {(x) => (
-                    <span class="rc__extra" title={x.cell.title}>
+                    <span class="rc__extra" data-tip={x.cell.title}>
                       <For each={x.pieces}>
                         {(piece, i) => (i() % 2 === 1 ? <strong>{piece}</strong> : piece)}
                       </For>
@@ -283,10 +283,10 @@ export function TradeResultRow(props: TradeResultRowProps) {
               <span class="rc__price-currency">{getCurrencyAbbrev(props.result.price_currency!)}</span>
             </div>
             <Show when={wasPrice()}>
-              {(w) => <div class="rc__was" title="The seller changed the price since the listing was loaded">was {w()}</div>}
+              {(w) => <div class="rc__was" data-tip="The seller changed the price since the listing was loaded">was {w()}</div>}
             </Show>
             <Show when={equiv()}>
-              {(e) => <div class="rc__equiv" title="Value in one currency, from Agora's live rates">≈ {formatAmount(e().value)} {e().unit}</div>}
+              {(e) => <div class="rc__equiv" data-tip="Value in one currency, from Agora's live rates">≈ {formatAmount(e().value)} {e().unit}</div>}
             </Show>
           </Show>
           <Show when={props.onPurchaseClick || props.onRefresh}>

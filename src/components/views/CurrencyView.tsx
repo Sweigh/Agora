@@ -1564,7 +1564,7 @@ export function CurrencyView(props: CurrencyViewProps) {
                   {/* PoE2: worth a Divine or more → its Divine price first (PoE1's
                       second value already is Divines) */}
                   <Show when={props.isPoe2 && divineValue(selectedPricing()!) >= 1}>
-                    <span class="currency-view__detail-value" title={`At ${formatValue(divineChaos())} Chaos per Divine`}>
+                    <span class="currency-view__detail-value" data-tip={`At ${formatValue(divineChaos())} Chaos per Divine`}>
                       {formatDivine(divineValue(selectedPricing()!))}
                       <span class="currency-view__detail-value-label"> Divine</span>
                     </span>
@@ -1586,7 +1586,7 @@ export function CurrencyView(props: CurrencyViewProps) {
           <Show when={stackValue() || categoryRank()}>
             <div class="currency-view__detail-context">
               <Show when={stackValue()}>
-                <span class="currency-view__detail-stack" title="Value of the stack you checked">
+                <span class="currency-view__detail-stack" data-tip="Value of the stack you checked">
                   Stack of {stackValue()!.n}: {formatValue(stackValue()!.chaos)} Chaos
                   {' · '}{formatValue(stackValue()!.high)} {props.highTierName.split(' ')[0]}
                   <Show when={props.isPoe2 && stackValue()!.divine >= 1}>
@@ -1597,7 +1597,7 @@ export function CurrencyView(props: CurrencyViewProps) {
               <Show when={categoryRank()}>
                 <span
                   class="currency-view__detail-rank"
-                  title={`Ranked by value among the ${categoryRank()!.total} priced items in ${categoryRank()!.category}. The table below lists them.`}
+                  data-tip={`Ranked by value among the ${categoryRank()!.total} priced items in ${categoryRank()!.category}. The table below lists them.`}
                 >
                   #{categoryRank()!.rank} of {categoryRank()!.total} in {categoryRank()!.category}
                   <Show when={categoryRank()!.vsMedian != null}>
@@ -1612,7 +1612,7 @@ export function CurrencyView(props: CurrencyViewProps) {
           <Show when={selectedPricing()}>
             <div class="currency-actions">
               <button class="market-btn market-btn--small" onClick={() => openAlertFor(props.highlightedCurrency!)}
-                title={alertsFor(props.isPoe2, props.highlightedCurrency!).map(a => describeAlert(a)).join('\n') || 'Get notified about this currency'}>
+                data-tip={alertsFor(props.isPoe2, props.highlightedCurrency!).map(a => describeAlert(a)).join('\n') || 'Get notified about this currency'}>
                 🔔 {alertsFor(props.isPoe2, props.highlightedCurrency!).length > 0 ? `Alerts (${alertsFor(props.isPoe2, props.highlightedCurrency!).length})` : 'Set alert'}
               </button>
               <Show when={alertsFor(props.isPoe2, props.highlightedCurrency!).length > 1}>
@@ -1679,13 +1679,13 @@ export function CurrencyView(props: CurrencyViewProps) {
               <div class="currency-view__detail-meta">
                 <Show when={selectedPricing()?.volume != null}>
                   <span class="currency-view__detail-volume"
-                    title={`~${formatVolume(unitVolume(selectedPricing()!.volume!, selectedPricing()!.chaos_value))} units/hr (${formatVolume(selectedPricing()!.volume!)} chaos-equivalent/hr)`}>
+                    data-tip={`~${formatVolume(unitVolume(selectedPricing()!.volume!, selectedPricing()!.chaos_value))} units/hr (${formatVolume(selectedPricing()!.volume!)} chaos-equivalent/hr)`}>
                     Vol: {formatVolume(unitVolume(selectedPricing()!.volume!, selectedPricing()!.chaos_value))}/hr
                   </span>
                 </Show>
                 <Show when={selectedPricing()?.max_volume_currency != null}>
                   <span class="currency-view__detail-traded-via"
-                    title={`Most trades for this currency use ${capitalize(selectedPricing()!.max_volume_currency!)} as the exchange denomination`}>
+                    data-tip={`Most trades for this currency use ${capitalize(selectedPricing()!.max_volume_currency!)} as the exchange denomination`}>
                     via {capitalize(selectedPricing()!.max_volume_currency!)}
                     <Show when={selectedPricing()?.max_volume_rate != null}>
                       {' '}@ {formatValue(selectedPricing()!.max_volume_rate!)}
@@ -1768,7 +1768,7 @@ export function CurrencyView(props: CurrencyViewProps) {
                       }}
                       onClick={() => { setHistoryRange(range); setDrillDownDate(null); setDrillDownHint(null); }}
                       onContextMenu={(e) => handleRangeContextMenu(range, e)}
-                      title={defaultHistoryRange() === range
+                      data-tip={defaultHistoryRange() === range
                         ? `${range === 'all' ? 'All' : range === 'today' ? 'Today' : range} (default - right-click to change)`
                         : `Right-click to set as default`}
                     >
@@ -1806,7 +1806,7 @@ export function CurrencyView(props: CurrencyViewProps) {
                     classList={{ 'currency-view__range-btn--active': chartMode() === d.mode }}
                     aria-pressed={chartMode() === d.mode}
                     onClick={() => { setChartMode(d.mode); setDrillDownDate(null); }}
-                    title={d.mode === 'divine'
+                    data-tip={d.mode === 'divine'
                       ? "Prices in Divine Orbs, converted at the Divine Orb's Chaos price at each moment"
                       : `Prices in ${d.label} Orbs`}
                   >
@@ -1954,13 +1954,13 @@ export function CurrencyView(props: CurrencyViewProps) {
             onScroll={onScrollHide}
           >
             <div class="currency-view__pricing-row currency-view__pricing-row--header">
-              <span class="currency-view__pcol--fav" title={"Click the star on any row to pin it to the top.\nFavorites are remembered between sessions."}>&starf;</span>
+              <span class="currency-view__pcol--fav" data-tip={"Click the star on any row to pin it to the top.\nFavorites are remembered between sessions."}>&starf;</span>
               <span class="currency-view__pcol--icon"></span>
               <span
                 class="currency-view__pcol--name currency-view__pcol--sortable"
                 onClick={() => toggleSort('name')}
                 {...pressable(() => toggleSort('name'))}
-                title={"Currency name.\nClick to sort alphabetically."}
+                data-tip={"Currency name.\nClick to sort alphabetically."}
               >
                 Name<Show when={sortArrow('name')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('name')}</span></Show>
               </span>
@@ -1968,7 +1968,7 @@ export function CurrencyView(props: CurrencyViewProps) {
                 class="currency-view__pcol--value currency-view__pcol--sortable"
                 onClick={() => toggleSort('chaos')}
                 {...pressable(() => toggleSort('chaos'))}
-                title={"Current value in Chaos Orbs from poe.ninja.\nClick to sort by chaos value."}
+                data-tip={"Current value in Chaos Orbs from poe.ninja.\nClick to sort by chaos value."}
               >
                 Chaos<Show when={sortArrow('chaos')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('chaos')}</span></Show>
               </span>
@@ -1976,7 +1976,7 @@ export function CurrencyView(props: CurrencyViewProps) {
                 class="currency-view__pcol--value currency-view__pcol--sortable"
                 onClick={() => toggleSort('highTier')}
                 {...pressable(() => toggleSort('highTier'))}
-                title={`Current value in ${props.highTierName}s from poe.ninja.\nClick to sort by ${props.highTierName.split(' ')[0].toLowerCase()} value.`}
+                data-tip={`Current value in ${props.highTierName}s from poe.ninja.\nClick to sort by ${props.highTierName.split(' ')[0].toLowerCase()} value.`}
               >
                 {props.highTierName.split(' ')[0]}<Show when={sortArrow('highTier')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('highTier')}</span></Show>
               </span>
@@ -1985,7 +1985,7 @@ export function CurrencyView(props: CurrencyViewProps) {
                   class="currency-view__pcol--value currency-view__pcol--sortable"
                   onClick={() => toggleSort('divine')}
                   {...pressable(() => toggleSort('divine'))}
-                  title={`Current value in Divine Orbs (at ${formatValue(divineChaos())} Chaos per Divine).\nClick to sort by value.`}
+                  data-tip={`Current value in Divine Orbs (at ${formatValue(divineChaos())} Chaos per Divine).\nClick to sort by value.`}
                 >
                   Divine<Show when={sortArrow('divine')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('divine')}</span></Show>
                 </span>
@@ -1994,7 +1994,7 @@ export function CurrencyView(props: CurrencyViewProps) {
                 class="currency-view__pcol--volume currency-view__pcol--sortable"
                 onClick={() => toggleSort('volume')}
                 {...pressable(() => toggleSort('volume'))}
-                title={sortColumn() === 'volume'
+                data-tip={sortColumn() === 'volume'
                   ? "Sorting by chaos-equivalent volume.\nClick to switch to unit volume."
                   : "Estimated units traded per hour.\nClick to sort. Cycles between unit and chaos-equivalent volume."}
               >
@@ -2004,7 +2004,7 @@ export function CurrencyView(props: CurrencyViewProps) {
                 class="currency-view__pcol--change currency-view__pcol--sortable"
                 onClick={() => toggleSort('change24h')}
                 {...pressable(() => toggleSort('change24h'))}
-                title={"24-hour price change computed from Agora's hourly snapshots.\nGreen = price increased, Red = price decreased.\nRequires 24h of collected data to show values.\nClick to sort by 24h change."}
+                data-tip={"24-hour price change computed from Agora's hourly snapshots.\nGreen = price increased, Red = price decreased.\nRequires 24h of collected data to show values.\nClick to sort by 24h change."}
               >
                 24h<Show when={sortArrow('change24h')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('change24h')}</span></Show>
               </span>
@@ -2012,7 +2012,7 @@ export function CurrencyView(props: CurrencyViewProps) {
                 class="currency-view__pcol--change currency-view__pcol--sortable"
                 onClick={() => toggleSort('change')}
                 {...pressable(() => toggleSort('change'))}
-                title={"7-day price change percentage from poe.ninja.\nGreen = price increased, Red = price decreased.\nClick to sort by 7-day change."}
+                data-tip={"7-day price change percentage from poe.ninja.\nGreen = price increased, Red = price decreased.\nClick to sort by 7-day change."}
               >
                 7d<Show when={sortArrow('change')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('change')}</span></Show>
               </span>
@@ -2020,7 +2020,7 @@ export function CurrencyView(props: CurrencyViewProps) {
                 class="currency-view__pcol--signal currency-view__pcol--sortable"
                 onClick={() => toggleSort('signal')}
                 {...pressable(() => toggleSort('signal'))}
-                title={"Price vs. its 7-day median (poe.ninja; Agora's 48h record when there's no sparkline).\nGreen = below average (buy opportunity).\nAmber = above average (sell opportunity).\n↗ / ↘ = the 7-day trend. Muted = thin market (under 1 traded per hour).\nWeakened for low-volume items. Hover a value for its reading."}
+                data-tip={"Price vs. its 7-day median (poe.ninja; Agora's 48h record when there's no sparkline).\nGreen = below average (buy opportunity).\nAmber = above average (sell opportunity).\n↗ / ↘ = the 7-day trend. Muted = thin market (under 1 traded per hour).\nWeakened for low-volume items. Hover a value for its reading."}
               >
                 Signal<Show when={sortArrow('signal')}><span class="currency-view__sort-arrow currency-view__sort-arrow--active">{sortArrow('signal')}</span></Show>
               </span>
@@ -2058,7 +2058,7 @@ export function CurrencyView(props: CurrencyViewProps) {
                       {...pressable(() => props.onToggleFavorite(item.name))}
                       aria-pressed={props.currencyFavorites.has(item.name)}
                       aria-label={`Favorite ${item.name}`}
-                      title={props.currencyFavorites.has(item.name) ? "Remove from favorites" : "Add to favorites"}
+                      data-tip={props.currencyFavorites.has(item.name) ? "Remove from favorites" : "Add to favorites"}
                     >
                       &starf;
                     </span>
@@ -2074,7 +2074,7 @@ export function CurrencyView(props: CurrencyViewProps) {
                     <span class="currency-view__pcol--name">
                       {item.name}
                       <Show when={alertsFor(props.isPoe2, item.name).some(a => a.enabled)}>
-                        <span class="currency-view__bell" title={alertsFor(props.isPoe2, item.name).filter(a => a.enabled).map(a => describeAlert(a)).join('\n')} aria-label="Has a price alert"> 🔔</span>
+                        <span class="currency-view__bell" data-tip={alertsFor(props.isPoe2, item.name).filter(a => a.enabled).map(a => describeAlert(a)).join('\n')} aria-label="Has a price alert"> 🔔</span>
                       </Show>
                     </span>
                     <span class="currency-view__pcol--value">{item.chaos_value > 0 ? formatValue(item.chaos_value) : '\u2014'}</span>
@@ -2082,7 +2082,7 @@ export function CurrencyView(props: CurrencyViewProps) {
                     <Show when={props.isPoe2}>
                       <span class="currency-view__pcol--value currency-view__pcol--divine">{formatDivine(divineValue(item))}</span>
                     </Show>
-                    <span class="currency-view__pcol--volume" title={volumeTooltip(item)}>
+                    <span class="currency-view__pcol--volume" data-tip={volumeTooltip(item)}>
                       {item.volume != null
                         ? sortColumn() === 'volume'
                           ? formatVolume(item.volume)
@@ -2104,7 +2104,7 @@ export function CurrencyView(props: CurrencyViewProps) {
                         'currency-view__change--positive': (item.change_7d ?? 0) > 0,
                         'currency-view__change--negative': (item.change_7d ?? 0) < 0,
                       }}
-                      title={item.change_7d != null ? `7d: ${formatChange(item.change_7d)}` : '7-day trend'}
+                      data-tip={item.change_7d != null ? `7d: ${formatChange(item.change_7d)}` : '7-day trend'}
                     >
                       {(() => {
                         const sparkData = item.sparkline_data ?? computeSyntheticSparkline(item.name, props.hourlyPriceHistory);
@@ -2127,7 +2127,7 @@ export function CurrencyView(props: CurrencyViewProps) {
                         'currency-view__signal--thin': !!signal()?.thin && signal()!.strength !== 'none',
                         'currency-view__signal--noisy': !!signal()?.erratic,
                       }}
-                      title={signal() ? signalTooltip(signal()!, item.chaos_value) : ''}
+                      data-tip={signal() ? signalTooltip(signal()!, item.chaos_value) : ''}
                     >
                       {signal()?.erratic ? 'noisy'
                         : signal() && signal()!.strength !== 'none'
@@ -2182,7 +2182,7 @@ export function CurrencyView(props: CurrencyViewProps) {
             />
           </div>
           <div class="currency-view__converter-row">
-            <button class="currency-view__swap-btn" onClick={props.onSwapCurrencies} title="Swap currencies">{'\u21c4'}</button>
+            <button class="currency-view__swap-btn" onClick={props.onSwapCurrencies} aria-label="Swap currencies" data-tip="Swap currencies">{'\u21c4'}</button>
             <CurrencyAutocomplete
               value={props.converterTo}
               onChange={props.onConverterToChange}

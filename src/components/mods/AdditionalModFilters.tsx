@@ -98,7 +98,7 @@ export function AdditionalModFilters(props: AdditionalModFiltersProps) {
               {...pressable(props.onToggleAll, "switch")}
               aria-checked={props.filters.every(f => f.enabled)}
               aria-label="Enable all stat filters"
-              title={props.filters.every(f => f.enabled) ? "Disable all stat filters" : "Enable all stat filters"}
+              data-tip={props.filters.every(f => f.enabled) ? "Disable all stat filters" : "Enable all stat filters"}
             >
               <span
                 class="search-mode-toggle__option"
@@ -128,7 +128,7 @@ export function AdditionalModFilters(props: AdditionalModFiltersProps) {
                   class="mod-row"
                   classList={{ 'mod-row--disabled': !filter.enabled }}
                 >
-                  <span class={`tier-badge ${badge.cssClass}`} title={filter.category}>
+                  <span class={`tier-badge ${badge.cssClass}`} data-tip={filter.category}>
                     {badge.text}
                   </span>
 
@@ -170,7 +170,7 @@ export function AdditionalModFilters(props: AdditionalModFiltersProps) {
                   <button
                     class="stat-filter-search__remove-btn"
                     onClick={() => props.onRemove(filter.id)}
-                    title="Remove filter"
+                    aria-label="Remove filter" data-tip="Remove filter"
                   >
                     ×
                   </button>
@@ -219,7 +219,7 @@ export function AdditionalModFilters(props: AdditionalModFiltersProps) {
                     handleSelect(result);
                   }}
                 >
-                  <span class={`tier-badge ${categoryBadge(result.category).cssClass}`} title={result.category}>
+                  <span class={`tier-badge ${categoryBadge(result.category).cssClass}`} data-tip={result.category}>
                     {categoryBadge(result.category).text}
                   </span>
                   <span class="stat-filter-search__result-text">{result.text}</span>

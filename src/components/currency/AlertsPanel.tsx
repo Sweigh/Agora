@@ -213,7 +213,7 @@ export function AlertsPanel(props: AlertsPanelProps) {
             <For each={log()}>
               {(e) => (
                 <li class="alert-log__row">
-                  <span class="alert-log__time" title={new Date(e.time * 1000).toLocaleString()}>{timeAgo(e.time)}</span>
+                  <span class="alert-log__time" data-tip={new Date(e.time * 1000).toLocaleString()}>{timeAgo(e.time)}</span>
                   <span class="alert-log__game">{e.is_poe2 ? "PoE2" : "PoE1"}</span>
                   <span class="alert-log__msg">{e.message}</span>
                 </li>

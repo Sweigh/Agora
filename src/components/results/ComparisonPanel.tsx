@@ -77,16 +77,16 @@ export function ComparisonPanel(props: ComparisonPanelProps) {
                     {(item) => (
                       <th class="cmp__item" scope="col">
                         <div class="cmp__item-head">
-                          <span class={`cmp__item-name ${getFrameTypeClass(itemFrame(item))}`} title={item.name || item.type_line}>
+                          <span class={`cmp__item-name ${getFrameTypeClass(itemFrame(item))}`} data-tip-overflow data-tip={item.name || item.type_line}>
                             {item.name || item.type_line}
                           </span>
                           <span class="cmp__item-actions">
                             <Show when={props.onShowListing && (props.canShowListing?.(item.id) ?? true)}>
-                              <button class="comparison-panel__remove-btn" onClick={() => props.onShowListing!(item.id)} title="Show this listing in Search" aria-label={`Show ${item.name || item.type_line} in Search`}>
+                              <button class="comparison-panel__remove-btn" onClick={() => props.onShowListing!(item.id)} data-tip="Show this listing in Search" aria-label={`Show ${item.name || item.type_line} in Search`}>
                                 ↧
                               </button>
                             </Show>
-                            <button class="comparison-panel__remove-btn" onClick={() => props.onRemoveStar(item.id)} title="Remove from comparison" aria-label={`Remove ${item.name || item.type_line} from comparison`}>
+                            <button class="comparison-panel__remove-btn" onClick={() => props.onRemoveStar(item.id)} data-tip="Remove from comparison" aria-label={`Remove ${item.name || item.type_line} from comparison`}>
                               ×
                             </button>
                           </span>
@@ -125,7 +125,7 @@ export function ComparisonPanel(props: ComparisonPanelProps) {
                       <For each={visibleRows(group.rows)}>
                         {(r) => (
                           <tr classList={{ 'cmp__row--same': !r.differs && items().length > 1 }}>
-                            <th class="cmp__label" scope="row" title={r.title}>
+                            <th class="cmp__label" scope="row" data-tip={r.title}>
                               <Show when={r.tag}>{(t) => <span class="rc-tag cmp__tag">{t()}</span>}</Show>
                               {r.label}
                             </th>
@@ -134,7 +134,7 @@ export function ComparisonPanel(props: ComparisonPanelProps) {
                                 <td
                                   class="cmp__cell"
                                   classList={{ 'cmp__cell--best': r.best.includes(i()), 'cmp__cell--none': c.text === '—' }}
-                                  title={c.title}
+                                  data-tip={c.title}
                                 >
                                   {c.text}
                                   <Show when={r.best.includes(i())}><span class="rc-sr"> (best)</span></Show>

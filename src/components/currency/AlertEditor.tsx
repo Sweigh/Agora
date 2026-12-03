@@ -137,7 +137,7 @@ export function AlertEditor(props: AlertEditorProps) {
                 <For each={a().kind === "below" ? [-20, -10, -5] : [5, 10, 20]}>
                   {(pct) => (
                     <button class="market-btn market-btn--small" type="button"
-                      title={`${pct > 0 ? "+" : ""}${pct}% from today's price`}
+                      data-tip={`${pct > 0 ? "+" : ""}${pct}% from today's price`}
                       onClick={() => set("value", Number(formatAmount(priceNow(a().unit)! * (1 + pct / 100)).replace(/,/g, "")))}>
                       {pct > 0 ? "+" : ""}{pct}%
                     </button>

@@ -125,7 +125,7 @@ export function TradeResults(props: TradeResultsProps) {
                 <span class="rc-summary__sort">{sortNote()}</span>
               </Show>
               <Show when={beaten().size > 0}>
-                <span title="Another listing costs the same or less and is at least as good on every searched stat and on the defences / DPS shown on the cards. Unsearched mods aren't compared.">
+                <span data-tip="Another listing costs the same or less and is at least as good on every searched stat and on the defences / DPS shown on the cards. Unsearched mods aren't compared.">
                   {beaten().size} beaten on price and searched stats
                 </span>
               </Show>

@@ -2972,7 +2972,8 @@ input:checked + .toggle-slider::before {
   text-overflow: ellipsis;
 }
 
-.tf-row__label[title]:not([title=""]) {
+/* A trade filter with GGG's tip text (shown by TooltipLayer) */
+.tf-row__label[data-tip]:not([data-tip=""]) {
   text-decoration: underline dotted rgba(185, 173, 134, 0.45);
   text-underline-offset: 3px;
   cursor: help;

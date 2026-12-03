@@ -168,7 +168,7 @@ export function TradeFilterSections(props: Props) {
           aria-label={`Use ${label}`}
           onChange={(e) => r.onEnabled(e.currentTarget.checked)}
         />
-        <span class="tf-row__label" title={f.tip}>{label}</span>
+        <span class="tf-row__label" data-tip={f.tip}>{label}</span>
         <div class="tf-row__controls">
           <NumberBox value={r.min} placeholder={itemVal() != null ? String(itemVal()) : "min"} label={`${label} minimum`} step={step} onChange={r.onMin} />
           <NumberBox value={r.max} placeholder="max" label={`${label} maximum`} step={step} onChange={r.onMax} />
@@ -194,7 +194,7 @@ export function TradeFilterSections(props: Props) {
       if (b.kind === "toggle") {
         return (
           <>
-            <span class="tf-row__label" title={f.tip}>{label}</span>
+            <span class="tf-row__label" data-tip={f.tip}>{label}</span>
             <div class="tf-row__controls">
               <OptionSelect
                 ariaLabel={label}
@@ -289,7 +289,7 @@ export function TradeFilterSections(props: Props) {
       if (options.length > 0) {
         return (
           <>
-            <span class="tf-row__label" title={f.tip}>{label}</span>
+            <span class="tf-row__label" data-tip={f.tip}>{label}</span>
             <div class="tf-row__controls">
               <OptionSelect ariaLabel={label} value={v().option} onChange={(id) => setGv(gid, f.id, { option: id })} />
             </div>
@@ -336,7 +336,7 @@ export function TradeFilterSections(props: Props) {
             </label>
           )}
         </Show>
-        <label class="tf-topbar__showall" title="Show every section and filter the trade site offers">
+        <label class="tf-topbar__showall" data-tip="Show every section and filter the trade site offers">
           <input type="checkbox" checked={props.showAll} onChange={(e) => props.onShowAllChange(e.currentTarget.checked)} />
           <span>Show all filters</span>
           <Show when={!props.showAll && hiddenCount() > 0}>
@@ -365,9 +365,9 @@ export function TradeFilterSections(props: Props) {
                 >
                   <span class="tf-section__title">{g.title ?? g.id}</span>
                   <Show when={count() > 0}>
-                    <span class="tf-section__badge" title={`${count()} active`}>{count()}</span>
+                    <span class="tf-section__badge" data-tip={`${count()} active`}>{count()}</span>
                   </Show>
-                  <label class="tf-section__enable" title={off() ? "Section off: its filters are ignored" : "Section on"} onClick={(e) => e.stopPropagation()}>
+                  <label class="tf-section__enable" data-tip={off() ? "Section off: its filters are ignored" : "Section on"} onClick={(e) => e.stopPropagation()}>
                     <input
                       type="checkbox"
                       checked={!off()}

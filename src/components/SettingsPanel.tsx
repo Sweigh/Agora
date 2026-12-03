@@ -604,7 +604,7 @@ export function SettingsPanel(props: Props) {
                           <button
                             onClick={() => clearHotkey(hotkey.fonction)}
                             class="text-poe-muted hover:text-red-400 text-xs p-1"
-                            title="Clear hotkey"
+                            aria-label="Clear hotkey" data-tip="Clear hotkey"
                           >
                             ✕
                           </button>
@@ -696,7 +696,7 @@ export function SettingsPanel(props: Props) {
                       <button
                         class="ml-2 p-0 bg-transparent border-0 cursor-pointer text-xs text-poe-accent-text hover:underline"
                         onClick={() => saveTextScale(100)}
-                        title="Reset to 100%"
+                        data-tip="Reset to 100%"
                       >
                         Reset
                       </button>
@@ -870,7 +870,7 @@ export function SettingsPanel(props: Props) {
                     <button
                       onClick={clearPoe2Path}
                       class="px-2 py-2 text-poe-muted hover:text-red-400 transition-colors"
-                      title="Clear path"
+                      aria-label="Clear path" data-tip="Clear path"
                     >
                       ✕
                     </button>
@@ -911,7 +911,7 @@ export function SettingsPanel(props: Props) {
                     <button
                       onClick={clearPoe1Path}
                       class="px-2 py-2 text-poe-muted hover:text-red-400 transition-colors"
-                      title="Clear path"
+                      aria-label="Clear path" data-tip="Clear path"
                     >
                       ✕
                     </button>

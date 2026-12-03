@@ -101,7 +101,7 @@ function Poe2ItemCard(props: { item: Poe2Item; price: Poe2Price | null; showPric
           <span class="poe2-corrupted">Corrupted</span>
         </Show>
         <Show when={it().tier_score > 0}>
-          <span class="stash-item__score" title="Number of T1/T2 explicit mods">
+          <span class="stash-item__score" data-tip="Number of T1/T2 explicit mods">
             {it().tier_score} T1/T2
           </span>
         </Show>
@@ -145,7 +145,7 @@ function Poe2ItemCard(props: { item: Poe2Item; price: Poe2Price | null; showPric
         </For>
       </div>
       <Show when={props.footer}>
-        <div class="stash-item__tab" title={props.footerTitle}>{props.footer}</div>
+        <div class="stash-item__tab" data-tip={props.footerTitle}>{props.footer}</div>
       </Show>
     </div>
   );
@@ -489,7 +489,7 @@ export function Poe2StashView(props: { league: string }) {
             <button
               class="stash-config__tab-btn"
               onClick={startEdit}
-              title={hasSession() ? "POESESSID saved" : "No POESESSID — Sold history unavailable"}
+              data-tip={hasSession() ? "POESESSID saved" : "No POESESSID — Sold history unavailable"}
             >
               {accountName()}
             </button>
@@ -508,7 +508,7 @@ export function Poe2StashView(props: { league: string }) {
                 class="stash-toolbar__mode-btn"
                 classList={{ "stash-toolbar__mode-btn--active": subTab() === "market" }}
                 onClick={() => setSubTab("market")}
-                title="Instant Buyout listings"
+                data-tip="Instant Buyout listings"
               >
                 Market ({marketItems().length})
               </button>
@@ -516,7 +516,7 @@ export function Poe2StashView(props: { league: string }) {
                 class="stash-toolbar__mode-btn"
                 classList={{ "stash-toolbar__mode-btn--active": subTab() === "public" }}
                 onClick={() => setSubTab("public")}
-                title="Public stash tabs (in-person trade)"
+                data-tip="Public stash tabs (in-person trade)"
               >
                 Public Stash ({publicItems().length})
               </button>

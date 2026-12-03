@@ -122,7 +122,7 @@ export function WindowChrome(props: WindowChromeProps) {
             class="window-chrome__update"
             style={{ "-webkit-app-region": "no-drag" }}
             onClick={() => props.onUpdateClick?.()}
-            title={`Agora ${props.updateVersion} is available - click to update`}
+            data-tip={`Agora ${props.updateVersion} is available - click to update`}
           >
             Update {props.updateVersion}
           </button>
@@ -150,7 +150,7 @@ export function WindowChrome(props: WindowChromeProps) {
             onClick={() => props.onPinClick!()}
             aria-pressed={!!props.pinned}
             aria-label={props.pinned ? "Unpin window" : "Pin window"}
-            title={props.pinned
+            data-tip={props.pinned
               ? "Pinned: stays open (clicking elsewhere and Escape don't close it). Click to unpin."
               : "Pin: keep Agora open, e.g. on a second monitor"}
           >
@@ -165,7 +165,7 @@ export function WindowChrome(props: WindowChromeProps) {
             class="window-chrome__btn"
             onClick={() => props.onMaximizeClick!()}
             aria-label={props.maximized ? "Restore window size" : "Maximize window"}
-            title={props.maximized ? "Restore down" : "Maximize"}
+            data-tip={props.maximized ? "Restore down" : "Maximize"}
           >
             <Show
               when={props.maximized}
@@ -186,7 +186,7 @@ export function WindowChrome(props: WindowChromeProps) {
           class="window-chrome__btn window-chrome__btn--close"
           onClick={props.onCloseClick}
           aria-label="Close"
-          title="Close"
+          data-tip="Close"
         >
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />

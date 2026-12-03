@@ -60,7 +60,7 @@ function ChangeBadge(props: { change: number | null }) {
           'unique-price__change--up': props.change! > 0,
           'unique-price__change--down': props.change! < 0,
         }}
-        title="Price change over the last 7 days (poe.ninja)"
+        data-tip="Price change over the last 7 days (poe.ninja)"
       >
         {props.change! > 0 ? '▲' : '▼'} {Math.abs(props.change!).toFixed(1)}% 7d
       </span>
@@ -77,10 +77,10 @@ function PriceRow(props: { p: UniquePrice; isPoe2: boolean; showName: boolean })
           <span class="unique-price__row-variant"> · {label(props.p)}</span>
         </Show>
       </span>
-      <span class="unique-price__row-listings" title="Listings poe.ninja's price is based on">
+      <span class="unique-price__row-listings" data-tip="Listings poe.ninja's price is based on">
         {props.p.listings} listed
       </span>
-      <span class="unique-price__row-value" title={props.p.divine >= 1 ? baseValue(props.p, props.isPoe2) : undefined}>
+      <span class="unique-price__row-value" data-tip={props.p.divine >= 1 ? baseValue(props.p, props.isPoe2) : undefined}>
         {headline(props.p, props.isPoe2)}
       </span>
     </div>
@@ -101,7 +101,7 @@ export function UniquePriceCard(props: UniquePriceCardProps) {
           <span
             class="unique-price__age"
             classList={{ 'unique-price__age--stale': Date.now() / 1000 - props.lookup!.fetched_at > 3 * 3600 }}
-            title={`${props.lookup!.league}: poe.ninja's listing prices. Refreshed in the background about hourly.`}
+            data-tip={`${props.lookup!.league}: poe.ninja's listing prices. Refreshed in the background about hourly.`}
           >
             {props.lookup!.league} · updated {age(props.lookup!.fetched_at)}
           </span>
@@ -140,7 +140,7 @@ export function UniquePriceCard(props: UniquePriceCardProps) {
             <span
               class="unique-price__listings"
               classList={{ 'unique-price__listings--thin': thin() }}
-              title={thin()
+              data-tip={thin()
                 ? 'Few listings: this price is easy to skew. Check Search before selling.'
                 : 'Listings poe.ninja\'s price is based on'}
             >

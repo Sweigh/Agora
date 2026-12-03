@@ -130,7 +130,7 @@ export function PortfolioPanel(props: PortfolioPanelProps) {
           </select>
         </label>
         <Show when={entries().length > 0}>
-          <button class="market-btn" onClick={exportCsv} title="Save this league's trades as a CSV file (Excel, Google Sheets…)">Export CSV</button>
+          <button class="market-btn" onClick={exportCsv} data-tip="Save this league's trades as a CSV file (Excel, Google Sheets…)">Export CSV</button>
         </Show>
         <button class="market-btn market-btn--primary" onClick={() => setForm({})}>+ Log a trade</button>
       </div>
@@ -186,7 +186,7 @@ export function PortfolioPanel(props: PortfolioPanelProps) {
                       <td>
                         <button class="portfolio-link" onClick={() => props.onOpenCurrency(h.currency)}>{h.currency}</button>
                         <Show when={h.unmatchedSold > 0}>
-                          <span class="portfolio-warn" title={`${formatAmount(h.unmatchedSold)} sold that were never logged as bought: no profit is counted for those.`}> ⚠</span>
+                          <span class="portfolio-warn" data-tip={`${formatAmount(h.unmatchedSold)} sold that were never logged as bought: no profit is counted for those.`}> ⚠</span>
                         </Show>
                       </td>
                       <td>{formatAmount(h.held)}</td>
@@ -213,7 +213,7 @@ export function PortfolioPanel(props: PortfolioPanelProps) {
               <For each={sortedEntries()}>
                 {(e) => (
                   <tr>
-                    <td title={new Date(e.time * 1000).toLocaleString()}>{new Date(e.time * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</td>
+                    <td data-tip={new Date(e.time * 1000).toLocaleString()}>{new Date(e.time * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</td>
                     <td><span classList={{ "portfolio-buy": e.side === "buy", "portfolio-sell": e.side === "sell" }}>{e.side === "buy" ? "Bought" : "Sold"}</span> {formatAmount(e.quantity)} × {e.currency}</td>
                     <td>{formatAmount(e.price)} {UNIT_SHORT[e.unit]}</td>
                     <td>{formatAmount(e.price * e.quantity)} {UNIT_SHORT[e.unit]}</td>

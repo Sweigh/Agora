@@ -49,7 +49,7 @@ export function TierBadge(props: TierBadgeProps) {
   const badge = () => getModTypeBadge(props.mod, props.descriptive, props.isPoe2);
 
   return (
-    <span class={`tier-badge ${badge().class}`} title={badge().tooltip}>
+    <span class={`tier-badge ${badge().class}`} data-tip={badge().tooltip}>
       {badge().text}
     </span>
   );

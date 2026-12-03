@@ -120,7 +120,7 @@ export function Navigation(props: NavigationProps) {
           'nav-item--active': props.currentView === settingsItem.id,
         }}
         onClick={() => props.onViewChange(settingsItem.id)}
-        title={`${settingsItem.label} (${settingsItem.shortcut})`}
+        data-tip={`${settingsItem.label} (${settingsItem.shortcut})`}
       >
         <span class="nav-item__icon">{typeof settingsItem.icon === 'string' ? settingsItem.icon : settingsItem.icon()}</span>
         <Show when={!props.collapsed}>

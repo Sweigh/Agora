@@ -56,7 +56,7 @@ export function ResultColumnsHeader(props: ResultColumnsHeaderProps) {
               <select
                 class="rc-head__more"
                 aria-label="Sort by a searched stat that isn't a column"
-                title="These searched stats are listed under each listing's values. Pick one to sort every listing by it (it becomes a column)."
+                data-tip="These searched stats are listed under each listing's values. Pick one to sort every listing by it (it becomes a column)."
                 disabled={busy()}
                 onChange={(e) => {
                   const col = extra().find((c) => sortKeyFor(c) === e.currentTarget.value);
@@ -79,12 +79,12 @@ export function ResultColumnsHeader(props: ResultColumnsHeaderProps) {
               {(c, i) => (
                 <Show
                   when={props.onSort}
-                  fallback={<div class="rc-head__col" title={columnTitle(c())}><Text col={c()} label={labels()[i]} /></div>}
+                  fallback={<div class="rc-head__col" data-tip={columnTitle(c())}><Text col={c()} label={labels()[i]} /></div>}
                 >
                   <button
                     class="rc-head__col rc-head__sort"
                     classList={{ "rc-head__sort--active": props.sort?.key === sortKeyFor(c()) }}
-                    title={`${columnTitle(c())}\n${props.sort?.key === sortKeyFor(c()) ? "Click to reverse the order" : "Click: sort all listings by this, best first"}`}
+                    data-tip={`${columnTitle(c())}\n${props.sort?.key === sortKeyFor(c()) ? "Click to reverse the order" : "Click: sort all listings by this, best first"}`}
                     aria-label={`Sort by ${categoryTag(c(), props.isPoe2) ? `${categoryTag(c(), props.isPoe2)} ` : ""}${labels()[i]}`}
                     aria-pressed={props.sort?.key === sortKeyFor(c())}
                     disabled={busy()}
@@ -106,7 +106,7 @@ export function ResultColumnsHeader(props: ResultColumnsHeaderProps) {
             <button
               class="rc-head__sort"
               classList={{ "rc-head__sort--active": props.sort?.key === "price" }}
-              title={props.sort?.key === "price" ? "Click to reverse: cheapest / most expensive first" : "Click: cheapest first"}
+              data-tip={props.sort?.key === "price" ? "Click to reverse: cheapest / most expensive first" : "Click: cheapest first"}
               aria-label="Sort by price"
               aria-pressed={props.sort?.key === "price"}
               disabled={busy()}

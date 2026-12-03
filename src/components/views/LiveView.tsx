@@ -264,7 +264,7 @@ export function LiveView(props: LiveViewProps) {
         <button
           class="live-search__name"
           aria-pressed={filterId() === s.id}
-          title={filterId() === s.id ? "Show listings from every live search" : "Show only this search's listings"}
+          data-tip={filterId() === s.id ? "Show listings from every live search" : "Show only this search's listings"}
           onClick={() => setFilterId((f) => (f === s.id ? null : s.id))}
         >
           {s.name}
@@ -291,7 +291,7 @@ export function LiveView(props: LiveViewProps) {
             <select
               class="tf-input tf-input--select live-search__sound-select"
               aria-label={`Alert sound for ${s.name}`}
-              title="Alert sound for this search (remembered for it)"
+              data-tip="Alert sound for this search (remembered for it)"
               onChange={(e) => setLiveSearchSound(s, e.currentTarget.value as SearchSound)}
             >
               <option value="default" selected={liveSearchSound(s) === "default"}>
@@ -338,7 +338,7 @@ export function LiveView(props: LiveViewProps) {
         </Show>
         <button
           class="searches-view__btn"
-          title="Change this search's filters in the Trade tab, then press Update live search"
+          data-tip="Change this search's filters in the Trade tab, then press Update live search"
           onClick={() => props.onEdit(s)}
         >
           Edit
@@ -346,7 +346,7 @@ export function LiveView(props: LiveViewProps) {
         <button
           class="searches-view__btn searches-view__btn--danger"
           aria-label={`Remove ${s.name} and its listings`}
-          title="Remove (and its listings)"
+          data-tip="Remove (and its listings)"
           onClick={() => {
             if (filterId() === s.id) setFilterId(null);
             void act("remove the live search", () => removeLiveSearch(s.id));
@@ -454,7 +454,7 @@ export function LiveView(props: LiveViewProps) {
                 <For each={liveCustomSounds()}>
                   {(f) => (
                     <li class="live-alerts__file">
-                      <span class="live-alerts__file-name" title={f}>{alertSoundLabel(customSound(f))}</span>
+                      <span class="live-alerts__file-name" data-tip-overflow data-tip={f}>{alertSoundLabel(customSound(f))}</span>
                       <PreviewButton key={`file:${customSound(f)}`} sound={() => customSound(f)} label={f} />
                       <button
                         class="searches-view__btn searches-view__btn--danger"
@@ -546,7 +546,7 @@ export function LiveView(props: LiveViewProps) {
           </label>
           <label
             class="live-feed__tool"
-            title={`Listings at least ${DEAL_THRESHOLD * 100}% below the median price of the same search's listings in this feed (once it has ${DEAL_MIN_SAMPLE} priced listings)`}
+            data-tip={`Listings at least ${DEAL_THRESHOLD * 100}% below the median price of the same search's listings in this feed (once it has ${DEAL_MIN_SAMPLE} priced listings)`}
           >
             <input type="checkbox" checked={dealsOnly()} onChange={(e) => setDealsOnly(e.currentTarget.checked)} />
             Deals only
@@ -556,7 +556,7 @@ export function LiveView(props: LiveViewProps) {
           </Show>
           <label
             class="live-feed__tool"
-            title="While a live search runs, Agora re-checks the newest listings every few minutes (up to 10 at a time, only when the trade API is idle) and crosses out the ones that are gone. ↻ on a listing checks it right away."
+            data-tip="While a live search runs, Agora re-checks the newest listings every few minutes (up to 10 at a time, only when the trade API is idle) and crosses out the ones that are gone. ↻ on a listing checks it right away."
           >
             <input type="checkbox" checked={liveRecheck()} onChange={(e) => setLiveRecheck(e.currentTarget.checked)} />
             Cross out sold listings
@@ -600,7 +600,7 @@ export function LiveView(props: LiveViewProps) {
                         {(d) => (
                           <span
                             class="live-feed__deal"
-                            title="Price compared with the median of this search's listings in the feed"
+                            data-tip="Price compared with the median of this search's listings in the feed"
                           >
                             −{Math.round(d() * 100)}% vs. median
                           </span>

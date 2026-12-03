@@ -80,7 +80,7 @@ function StatSearch(p: { onSearch: Props["onSearch"]; onPick: (r: FilterSearchRe
                 onMouseDown={(e) => { e.preventDefault(); pick(r); }}
                 onMouseEnter={() => setActive(i())}
               >
-                <span class={`tier-badge ${categoryBadge(r.category).cssClass}`} title={r.category}>
+                <span class={`tier-badge ${categoryBadge(r.category).cssClass}`} data-tip={r.category}>
                   {categoryBadge(r.category).text}
                 </span>
                 <span class="stat-filter-search__result-text">{r.text}</span>
@@ -150,7 +150,7 @@ export function StatGroupsEditor(props: Props) {
               <button
                 class="sg-card__remove"
                 aria-label="Remove this stat group"
-                title="Remove this stat group"
+                data-tip="Remove this stat group"
                 onClick={() => props.onChange((gs) => gs.filter((x) => x.key !== g().key))}
               >
                 ×
@@ -167,10 +167,10 @@ export function StatGroupsEditor(props: Props) {
                     aria-label={`Use ${f().text}`}
                     onChange={(e) => updateFilter(g().key, i, { enabled: e.currentTarget.checked })}
                   />
-                  <span class={`tier-badge ${categoryBadge(f().category).cssClass}`} title={f().category}>
+                  <span class={`tier-badge ${categoryBadge(f().category).cssClass}`} data-tip={f().category}>
                     {categoryBadge(f().category).text}
                   </span>
-                  <span class="sg-stat__text" title={f().text}>{f().text}</span>
+                  <span class="sg-stat__text" data-tip-overflow data-tip={f().text}>{f().text}</span>
                   <div class="tf-row__controls">
                     <Show when={isWeighted(g().type)}>
                       <span class="sg-stat__weight-label">×</span>
@@ -188,7 +188,7 @@ export function StatGroupsEditor(props: Props) {
                     <button
                       class="sg-card__remove"
                       aria-label={`Remove ${f().text}`}
-                      title="Remove stat"
+                      data-tip="Remove stat"
                       onClick={() => updateGroup(g().key, (x) => ({ ...x, filters: x.filters.filter((_, j) => j !== i) }))}
                     >
                       ×

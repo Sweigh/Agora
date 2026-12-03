@@ -86,6 +86,7 @@ import { queryStatIds, queryToEditorState } from "./utils/savedSearches";
 import type { DecodedTradeUrl, SavedSearch } from "./utils/savedSearches";
 import { SettingsPanel, type SettingsSection } from "./components/SettingsPanel";
 import { ToastContainer } from "./components/Toast";
+import { TooltipLayer } from "./components/TooltipLayer";
 import type { UpdateInfo, UpdateStatus } from "./types/update";
 
 function AppRefactored() {
@@ -3355,6 +3356,9 @@ function AppRefactored() {
 
       {/* Toast Container */}
       <ToastContainer />
+
+      {/* Instant in-game style tooltips for every [data-tip] element */}
+      <TooltipLayer />
     </div>
   );
 }

@@ -136,7 +136,7 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
       <dl class="rd__meta">
         <For each={meta()}>
           {(m) => (
-            <div class="rd__meta-item" title={m.title}>
+            <div class="rd__meta-item" data-tip={m.title}>
               <dt>{m.label}</dt>
               <dd>{m.value}</dd>
             </div>
@@ -159,7 +159,7 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
                       <li
                         class={`rd__line rd__line--${l.section}`}
                         classList={{ 'rd__line--searched': l.searched }}
-                        title={l.searched ? "A stat your search filtered on" : undefined}
+                        data-tip={l.searched ? "A stat your search filtered on" : undefined}
                       >
                         <span class="rd__tier">
                           <Show when={l.tier}>
@@ -169,10 +169,10 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
                         <span class="rd__text">
                           {l.text}
                           <Show when={rangeText(l.ranges)}>
-                            {(r) => <span class="rd__range" title="Roll range of this tier"> [{r()}]</span>}
+                            {(r) => <span class="rd__range" data-tip="Roll range of this tier"> [{r()}]</span>}
                           </Show>
                           <For each={lineTags(l, g.key)}>
-                            {(t) => <span class={`rd__tag rd__tag--${t.toLowerCase()}`} title={TAG_TITLES[t]}>{t}</span>}
+                            {(t) => <span class={`rd__tag rd__tag--${t.toLowerCase()}`} data-tip={TAG_TITLES[t]}>{t}</span>}
                           </For>
                           <Show when={l.searched}><span class="rc-sr"> (searched)</span></Show>
                         </span>

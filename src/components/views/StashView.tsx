@@ -513,7 +513,7 @@ function Poe1StashView(props: StashViewProps) {
                     class="stash-config__tab-btn"
                     classList={{ "stash-config__tab-btn--active": monitoredTabs().has(tab.id) }}
                     onClick={() => toggleTab(tab.id)}
-                    title={tab.tab_type}
+                    data-tip={tab.tab_type}
                   >
                     {tab.name}
                   </button>
@@ -549,7 +549,7 @@ function Poe1StashView(props: StashViewProps) {
             <button
               class="stash-config__disconnect-btn"
               onClick={disconnectSession}
-              title={`Connected as ${accountName()}`}
+              data-tip={`Connected as ${accountName()}`}
             >
               Disconnect
             </button>
@@ -709,7 +709,7 @@ function StashItemRow(props: { item: StashItem; search?: string }) {
         <span class="stash-item__base">{props.item.type_line}</span>
         <span class="stash-item__ilvl">ilvl {props.item.ilvl}</span>
         <Show when={!isJewel() && props.item.tier_score > 0}>
-          <span class="stash-item__score" title="Number of T1/T2 mods">
+          <span class="stash-item__score" data-tip="Number of T1/T2 mods">
             {props.item.tier_score} T1/T2
           </span>
         </Show>

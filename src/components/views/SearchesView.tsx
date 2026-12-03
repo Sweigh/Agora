@@ -132,7 +132,7 @@ export function SearchesView(props: Props) {
         class="saved-search"
         classList={{ "saved-search--editing": props.editingId === s.id, "saved-search--dragging": dragging()?.id === s.id }}
         draggable={renamingId() !== s.id && newGroupForId() !== s.id}
-        title="Drag onto a group to move it"
+        data-tip="Drag onto a group to move it"
         onDragStart={(e) => {
           // Don't start a drag from the buttons / inputs inside the row
           if ((e.target as HTMLElement).closest("button, input, select")) { e.preventDefault(); return; }
@@ -178,9 +178,9 @@ export function SearchesView(props: Props) {
               <>
                 <button class="searches-view__btn searches-view__btn--primary" onClick={() => props.onRun(s)}>Run</button>
                 <Show when={props.onLive}>
-                  <button class="searches-view__btn" onClick={() => props.onLive!(s)} title="Watch for new listings (Live tab)">⚡ Live</button>
+                  <button class="searches-view__btn" onClick={() => props.onLive!(s)} data-tip="Watch for new listings (Live tab)">⚡ Live</button>
                 </Show>
-                <button class="searches-view__btn" onClick={() => props.onEdit(s)} title="Load into the Trade filters to change it">Edit</button>
+                <button class="searches-view__btn" onClick={() => props.onEdit(s)} data-tip="Load into the Trade filters to change it">Edit</button>
                 <button class="searches-view__btn" onClick={() => setRenamingId(s.id)}>Rename</button>
                 <Show
                   when={newGroupForId() === s.id}
@@ -329,7 +329,7 @@ export function SearchesView(props: Props) {
                         <button class="searches-view__btn" onClick={() => setRenamingGroup(group)}>Rename</button>
                         <button
                           class="searches-view__btn"
-                          title="Move this group's searches to Ungrouped (nothing is deleted)"
+                          data-tip="Move this group's searches to Ungrouped (nothing is deleted)"
                           onClick={() => props.onRenameGroup(group, "")}
                         >
                           Ungroup

@@ -222,7 +222,7 @@ export function ModRow(props: ModRowProps) {
         <Show when={(props.mod.mod_kind === 'searingexarch' || props.mod.mod_kind === 'eaterofworlds') && props.mod.eldritch_tier_name}>
           <span
             class={`tier-badge tier-badge--eldritch-tier tier-badge--eldritch-tier--${eldritchTierClass(props.mod.eldritch_tier_name)}`}
-            title={props.mod.eldritch_tier_name}
+            data-tip={props.mod.eldritch_tier_name}
           >
             {props.mod.eldritch_tier_name}
           </span>
@@ -246,7 +246,7 @@ export function ModRow(props: ModRowProps) {
         <Show when={props.mod.affix_flag.crafted && props.mod.mod_kind !== 'crafted'}>
           <span
             class="tier-badge tier-badge--crafted"
-            title={!props.descriptiveAffixLabels ? 'Crafted' : undefined}
+            data-tip={!props.descriptiveAffixLabels ? 'Crafted' : undefined}
           >
             {props.descriptiveAffixLabels ? 'Crafted' : 'Craft'}
           </span>
@@ -256,7 +256,7 @@ export function ModRow(props: ModRowProps) {
         <Show when={props.mod.is_essence}>
           <span
             class="tier-badge tier-badge--essence"
-            title={!props.descriptiveAffixLabels ? 'Essence' : undefined}
+            data-tip={!props.descriptiveAffixLabels ? 'Essence' : undefined}
           >
             {props.descriptiveAffixLabels ? 'Essence' : 'Ess'}
           </span>
@@ -267,7 +267,7 @@ export function ModRow(props: ModRowProps) {
         <Show when={props.mod.affix_flag.veiled}>
           <span
             class="tier-badge tier-badge--veiled"
-            title={props.isPoe2 === false ? 'Veiled mod' : 'Unrevealed desecrated mod: no stat to search; the "Unrevealed" filter is set instead'}
+            data-tip={props.isPoe2 === false ? 'Veiled mod' : 'Unrevealed desecrated mod: no stat to search; the "Unrevealed" filter is set instead'}
           >
             {props.isPoe2 === false
               ? (props.descriptiveAffixLabels ? 'Veiled' : 'Veil')
@@ -281,7 +281,7 @@ export function ModRow(props: ModRowProps) {
         <Show when={props.mod.tier_label}>
           <span
             class={`tier-label-badge tier-label-badge--${props.mod.affix_flag.mutated ? 'mutated' : effectiveModKind()}`}
-            title={!props.descriptiveAffixLabels
+            data-tip={!props.descriptiveAffixLabels
               ? (props.mod.affix_flag.mutated ? mutatedName() : (DESCRIPTIVE_NAMES[effectiveModKind()] || props.mod.tier_label)) ?? undefined
               : undefined}
           >
@@ -295,7 +295,7 @@ export function ModRow(props: ModRowProps) {
         <Show when={props.isUniqueKind && props.mod.mod_kind === 'implicit'}>
           <span
             class="tier-badge tier-badge--implicit"
-            title={!props.descriptiveAffixLabels ? 'Implicit' : undefined}
+            data-tip={!props.descriptiveAffixLabels ? 'Implicit' : undefined}
           >
             {props.descriptiveAffixLabels ? 'Implicit' : 'Imp'}
           </span>
@@ -309,7 +309,7 @@ export function ModRow(props: ModRowProps) {
               e.stopPropagation();
               props.onToggleFracturedAsExplicit?.();
             }}
-            title={props.isFracturedAsExplicit
+            data-tip={props.isFracturedAsExplicit
               ? "Fractured filter disabled — click to enable"
               : "Filtering as Fractured — click to disable"}
           >
@@ -326,7 +326,7 @@ export function ModRow(props: ModRowProps) {
         <Show when={props.mod.tier_data_failed && !props.mod.all_tier_min && (props.mod.mod_kind === 'prefix' || props.mod.mod_kind === 'suffix')}>
           <span
             class="tier-badge tier-badge--data-issue"
-            title="Tier data could not be verified for this mod. Data may need regeneration."
+            data-tip="Tier data could not be verified for this mod. Data may need regeneration."
           >
             ?
           </span>
@@ -336,7 +336,7 @@ export function ModRow(props: ModRowProps) {
         <Show when={props.mod.sanctified_beyond_range && (props.mod.mod_kind === 'prefix' || props.mod.mod_kind === 'suffix')}>
           <span
             class="tier-badge tier-badge--kalandra"
-            title="Value is outside the normal tier range: the item is sanctified (its values were rerolled)."
+            data-tip="Value is outside the normal tier range: the item is sanctified (its values were rerolled)."
           >
             S
           </span>
@@ -346,7 +346,7 @@ export function ModRow(props: ModRowProps) {
         <Show when={props.mod.mirrored_beyond_range && (props.mod.mod_kind === 'prefix' || props.mod.mod_kind === 'suffix')}>
           <span
             class="tier-badge tier-badge--kalandra"
-            title="Value exceeds normal tier range due to Kalandra mirroring."
+            data-tip="Value exceeds normal tier range due to Kalandra mirroring."
           >
             K
           </span>
