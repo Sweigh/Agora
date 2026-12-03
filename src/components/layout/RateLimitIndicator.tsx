@@ -105,11 +105,12 @@ export function RateLimitIndicator() {
           <Show when={s().emergency_stop} fallback={
             <Show when={s().is_waiting} fallback={
               <>
-                <span class="rate-limit-indicator__prefix">API</span>
+                {/* "API" centred above the bar (saves header width) */}
                 <div
                   class="rate-limit-indicator__bar"
                   data-tooltip={buildBarTooltip(s())}
                 >
+                  <span class="rate-limit-indicator__prefix">API</span>
                   <div class="rate-limit-indicator__track">
                     <div
                       class="rate-limit-indicator__fill"

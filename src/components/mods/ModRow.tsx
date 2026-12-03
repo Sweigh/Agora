@@ -12,6 +12,7 @@ import type { ItemModifier, ModHighlightTierType } from "../../types";
 import { ModHighlightTier } from "../../types";
 import { TierBadge } from "./TierBadge";
 import { ModSlider } from "./ModSlider";
+import { NumberBox } from "../trade/NumberBox";
 
 /** A continuation stat line from the same affix descriptor */
 export interface ContinuationMod {
@@ -87,14 +88,30 @@ function eldritchTierClass(name: string | null | undefined): 't1' | 't2' | 't3pl
   }
 }
 
+/** The overall range of possible values is known (all tiers, or e.g. a PoE2
+ *  tablet's 1-10 uses from the parser) */
+function hasKnownOverallRange(mod: ItemModifier): boolean {
+  return mod.all_tier_min != null && mod.all_tier_max != null && mod.all_tier_min !== mod.all_tier_max;
+}
+
 /** Check if a mod has a fixed value (no meaningful range to slide) */
 function isModFixedValue(mod: ItemModifier): boolean {
   if (mod.mod_kind === 'searingexarch' || mod.mod_kind === 'eaterofworlds') return true;
   if (mod.is_unscalable && mod.values.length === 0) return true;
   if (mod.values.length === 0) return false;
+  if (hasKnownOverallRange(mod)) return false;
   if (mod.tier_min == null && mod.tier_max == null) return true;
   if (mod.tier_min != null && mod.tier_max != null && mod.tier_min === mod.tier_max) return true;
   return false;
+}
+
+/** A number whose possible range isn't known (no tier data, no range in the
+ *  copy, e.g. an implicit copied without its range): typed Min / Max instead of
+ *  a slider. A known range (a tablet's 1-10 uses) gets the slider like any row. */
+function isOpenRangeValue(mod: ItemModifier): boolean {
+  if (mod.mod_kind === 'searingexarch' || mod.mod_kind === 'eaterofworlds') return false;
+  if (hasKnownOverallRange(mod)) return false;
+  return mod.values.length > 0 && mod.tier_min == null && mod.tier_max == null;
 }
 
 /** Renders a single stat line: text + slider (or tier range when disabled) */
@@ -129,6 +146,28 @@ function StatLine(props: {
           condensed={props.condensed}
           onValueChange={(value) => props.onAdjustmentChange('min', String(value))}
         />
+        </div>
+      </Show>
+      {/* No known range: Min / Max boxes. An empty Min means this item's own
+          value (its placeholder); the search then sends it as the minimum. */}
+      <Show when={props.enabled && isOpenRangeValue(props.mod)}>
+        <div class="mod-row__slider-zone mod-row__minmax" onClick={(e) => e.stopPropagation()}>
+          <NumberBox
+            value={props.adjustment?.min ?? null}
+            placeholder={String(props.mod.values[0])}
+            label={`Minimum: ${props.mod.parsed_text || props.mod.raw_text}`}
+            step={1}
+            allowNegative
+            onChange={(v) => props.onAdjustmentChange('min', v == null ? '' : String(v))}
+          />
+          <NumberBox
+            value={props.adjustment?.max ?? null}
+            placeholder="max"
+            label={`Maximum: ${props.mod.parsed_text || props.mod.raw_text}`}
+            step={1}
+            allowNegative
+            onChange={(v) => props.onAdjustmentChange('max', v == null ? '' : String(v))}
+          />
         </div>
       </Show>
       <Show when={!props.enabled && props.mod.tier_min !== null && props.mod.tier_max !== null}>

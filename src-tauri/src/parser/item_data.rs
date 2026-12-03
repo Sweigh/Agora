@@ -13,6 +13,10 @@ use crate::services::base_service;
 /// Delimiter between sections in PoE clipboard format
 const SECTION_DELIMITER: &str = "--------";
 
+/// Uses a new PoE2 tablet starts with (every base, RePoE Dec 2 2026): the top of
+/// the "uses remaining" slider
+const TABLET_MAX_USES: f64 = 10.0;
+
 /// Regex for extracting numeric property values
 static PROP_VALUE_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r":\s*([+-]?\d+(?:\.\d+)?%?)").unwrap()
@@ -637,6 +641,23 @@ impl ItemData {
             for modifier in &mut item.all_mods {
                 modifier.tier = None;
                 modifier.tier_label = None;
+            }
+        }
+
+        // PoE2 tablets: "N uses remaining" (2nd line of the implicit) gets the full
+        // range of uses as its slider range. Every tablet base starts with 10 uses
+        // (RePoE poe2 tower_add_*_to_X_maps = 10..10, all 8 bases, Dec 2 2026); a
+        // higher value than that widens it, in case a future base starts higher.
+        // Only the slider's overall range: the search still defaults to this
+        // tablet's own uses as the minimum (no tier data).
+        if item.flag.tablet {
+            for m in &mut item.all_mods {
+                let text = m.raw_text.trim().to_lowercase();
+                if text.ends_with("uses remaining") || text.ends_with("use remaining") {
+                    let uses = m.values.first().copied().unwrap_or(0.0);
+                    m.all_tier_min = Some(1.0);
+                    m.all_tier_max = Some(uses.max(TABLET_MAX_USES));
+                }
             }
         }
 

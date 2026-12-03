@@ -51,7 +51,6 @@
 .rc-head__price,
 .settings-title,
 .settings-tab,
-.settings-info-box__title,
 .item-header__name {
   font-family: 'Fontin SmallCaps', var(--font-family-poe);
   text-transform: none;
@@ -69,10 +68,6 @@
 .rc-head__item,
 .rc-head__price {
   font-size: calc(12px * var(--text-scale));
-}
-
-.settings-info-box__title {
-  font-size: calc(14px * var(--text-scale));
 }
 
 .settings-title,

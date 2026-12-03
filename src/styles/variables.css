@@ -24,10 +24,16 @@
 
 :root {
   /* =========================================
-     OPACITY CONTROLS (User-adjustable)
+     TRANSPARENCY (User-adjustable, Settings > Display)
      ========================================= */
-  --opacity-background: 1;    /* 0.1 to 1.0 - affects containers, panels */
-  --opacity-text: 1;          /* 0.1 to 1.0 - affects all text */
+  /* Opacity of the whole UI, 0.1 to 1.0, applied once on <body> (base.css)
+     by utils/transparency.ts, so everything fades together. */
+  --ui-opacity: 1;
+  /* LEGACY, always 1: the old Background / Text Opacity settings (replaced by
+     Transparency, Dec 2 2026). Many colours still read them; never set them
+     from code again: fade the UI with --ui-opacity. */
+  --opacity-background: 1;
+  --opacity-text: 1;
 
   /* Text size multiplier (User-adjustable, Settings > Display, 0.8 to 1.5).
      Every font size is multiplied by it; spacing and layout are not. */

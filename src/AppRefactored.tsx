@@ -61,6 +61,8 @@ import { computeSmartDefaults } from "./utils/smartDefaults";
 import { emptySelections, initialSelections, toApiSelections, typedStatFiltersForSend } from "./utils/tradeFilters";
 import type { FilterGroupDef, FilterSelectionState } from "./utils/tradeFilters";
 import { toApiStatGroups } from "./utils/statGroups";
+import { applyTransparency, setPointerInside, setSolidOnHover } from "./utils/transparency";
+import { DEFAULT_SEARCH_DEFAULTS, defaultBaseType, withCollapseDefault, type SearchDefaults } from "./utils/searchDefaults";
 import type { StatGroupState } from "./utils/statGroups";
 import { PRICE_SORT, nextSort, type ResultSort } from "./utils/resultColumns";
 import { showResultCard } from "./components/results/TradeResults";
@@ -438,6 +440,14 @@ function AppRefactored() {
   const [filterDefsByGame, setFilterDefsByGame] = createSignal<{ poe1: FilterGroupDef[] | null; poe2: FilterGroupDef[] | null }>({ poe1: null, poe2: null });
   const filterDefs = () => (activeIsPoe2() ? filterDefsByGame().poe2 : filterDefsByGame().poe1);
   const [filterSelections, setFilterSelections] = createSignal<FilterSelectionState>(emptySelections());
+  // Settings → Search (loaded at startup, refreshed by each lookup and by Settings)
+  const [searchDefaults, setSearchDefaults] = createSignal<SearchDefaults>({ ...DEFAULT_SEARCH_DEFAULTS });
+  /** Settings changed the defaults: the Listing type and "One listing per
+   *  seller" apply to the search on screen too (not only to the next item) */
+  const applySearchDefaults = (d: SearchDefaults) => {
+    setSearchDefaults(d);
+    setFilterSelections(s => withCollapseDefault({ ...s, status: d.listing_status }, d.collapse_by_account));
+  };
   const [showAllFilters, setShowAllFilters] = createSignal(false);
   const loadFilterDefs = async () => {
     try {
@@ -450,10 +460,15 @@ function AppRefactored() {
       console.error("Failed to load trade filter definitions:", e);
     }
   };
-  /** New item / Clear: fresh generic filters, but keep the Listing choice for the session */
+  /** New item / Clear: fresh generic filters, but keep the Listing choice for the
+   *  session (it starts at Settings → Search's default); "One listing per seller"
+   *  comes back from its default */
   const resetFilterSelections = (item: ItemData | null) => {
     const keepStatus = filterSelections().status;
-    setFilterSelections({ ...initialSelections(item, item?.is_poe2 ?? currentGameIsPoe2()), status: keepStatus });
+    setFilterSelections(withCollapseDefault(
+      { ...initialSelections(item, item?.is_poe2 ?? currentGameIsPoe2()), status: keepStatus },
+      searchDefaults().collapse_by_account,
+    ));
   };
   const updateFilterSelections = (update: (s: FilterSelectionState) => FilterSelectionState) => {
     setFilterSelections(update);
@@ -971,12 +986,7 @@ function AppRefactored() {
       const league = formatLeagueForApi();
       const isPoe2 = activeIsPoe2();
       const enabledModIndices = Array.from(enabledMods()).sort((a, b) => a - b);
-      const adjustmentsArray: ModAdjustment[] = [];
-      modAdjustments().forEach((adj, modIndex) => {
-        if (adj.min !== undefined || adj.max !== undefined) {
-          adjustmentsArray.push({ mod_index: modIndex, min: adj.min ?? null, max: adj.max ?? null });
-        }
-      });
+      const adjustmentsArray = modAdjustmentsForSend();
       const hasStats = Object.values(sf).some(f => f.enabled);
       const enabledAdditionalMapped = [
         ...enabledAdditional.map(f => ({ id: f.id, min: f.min, max: f.max, option: f.option ?? null })),
@@ -1045,12 +1055,6 @@ function AppRefactored() {
     } finally {
       if (seq === searchSeq) setIsSearching(false);
     }
-  };
-
-  // Apply opacity CSS
-  const applyOpacityCSS = (backgroundOpacity: number, textOpacity: number) => {
-    document.documentElement.style.setProperty('--opacity-background', String(backgroundOpacity / 100));
-    document.documentElement.style.setProperty('--opacity-text', String(textOpacity / 100));
   };
 
   // --- Trade browser webview management ---
@@ -1370,13 +1374,12 @@ function AppRefactored() {
   // Initialize
   onMount(async () => {
     try {
-      // Load opacity settings
+      // Transparency (Settings > Display): one opacity for the whole UI
       try {
-        const bgOpacity = await invoke<number>("get_background_opacity");
-        const txtOpacity = await invoke<number>("get_text_opacity");
-        applyOpacityCSS(bgOpacity, txtOpacity);
+        setSolidOnHover(await invoke<boolean>("get_ui_solid_on_hover"));
+        applyTransparency(await invoke<number>("get_ui_transparency"));
       } catch (e) {
-        applyOpacityCSS(100, 100);
+        applyTransparency(0);
       }
 
       // Text size (Settings > Display): multiplies every font size via --text-scale
@@ -1441,21 +1444,23 @@ function AppRefactored() {
         console.error("Failed to load persisted hourly price history:", e);
       }
 
-      // Load search defaults from config
+      // Search defaults (Settings → Search): the session's Listing type starts here
       try {
-        const defaults = await invoke<SearchToggles>("get_search_defaults");
-        setSearchToggles(defaults);
+        applySearchDefaults(await invoke<SearchDefaults>("get_search_defaults"));
       } catch (e) {
         console.error('Failed to load search defaults:', e);
       }
 
       // Get initial click-through state
+      // (click-through = the cursor is outside the window; drives "solid on hover")
       const state = await invoke<boolean>("get_click_through_state");
       setIsClickThrough(state);
+      setPointerInside(!state);
 
       // Setup event listeners
       unlistenClickThrough = await listen<boolean>("click-through-changed", (event) => {
         setIsClickThrough(event.payload);
+        setPointerInside(!event.payload);
       });
 
       unlistenItemCopied = await listen<ItemCopiedPayload>("item-copied", async (event) => {
@@ -1870,7 +1875,7 @@ function AppRefactored() {
             "resolve_temple_rooms", { rooms: item.temple_rooms, isPoe2 }
           ).catch(e => { console.error("Failed to resolve temple rooms:", e); return null; })
         : Promise.resolve(null);
-    const defaultsPromise = invoke<SearchToggles & { search_fractured_as_fractured?: boolean }>("get_search_defaults")
+    const defaultsPromise = invoke<SearchDefaults>("get_search_defaults")
       .then(d => ({ ok: true as const, defaults: d }))
       .catch(e => ({ ok: false as const, error: e }));
     const tiersPromise = item ? fetchModTiers(item) : Promise.resolve(new Map<number, ModHighlightTierType>());
@@ -1890,7 +1895,8 @@ function AppRefactored() {
     if (stale()) return;
     if (defaultsResult.ok) {
       const defaults = defaultsResult.defaults;
-      const toggles = { ...defaultTriStateToggles, ...defaults };
+      setSearchDefaults(defaults);
+      const toggles = { ...defaultTriStateToggles };
 
       // Auto-set detected item properties to "true" (user can cycle to "any" or "false")
       if (item) {
@@ -1913,29 +1919,19 @@ function AppRefactored() {
         if (item.flag.searing_exarch && hasEnabledModOfKind(item, 'searingexarch')) toggles.searing = "true";
         if (item.flag.eater_of_worlds && hasEnabledModOfKind(item, 'eaterofworlds')) toggles.tangled = "true";
         if (!item.flag.identified) toggles.identified = "false";
-        // Settings → Search Defaults: "Include Category / Base Type / Rarity".
-        // These were saved but never read; missing fields default to on.
-        const prefs = defaults as Partial<{ include_category: boolean; include_base_type: boolean; include_rarity: boolean }>;
-        const includeCategory = prefs.include_category !== false;
-        const includeBaseType = prefs.include_base_type !== false;
-        const includeRarity = prefs.include_rarity !== false;
+        // Settings → Search: Include Category / Base Type / Rarity
+        const includeCategory = defaults.include_category !== false;
+        const includeRarity = defaults.include_rarity !== false;
 
         // Pre-populate category/base type/rarity from item.
         // mapItemClassToCategory only returns ids valid for this game's trade API.
         if (!item.flag.unique && includeCategory) {
           toggles.category_value = mapItemClassToCategory(item.item_class, item.is_poe2);
         }
-        // Base type: omit for rares/jewels where mods define price, not the specific base
-        // Exception: maps/waystones always include base type (e.g., "Nightmare Map") —
-        // the base IS the map, so this ignores the Include Base Type setting.
-        const isMapLike = item.flag.map || item.flag.waystones;
-        if (isMapLike) {
-          toggles.base_type_value = item.type_line ?? "";
-        } else if ((item.flag.rare || item.flag.jewel) || !includeBaseType) {
-          toggles.base_type_value = "";
-        } else {
-          toggles.base_type_value = item.type_line ?? "";
-        }
+        // Base type: Settings → Search "Base Type" (always / normal & magic only /
+        // never); maps and waystones always (utils/searchDefaults.ts). Until Dec 2
+        // 2026 rares and jewels never got it, whatever "Include Base Type" said.
+        toggles.base_type_value = defaultBaseType(item, defaults.base_type_mode);
         toggles.rarity_value = !includeRarity ? "any"
           : item.flag.unique ? "any"
           : item.flag.rare    ? "rare"
@@ -1949,6 +1945,11 @@ function AppRefactored() {
         if (item.flag.redeemer) toggles.redeemer = "true";
         if (item.flag.hunter) toggles.hunter = "true";
         if (item.flag.warlord) toggles.warlord = "true";
+        // "Search Fractured as Fractured" off: every fractured mod is searched as
+        // Explicit (below), so the item-level "Fractured: Yes" must go too, as when
+        // the mods are switched by hand (toggleFracturedAsExplicit). Otherwise the
+        // search still only returned fractured items, not the wider search promised.
+        if (defaults.search_fractured_as_fractured === false) toggles.fractured = "any";
       }
 
       setSearchToggles(toggles);
@@ -2141,6 +2142,21 @@ function AppRefactored() {
       setEnabledMods(new Set(enableableIndices));
     }
     setFiltersChanged(true);
+  };
+
+  /** The user's min/max edits as sent to the backend. A max with no min keeps
+   *  the line's own value as the min (an empty Min box means "this item's value",
+   *  as its placeholder shows), instead of dropping the minimum. */
+  const modAdjustmentsForSend = (): ModAdjustment[] => {
+    const out: ModAdjustment[] = [];
+    const item = parsedItem();
+    modAdjustments().forEach((adj, modIndex) => {
+      if (adj.min === undefined && adj.max === undefined) return;
+      const own = item?.all_mods[modIndex]?.values[0];
+      const min = adj.min ?? (adj.max !== undefined && own !== undefined ? own : null);
+      out.push({ mod_index: modIndex, min, max: adj.max ?? null });
+    });
+    return out;
   };
 
   const updateModAdjustment = (index: number, field: 'min' | 'max', value: string) => {
@@ -2425,12 +2441,7 @@ function AppRefactored() {
     const isPoe2 = activeIsPoe2();
     const league = formatLeagueForApi();
     const enabledModIndices = Array.from(enabledMods()).sort((a, b) => a - b);
-    const adjustmentsArray: ModAdjustment[] = [];
-    modAdjustments().forEach((adj, modIndex) => {
-      if (adj.min !== undefined || adj.max !== undefined) {
-        adjustmentsArray.push({ mod_index: modIndex, min: adj.min ?? null, max: adj.max ?? null });
-      }
-    });
+    const adjustmentsArray = modAdjustmentsForSend();
     const hasStatFilters = Object.values(sf).some(f => f.enabled);
     const enabledAdditionalMapped = [
       ...additionalFilters.filter(f => f.enabled).map(f => ({ id: f.id, min: f.min, max: f.max, option: f.option ?? null })),
@@ -3153,6 +3164,7 @@ function AppRefactored() {
                 onDescriptiveAffixLabelsChange={setDescriptiveAffixLabels}
                 initialSection={settingsSection()}
                 onUpdateAvailableChange={setAvailableUpdate}
+                onSearchDefaultsChange={applySearchDefaults}
               />
             </Show>
             {/* Views stay mounted (hidden) while Settings is open, so they keep

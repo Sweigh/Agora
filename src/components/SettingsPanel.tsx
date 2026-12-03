@@ -5,17 +5,17 @@ import type { ThemeId } from '../types';
 import type { UpdateInfo } from '../types/update';
 import { availableThemes } from '../themes';
 import { UpdatesSection } from './settings/UpdatesSection';
+import { SettingRange, SettingRow, SettingsGroup } from './settings/SettingHelp';
+import {
+  DEFAULT_SEARCH_DEFAULTS, LISTING_STATUS_OPTIONS, type BaseTypeMode, type SearchDefaults,
+} from '../utils/searchDefaults';
+import {
+  applyTransparency, clampTransparency, setSolidOnHover, setTransparencyPreview, UI_TRANSPARENCY_MAX,
+} from '../utils/transparency';
 
 // Settings section type
-export type SettingsSection = 'hotkeys' | 'display' | 'paths' | 'search' | 'updates';
+export type SettingsSection = 'hotkeys' | 'display' | 'system' | 'search' | 'updates';
 
-// Search defaults - which parameters to include in trade searches by default
-interface SearchDefaults {
-  include_category: boolean;
-  include_base_type: boolean;
-  include_rarity: boolean;
-  search_fractured_as_fractured: boolean;
-}
 
 // Hotkey configuration (matches Rust HotkeyConfig)
 interface HotkeyConfig {
@@ -35,7 +35,15 @@ interface Props {
   initialSection?: SettingsSection;
   /** an update check found / cleared an update (keeps the header pill in sync) */
   onUpdateAvailableChange?: (info: UpdateInfo | null) => void;
+  /** Settings → Search changed (the saved, repaired values) */
+  onSearchDefaultsChange?: (defaults: SearchDefaults) => void;
 }
+
+const BASE_TYPE_OPTIONS: { id: BaseTypeMode; label: string }[] = [
+  { id: 'always', label: 'All items' },
+  { id: 'normal_magic', label: 'Normal & magic items' },
+  { id: 'never', label: 'Never' },
+];
 
 // Format modifier + keycode to display string
 function formatHotkey(modifier: number, keycode: number): string {
@@ -103,12 +111,6 @@ function getHotkeyDescription(fonction: string): string {
   return descriptions[fonction] || '';
 }
 
-// Helper to apply opacity CSS variables
-function applyOpacityCSS(backgroundOpacity: number, textOpacity: number) {
-  document.documentElement.style.setProperty('--opacity-background', String(backgroundOpacity / 100));
-  document.documentElement.style.setProperty('--opacity-text', String(textOpacity / 100));
-}
-
 // Text size: every font size in src/styles is multiplied by --text-scale
 function applyTextScaleCSS(percent: number) {
   document.documentElement.style.setProperty('--text-scale', String(percent / 100));
@@ -124,9 +126,9 @@ export function SettingsPanel(props: Props) {
   // Hotkey save/registration problems from the backend: duplicate combo
   // (set_hotkey rejects it) or a combo another app owns (apply_hotkeys reports it)
   const [hotkeyError, setHotkeyError] = createSignal<string | null>(null);
-  // Display settings - separate background and text opacity
-  const [backgroundOpacity, setBackgroundOpacity] = createSignal(100);
-  const [textOpacity, setTextOpacity] = createSignal(100);
+  // Display settings. Transparency: percent, 0 = solid (utils/transparency.ts)
+  const [transparency, setTransparency] = createSignal(0);
+  const [solidOnHover, setSolidOnHoverSignal] = createSignal(true);
   const [textScale, setTextScale] = createSignal(100);
   const [autoCloseOnBlur, setAutoCloseOnBlur] = createSignal(true);
   const [descriptiveAffixLabels, setDescriptiveAffixLabels] = createSignal(false);
@@ -149,12 +151,7 @@ export function SettingsPanel(props: Props) {
   const [poe1PathValid, setPoe1PathValid] = createSignal<boolean | null>(null);
   const [poe2PathValid, setPoe2PathValid] = createSignal<boolean | null>(null);
   // Search defaults
-  const [searchDefaults, setSearchDefaults] = createSignal<SearchDefaults>({
-    include_category: true,
-    include_base_type: true,
-    include_rarity: true,
-    search_fractured_as_fractured: true,
-  });
+  const [searchDefaults, setSearchDefaults] = createSignal<SearchDefaults>({ ...DEFAULT_SEARCH_DEFAULTS });
 
   // Suspend/resume global hotkeys when entering/exiting capture mode
   // Global hotkeys (RegisterHotKey) intercept keys at OS level before they reach the webview,
@@ -191,20 +188,12 @@ export function SettingsPanel(props: Props) {
       console.error('Failed to load hotkeys:', e);
     }
 
-    // Load background opacity
+    // Load transparency (already applied at startup by AppRefactored)
     try {
-      const savedBgOpacity = await invoke<number>('get_background_opacity');
-      setBackgroundOpacity(savedBgOpacity);
+      setTransparency(clampTransparency(await invoke<number>('get_ui_transparency')));
+      setSolidOnHoverSignal(await invoke<boolean>('get_ui_solid_on_hover'));
     } catch (e) {
-      console.error('Failed to load background opacity:', e);
-    }
-
-    // Load text opacity
-    try {
-      const savedTextOpacity = await invoke<number>('get_text_opacity');
-      setTextOpacity(savedTextOpacity);
-    } catch (e) {
-      console.error('Failed to load text opacity:', e);
+      console.error('Failed to load transparency:', e);
     }
 
     // Load text size
@@ -231,9 +220,6 @@ export function SettingsPanel(props: Props) {
     } catch (e) {
       console.error('Failed to load descriptive affix labels setting:', e);
     }
-
-    // Apply loaded opacity to CSS
-    applyOpacityCSS(backgroundOpacity(), textOpacity());
 
     // Load game install paths
     try {
@@ -269,27 +255,46 @@ export function SettingsPanel(props: Props) {
     }
   });
 
-  // Update background opacity setting
-  const updateBackgroundOpacity = async (value: number) => {
-    setBackgroundOpacity(value);
-    applyOpacityCSS(value, textOpacity());
+  // Transparency: preview while dragging, save once on release (no file write per step)
+  const previewTransparency = (value: number) => {
+    const v = clampTransparency(value);
+    setTransparency(v);
+    applyTransparency(v);
+  };
+  const saveTransparency = async (value: number) => {
+    previewTransparency(value);
     try {
-      await invoke('set_background_opacity', { opacity: value });
+      await invoke('set_ui_transparency', { transparency: transparency() });
     } catch (e) {
-      console.error('Failed to save background opacity:', e);
+      console.error('Failed to save transparency:', e);
     }
   };
-
-  // Update text opacity setting
-  const updateTextOpacity = async (value: number) => {
-    setTextOpacity(value);
-    applyOpacityCSS(backgroundOpacity(), value);
+  const updateSolidOnHover = async (enabled: boolean) => {
+    setSolidOnHoverSignal(enabled);
+    setSolidOnHover(enabled);
     try {
-      await invoke('set_text_opacity', { opacity: value });
+      await invoke('set_ui_solid_on_hover', { enabled });
     } catch (e) {
-      console.error('Failed to save text opacity:', e);
+      console.error('Failed to save solid-on-hover setting:', e);
     }
   };
+  // The mouse is over Agora while the slider is used, so "solid on hover" would
+  // hide the result: show the real transparency while the slider is pointed at,
+  // dragged (the pointer may leave its row) or focused from the keyboard.
+  let sliderHovered = false;
+  let sliderDragging = false;
+  let sliderKeyboardFocus = false;
+  const syncTransparencyPreview = () =>
+    setTransparencyPreview(sliderHovered || sliderDragging || sliderKeyboardFocus);
+  const endSliderDrag = () => {
+    sliderDragging = false;
+    syncTransparencyPreview();
+  };
+  onCleanup(() => {
+    window.removeEventListener('pointerup', endSliderDrag);
+    window.removeEventListener('pointercancel', endSliderDrag);
+    setTransparencyPreview(false);
+  });
 
   // Text size: preview while dragging, save once on release (no file write per step)
   const previewTextScale = (value: number) => {
@@ -483,17 +488,92 @@ export function SettingsPanel(props: Props) {
     setSearchDefaults(newDefaults);
     try {
       await invoke('set_search_defaults', { defaults: newDefaults });
+      // The backend repairs values and keeps the legacy on/off in step
+      const saved = await invoke<SearchDefaults>('get_search_defaults');
+      setSearchDefaults(saved);
+      props.onSearchDefaultsChange?.(saved);
     } catch (e) {
       console.error('Failed to save search defaults:', e);
     }
   };
+
+  // One on/off switch, the same everywhere
+  const Toggle = (p: { id?: string; checked: boolean; label?: string; onChange: (v: boolean) => void }) => (
+    <label class="toggle-switch">
+      <input
+        id={p.id}
+        type="checkbox"
+        checked={p.checked}
+        aria-label={p.label}
+        onChange={(e) => p.onChange(e.currentTarget.checked)}
+      />
+      <span class="toggle-slider"></span>
+    </label>
+  );
+
+  const TABS: { id: SettingsSection; label: string }[] = [
+    { id: 'hotkeys', label: 'Hotkeys' },
+    { id: 'display', label: 'Display' },
+    { id: 'system', label: 'System' },
+    { id: 'search', label: 'Search' },
+    { id: 'updates', label: 'Updates' },
+  ];
+
+  /** One game's install path: name + status, then the path field */
+  const PathRow = (p: {
+    game: string;
+    id: string;
+    placeholder: string;
+    path: string;
+    valid: boolean | null;
+    onInput: (v: string) => void;
+    onBrowse: () => void;
+    onClear: () => void;
+  }) => (
+    <SettingRow
+      label={p.game}
+      for={p.id}
+      status={
+        <Show when={p.valid !== null}>
+          <span class={`settings-status ${p.valid ? 'settings-status--ok' : 'settings-status--bad'}`}>
+            {p.valid ? '✓ Valid' : '✗ Invalid'}
+          </span>
+        </Show>
+      }
+      note={
+        <>
+          <div class="settings-path">
+            <input
+              id={p.id}
+              type="text"
+              class="tf-input tf-input--text settings-path__input"
+              placeholder={p.placeholder}
+              value={p.path}
+              onInput={(e) => p.onInput(e.currentTarget.value)}
+            />
+            <button type="button" class="settings-btn" onClick={p.onBrowse}>Browse</button>
+            <span class="settings-icon-slot">
+              <Show when={p.path}>
+                <button type="button" class="settings-icon-btn" onClick={p.onClear} aria-label={`Clear the ${p.game} path`} data-tip="Clear path">
+                  ✕
+                </button>
+              </Show>
+            </span>
+          </div>
+          <Show when={p.valid === false && p.path}>
+            <p class="settings-error">No game executable or Content.ggpk found in this folder</p>
+          </Show>
+        </>
+      }
+    />
+  );
 
   return (
     <div class="settings-panel flex flex-col flex-1 h-full overflow-hidden">
       {/* Header with back button and title */}
       <div class="settings-header">
         <button onClick={props.onClose} class="settings-back-btn">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
           </svg>
           <span>Back</span>
@@ -501,551 +581,375 @@ export function SettingsPanel(props: Props) {
         <h2 class="settings-title">Settings</h2>
       </div>
 
-      {/* Horizontal Tabs */}
-      <div class="settings-tabs">
-        <button
-          class={`settings-tab ${activeSection() === 'hotkeys' ? 'active' : ''}`}
-          onClick={() => setActiveSection('hotkeys')}
-        >
-          Hotkeys
-        </button>
-        <button
-          class={`settings-tab ${activeSection() === 'display' ? 'active' : ''}`}
-          onClick={() => setActiveSection('display')}
-        >
-          Display
-        </button>
-        <button
-          class={`settings-tab ${activeSection() === 'paths' ? 'active' : ''}`}
-          onClick={() => setActiveSection('paths')}
-        >
-          Game Paths
-        </button>
-        <button
-          class={`settings-tab ${activeSection() === 'search' ? 'active' : ''}`}
-          onClick={() => setActiveSection('search')}
-        >
-          Search
-        </button>
-        <button
-          class={`settings-tab ${activeSection() === 'updates' ? 'active' : ''}`}
-          onClick={() => setActiveSection('updates')}
-        >
-          Updates
-        </button>
+      {/* Tabs */}
+      <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+        <For each={TABS}>
+          {(t) => (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSection() === t.id}
+              class={`settings-tab ${activeSection() === t.id ? 'active' : ''}`}
+              onClick={() => setActiveSection(t.id)}
+            >
+              {t.label}
+            </button>
+          )}
+        </For>
       </div>
 
-      {/* Content Area */}
-      <div class="settings-content flex-1 p-4 overflow-auto">
+      {/* Content: one column of groups, kept to a readable width so each
+          control stays near its name in a wide window */}
+      <div class="settings-content flex-1 overflow-auto" role="tabpanel">
+        <div class="settings-page">
           <Show when={activeSection() === 'updates'}>
             <UpdatesSection onAvailableChange={props.onUpdateAvailableChange} />
           </Show>
+
+          {/* ---------------- Hotkeys ---------------- */}
           <Show when={activeSection() === 'hotkeys'}>
-            <div>
-              <h3 class="settings-section-title">Keyboard Shortcuts</h3>
-              <p class="settings-section-desc">
-                Click on a hotkey field and press the desired key combination to set it.
-                Changes apply immediately.
-              </p>
-
-              <Show when={hotkeyError()}>
-                <p class="text-sm mb-2 px-2 py-1 rounded border border-poe-border text-poe-text" style={{ "white-space": "pre-line", color: "#e57373" }}>
-                  {hotkeyError()}
-                </p>
-              </Show>
-
-              <div class="space-y-1">
-                <For each={hotkeys()}>
-                  {(hotkey) => {
-                    const isCapturing = () => capturingHotkey() === hotkey.fonction;
-
-                    return (
-                      <div class="hotkey-row flex items-center gap-3 py-2 px-2 rounded hover:bg-poe-hover">
-                        {/* Enable checkbox */}
-                        <label class="toggle-switch">
-                          <input
-                            type="checkbox"
-                            checked={hotkey.enabled}
-                            onChange={(e) => updateHotkey(hotkey.fonction, { enabled: e.currentTarget.checked })}
-                          />
-                          <span class="toggle-slider"></span>
-                        </label>
-
-                        {/* Label and description */}
-                        <div class="flex-1 min-w-0">
-                          <span class="text-sm text-poe-text block">{getHotkeyLabel(hotkey.fonction)}</span>
-                          <span class="text-xs text-poe-muted block truncate">{getHotkeyDescription(hotkey.fonction)}</span>
-                        </div>
-
-                        {/* Hotkey capture field */}
-                        <input
-                          type="text"
-                          readonly
-                          class={`hotkey-input w-28 px-2 py-1 bg-poe-bg-dark border rounded text-center text-sm cursor-pointer
-                                  ${isCapturing() ? 'border-poe-accent' : 'border-poe-border'}
-                                  ${!hotkey.enabled ? 'opacity-50' : ''}`}
-                          value={isCapturing() ? 'Press key...' : formatHotkey(hotkey.modifier, hotkey.keycode)}
-                          onFocus={() => setCapturingHotkey(hotkey.fonction)}
-                          onBlur={(_e) => {
-                            // Delay clearing so keydown can process first
-                            // (ESC triggers blur before keydown finishes in some browsers)
-                            setTimeout(() => {
-                              if (capturingHotkey() === hotkey.fonction) {
-                                setCapturingHotkey(null);
-                              }
-                            }, 50);
-                          }}
-                          onKeyDown={(e) => handleKeyDown(e, hotkey.fonction)}
-                          disabled={!hotkey.enabled}
+            <Show when={hotkeyError()}>
+              <p class="settings-alert" role="alert">{hotkeyError()}</p>
+            </Show>
+            <SettingsGroup title="Keyboard Shortcuts" tip={[
+              {
+                title: "Setting a hotkey",
+                text: "Click a hotkey field and press the key combination you want. Changes apply immediately.",
+              },
+              {
+                title: "About hotkeys",
+                items: [
+                  "Hotkeys work globally when PoE is the active window",
+                  "Agora sends Ctrl+Alt+C to copy the item before reading it",
+                  "Escape closes the window while it's open",
+                ],
+              },
+            ]}>
+              <For each={hotkeys()}>
+                {(hotkey) => {
+                  const isCapturing = () => capturingHotkey() === hotkey.fonction;
+                  const name = () => getHotkeyLabel(hotkey.fonction);
+                  return (
+                    <SettingRow
+                      label={name()}
+                      tip={getHotkeyDescription(hotkey.fonction) || undefined}
+                      lead={
+                        <Toggle
+                          checked={hotkey.enabled}
+                          label={`${name()} on / off`}
+                          onChange={(v) => updateHotkey(hotkey.fonction, { enabled: v })}
                         />
-
-                        {/* Clear button */}
+                      }
+                    >
+                      <input
+                        type="text"
+                        readonly
+                        class="hotkey-input"
+                        classList={{ 'hotkey-input--capturing': isCapturing() }}
+                        aria-label={`${name()} hotkey`}
+                        value={isCapturing() ? 'Press keys…' : formatHotkey(hotkey.modifier, hotkey.keycode)}
+                        onFocus={() => setCapturingHotkey(hotkey.fonction)}
+                        onBlur={() => {
+                          // Delay clearing so keydown can process first
+                          // (ESC triggers blur before keydown finishes in some browsers)
+                          setTimeout(() => {
+                            if (capturingHotkey() === hotkey.fonction) {
+                              setCapturingHotkey(null);
+                            }
+                          }, 50);
+                        }}
+                        onKeyDown={(e) => handleKeyDown(e, hotkey.fonction)}
+                        disabled={!hotkey.enabled}
+                      />
+                      {/* The slot is kept when there's nothing to clear, so every
+                          key field lines up */}
+                      <span class="settings-icon-slot">
                         <Show when={hotkey.keycode !== 0 && hotkey.enabled}>
                           <button
+                            type="button"
                             onClick={() => clearHotkey(hotkey.fonction)}
-                            class="text-poe-muted hover:text-red-400 text-xs p-1"
-                            aria-label="Clear hotkey" data-tip="Clear hotkey"
+                            class="settings-icon-btn"
+                            aria-label={`Clear the ${name()} hotkey`}
+                            data-tip="Clear hotkey"
                           >
                             ✕
                           </button>
                         </Show>
-                      </div>
-                    );
-                  }}
-                </For>
-              </div>
-
-              {/* Saving indicator */}
-              <Show when={isSaving()}>
-                <p class="text-poe-muted text-xs mt-4">Saving...</p>
-              </Show>
-
-              {/* Info box */}
-              <div class="settings-info-box">
-                <h4 class="settings-info-box__title">About Hotkeys</h4>
-                <ul class="settings-info-box__list">
-                  <li>• Hotkeys work globally when PoE is the active window</li>
-                  <li>• The app sends Ctrl+Alt+C before parsing the item</li>
-                  <li>• ESC closes the window (when visible)</li>
-                  <li>• Changes apply immediately after setting</li>
-                </ul>
-              </div>
-            </div>
+                      </span>
+                    </SettingRow>
+                  );
+                }}
+              </For>
+            </SettingsGroup>
+            <Show when={isSaving()}>
+              <p class="settings-hint" role="status">Saving…</p>
+            </Show>
           </Show>
 
-          {/* Display Section */}
+          {/* ---------------- Display ---------------- */}
           <Show when={activeSection() === 'display'}>
-            <div>
-              <h3 class="settings-section-title">Display Settings</h3>
+            <SettingsGroup title="Overlay">
+              <SettingRow
+                label="Transparency"
+                for="settings-transparency"
+                tip={`Lets the game show through Agora. Slide left to make it more transparent, up to ${UI_TRANSPARENCY_MAX}% so it never disappears completely. Everything fades together: panels, text and icons. The Trade Site tab stays solid.`}
+              >
+                {/* Like PoE's map transparency: the bar is full when solid and
+                    sliding left makes Agora more transparent, so the slider's
+                    value is the opacity (100 - transparency), 1% steps. While
+                    it's pointed at, dragged or keyboard-focused, the real
+                    transparency shows even with "solid on hover". */}
+                <div
+                  class="settings-range-preview"
+                  onPointerEnter={() => { sliderHovered = true; syncTransparencyPreview(); }}
+                  onPointerLeave={() => { sliderHovered = false; syncTransparencyPreview(); }}
+                >
+                  <SettingRange
+                    id="settings-transparency"
+                    min={100 - UI_TRANSPARENCY_MAX}
+                    max={100}
+                    step={1}
+                    value={100 - transparency()}
+                    display={transparency() === 0 ? 'Solid' : `${Math.round(transparency())}% transparent`}
+                    onInput={(v) => previewTransparency(100 - v)}
+                    onChange={(v) => saveTransparency(100 - v)}
+                    onReset={transparency() !== 0 ? () => saveTransparency(0) : undefined}
+                    resetTip="Make Agora solid again"
+                    inputProps={{
+                      onPointerDown: () => {
+                        sliderDragging = true;
+                        syncTransparencyPreview();
+                        window.addEventListener('pointerup', endSliderDrag, { once: true });
+                        window.addEventListener('pointercancel', endSliderDrag, { once: true });
+                      },
+                      onFocus: (e) => {
+                        sliderKeyboardFocus = e.currentTarget.matches(':focus-visible');
+                        syncTransparencyPreview();
+                      },
+                      onBlur: () => { sliderKeyboardFocus = false; syncTransparencyPreview(); },
+                    }}
+                  />
+                </div>
+              </SettingRow>
+              <SettingRow
+                label="Solid While the Mouse Is Over Agora"
+                for="settings-solid-on-hover"
+                tip="Agora turns solid when you point at it to read or click, and fades back when the mouse returns to the game. Only matters when Transparency is above Solid. While you point at the Transparency slider, Agora shows its value so you can judge it."
+              >
+                <Toggle id="settings-solid-on-hover" checked={solidOnHover()} onChange={updateSolidOnHover} />
+              </SettingRow>
+            </SettingsGroup>
 
-              {/* Background Opacity slider */}
-              <div class="mb-6">
-                <div class="flex items-center justify-between mb-2">
-                  <label class="text-sm text-poe-text">Background Opacity</label>
-                  <span class="text-sm text-poe-muted">{Math.round(backgroundOpacity())}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="10"
-                  max="100"
-                  step="5"
-                  value={backgroundOpacity()}
-                  onInput={(e) => updateBackgroundOpacity(parseInt(e.currentTarget.value))}
-                  class="w-full"
-                />
-                <div class="flex justify-between text-xs text-poe-muted mt-1">
-                  <span>10%</span>
-                  <span>100%</span>
-                </div>
-                <p class="text-xs text-poe-muted mt-1">
-                  Affects panels, containers, and backgrounds
-                </p>
-              </div>
-
-              {/* Text Opacity slider */}
-              <div class="mb-6">
-                <div class="flex items-center justify-between mb-2">
-                  <label class="text-sm text-poe-text">Text Opacity</label>
-                  <span class="text-sm text-poe-muted">{Math.round(textOpacity())}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="30"
-                  max="100"
-                  step="5"
-                  value={textOpacity()}
-                  onInput={(e) => updateTextOpacity(parseInt(e.currentTarget.value))}
-                  class="w-full"
-                />
-                <div class="flex justify-between text-xs text-poe-muted mt-1">
-                  <span>30%</span>
-                  <span>100%</span>
-                </div>
-                <p class="text-xs text-poe-muted mt-1">
-                  Affects all text, labels, and icons
-                </p>
-              </div>
-
-              {/* Text Size slider */}
-              <div class="mb-6">
-                <div class="flex items-center justify-between mb-2">
-                  <label class="text-sm text-poe-text">Text Size</label>
-                  <span class="text-sm text-poe-muted">
-                    {Math.round(textScale())}%
-                    <Show when={textScale() !== 100}>
-                      <button
-                        class="ml-2 p-0 bg-transparent border-0 cursor-pointer text-xs text-poe-accent-text hover:underline"
-                        onClick={() => saveTextScale(100)}
-                        data-tip="Reset to 100%"
-                      >
-                        Reset
-                      </button>
-                    </Show>
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min="80"
-                  max="150"
-                  step="5"
+            <SettingsGroup title="Text">
+              <SettingRow
+                label="Text Size"
+                for="settings-text-scale"
+                tip="Scales all text from 80% to 150%; spacing and layout stay the same."
+              >
+                <SettingRange
+                  id="settings-text-scale"
+                  min={80}
+                  max={150}
+                  step={5}
                   value={textScale()}
-                  onInput={(e) => previewTextScale(parseInt(e.currentTarget.value))}
-                  onChange={(e) => saveTextScale(parseInt(e.currentTarget.value))}
-                  class="w-full"
+                  display={`${Math.round(textScale())}%`}
+                  onInput={previewTextScale}
+                  onChange={saveTextScale}
+                  onReset={textScale() !== 100 ? () => saveTextScale(100) : undefined}
+                  resetTip="Reset to 100%"
                 />
-                <div class="flex justify-between text-xs text-poe-muted mt-1">
-                  <span>80%</span>
-                  <span>150%</span>
-                </div>
-                <p class="text-xs text-poe-muted mt-1">
-                  Scales all text; spacing and layout stay the same
-                </p>
-              </div>
+              </SettingRow>
+              <SettingRow
+                label="Descriptive Affix Labels"
+                for="settings-affix-labels"
+                tip="Shows full affix names (T5 Prefix, Implicit) instead of abbreviations (P5, Imp)."
+              >
+                <Toggle id="settings-affix-labels" checked={descriptiveAffixLabels()} onChange={updateDescriptiveAffixLabels} />
+              </SettingRow>
+            </SettingsGroup>
 
-              {/* Start with Windows */}
-              <div class="mb-6">
-                <div class="flex items-center justify-between">
-                  <div>
-                    <label class="text-sm text-poe-text block">Start with Windows</label>
-                    <p class="text-xs text-poe-muted mt-1">
-                      Starts Agora quietly in the tray when you sign in, so hotkeys, live searches and price alerts are ready
-                    </p>
-                  </div>
-                  <label class="toggle-switch">
-                    <input
-                      type="checkbox"
-                      checked={autostart()}
-                      aria-label="Start with Windows"
-                      onChange={(e) => updateAutostart(e.currentTarget.checked)}
-                    />
-                    <span class="toggle-slider"></span>
-                  </label>
-                </div>
-                <Show when={autostartError()}>
-                  <p class="text-xs mt-1" style={{ color: "#fca5a5" }} role="alert">{autostartError()}</p>
-                </Show>
-              </div>
-
-              {/* Auto-close on focus loss */}
-              <div class="mb-6">
-                <div class="flex items-center justify-between">
-                  <div>
-                    <label class="text-sm text-poe-text block">Close on Focus Loss</label>
-                    <p class="text-xs text-poe-muted mt-1">
-                      Automatically close the overlay when you click back to the game
-                    </p>
-                  </div>
-                  <label class="toggle-switch">
-                    <input
-                      type="checkbox"
-                      checked={autoCloseOnBlur()}
-                      onChange={(e) => updateAutoCloseOnBlur(e.currentTarget.checked)}
-                    />
-                    <span class="toggle-slider"></span>
-                  </label>
-                </div>
-              </div>
-
-              {/* Descriptive Affix Labels */}
-              <div class="mb-6">
-                <div class="flex items-center justify-between">
-                  <div>
-                    <label class="text-sm text-poe-text block">Descriptive Affix Labels</label>
-                    <p class="text-xs text-poe-muted mt-1">
-                      Show full affix names (T5 Prefix, Implicit) instead of abbreviated (P5, Imp)
-                    </p>
-                  </div>
-                  <label class="toggle-switch">
-                    <input
-                      type="checkbox"
-                      checked={descriptiveAffixLabels()}
-                      onChange={(e) => updateDescriptiveAffixLabels(e.currentTarget.checked)}
-                    />
-                    <span class="toggle-slider"></span>
-                  </label>
-                </div>
-              </div>
-
-              {/* Theme Selector */}
-              <div class="mb-6">
-                <div class="flex items-center justify-between mb-2">
-                  <label class="text-sm text-poe-text">Theme</label>
-                </div>
-                <div class="space-y-2">
+            <SettingsGroup title="Theme">
+              <SettingRow
+                label="Theme"
+                for="settings-theme"
+                tip="Theme changes apply immediately. More themes are coming."
+              >
+                <select
+                  id="settings-theme"
+                  class="tf-input tf-input--select settings-select"
+                  onChange={(e) => props.onThemeChange?.(e.currentTarget.value as ThemeId)}
+                >
                   <For each={availableThemes}>
                     {(theme) => (
-                      <label
-                        class={`flex items-center gap-3 p-3 rounded border cursor-pointer transition-colors
-                          ${props.currentTheme === theme.id
-                            ? 'border-poe-accent bg-poe-accent/10'
-                            : 'border-poe-border bg-poe-bg-dark hover:border-poe-border-light'}`}
-                      >
-                        <input
-                          type="radio"
-                          name="theme"
-                          checked={props.currentTheme === theme.id}
-                          onChange={() => props.onThemeChange?.(theme.id)}
-                          class="accent-poe-accent"
-                        />
-                        <div>
-                          <span class="text-sm text-poe-text block">{theme.name}</span>
-                          <span class="text-xs text-poe-muted block">{theme.description}</span>
-                        </div>
-                      </label>
+                      <option value={theme.id} selected={props.currentTheme === theme.id} title={theme.description}>
+                        {theme.name}
+                      </option>
                     )}
                   </For>
-                </div>
-                <p class="text-xs text-poe-muted mt-2">
-                  More themes coming soon!
-                </p>
-              </div>
-
-              {/* Info box */}
-              <div class="settings-info-box">
-                <h4 class="settings-info-box__title">About Display</h4>
-                <ul class="settings-info-box__list">
-                  <li>• Background opacity lets you see the game through the overlay</li>
-                  <li>• Text opacity controls readability - keep higher for better visibility</li>
-                  <li>• Text opacity stops at 30% so text stays readable</li>
-                  <li>• Theme changes apply immediately</li>
-                </ul>
-              </div>
-            </div>
+                </select>
+              </SettingRow>
+            </SettingsGroup>
           </Show>
 
-          {/* Game Paths Section */}
-          <Show when={activeSection() === 'paths'}>
-            <div>
-              <h3 class="settings-section-title">Game Installation Paths</h3>
-              <p class="settings-section-desc">
-                Set paths to your PoE installations to enable automatic game data updates.
-                The app will regenerate Bases/Mods/Words from game files when updates are detected.
-              </p>
+          {/* ---------------- System ---------------- */}
+          <Show when={activeSection() === 'system'}>
+            <SettingsGroup title="Window">
+              <SettingRow
+                label="Start with Windows"
+                for="settings-autostart"
+                tip="Starts Agora quietly in the tray when you sign in, so hotkeys, live searches and price alerts are ready."
+                note={autostartError() ? <p class="settings-error" role="alert">{autostartError()}</p> : undefined}
+              >
+                <Toggle id="settings-autostart" checked={autostart()} onChange={updateAutostart} />
+              </SettingRow>
+              <SettingRow
+                label="Close on Focus Loss"
+                for="settings-close-on-blur"
+                tip="Closes Agora automatically when you click back into the game (not while the window is pinned)."
+              >
+                <Toggle id="settings-close-on-blur" checked={autoCloseOnBlur()} onChange={updateAutoCloseOnBlur} />
+              </SettingRow>
+            </SettingsGroup>
 
-              {/* PoE2 Install Path */}
-              <div class="mb-6">
-                <div class="flex items-center justify-between mb-2">
-                  <label class="text-sm text-poe-text">Path of Exile 2</label>
-                  <Show when={poe2PathValid() !== null}>
-                    <span class={`text-xs ${poe2PathValid() ? 'text-green-400' : 'text-red-400'}`}>
-                      {poe2PathValid() ? '✓ Valid' : '✗ Invalid'}
-                    </span>
-                  </Show>
-                </div>
-                <div class="flex gap-2">
-                  <input
-                    type="text"
-                    class="flex-1 px-3 py-2 bg-poe-bg-dark border border-poe-border rounded text-sm text-poe-text placeholder-poe-muted"
-                    placeholder="C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2"
-                    value={poe2Path()}
-                    onInput={(e) => updatePoe2Path(e.currentTarget.value)}
-                  />
-                  <button
-                    onClick={browsePoe2Path}
-                    class="px-3 py-2 bg-poe-accent/20 hover:bg-poe-accent/30 border border-poe-accent/50 rounded text-sm text-poe-accent-text transition-colors"
-                  >
-                    Browse
-                  </button>
-                  <Show when={poe2Path()}>
-                    <button
-                      onClick={clearPoe2Path}
-                      class="px-2 py-2 text-poe-muted hover:text-red-400 transition-colors"
-                      aria-label="Clear path" data-tip="Clear path"
-                    >
-                      ✕
-                    </button>
-                  </Show>
-                </div>
-                <Show when={poe2PathValid() === false && poe2Path()}>
-                  <p class="text-xs text-red-400 mt-1">
-                    No game executable or Content.ggpk found in this directory
-                  </p>
-                </Show>
-              </div>
-
-              {/* PoE1 Install Path */}
-              <div class="mb-6">
-                <div class="flex items-center justify-between mb-2">
-                  <label class="text-sm text-poe-text">Path of Exile 1</label>
-                  <Show when={poe1PathValid() !== null}>
-                    <span class={`text-xs ${poe1PathValid() ? 'text-green-400' : 'text-red-400'}`}>
-                      {poe1PathValid() ? '✓ Valid' : '✗ Invalid'}
-                    </span>
-                  </Show>
-                </div>
-                <div class="flex gap-2">
-                  <input
-                    type="text"
-                    class="flex-1 px-3 py-2 bg-poe-bg-dark border border-poe-border rounded text-sm text-poe-text placeholder-poe-muted"
-                    placeholder="C:\Program Files (x86)\Steam\steamapps\common\Path of Exile"
-                    value={poe1Path()}
-                    onInput={(e) => updatePoe1Path(e.currentTarget.value)}
-                  />
-                  <button
-                    onClick={browsePoe1Path}
-                    class="px-3 py-2 bg-poe-accent/20 hover:bg-poe-accent/30 border border-poe-accent/50 rounded text-sm text-poe-accent-text transition-colors"
-                  >
-                    Browse
-                  </button>
-                  <Show when={poe1Path()}>
-                    <button
-                      onClick={clearPoe1Path}
-                      class="px-2 py-2 text-poe-muted hover:text-red-400 transition-colors"
-                      aria-label="Clear path" data-tip="Clear path"
-                    >
-                      ✕
-                    </button>
-                  </Show>
-                </div>
-                <Show when={poe1PathValid() === false && poe1Path()}>
-                  <p class="text-xs text-red-400 mt-1">
-                    No game executable or Content.ggpk found in this directory
-                  </p>
-                </Show>
-              </div>
-
-              {/* Info box */}
-              <div class="settings-info-box">
-                <h4 class="settings-info-box__title">About Game Data Updates</h4>
-                <ul class="settings-info-box__list">
-                  <li>• Agora regenerates Bases, Mods, and Words JSON from your game files</li>
-                  <li>• Updates happen automatically on startup when game version changes</li>
-                  <li>• Updates are skipped if the game client is currently running</li>
-                  <li>• Requires Agora.Json.exe to be bundled with the application</li>
-                  <li>• Works with both standalone (.ggpk) and Steam/Epic (Bundles2) installations</li>
-                </ul>
-              </div>
-            </div>
+            <SettingsGroup title="Game Installation Paths" tip={[
+              {
+                title: "Why set these",
+                text: "Agora reads item bases, mods and words from your game files, so its data stays current after every patch.",
+              },
+              {
+                title: "About game data updates",
+                items: [
+                  "Updates run automatically at startup when the game files have changed",
+                  "They're skipped while the game is running",
+                  "Works with standalone (Content.ggpk) and Steam / Epic (Bundles2) installs",
+                ],
+              },
+            ]}>
+              <PathRow
+                game="Path of Exile 1"
+                id="settings-poe1-path"
+                placeholder="C:\Program Files (x86)\Steam\steamapps\common\Path of Exile"
+                path={poe1Path()}
+                valid={poe1PathValid()}
+                onInput={updatePoe1Path}
+                onBrowse={browsePoe1Path}
+                onClear={clearPoe1Path}
+              />
+              <PathRow
+                game="Path of Exile 2"
+                id="settings-poe2-path"
+                placeholder="C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2"
+                path={poe2Path()}
+                valid={poe2PathValid()}
+                onInput={updatePoe2Path}
+                onBrowse={browsePoe2Path}
+                onClear={clearPoe2Path}
+              />
+            </SettingsGroup>
           </Show>
 
-          {/* Search Defaults Section */}
+          {/* ---------------- Search ---------------- */}
           <Show when={activeSection() === 'search'}>
-            <div>
-              <h3 class="settings-section-title">Search Defaults</h3>
-              <p class="settings-section-desc">
-                Configure which parameters are included in trade searches by default.
-                You can override these settings per-search in the item view.
-              </p>
+            <SettingsGroup title="Listings" tip={[
+              { text: "How a price check's trade search starts. Each search can still change these in the Filters tab." },
+            ]}>
+              <SettingRow
+                label="Listing Type"
+                for="settings-listing-status"
+                tip="Which listings a search shows, as the trade site's Listing filter. Changing it for one search lasts until Agora closes; this is where each session starts."
+              >
+                <select
+                  id="settings-listing-status"
+                  class="tf-input tf-input--select settings-select"
+                  onChange={(e) => updateSearchDefaults({ listing_status: e.currentTarget.value })}
+                >
+                  <For each={LISTING_STATUS_OPTIONS}>
+                    {(o) => <option value={o.id} selected={o.id === searchDefaults().listing_status}>{o.label}</option>}
+                  </For>
+                </select>
+              </SettingRow>
+              <SettingRow
+                label="One Listing per Seller"
+                for="settings-collapse-by-account"
+                tip="Shows each seller's cheapest matching listing only (the trade site's Collapse Listings by Account), so one seller with many copies can't fill the results. Buying still finds the exact listing."
+              >
+                <Toggle
+                  id="settings-collapse-by-account"
+                  checked={searchDefaults().collapse_by_account}
+                  onChange={(v) => updateSearchDefaults({ collapse_by_account: v })}
+                />
+              </SettingRow>
+            </SettingsGroup>
 
-              <div class="space-y-4 mt-4">
-                {/* Include Category */}
-                <div class="flex items-center justify-between py-2 px-2 rounded hover:bg-poe-hover">
-                  <div class="flex-1">
-                    <span class="text-sm text-poe-text block">Include Category</span>
-                    <span class="text-xs text-poe-muted block">
-                      Filter by item category (e.g., Rings, Body Armours)
-                    </span>
-                  </div>
-                  <label class="toggle-switch">
-                    <input
-                      type="checkbox"
-                      checked={searchDefaults().include_category}
-                      onChange={(e) => updateSearchDefaults({
-                        include_category: e.currentTarget.checked
-                      })}
-                    />
-                    <span class="toggle-slider"></span>
-                  </label>
-                </div>
-
-                {/* Include Base Type */}
-                <div class="flex items-center justify-between py-2 px-2 rounded hover:bg-poe-hover">
-                  <div class="flex-1">
-                    <span class="text-sm text-poe-text block">Include Base Type</span>
-                    <span class="text-xs text-poe-muted block">
-                      Filter by specific base type (e.g., Breach Ring, Astral Plate)
-                    </span>
-                  </div>
-                  <label class="toggle-switch">
-                    <input
-                      type="checkbox"
-                      checked={searchDefaults().include_base_type}
-                      onChange={(e) => updateSearchDefaults({
-                        include_base_type: e.currentTarget.checked
-                      })}
-                    />
-                    <span class="toggle-slider"></span>
-                  </label>
-                </div>
-
-                {/* Include Rarity */}
-                <div class="flex items-center justify-between py-2 px-2 rounded hover:bg-poe-hover">
-                  <div class="flex-1">
-                    <span class="text-sm text-poe-text block">Include Rarity</span>
-                    <span class="text-xs text-poe-muted block">
-                      Filter by rarity (Rare, Magic, Normal)
-                    </span>
-                  </div>
-                  <label class="toggle-switch">
-                    <input
-                      type="checkbox"
-                      checked={searchDefaults().include_rarity}
-                      onChange={(e) => updateSearchDefaults({
-                        include_rarity: e.currentTarget.checked
-                      })}
-                    />
-                    <span class="toggle-slider"></span>
-                  </label>
-                </div>
-
-                {/* Search Fractured as Fractured */}
-                <div class="flex items-center justify-between py-2 px-2 rounded hover:bg-poe-hover">
-                  <div class="flex-1">
-                    <span class="text-sm text-poe-text block">Search Fractured as Fractured</span>
-                    <span class="text-xs text-poe-muted block">
-                      When enabled, fractured mods default to the Fractured trade category.
-                      When disabled, they default to Explicit (wider results).
-                      Override per-mod by clicking the Frac/Exp badge.
-                    </span>
-                  </div>
-                  <label class="toggle-switch">
-                    <input
-                      type="checkbox"
-                      checked={searchDefaults().search_fractured_as_fractured}
-                      onChange={(e) => updateSearchDefaults({
-                        search_fractured_as_fractured: e.currentTarget.checked
-                      })}
-                    />
-                    <span class="toggle-slider"></span>
-                  </label>
-                </div>
-              </div>
-
-              {/* Info box */}
-              <div class="settings-info-box">
-                <h4 class="settings-info-box__title">About Search Parameters</h4>
-                <ul class="settings-info-box__list">
-                  <li>• <strong>Category:</strong> Broad item type (Rings, Helmets, Weapons)</li>
-                  <li>• <strong>Base Type:</strong> Specific base item (Breach Ring, Astral Plate)</li>
-                  <li>• <strong>Rarity:</strong> Item rarity (Normal, Magic, Rare)</li>
-                  <li>• <strong>Fractured:</strong> Whether fractured mods use "Fractured" or "Explicit" trade category</li>
-                  <li>• Unique items always search by name (toggles don't apply)</li>
-                  <li>• Per-search toggles override these defaults</li>
-                </ul>
-              </div>
-            </div>
+            <SettingsGroup title="Item Filters" tip={[
+              {
+                items: [
+                  "Unique items always search by name (Category, Base Type and Rarity don't apply)",
+                  "Maps and waystones always search by their base",
+                ],
+              },
+            ]}>
+              <SettingRow
+                label="Include Category"
+                for="settings-include-category"
+                tip="Filters by item category (e.g. Rings, Body Armours)."
+              >
+                <Toggle
+                  id="settings-include-category"
+                  checked={searchDefaults().include_category}
+                  onChange={(v) => updateSearchDefaults({ include_category: v })}
+                />
+              </SettingRow>
+              <SettingRow
+                label="Base Type"
+                for="settings-base-type-mode"
+                tip={[
+                  { text: "Which items search by their exact base (e.g. Breach Ring, Astral Plate)." },
+                  {
+                    items: [
+                      "All items: rares too, for when the base matters (a ring's implicit, an armour's defences)",
+                      "Normal & magic items: rares and jewels search without it, since their mods set the price",
+                      "Never: no item does",
+                    ],
+                  },
+                ]}
+              >
+                <select
+                  id="settings-base-type-mode"
+                  class="tf-input tf-input--select settings-select"
+                  onChange={(e) => updateSearchDefaults({ base_type_mode: e.currentTarget.value as BaseTypeMode })}
+                >
+                  <For each={BASE_TYPE_OPTIONS}>
+                    {(o) => <option value={o.id} selected={o.id === searchDefaults().base_type_mode}>{o.label}</option>}
+                  </For>
+                </select>
+              </SettingRow>
+              <SettingRow
+                label="Include Rarity"
+                for="settings-include-rarity"
+                tip="Filters by rarity (Normal, Magic, Rare)."
+              >
+                <Toggle
+                  id="settings-include-rarity"
+                  checked={searchDefaults().include_rarity}
+                  onChange={(v) => updateSearchDefaults({ include_rarity: v })}
+                />
+              </SettingRow>
+              <SettingRow
+                label="Search Fractured as Fractured"
+                for="settings-search-fractured-as-fractured"
+                tip="On: fractured mods default to the Fractured trade category. Off: they default to Explicit (wider results). Override per mod by clicking its Frac/Exp badge."
+              >
+                <Toggle
+                  id="settings-search-fractured-as-fractured"
+                  checked={searchDefaults().search_fractured_as_fractured}
+                  onChange={(v) => updateSearchDefaults({ search_fractured_as_fractured: v })}
+                />
+              </SettingRow>
+            </SettingsGroup>
           </Show>
         </div>
+      </div>
     </div>
   );
 }

@@ -552,6 +552,11 @@
   background: rgba(var(--agora-panel), calc(0.7 * var(--opacity-background)));
 }
 
+/* Settings rows sit on a solid panel, like the other lists */
+.settings-list {
+  background: rgba(var(--agora-panel), 0.92);
+}
+
 /* Release notes in Settings > Updates: inscribed headings like the section titles */
 .updates-notes__title,
 .updates-notes__heading {

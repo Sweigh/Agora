@@ -70,20 +70,9 @@ fn default_hotkeys() -> Vec<HotkeyConfig> {
     ]
 }
 
-/// Default opacity (100%)
-fn default_opacity() -> f64 {
-    100.0
-}
-
-/// Default background opacity (100%)
-fn default_background_opacity() -> f64 {
-    100.0
-}
-
-/// Default text opacity (100%)
-fn default_text_opacity() -> f64 {
-    100.0
-}
+/// Most transparent the UI can be made, in percent (the UI stays at least 10%
+/// opaque, so it never disappears completely)
+pub const UI_TRANSPARENCY_MAX: f64 = 90.0;
 
 /// Default text size (100% = the built-in font sizes)
 fn default_text_scale() -> f64 {
@@ -111,9 +100,27 @@ pub struct SearchDefaults {
     #[serde(default = "default_true")]
     pub include_category: bool,
 
-    /// Include base type filter in search (e.g., "Breach Ring", "Astral Plate")
+    /// LEGACY on/off for the base type (true = normal & magic items only, as
+    /// before Dec 2 2026). Read only when `base_type_mode` is missing; kept in
+    /// step with it on save so an older Agora still reads something sensible.
     #[serde(default = "default_true")]
     pub include_base_type: bool,
+
+    /// Which items search by their base type: "always", "normal_magic" (rares
+    /// and jewels without it: their mods set the price) or "never". Maps and
+    /// waystones always do (the base is the map). Empty = derive from
+    /// `include_base_type` (files from before the setting).
+    #[serde(default)]
+    pub base_type_mode: String,
+
+    /// Default Listing type (query.status): "securable" (Instant Buyout),
+    /// "available", "onlineleague", "online" or "any"
+    #[serde(default = "default_listing_status")]
+    pub listing_status: String,
+
+    /// One listing per seller (trade_filters.collapse)
+    #[serde(default)]
+    pub collapse_by_account: bool,
 
     /// Include rarity filter in search (e.g., "Rare", "Magic")
     #[serde(default = "default_true")]
@@ -130,9 +137,39 @@ impl Default for SearchDefaults {
         Self {
             include_category: true,
             include_base_type: true,
+            base_type_mode: BASE_TYPE_NORMAL_MAGIC.to_string(),
+            listing_status: default_listing_status(),
+            collapse_by_account: false,
             include_rarity: true,
             search_fractured_as_fractured: true,
         }
+    }
+}
+
+pub const BASE_TYPE_ALWAYS: &str = "always";
+pub const BASE_TYPE_NORMAL_MAGIC: &str = "normal_magic";
+pub const BASE_TYPE_NEVER: &str = "never";
+
+/// Listing types GGG's trade API accepts (query.status, both games)
+const LISTING_STATUSES: &[&str] = &["securable", "available", "onlineleague", "online", "any"];
+
+fn default_listing_status() -> String {
+    "securable".to_string()
+}
+
+impl SearchDefaults {
+    /// Fill in / repair the newer fields: a missing or unknown base type mode
+    /// comes from the old on/off, an unknown listing type becomes Instant Buyout.
+    /// The old on/off follows the mode, so an older Agora reads something close.
+    fn normalized(mut self) -> Self {
+        if ![BASE_TYPE_ALWAYS, BASE_TYPE_NORMAL_MAGIC, BASE_TYPE_NEVER].contains(&self.base_type_mode.as_str()) {
+            self.base_type_mode = if self.include_base_type { BASE_TYPE_NORMAL_MAGIC } else { BASE_TYPE_NEVER }.to_string();
+        }
+        self.include_base_type = self.base_type_mode != BASE_TYPE_NEVER;
+        if !LISTING_STATUSES.contains(&self.listing_status.as_str()) {
+            self.listing_status = default_listing_status();
+        }
+        self
     }
 }
 
@@ -167,17 +204,16 @@ pub struct AgoraTauriConfig {
     #[serde(default = "default_hotkeys")]
     pub hotkeys: Vec<HotkeyConfig>,
 
-    /// Window opacity (0-100 percent) - LEGACY: kept for backward compat, migrated to background_opacity
-    #[serde(default = "default_opacity", skip_serializing)]
-    pub opacity: f64,
+    /// Transparency of the whole Agora UI in percent (0 = solid, up to 90).
+    /// Replaced `opacity`, `background_opacity` and `text_opacity` (Dec 2 2026);
+    /// those keys are ignored when an older file is read and dropped on save.
+    #[serde(default)]
+    pub ui_transparency: f64,
 
-    /// Background opacity (0-100 percent) - affects containers, panels, backgrounds
-    #[serde(default = "default_background_opacity")]
-    pub background_opacity: f64,
-
-    /// Text opacity (0-100 percent) - affects all text elements
-    #[serde(default = "default_text_opacity")]
-    pub text_opacity: f64,
+    /// With Transparency on: Agora turns solid while the mouse is over it and
+    /// fades back when the mouse leaves (default on)
+    #[serde(default = "default_true")]
+    pub ui_solid_on_hover: bool,
 
     /// Text size in percent of the built-in font sizes (80-150)
     #[serde(default = "default_text_scale")]
@@ -289,9 +325,8 @@ impl Default for AgoraTauriConfig {
             poe2_tablet_mods: Vec::new(),
             dangerous_map_mods: Vec::new(),
             hotkeys: default_hotkeys(),
-            opacity: default_opacity(),
-            background_opacity: default_background_opacity(),
-            text_opacity: default_text_opacity(),
+            ui_transparency: 0.0,
+            ui_solid_on_hover: true,
             text_scale: default_text_scale(),
             window_x: None,
             window_y: None,
@@ -370,22 +405,9 @@ fn sibling_path(path: &Path, suffix: &str) -> PathBuf {
     path.with_file_name(format!("{}{}", name, suffix))
 }
 
-/// Parse config JSON (tolerating a leading UTF-8 BOM, which Notepad may add)
-/// and apply one-time migrations.
+/// Parse config JSON (tolerating a leading UTF-8 BOM, which Notepad may add).
 fn parse_config(contents: &str) -> Result<AgoraTauriConfig, serde_json::Error> {
-    let mut config: AgoraTauriConfig = serde_json::from_str(contents.trim_start_matches('\u{feff}'))?;
-    migrate_config(&mut config);
-    Ok(config)
-}
-
-/// One-time migrations applied at load time (so the next save persists them).
-fn migrate_config(config: &mut AgoraTauriConfig) {
-    // Legacy `opacity` is read but never serialized: fold it into background_opacity
-    // now, otherwise the first save after upgrading would drop it.
-    if config.background_opacity == default_background_opacity() && config.opacity != default_opacity() {
-        config.background_opacity = config.opacity.clamp(10.0, 100.0);
-    }
-    config.opacity = default_opacity();
+    serde_json::from_str(contents.trim_start_matches('\u{feff}'))
 }
 
 enum LoadOutcome {
@@ -833,31 +855,35 @@ pub fn get_hotkey(fonction: &str) -> Option<HotkeyConfig> {
 }
 
 // ============================================
-// Opacity Configuration Functions
+// Transparency
 // ============================================
 
-/// Get the background opacity setting (0-100)
-pub fn get_background_opacity() -> f64 {
-    // Legacy `opacity` is migrated into background_opacity at load time (migrate_config)
-    get_config().background_opacity
+/// Clamp a transparency percentage to 0..=UI_TRANSPARENCY_MAX (NaN → 0 = solid)
+fn clamp_ui_transparency(t: f64) -> f64 {
+    if t.is_finite() { t.clamp(0.0, UI_TRANSPARENCY_MAX) } else { 0.0 }
 }
 
-/// Set the background opacity (0-100)
-/// Clamps to valid range (10-100) to ensure window remains visible
-pub fn set_background_opacity(opacity: f64) -> Result<(), String> {
-    update_config(|config| config.background_opacity = opacity.clamp(10.0, 100.0))
+/// Get the UI transparency (percent, 0 = solid). A hand-edited or corrupt value
+/// must never make the UI invisible.
+pub fn get_ui_transparency() -> f64 {
+    clamp_ui_transparency(get_config().ui_transparency)
 }
 
-/// Get the text opacity setting (0-100)
-pub fn get_text_opacity() -> f64 {
-    // Older versions allowed 10%, which makes text practically invisible
-    get_config().text_opacity.clamp(30.0, 100.0)
+/// Set the UI transparency (percent), clamped to 0..=90
+pub fn set_ui_transparency(transparency: f64) -> Result<(), String> {
+    if !transparency.is_finite() {
+        return Err("invalid transparency".to_string());
+    }
+    update_config(|config| config.ui_transparency = clamp_ui_transparency(transparency))
 }
 
-/// Set the text opacity (0-100)
-/// Clamps to valid range (30-100) to ensure text remains readable
-pub fn set_text_opacity(opacity: f64) -> Result<(), String> {
-    update_config(|config| config.text_opacity = opacity.clamp(30.0, 100.0))
+/// Solid while the mouse is over Agora (only matters with Transparency above 0)
+pub fn get_ui_solid_on_hover() -> bool {
+    get_config().ui_solid_on_hover
+}
+
+pub fn set_ui_solid_on_hover(enabled: bool) -> Result<(), String> {
+    update_config(|config| config.ui_solid_on_hover = enabled)
 }
 
 /// Get the text size setting (percent of the built-in font sizes)
@@ -949,12 +975,12 @@ pub fn get_install_path(is_poe2: bool) -> Option<String> {
 
 /// Get the search defaults settings
 pub fn get_search_defaults() -> SearchDefaults {
-    get_config().search_defaults
+    get_config().search_defaults.normalized()
 }
 
 /// Set the search defaults settings
 pub fn set_search_defaults(defaults: SearchDefaults) -> Result<(), String> {
-    update_config(|config| config.search_defaults = defaults)
+    update_config(|config| config.search_defaults = defaults.normalized())
 }
 
 // ============================================
@@ -1214,7 +1240,7 @@ mod tests {
         let config = AgoraTauriConfig {
             selected_league_poe1: Some("Standard".to_string()),
             selected_league_poe2: Some("Hardcore".to_string()),
-            background_opacity: 80.0,
+            ui_transparency: 40.0,
             window_x: Some(100),
             window_y: Some(200),
             window_width: Some(500),
@@ -1238,8 +1264,7 @@ mod tests {
         assert_eq!(parsed.stash_monitored_tabs, vec!["tab1".to_string()]);
         assert_eq!(parsed.stash_min_score, Some(5));
         assert_eq!(parsed.currency_history_timeframe, "7d");
-        assert_eq!(parsed.background_opacity, 80.0);
-        assert_eq!(parsed.text_opacity, 100.0);
+        assert_eq!(parsed.ui_transparency, 40.0);
         assert_eq!(parsed.text_scale, 100.0);
         assert_eq!(parsed.window_x, Some(100));
         assert_eq!(parsed.window_y, Some(200));
@@ -1365,7 +1390,7 @@ mod tests {
             needs_backup: true,
             load_warning: None,
         };
-        let err = update_state(&mut state, |c| c.text_opacity = 50.0).unwrap_err();
+        let err = update_state(&mut state, |c| c.ui_transparency = 50.0).unwrap_err();
         assert!(err.starts_with("Not saving settings"), "{}", err);
         assert!(state.needs_backup);
         assert!(path.is_dir());
@@ -1403,21 +1428,55 @@ mod tests {
     }
 
     #[test]
-    fn test_config_legacy_opacity_migrated_at_load() {
-        let mut state = ConfigState {
-            config: parse_config("{\"opacity\": 55.0}").unwrap(),
-            path: None,
-            needs_backup: false,
-            load_warning: None,
-        };
-        assert_eq!(state.config.background_opacity, 55.0);
-        let json = serde_json::to_string(&state.config).unwrap();
-        assert!(json.contains("\"background_opacity\":55.0"), "{}", json);
-        assert!(!json.contains("\"opacity\""));
+    fn test_config_old_opacity_settings_dropped() {
+        // The three opacity settings were replaced by one Transparency setting:
+        // an older file still loads, starts solid, and loses the old keys on save
+        let config = parse_config(
+            "{\"opacity\": 55.0, \"background_opacity\": 40.0, \"text_opacity\": 60.0}",
+        ).unwrap();
+        assert_eq!(config.ui_transparency, 0.0);
+        assert!(config.ui_solid_on_hover, "solid on hover defaults to on");
+        let json = serde_json::to_string(&config).unwrap();
+        assert!(!json.contains("opacity"), "{}", json);
+        assert!(json.contains("\"ui_transparency\":0.0"), "{}", json);
+    }
 
-        // Explicit background_opacity wins over legacy opacity
-        state.config = parse_config("{\"opacity\": 55.0, \"background_opacity\": 70.0}").unwrap();
-        assert_eq!(state.config.background_opacity, 70.0);
+    #[test]
+    fn test_search_defaults_base_type_mode_and_listing() {
+        // Files from before the setting: the old on/off decides
+        let on: SearchDefaults = serde_json::from_str(r#"{"include_base_type": true}"#).unwrap();
+        assert_eq!(on.normalized().base_type_mode, BASE_TYPE_NORMAL_MAGIC);
+        let off: SearchDefaults = serde_json::from_str(r#"{"include_base_type": false}"#).unwrap();
+        let off = off.normalized();
+        assert_eq!(off.base_type_mode, BASE_TYPE_NEVER);
+        assert_eq!(off.listing_status, "securable");
+        assert!(!off.collapse_by_account);
+
+        // The mode wins, and the old on/off follows it
+        let always: SearchDefaults = serde_json::from_str(
+            r#"{"include_base_type": false, "base_type_mode": "always", "listing_status": "online"}"#,
+        ).unwrap();
+        let always = always.normalized();
+        assert_eq!(always.base_type_mode, BASE_TYPE_ALWAYS);
+        assert!(always.include_base_type);
+        assert_eq!(always.listing_status, "online");
+
+        // Unknown values are repaired
+        let bad: SearchDefaults = serde_json::from_str(
+            r#"{"base_type_mode": "sometimes", "listing_status": "whenever"}"#,
+        ).unwrap();
+        let bad = bad.normalized();
+        assert_eq!(bad.base_type_mode, BASE_TYPE_NORMAL_MAGIC);
+        assert_eq!(bad.listing_status, "securable");
+    }
+
+    #[test]
+    fn test_ui_transparency_clamped() {
+        assert_eq!(clamp_ui_transparency(-5.0), 0.0);
+        assert_eq!(clamp_ui_transparency(35.0), 35.0);
+        assert_eq!(clamp_ui_transparency(100.0), UI_TRANSPARENCY_MAX);
+        assert_eq!(clamp_ui_transparency(f64::NAN), 0.0);
+        assert_eq!(clamp_ui_transparency(f64::INFINITY), 0.0);
     }
 
     #[test]

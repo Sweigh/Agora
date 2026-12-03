@@ -10,6 +10,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { UpdateInfo, UpdateProgress, UpdateStatus } from "../../types/update";
 import { parseReleaseNotes, type InlinePart } from "../../utils/releaseNotes";
+import { SettingRow, SettingsGroup } from "./SettingHelp";
 
 /** One line of notes text with its **bold** / `code` parts */
 function Inline(p: { parts: InlinePart[] }) {
@@ -128,72 +129,73 @@ export function UpdatesSection(props: Props) {
 
   return (
     <div>
-      <h3 class="settings-section-title">Updates</h3>
-      <p class="settings-section-desc">
-        Agora checks for a new version once at startup. Updates are downloaded from Agora's public
-        releases page, verified with Agora's signing key, and installed in place — your settings and
-        data are kept.
-      </p>
-
-      <div class="updates-section__row">
-        <span class="text-sm text-poe-text">
-          Installed version: <strong>{status()?.current_version ?? "…"}</strong>
-        </span>
-        <button
-          class="px-3 py-1.5 bg-poe-accent/20 hover:bg-poe-accent/30 border border-poe-accent/50 rounded text-sm text-poe-accent-text transition-colors disabled:opacity-50"
-          onClick={check}
-          disabled={checking() || installing() || status()?.configured === false}
+      <SettingsGroup title="Updates" tip={[{
+        text: "Agora checks for a new version once at startup. Updates are downloaded from Agora's public releases page, verified with Agora's signing key, and installed in place. Your settings and data are kept.",
+      }]}>
+        <SettingRow
+          label="Installed Version"
+          status={<span class="settings-status">{status()?.current_version ?? "…"}</span>}
+          note={status()?.configured === false
+            ? <p class="settings-hint">In-app updates are not configured in this build.</p>
+            : undefined}
         >
-          {checking() ? "Checking…" : "Check for updates"}
-        </button>
-      </div>
+          <button
+            type="button"
+            class="settings-btn"
+            onClick={check}
+            disabled={checking() || installing() || status()?.configured === false}
+          >
+            {checking() ? "Checking…" : "Check for updates"}
+          </button>
+        </SettingRow>
 
-      <Show when={status()?.configured === false}>
-        <p class="text-xs text-poe-muted mt-2">In-app updates are not configured in this build.</p>
-      </Show>
-
-      <Show when={available()}>
-        {(info) => (
-          <div class="updates-section__available">
-            <div class="updates-section__row">
-              <span class="text-sm text-poe-text">
-                <strong>Agora {info().version}</strong> is available
+        <Show when={available()}>
+          {(info) => (
+            <SettingRow
+              label={`Agora ${info().version} is available`}
+              status={
                 <Show when={info().date}>
-                  {(d) => <span class="text-poe-muted"> · {new Date(d()).toLocaleDateString()}</span>}
+                  {(d) => <span class="settings-hint">{new Date(d()).toLocaleDateString()}</span>}
                 </Show>
-              </span>
+              }
+              note={installing() ? (
+                <>
+                  <div class="updates-section__progress">
+                    <div class="updates-section__bar" style={{ width: `${percent() ?? 0}%` }} />
+                  </div>
+                  <p class="settings-hint" role="status">
+                    {progress()?.done
+                      ? "Starting the installer — Agora will close and reopen when the update is done."
+                      : progress()?.downloaded
+                        ? `Downloading… ${formatBytes(progress()!.downloaded!)}${progress()?.total ? ` of ${formatBytes(progress()!.total!)}` : ""}`
+                        : "Downloading…"}
+                  </p>
+                </>
+              ) : undefined}
+            >
               <button
-                class="px-3 py-1.5 bg-green-600/30 hover:bg-green-600/40 border border-green-500/60 rounded text-sm text-green-300 transition-colors disabled:opacity-50"
+                type="button"
+                class="settings-btn settings-btn--primary"
                 onClick={install}
                 disabled={installing()}
               >
                 {installing() ? "Updating…" : "Update now"}
               </button>
-            </div>
-            <Show when={info().notes}>
-              {(notes) => <ReleaseNotes notes={notes()} version={info().version} />}
-            </Show>
-            <Show when={installing()}>
-              <div class="updates-section__progress">
-                <div class="updates-section__bar" style={{ width: `${percent() ?? 0}%` }} />
-              </div>
-              <p class="text-xs text-poe-muted mt-1">
-                {progress()?.done
-                  ? "Starting the installer — Agora will close and reopen when the update is done."
-                  : progress()?.downloaded
-                    ? `Downloading… ${formatBytes(progress()!.downloaded!)}${progress()?.total ? ` of ${formatBytes(progress()!.total!)}` : ""}`
-                    : "Downloading…"}
-              </p>
-            </Show>
-          </div>
-        )}
-      </Show>
+            </SettingRow>
+          )}
+        </Show>
+      </SettingsGroup>
 
       <Show when={message()}>
-        <p class="text-sm text-green-400 mt-3">{message()}</p>
+        <p class="settings-success" role="status">{message()}</p>
       </Show>
       <Show when={error()}>
-        <p class="text-sm text-red-400 mt-3">{error()}</p>
+        <p class="settings-alert" role="alert">{error()}</p>
+      </Show>
+
+      {/* "What's new": below the group, on its own panel (the notes can be long) */}
+      <Show when={available()?.notes}>
+        {(notes) => <ReleaseNotes notes={notes()} version={available()!.version} />}
       </Show>
     </div>
   );

@@ -211,6 +211,11 @@ fn parse_filter_response(body: &str) -> Result<FilterData, String> {
     Ok(data)
 }
 
+/// Each line of a multi-line filter text trimmed ("a \n# b" → "a\n# b")
+fn trim_lines(text: &str) -> String {
+    text.split('\n').map(str::trim).collect::<Vec<_>>().join("\n")
+}
+
 /// Cache filter data in memory, create flattened entries list, and build lookup HashMap
 fn cache_filter_data(data: FilterData, is_poe2: bool) -> Result<(), String> {
     let (filter_data, flat_entries) = get_statics(is_poe2);
@@ -239,6 +244,19 @@ fn cache_filter_data(data: FilterData, is_poe2: bool) -> Result<(), String> {
                 .entry(key.clone())
                 .or_insert_with(Vec::new)
                 .push(lookup_entry.clone());
+
+            // Multi-line entries can carry stray spaces around the line break
+            // (PoE2 tablets: "Adds Irradiated to a Map \n# use remaining"), while
+            // the joined clipboard lines have none: also index each line trimmed.
+            if key.contains('\n') {
+                let trimmed = trim_lines(&key);
+                if trimmed != key {
+                    lookup
+                        .entry(trimmed)
+                        .or_insert_with(Vec::new)
+                        .push(lookup_entry.clone());
+                }
+            }
 
             // For entries with trailing parenthetical qualifiers like "(Local)",
             // "(Staves)", "(Shields)", "(Legacy)", etc., also add a key WITHOUT

@@ -2682,30 +2682,30 @@ fn suspend_hotkeys() -> Result<(), String> {
     Ok(())
 }
 
-/// Tauri command: Get the current background opacity setting (0-100)
+/// Tauri command: Get the UI transparency (percent, 0 = solid, max 90)
 #[tauri::command]
-fn get_background_opacity() -> f64 {
-    config_service::get_background_opacity()
+fn get_ui_transparency() -> f64 {
+    config_service::get_ui_transparency()
 }
 
-/// Tauri command: Set the background opacity (0-100)
-/// CSS-based - no Win32 API, frontend applies via CSS variables
+/// Tauri command: Set the UI transparency (percent, clamped to 0-90).
+/// CSS-based: the frontend applies it as one `opacity` on the page (--ui-opacity)
 #[tauri::command]
-fn set_background_opacity(opacity: f64) -> Result<(), String> {
-    config_service::set_background_opacity(opacity)
+fn set_ui_transparency(transparency: f64) -> Result<(), String> {
+    config_service::set_ui_transparency(transparency)
 }
 
-/// Tauri command: Get the current text opacity setting (0-100)
+/// Tauri command: Is "solid while the mouse is over Agora" on? The frontend
+/// combines it with the mouse tracker's `click-through-changed` event.
 #[tauri::command]
-fn get_text_opacity() -> f64 {
-    config_service::get_text_opacity()
+fn get_ui_solid_on_hover() -> bool {
+    config_service::get_ui_solid_on_hover()
 }
 
-/// Tauri command: Set the text opacity (0-100)
-/// CSS-based - no Win32 API, frontend applies via CSS variables
+/// Tauri command: Turn "solid while the mouse is over Agora" on or off
 #[tauri::command]
-fn set_text_opacity(opacity: f64) -> Result<(), String> {
-    config_service::set_text_opacity(opacity)
+fn set_ui_solid_on_hover(enabled: bool) -> Result<(), String> {
+    config_service::set_ui_solid_on_hover(enabled)
 }
 
 /// Tauri command: Get the text size setting (percent, 80-150)
@@ -4541,10 +4541,10 @@ pub fn run() {
             set_hotkey,
             apply_hotkeys,
             suspend_hotkeys,
-            get_background_opacity,
-            set_background_opacity,
-            get_text_opacity,
-            set_text_opacity,
+            get_ui_transparency,
+            set_ui_transparency,
+            get_ui_solid_on_hover,
+            set_ui_solid_on_hover,
             get_text_scale,
             set_text_scale,
             get_auto_close_on_blur,

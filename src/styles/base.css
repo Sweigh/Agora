@@ -69,6 +69,13 @@ body {
   /* #e0e0e0 = rgb(224, 224, 224) */
   color: rgba(222, 213, 190, var(--opacity-text));
   background: transparent;
+  /* Transparency setting: one opacity for the whole page, portals (tooltips,
+     menus) included since they mount in <body>. html/body stay transparent,
+     so the game shows through (the window is transparent, #00000000). */
+  opacity: var(--ui-opacity);
+  /* "Solid while the mouse is over Agora" fades in and out instead of jumping
+     (off with prefers-reduced-motion, like every transition) */
+  transition: opacity 150ms ease-out;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   user-select: none;

@@ -83,32 +83,43 @@ export function WindowChrome(props: WindowChromeProps) {
                 }}
               </For>
             </div>
-            <Show when={formatTimestamp(props.exchangeRateTimestamp)}>
-              {(ts) => <span class="window-chrome__exchange-rate-timestamp">{ts()}</span>}
-            </Show>
-            <Show when={props.divineBreakdown}>
-              {(b) => (
-                <div
-                  class="window-chrome__rate-breakdown"
-                  role="tooltip"
-                  style={{ "grid-template-columns": `repeat(${b().length + 1}, auto)` }}
-                >
-                  <For each={DIVINE_FRACTIONS}>
-                    {(f) => (
-                      <>
-                        <span class="window-chrome__rate-breakdown-div">{f.toFixed(1)} div</span>
-                        <For each={b()}>
-                          {(col) => (
-                            <span class="window-chrome__rate-breakdown-value">
-                              {formatAmount(col.perDivine * f)} {col.unit}
-                            </span>
-                          )}
-                        </For>
-                      </>
-                    )}
-                  </For>
-                </div>
-              )}
+            {/* Hover popup: 0.1–1.0 div in each unit, then when the rates are
+                from (the "as of" time used to sit beside the rates) */}
+            <Show when={props.divineBreakdown || formatTimestamp(props.exchangeRateTimestamp)}>
+              <div
+                class="window-chrome__rate-breakdown"
+                role="tooltip"
+                style={{ "grid-template-columns": `repeat(${(props.divineBreakdown?.length ?? 0) + 1}, auto)` }}
+              >
+                <Show when={props.divineBreakdown}>
+                  {(b) => (
+                    <For each={DIVINE_FRACTIONS}>
+                      {(f) => (
+                        <>
+                          <span class="window-chrome__rate-breakdown-div">{f.toFixed(1)} div</span>
+                          <For each={b()}>
+                            {(col) => (
+                              <span class="window-chrome__rate-breakdown-value">
+                                {formatAmount(col.perDivine * f)} {col.unit}
+                              </span>
+                            )}
+                          </For>
+                        </>
+                      )}
+                    </For>
+                  )}
+                </Show>
+                <Show when={formatTimestamp(props.exchangeRateTimestamp)}>
+                  {(ts) => (
+                    <span
+                      class="window-chrome__rate-breakdown-asof"
+                      classList={{ "window-chrome__rate-breakdown-asof--alone": !props.divineBreakdown }}
+                    >
+                      Rates {ts()}
+                    </span>
+                  )}
+                </Show>
+              </div>
             </Show>
           </div>
         </Show>

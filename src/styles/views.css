@@ -3554,3 +3554,8 @@
   line-height: var(--line-height-normal);
   color: rgb(203, 192, 162);
 }
+
+/* Untitled section (e.g. a setting's description): no gap above the text */
+.info-tip__text:first-child {
+  margin-top: 0;
+}

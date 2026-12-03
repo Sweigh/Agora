@@ -12,7 +12,8 @@ import { Show, For, createSignal, createEffect, onCleanup, createUniqueId } from
 import { Portal } from "solid-js/web";
 
 export interface InfoSection {
-  title: string;
+  /** Omit when the text the icon sits next to already says it (e.g. a setting's name) */
+  title?: string;
   text?: string;
   /** Listed under the title (e.g. other mods' text) */
   items?: string[];
@@ -100,7 +101,9 @@ export function InfoTip(props: InfoTipProps) {
             <For each={props.sections}>
               {(s) => (
                 <div class="info-tip__section">
-                  <div class="info-tip__title" classList={{ "info-tip__title--warn": s.warn }}>{s.title}</div>
+                  <Show when={s.title}>
+                    <div class="info-tip__title" classList={{ "info-tip__title--warn": s.warn }}>{s.title}</div>
+                  </Show>
                   <Show when={s.items && s.items.length > 0}>
                     <ul class="info-tip__items">
                       <For each={s.items}>{(it) => <li>{it}</li>}</For>

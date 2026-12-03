@@ -165,6 +165,9 @@ pub(crate) fn swap_plural_singular(text: &str) -> Option<String> {
         ("# souls", "# soul"),
         ("# corpses", "# corpse"),
         ("# bolts", "# bolt"),
+        // PoE2 tablets: the item says "7 uses remaining", the trade stat
+        // "# use remaining". Last, since "# use" is also the start of "# used".
+        ("# uses", "# use"),
     ];
 
     for (plural, singular) in PLURAL_PAIRS {
@@ -2660,9 +2663,12 @@ fn build_stat_filters(
 
         if let Some(result) = try_combined_multiline_match(&group_mods, affix_type, item) {
             if result.is_fetched {
-                // Check for user adjustment on primary index
-                let adj = mod_adjustments
-                    .and_then(|adjs| adjs.iter().find(|a| a.mod_index == *primary_idx));
+                // The user's min/max: the first line of the group that has one. The
+                // number can be on a later line (PoE2 tablets: "Adds Irradiated to
+                // a Map" + "7 uses remaining"), whose row reports its own index.
+                let adj = mod_adjustments.and_then(|adjs| {
+                    group_indices.iter().find_map(|gi| adjs.iter().find(|a| a.mod_index == *gi))
+                });
                 let (final_min, final_max) = resolve_search_bounds(&result, adj);
 
                 // For exact-value mods (e.g., timeless jewel seeds), force max = min
@@ -4009,7 +4015,9 @@ pub async fn post_search_as(
 
 /// Narrow a search to one seller for the purchase flow: status "any" (the seller
 /// may show offline while the listing is valid) and the seller account filter,
-/// overriding whatever the user's search had for both.
+/// overriding whatever the user's search had for both. "One listing per seller"
+/// (trade_filters.collapse) is removed: it would keep only one of this seller's
+/// listings, maybe not the one being bought.
 fn set_purchase_target(request_json: &mut serde_json::Value, seller_account: &str) {
     use serde_json::json;
     let q = &mut request_json["query"];
@@ -4026,6 +4034,9 @@ fn set_purchase_target(request_json: &mut serde_json::Value, seller_account: &st
         tf["filters"] = json!({});
     }
     tf["filters"]["account"] = json!({ "input": seller_account });
+    if let Some(f) = tf["filters"].as_object_mut() {
+        f.remove("collapse");
+    }
 }
 
 /// Make a targeted trade search reusing the last search's filters + seller account filter.
@@ -5769,6 +5780,14 @@ mod search_correctness_tests {
         assert_eq!(tf["disabled"], false);
         assert_eq!(tf["filters"]["account"]["input"], "Seller#2");
         assert_eq!(tf["filters"]["price"]["max"], 5, "other trade filters are kept");
+
+        // "One listing per seller" could hide the listing being bought
+        let mut v = serde_json::json!({ "query": { "filters": { "trade_filters": {
+            "filters": { "collapse": { "option": "true" } } } } } });
+        set_purchase_target(&mut v, "Seller#3");
+        let tf = &v["query"]["filters"]["trade_filters"]["filters"];
+        assert!(tf.get("collapse").is_none(), "{}", tf);
+        assert_eq!(tf["account"]["input"], "Seller#3");
     }
 
     #[test]
@@ -6230,6 +6249,68 @@ the Maji more than they ever expected.";
         // "reduced" printed with its crossing-zero range negated: (10--10) → -10..10
         let charges = item.all_mods.iter().find(|m| m.raw_text.contains("Charm Charges used")).unwrap();
         assert_eq!((charges.tier_min, charges.tier_max), (Some(-10.0), Some(10.0)));
+    }
+
+    #[test]
+    fn poe2_tablet_uses_remaining_is_searchable() {
+        // Advanced copy of a PoE2 Irradiated Tablet, Dec 2 2026. Its implicit is two
+        // lines; the trade stat is "Adds Irradiated to a Map \n# use remaining" (a
+        // stray space before the break, singular "use"). It matched nothing, so the
+        // uses left couldn't be searched (1-use tablets sold as full ones: a scam).
+        let clipboard = "Item Class: Tablet
+Rarity: Rare
+Legendary Judgment
+Irradiated Tablet
+--------
+Item Level: 80
+--------
+{ Implicit Modifier }
+Adds Irradiated to a Map
+7 uses remaining
+--------
+{ Prefix Modifier \"Brimming\" (Tier: 1) }
+Map has 25(25-35)% increased number of Rare Monsters
+{ Prefix Modifier \"Breeding\" (Tier: 1) }
+7(5-7)% increased Pack Size in Map
+{ Suffix Modifier \"of the Cartographer\" (Tier: 1) }
+31(30-40)% increased Quantity of Waystones found in Map
+{ Suffix Modifier \"of the Devoted\" (Tier: 1) }
+Map contains an additional Shrine
+--------
+Can be used in a personal Map Device to add modifiers to a Map.";
+        let item = ItemData::parse(clipboard, true);
+        assert!(item.flag.tablet);
+        let q = query_json(&item, db(&[
+            ("Pseudo", &[("pseudo.pseudo_number_of_uses_remaining", "# uses remaining (Tablets)")]),
+            ("Implicit", &[
+                ("implicit.stat_4041853756", "Adds Irradiated to a Map \n# use remaining"),
+                ("implicit.stat_2369421690", "Adds Abysses to a Map \n# use remaining"),
+            ]),
+            ("Explicit", &[
+                ("explicit.stat_1", "Map has #% increased number of Rare Monsters"),
+                ("explicit.stat_2", "#% increased Pack Size in Map"),
+                ("explicit.stat_3", "#% increased Quantity of Waystones found in Map"),
+                ("explicit.stat_4", "Map contains an additional Shrine"),
+            ]),
+        ]), None, None);
+        let f = stat_filters(&q);
+        let uses = find_stat(&f, "implicit.stat_4041853756");
+        assert_eq!(uses["value"]["min"], 7.0, "at least this tablet's uses: {}", uses);
+
+        // Min / Max typed on the "uses remaining" line (the 2nd line of the
+        // combined stat, reported under its own index) reach the search
+        let line = item.all_mods.iter().position(|m| m.raw_text.contains("uses remaining")).unwrap();
+        assert!(item.all_mods[line].is_continuation);
+        // Slider range: 1 to the 10 uses every tablet starts with
+        let m = &item.all_mods[line];
+        assert_eq!((m.all_tier_min, m.all_tier_max), (Some(1.0), Some(10.0)));
+        let adj = [ModAdjustment { mod_index: line, min: Some(9.0), max: Some(10.0) }];
+        let q = query_json(&item, db(&[
+            ("Implicit", &[("implicit.stat_4041853756", "Adds Irradiated to a Map \n# use remaining")]),
+        ]), Some(&adj), None);
+        let f = stat_filters(&q);
+        let uses = find_stat(&f, "implicit.stat_4041853756");
+        assert_eq!((uses["value"]["min"].as_f64(), uses["value"]["max"].as_f64()), (Some(9.0), Some(10.0)), "{}", uses);
     }
 
     #[test]

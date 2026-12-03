@@ -542,6 +542,15 @@ input:checked + .toggle-slider::before {
   cursor: default;
 }
 
+/* Min / Max boxes for a value with no known range (ModRow isOpenRangeValue) */
+.mod-row__minmax {
+  gap: 6px;
+}
+
+.mod-row__minmax .tf-input--num {
+  width: calc(56px * var(--text-scale));
+}
+
 .mod-row--clickable:hover {
   background: var(--color-bg-active);
 }
@@ -1965,10 +1974,13 @@ input:checked + .toggle-slider::before {
   color: var(--color-text-muted);
   letter-spacing: 0.5px;
   text-transform: uppercase;
+  line-height: 1;
 }
 
+/* "API" label centred above the usage bar (stacked to save header width) */
 .rate-limit-indicator__bar {
   display: flex;
+  flex-direction: column;
   align-items: center;
   gap: 3px;
   cursor: help;

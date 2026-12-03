@@ -128,6 +128,13 @@ function shouldAutoEnableRareMod(item: ItemData, mod: ItemModifier): boolean {
     return true;
   }
 
+  // PoE2 tablets: the implicit ("Adds Irradiated to a Map" / "7 uses remaining")
+  // carries the uses left, searched as at least this many. A tablet sold with
+  // 1 use of 10 is a common scam, so the search must not ignore it.
+  if (item.flag.tablet && mod.mod_kind === 'implicit') {
+    return true;
+  }
+
   // Non-corrupted implicits: disabled on rares
   if (mod.mod_kind === 'implicit') {
     return false;
