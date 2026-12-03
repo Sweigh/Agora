@@ -1,0 +1,105 @@
+/* =========================================
+   TYPOGRAPHY ROLES (Dec 2 2026)
+   One rule for the whole app, close to the game's own tooltips:
+   - Fontin (--font-family-poe): GAME TEXT. Item names, base types, mod and
+     stat lines, currency names.
+   - Fontin SmallCaps: HEADINGS. Section labels, tabs, column headers, the
+     price-checked item's name (like an in-game tooltip header). Small caps
+     read ~2 px smaller than their size, so they get +2 px.
+   - Segoe UI (--font-family, the default): everything else. Controls, meta
+     (age, seller, league), helper text, badges, and EVERY NUMBER, with
+     aligned digits (tabular-nums) where numbers line up in columns. Fontin's
+     figures are small and hard to scan at 11–13 px.
+   - Monospace (--font-mono): only text you type or paste: the stash search
+     text, key names (kbd), the hotkey field.
+   Imported after the component sheets (so it wins over their defaults) and
+   before the theme. Checked by rendering the real result list and Compare
+   table before / after (user approved the preview).
+   ========================================= */
+
+/* ---- Game text: Fontin ---- */
+.rc__name,
+.rc__base,
+.rd__text,
+.rc__matched-text,
+.rc__extra,
+.cmp__item-name,
+.cmp__item-base,
+.cmp__label,
+.currency-view__pcol--name,
+.stat-filter-search__result-text,
+.stash-item__name,
+.item-header__base {
+  font-family: var(--font-family-poe);
+}
+
+.rc__name,
+.cmp__item-name {
+  font-size: calc(14px * var(--text-scale));
+}
+
+/* Mod lines in the expanded listing: body size, like the price check's mod rows */
+.rd__text {
+  font-size: var(--font-size-base);
+}
+
+/* ---- Headings: Fontin SmallCaps ---- */
+.rd__group-title,
+.cmp__group-btn,
+.rc-head__col,
+.rc-head__item,
+.rc-head__price,
+.settings-title,
+.settings-tab,
+.settings-info-box__title,
+.item-header__name {
+  font-family: 'Fontin SmallCaps', var(--font-family-poe);
+  text-transform: none;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+}
+
+.rd__group-title,
+.cmp__group-btn,
+.settings-tab {
+  font-size: calc(13px * var(--text-scale));
+}
+
+.rc-head__col,
+.rc-head__item,
+.rc-head__price {
+  font-size: calc(12px * var(--text-scale));
+}
+
+.settings-info-box__title {
+  font-size: calc(14px * var(--text-scale));
+}
+
+.settings-title,
+.item-header__name {
+  font-size: calc(20px * var(--text-scale));
+}
+
+/* ---- Numbers and badges inside those areas stay Segoe ---- */
+.rd__range,
+.rd__group-count,
+.cmp__group-count,
+.rc-tag {
+  font-family: var(--font-family);
+  letter-spacing: 0;
+}
+
+.cmp__group-count {
+  font-size: var(--font-size-sm);
+}
+
+/* Numbers that line up in columns: aligned digits */
+.rd__range,
+.rd__group-count,
+.cmp__group-count,
+.rc__cell,
+.rc__price-amount,
+.cmp__cell,
+.currency-view__pcol--value {
+  font-variant-numeric: tabular-nums;
+}

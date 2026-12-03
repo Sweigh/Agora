@@ -470,7 +470,8 @@
 .opacity-control__value {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
-  font-family: var(--font-mono);
+  font-family: var(--font-family); /* numbers in Segoe, aligned (typography.css) */
+  font-variant-numeric: tabular-nums;
 }
 
 .opacity-control__slider {

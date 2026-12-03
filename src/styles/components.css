@@ -675,7 +675,8 @@ input:checked + .toggle-slider::before {
   z-index: 1;
   font-size: calc(10px * var(--text-scale));
   font-weight: 600;
-  font-family: var(--font-mono);
+  font-family: var(--font-family); /* numbers in Segoe, aligned (typography.css) */
+  font-variant-numeric: tabular-nums;
   text-transform: uppercase;
   letter-spacing: 0.5px;
   padding: 2px 8px;
@@ -739,7 +740,8 @@ input:checked + .toggle-slider::before {
 
 .tier-count {
   font-weight: 600;
-  font-family: var(--font-mono);
+  font-family: var(--font-family); /* numbers in Segoe, aligned (typography.css) */
+  font-variant-numeric: tabular-nums;
   padding: 1px 5px;
   border-radius: 3px;
 }
@@ -784,7 +786,8 @@ input:checked + .toggle-slider::before {
   font-size: calc(10px * var(--text-scale));
   font-weight: 700;
   line-height: 1;
-  font-family: var(--font-mono);
+  font-family: var(--font-family); /* numbers in Segoe, aligned (typography.css) */
+  font-variant-numeric: tabular-nums;
   background: rgba(60, 60, 60, 0.8);
   border-radius: 3px;
   text-transform: uppercase;
@@ -905,7 +908,8 @@ input:checked + .toggle-slider::before {
   font-size: calc(10px * var(--text-scale));
   font-weight: 700;
   line-height: 1;
-  font-family: var(--font-mono);
+  font-family: var(--font-family); /* numbers in Segoe, aligned (typography.css) */
+  font-variant-numeric: tabular-nums;
   background: rgba(60, 60, 60, 0.8);
   border-radius: 3px;
   text-transform: uppercase;
@@ -947,7 +951,8 @@ input:checked + .toggle-slider::before {
 .mod-slider__min,
 .mod-slider__max {
   font-size: calc(11px * var(--text-scale));
-  font-family: var(--font-mono);
+  font-family: var(--font-family); /* numbers in Segoe, aligned (typography.css) */
+  font-variant-numeric: tabular-nums;
   color: var(--color-text-muted);
   min-width: 24px;
   text-align: center;
@@ -1050,7 +1055,8 @@ input:checked + .toggle-slider::before {
   z-index: 2;
   font-size: calc(11px * var(--text-scale));
   font-weight: 600;
-  font-family: var(--font-mono);
+  font-family: var(--font-family); /* numbers in Segoe, aligned (typography.css) */
+  font-variant-numeric: tabular-nums;
   color: var(--color-accent-bright);
   background: rgba(20, 20, 20, 0.92);
   padding: 2px 6px;
@@ -1222,7 +1228,8 @@ input:checked + .toggle-slider::before {
   width: 50px;
   padding: 2px var(--spacing-xs);
   font-size: var(--font-size-sm);
-  font-family: var(--font-mono);
+  font-family: var(--font-family); /* numbers in Segoe, aligned (typography.css) */
+  font-variant-numeric: tabular-nums;
   background: var(--color-bg-dark);
   border: 1px solid var(--color-border-input);
   border-radius: var(--radius-sm);
@@ -1934,7 +1941,8 @@ input:checked + .toggle-slider::before {
   margin-left: auto;
   font-size: calc(10px * var(--text-scale));
   color: rgba(143, 143, 143, var(--opacity-text));
-  font-family: monospace;
+  font-family: var(--font-family); /* numbers in Segoe, aligned (typography.css) */
+  font-variant-numeric: tabular-nums;
 }
 
 /* =========================================
@@ -1952,7 +1960,8 @@ input:checked + .toggle-slider::before {
 .rate-limit-indicator__prefix {
   font-size: calc(10px * var(--text-scale));
   font-weight: 600;
-  font-family: var(--font-mono);
+  font-family: var(--font-family); /* numbers in Segoe, aligned (typography.css) */
+  font-variant-numeric: tabular-nums;
   color: var(--color-text-muted);
   letter-spacing: 0.5px;
   text-transform: uppercase;
@@ -2001,7 +2010,8 @@ input:checked + .toggle-slider::before {
 .rate-limit-indicator__blocked-label {
   font-size: calc(10px * var(--text-scale));
   font-weight: 600;
-  font-family: var(--font-mono);
+  font-family: var(--font-family); /* numbers in Segoe, aligned (typography.css) */
+  font-variant-numeric: tabular-nums;
   color: var(--color-error);
   letter-spacing: 0.5px;
 }
@@ -2009,7 +2019,8 @@ input:checked + .toggle-slider::before {
 .rate-limit-indicator__countdown {
   font-size: calc(11px * var(--text-scale));
   font-weight: 700;
-  font-family: var(--font-mono);
+  font-family: var(--font-family); /* numbers in Segoe, aligned (typography.css) */
+  font-variant-numeric: tabular-nums;
   color: var(--color-error);
 }
 
@@ -2028,7 +2039,8 @@ input:checked + .toggle-slider::before {
 .rate-limit-indicator__waiting-label {
   font-size: calc(10px * var(--text-scale));
   font-weight: 600;
-  font-family: var(--font-mono);
+  font-family: var(--font-family); /* numbers in Segoe, aligned (typography.css) */
+  font-variant-numeric: tabular-nums;
   color: var(--poe-tier-warning, #a0a030);
   letter-spacing: 0.5px;
 }
@@ -2150,7 +2162,8 @@ input:checked + .toggle-slider::before {
   color: var(--color-text-muted);
   flex-shrink: 0;
   min-width: 40px;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-family); /* numbers in Segoe, aligned (typography.css) */
+  font-variant-numeric: tabular-nums;
   text-transform: uppercase;
 }
 

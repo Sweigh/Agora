@@ -23,6 +23,8 @@ import "./styles/views.css";
 import "./styles/settings.css";
 import "./styles/toast.css";
 import "./styles/market.css";
+// Font roles (game text / headings / UI / numbers): after the component sheets, before the theme
+import "./styles/typography.css";
 // Agora theme (texture, architecture, inscriptions): must stay LAST
 import "./styles/theme-agora.css";
 
