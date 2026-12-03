@@ -1376,7 +1376,7 @@ input:checked + .toggle-slider::before {
 
 .trade-result-row__price-currency {
   font-weight: 400;
-  color: rgba(180, 180, 180, var(--opacity-text));
+  color: rgba(187, 180, 160, var(--opacity-text));
   font-size: var(--font-size-xs);
 }
 
@@ -1398,7 +1398,7 @@ input:checked + .toggle-slider::before {
   background: rgba(0, 0, 0, 0.3);
   border: 1px solid rgba(46, 139, 87, 0.3);
   border-radius: 10px;
-  color: rgba(180, 180, 180, var(--opacity-text));
+  color: rgba(187, 180, 160, var(--opacity-text));
   font-size: calc(11px * var(--text-scale));
   font-weight: 600;
   white-space: nowrap;
@@ -1580,7 +1580,7 @@ input:checked + .toggle-slider::before {
 }
 
 .search-toggle__value {
-  color: rgba(200, 200, 200, var(--opacity-text));
+  color: rgba(208, 199, 178, var(--opacity-text));
   font-weight: 500;
 }
 
@@ -1607,7 +1607,7 @@ input:checked + .toggle-slider::before {
   background: rgba(0, 0, 0, 0.3);
   border: 1px solid var(--color-border-input);
   border-radius: var(--radius-sm);
-  color: rgba(200, 200, 200, var(--opacity-text));
+  color: rgba(208, 199, 178, var(--opacity-text));
   text-align: center;
 }
 
@@ -1872,7 +1872,7 @@ input:checked + .toggle-slider::before {
   background: transparent;
   border: none;
   outline: none;
-  color: rgba(200, 200, 200, var(--opacity-text));
+  color: rgba(208, 199, 178, var(--opacity-text));
   font-size: calc(11px * var(--text-scale));
   width: 100%;
   min-width: 0;
@@ -1895,7 +1895,7 @@ input:checked + .toggle-slider::before {
 }
 
 .item-search-chip__clear:hover {
-  color: rgba(200, 200, 200, var(--opacity-text));
+  color: rgba(208, 199, 178, var(--opacity-text));
 }
 
 .item-search-chip__dropdown {
@@ -1918,7 +1918,7 @@ input:checked + .toggle-slider::before {
   padding: 5px 10px;
   cursor: pointer;
   font-size: calc(11px * var(--text-scale));
-  color: rgba(200, 200, 200, var(--opacity-text));
+  color: rgba(208, 199, 178, var(--opacity-text));
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2203,7 +2203,7 @@ input:checked + .toggle-slider::before {
   flex-shrink: 0;
   background: transparent;
   border: none;
-  color: rgba(180, 180, 180, var(--opacity-text));
+  color: rgba(187, 180, 160, var(--opacity-text));
   font-size: calc(14px * var(--text-scale));
   cursor: pointer;
   transition: color var(--transition-fast), transform var(--transition-fast);
@@ -2398,7 +2398,7 @@ input:checked + .toggle-slider::before {
 }
 
 .rd__text {
-  color: rgba(192, 192, 192, var(--opacity-text));
+  color: rgba(200, 192, 171, var(--opacity-text));
   min-width: 0;
 }
 
@@ -2499,7 +2499,8 @@ input:checked + .toggle-slider::before {
 .comparison-panel__title {
   font-size: var(--font-size-sm);
   font-weight: 600;
-  color: rgba(175, 96, 37, var(--opacity-text));
+  /* --color-accent-text: the fill bronze (#af6025) is only 3.1-4.2:1 as text */
+  color: rgba(212, 132, 63, var(--opacity-text));
 }
 
 .comparison-panel__actions {
@@ -2509,11 +2510,11 @@ input:checked + .toggle-slider::before {
 
 .comparison-panel__btn {
   padding: 2px 8px;
-  font-size: calc(10px * var(--text-scale));
+  font-size: var(--font-size-sm); /* button labels are >= 11px */
   background: transparent;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: var(--radius-sm);
-  color: rgba(160, 160, 160, var(--opacity-text));
+  color: rgba(187, 180, 160, var(--opacity-text));
   cursor: pointer;
   transition: all var(--transition-fast);
 }
@@ -2534,7 +2535,7 @@ input:checked + .toggle-slider::before {
   gap: 4px;
   margin-right: 6px;
   font-size: var(--font-size-xs);
-  color: rgba(200, 200, 200, var(--opacity-text));
+  color: rgba(208, 199, 178, var(--opacity-text));
   cursor: pointer;
 }
 
@@ -2612,7 +2613,7 @@ input:checked + .toggle-slider::before {
   background: rgba(var(--agora-panel, 15, 13, 10), 0.97);
   text-align: left !important;
   font-weight: 500;
-  color: rgba(190, 190, 190, var(--opacity-text));
+  color: rgba(198, 190, 169, var(--opacity-text));
   white-space: normal;
 }
 
@@ -2744,7 +2745,7 @@ input:checked + .toggle-slider::before {
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 50%;
   color: rgba(143, 143, 143, var(--opacity-text));
-  font-size: calc(10px * var(--text-scale));
+  font-size: var(--font-size-sm);
   cursor: pointer;
   transition: all var(--transition-fast);
   padding: 0;
@@ -3200,7 +3201,7 @@ input:checked + .toggle-slider::before {
   border-radius: 3px;
   background: rgba(var(--agora-panel, 15, 13, 10), calc(0.85 * var(--opacity-background)));
   font-size: var(--font-size-sm);
-  color: rgba(190, 190, 190, var(--opacity-text));
+  color: rgba(198, 190, 169, var(--opacity-text));
 }
 
 .rc-wrap {
@@ -3364,7 +3365,7 @@ input:checked + .toggle-slider::before {
 
 .rc__age {
   font-size: var(--font-size-sm);
-  color: rgba(190, 190, 190, var(--opacity-text));
+  color: rgba(198, 190, 169, var(--opacity-text));
   font-variant-numeric: tabular-nums;
 }
 
@@ -3473,14 +3474,14 @@ input:checked + .toggle-slider::before {
 }
 
 .rc-head__more option {
-  color: #e0e0e0;
+  color: #ded5be;
   font-weight: 400;
 }
 
 /* No columns (a live feed mixing searches): the searched lines as text */
 .rc__matched-text {
   font-size: var(--font-size-sm);
-  color: rgba(200, 210, 255, var(--opacity-text));
+  color: rgba(222, 213, 190, var(--opacity-text)); /* parchment; was blue-white (eye-strain pass) */
   line-height: 1.35;
 }
 
@@ -3515,7 +3516,7 @@ input:checked + .toggle-slider::before {
 
 .rc__price-currency {
   font-size: var(--font-size-sm);
-  color: rgba(200, 200, 200, var(--opacity-text));
+  color: rgba(208, 199, 178, var(--opacity-text));
 }
 
 .rc__equiv {
@@ -3555,7 +3556,7 @@ input:checked + .toggle-slider::before {
   border: 1px solid var(--color-border-input);
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.3);
-  color: rgba(190, 190, 190, var(--opacity-text));
+  color: rgba(198, 190, 169, var(--opacity-text));
   font-size: calc(12px * var(--text-scale));
   line-height: 1;
   cursor: pointer;
@@ -3610,12 +3611,12 @@ input:checked + .toggle-slider::before {
 }
 
 .rc--gone .rc__price-amount {
-  color: rgba(190, 190, 190, var(--opacity-text));
+  color: rgba(198, 190, 169, var(--opacity-text));
 }
 
 .rc__was {
   font-size: var(--font-size-sm);
-  color: rgba(190, 190, 190, var(--opacity-text));
+  color: rgba(198, 190, 169, var(--opacity-text));
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -3690,15 +3691,16 @@ input:checked + .toggle-slider::before {
 .rc-tag {
   display: inline-block;
   padding: 0 4px;
-  border: 1px solid rgba(150, 170, 230, 0.45);
+  /* Warm, like the filter labels (was pale blue: a hue with no meaning; eye-strain pass) */
+  border: 1px solid rgba(185, 173, 134, 0.45);
   border-radius: 3px;
   font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 1.25;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: rgba(185, 200, 240, var(--opacity-text));
-  background: rgba(110, 140, 220, 0.12);
+  color: rgba(203, 192, 162, var(--opacity-text));
+  background: rgba(185, 173, 134, 0.1);
   white-space: nowrap;
 }
 

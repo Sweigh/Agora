@@ -179,7 +179,7 @@
 
 .settings-section-desc {
   font-size: var(--font-size-xs);
-  color: rgba(180, 180, 180, var(--opacity-text));
+  color: rgba(187, 180, 160, var(--opacity-text));
   margin-bottom: var(--spacing-md);
 }
 
@@ -303,7 +303,7 @@
 
 .settings-info-box__list {
   font-size: var(--font-size-xs);
-  color: rgba(180, 180, 180, var(--opacity-text));
+  color: rgba(187, 180, 160, var(--opacity-text));
   list-style: none;
   padding: 0;
   margin: 0;
