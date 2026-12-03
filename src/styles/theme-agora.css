@@ -87,7 +87,7 @@
 /* The content area: the marble stays strong in the frame (title bar, nav,
    edges) and only shows faintly behind content, so data always reads first */
 .app-shell__content {
-  background: rgba(9, 8, 6, calc(0.6 * var(--opacity-background)));
+  background: rgba(9, 8, 6, calc(0.92 * var(--opacity-background))); /* was 0.6: the veins showed behind data */
   box-shadow: inset 0 8px 12px -10px rgba(0, 0, 0, 0.8);
 }
 
@@ -480,6 +480,7 @@
 .unique-price__title {
   font-family: 'Fontin SmallCaps', var(--font-family-poe);
   text-transform: none;
+  font-size: var(--font-size-base); /* small caps: 10px was unreadable */
   color: var(--agora-gold-leaf);
 }
 
@@ -534,7 +535,7 @@
 
 .mods-view__section-title {
   font-family: 'Fontin SmallCaps', var(--font-family-poe);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-lg);
   font-weight: 400;
   letter-spacing: 0.08em;
   color: var(--agora-gold-leaf);
@@ -549,4 +550,36 @@
 /* --- Settings: its content on a panel too --- */
 .settings-content {
   background: rgba(var(--agora-panel), calc(0.7 * var(--opacity-background)));
+}
+
+/* Release notes in Settings > Updates: inscribed headings like the section titles */
+.updates-notes__title,
+.updates-notes__heading {
+  font-family: 'Fontin SmallCaps', var(--font-family-poe);
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  color: var(--agora-gold-leaf);
+}
+
+/* =========================================
+   CALM READING SURFACE: every view (eye-strain pass, Dec 2 2026; Trade first, then all)
+   Measured against the in-game Market: the marble showed through the content
+   at 15-50x the game's brightness variation, and bright orange accents, pure
+   white text and pulsing glows competed with the data. The frame (title bar,
+   nav) keeps the full stone; data sits on a near-flat surface.
+   ========================================= */
+
+/* Checkboxes, radios and range sliders in muted bronze (3.7:1 against the rows),
+   not bright orange: they are everywhere and shouldn't compete with the data */
+.app-shell {
+  accent-color: #8a6a3a;
+}
+
+/* ON toggles: muted bronze track and a parchment knob */
+input:checked + .toggle-slider {
+  background: #7a5a2e;
+}
+
+input:checked + .toggle-slider::before {
+  background: radial-gradient(circle at 35% 30%, #f6ead0, #d8c49a 60%, #a88a58);
 }

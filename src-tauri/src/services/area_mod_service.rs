@@ -74,6 +74,23 @@ impl RePoEMod {
             _ => false,
         }
     }
+
+    /// PoE2 Precursor Tablet mods ("#% increased Experience gain in Map", "Map
+    /// contains # additional Azmeri Spirit"). Not waystone mods, but a checked
+    /// tablet's lines must be recognised as known (Dec 2 2026: they showed as "New").
+    fn is_tablet_mod(&self) -> bool {
+        self.domain == "tablet"
+    }
+}
+
+/// Lines no waystone / map mod is worded like: the seller's price note, and (PoE2)
+/// tablet wording. No PoE2 waystone pool line says "in Map" / "Map has" / "Map
+/// contains" (RePoE, Dec 2 2026: 0 of the pool; 99 of the 149 tablet lines do:
+/// waystones say "in Area"). Never recorded as new pool lines.
+fn never_a_pool_line(normalized: &str, is_poe2: bool) -> bool {
+    static TABLET_WORDING: Lazy<regex::Regex> =
+        Lazy::new(|| regex::Regex::new(r"\bin (this )?map\b|^map (has|contains)\b|\bto a map\b").unwrap());
+    normalized.starts_with("note:") || (is_poe2 && TABLET_WORDING.is_match(normalized))
 }
 
 // ===== Disk Cache =====
@@ -83,7 +100,9 @@ impl RePoEMod {
 /// 8: adds PoE2 desecrated waystone mods (domain "desecrated", map spawn tags)
 /// 9: keeps each line's physical tooltip lines (`parts`) for the stash regex
 /// 10: classifies lines (`kind`: reward / delirium / desecrated); negative ranges
-const CACHE_VERSION: u32 = 10;
+/// 11: keeps PoE2 Precursor Tablet lines (`kind` "tablet", hidden) so a checked
+///     tablet's mods are never "New" waystone mods
+const CACHE_VERSION: u32 = 11;
 
 /// How often the RePoE pool is re-checked (startup + a background loop while
 /// Agora runs). Checks are conditional (ETag / Last-Modified): an unchanged
@@ -113,7 +132,8 @@ struct CachedAreaLine {
     /// "" = a regular map/waystone mod line; "reward" = a PoE2 waystone reward
     /// line (shown only as the Pack Size / Monster Rarity / Effectiveness /
     /// Drop Chance properties, never as a mod line); "delirium" = from Delirium
-    /// instilling; "desecrated" = a desecrated waystone mod.
+    /// instilling; "desecrated" = a desecrated waystone mod; "tablet" = a PoE2
+    /// Precursor Tablet mod (hidden: kept only so tablet lines are never "New").
     #[serde(default)]
     kind: String,
 }
@@ -395,7 +415,7 @@ pub fn get_area_mods(is_poe2: bool) -> Vec<AreaModEntry> {
     let mut matched_count = 0usize;
     let mut unmatched_count = 0usize;
 
-    for cached_line in cached_lines.iter().filter(|l| l.kind != "reward") {
+    for cached_line in cached_lines.iter().filter(|l| l.kind != "reward" && l.kind != "tablet") {
         // Try direct match first, then fuzzy variants
         let variants = mod_matching::generate_match_variants(&cached_line.normalized);
         let mut matched = false;
@@ -518,6 +538,16 @@ fn with_seen<R>(f: impl FnOnce(&mut SeenFile) -> R) -> Option<R> {
             l.display = clean_line_for_display(&l.display);
             l.normalized = normalize_for_matching(&l.display);
         }
+        // Lines recorded before these were filtered (price notes; a tablet's mods
+        // recorded as waystone mods, Dec 2 2026): dropped for good
+        let before = loaded.poe1.len() + loaded.poe2.len();
+        loaded.poe1.retain(|l| !never_a_pool_line(&l.normalized, false));
+        loaded.poe2.retain(|l| !never_a_pool_line(&l.normalized, true));
+        let dropped = before - loaded.poe1.len() - loaded.poe2.len();
+        if dropped > 0 {
+            println!("[AreaMods] Dropped {} stored line(s) that aren't map/waystone mods", dropped);
+            save_seen(&loaded);
+        }
         *guard = Some(loaded);
     }
     guard.as_mut().map(f)
@@ -539,7 +569,7 @@ fn pool_has(normalized: &str, pool: &HashSet<&str>) -> bool {
 
 /// Pure merge step: the lines of `incoming` that are neither in the pool nor
 /// already seen, as new SeenLines (capped). Returns them in input order.
-fn new_seen_lines(incoming: &[String], pool: &[CachedAreaLine], seen: &[SeenLine], now: u64) -> Vec<SeenLine> {
+fn new_seen_lines(incoming: &[String], pool: &[CachedAreaLine], seen: &[SeenLine], now: u64, is_poe2: bool) -> Vec<SeenLine> {
     let pool_set: HashSet<&str> = pool.iter().map(|l| l.normalized.as_str()).collect();
     let mut known: HashSet<String> = seen.iter().map(|s| s.normalized.clone()).collect();
     let room = MAX_SEEN_PER_GAME.saturating_sub(seen.len());
@@ -552,6 +582,9 @@ fn new_seen_lines(incoming: &[String], pool: &[CachedAreaLine], seen: &[SeenLine
         let normalized = normalize_for_matching(line);
         // Need some text, not just a number ("#") or punctuation
         if normalized.chars().filter(|c| c.is_alphabetic()).count() < 4 || display.len() > 200 {
+            continue;
+        }
+        if never_a_pool_line(&normalized, is_poe2) {
             continue;
         }
         if pool_has(&normalized, &pool_set) || !known.insert(normalized.clone()) {
@@ -571,7 +604,7 @@ pub fn record_seen_lines(lines: &[String], is_poe2: bool) -> bool {
     }
     with_seen(|file| {
         let list = if is_poe2 { &mut file.poe2 } else { &mut file.poe1 };
-        let new = new_seen_lines(lines, &pool, list, now_secs());
+        let new = new_seen_lines(lines, &pool, list, now_secs(), is_poe2);
         if new.is_empty() {
             return false;
         }
@@ -684,7 +717,19 @@ async fn download_and_process(is_poe2: bool, validators: Option<&Validators>) ->
     let mut reward_groups: HashMap<String, HashSet<String>> = HashMap::new();
     let mut raw_line_count = 0u32;
 
+    // Tablet lines, added after the pool (a pool line with the same text wins)
+    let mut tablet_lines: Vec<CachedAreaLine> = Vec::new();
+
     for (_name, m) in &mods {
+        if m.is_tablet_mod() {
+            for line in m.text.split('\n').map(str::trim).filter(|l| !l.is_empty()) {
+                let (display, normalized) = (clean_line_for_display(line), normalize_for_matching(line));
+                if !display.is_empty() && !normalized.is_empty() {
+                    tablet_lines.push(CachedAreaLine { display, normalized, parts: Vec::new(), kind: "tablet".into() });
+                }
+            }
+            continue;
+        }
         if m.is_map_pool_mod() {
             raw_mod_count += 1;
 
@@ -765,6 +810,17 @@ async fn download_and_process(is_poe2: bool, validators: Option<&Validators>) ->
         if line.kind.is_empty() && reward_groups.get(&line.normalized).is_some_and(|g| g.len() >= REWARD_MIN_GROUPS) {
             line.kind = "reward".to_string();
         }
+    }
+
+    let mut tablet_count = 0usize;
+    for t in tablet_lines {
+        if seen_normalized.insert(t.normalized.clone()) {
+            area_lines.push(t);
+            tablet_count += 1;
+        }
+    }
+    if tablet_count > 0 {
+        println!("[AreaMods] + {} tablet lines (hidden; recognised, never \"New\")", tablet_count);
     }
 
     println!(
@@ -1114,15 +1170,37 @@ mod tests {
             "Monsters summon 5 Brand New Things".to_string(),               // same line, other roll
             "15".to_string(),                                                // not a mod line
         ];
-        let new = new_seen_lines(&incoming, &p, &[], 1);
+        let new = new_seen_lines(&incoming, &p, &[], 1, true);
         assert_eq!(new.len(), 1);
         assert_eq!(new[0].display, "Monsters summon # Brand New Things");
         // already seen → nothing new
-        assert!(new_seen_lines(&incoming, &p, &new, 2).is_empty());
+        assert!(new_seen_lines(&incoming, &p, &new, 2, true).is_empty());
         // once the pool has it, it counts as known
         let p2 = pool(&["Monsters summon (2-4) Brand New Things"]);
         let set: HashSet<&str> = p2.iter().map(|l| l.normalized.as_str()).collect();
         assert!(pool_has(&new[0].normalized, &set));
+    }
+
+    /// Dec 2 2026: a checked Precursor Tablet's mods and a listing's price note
+    /// were recorded as "New" waystone mods
+    #[test]
+    fn tablet_lines_and_price_notes_are_never_new_waystone_mods() {
+        let p = pool(&["Monsters have (20-30)% increased Critical Hit Chance"]);
+        let incoming: Vec<String> = [
+            "25% increased Experience gain in Map",                         // tablet
+            "Map contains 1 additional Azmeri Spirit",                       // tablet
+            "Ritual Favours in Map have 50% increased chance to be Omens",   // tablet
+            "12% increased Quantity of Waystones found in Map",              // tablet (not in RePoE)
+            "Adds an Otherworldy Breach to a Map",                           // tablet
+            "Note: ~b/o 46 vaal",                                            // price note
+            "Monsters summon 3 Brand New Things",                            // a real new waystone line
+            "30% increased Waystones found in Area",                         // waystone wording ("in Area")
+        ].iter().map(|s| s.to_string()).collect();
+        let new: Vec<String> = new_seen_lines(&incoming, &p, &[], 1, true).into_iter().map(|s| s.display).collect();
+        assert_eq!(new, vec!["Monsters summon # Brand New Things".to_string(), "#% increased Waystones found in Area".to_string()]);
+        // PoE1 maps do say "map" ("Map has # additional ..."): only notes are dropped there
+        assert!(never_a_pool_line("note: ~b/o # chaos", false));
+        assert!(!never_a_pool_line("area has # additional map bosses in map", false));
     }
 
     #[test]

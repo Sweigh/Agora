@@ -25,6 +25,8 @@ interface TradeResultsProps {
   onToggleExpand: (id: string) => void;
   // Purchase
   onPurchaseClick?: (result: TradeResultItem) => void;
+  /** ↻ on a card: re-check that the listing is still listed */
+  onRefreshListing?: (result: TradeResultItem) => void;
   purchaseStates?: Map<string, 'idle' | 'loading' | 'success' | 'error'>;
   isTradeAuthed?: boolean | null;
   /** Price in the game's base unit from live rates (result cards) */
@@ -150,6 +152,7 @@ export function TradeResults(props: TradeResultsProps) {
                   isStarred={props.starredItems.has(result.id)}
                   onToggleStar={props.onToggleStar}
                   onPurchaseClick={props.onPurchaseClick}
+                  onRefresh={props.onRefreshListing}
                   purchaseState={props.purchaseStates?.get(result.id) ?? 'idle'}
                   purchaseBlocked={purchasePending() && props.purchaseStates?.get(result.id) !== 'loading'}
                   isTradeAuthed={props.isTradeAuthed}

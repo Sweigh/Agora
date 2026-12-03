@@ -60,7 +60,7 @@
   --color-border-accent: rgba(175, 96, 37, 0.6);
 
   /* Text */
-  --color-text-primary: #e0e0e0;
+  --color-text-primary: #ded5be; /* warm off-white, ~13:1 (was #e0e0e0 cool white, 15:1) */
   --color-text-secondary: #a0a0a0;
   --color-text-muted: #8f8f8f;   /* >= 4.4:1 on every surface (was #666, 2.5-3.4:1) */
 
@@ -114,8 +114,10 @@
   --poe-tier-augmented-bg: rgba(42, 90, 74, 0.8);
   --poe-tier-rune-bg: rgba(90, 58, 90, 0.8);
   --poe-tier-rune: #b080b0;
-  --poe-tier-desecrated-bg: rgba(106, 42, 74, 0.8);
-  --poe-tier-desecrated: #d02090;
+  /* Desecrated: the trade site's green, same as the result cards' DESECRATED tag.
+     Was magenta #d02090 on dark magenta: 2.3:1 and hard on the eyes (Dec 2 2026). */
+  --poe-tier-desecrated-bg: rgba(150, 170, 40, 0.14);
+  --poe-tier-desecrated: #b6d14a;
   --poe-tier-scourge-bg: rgba(74, 42, 42, 0.8);
   --poe-tier-scourge: #ff6666;
   --poe-tier-mutated-bg: rgba(120, 40, 130, 0.8);

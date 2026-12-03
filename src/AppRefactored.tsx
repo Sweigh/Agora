@@ -76,6 +76,7 @@ import { initLiveSearch, liveUnseen, setLiveViewVisible, startLiveSearch, update
 import { queryTitle } from "./utils/querySummary";
 import type { LiveSearchInfo } from "./types";
 import { showToast } from "./components/Toast";
+import { markListingGone, refreshListings } from "./utils/listingStatus";
 import { evaluateAlerts, loadMarket, setMarketToast, unseenAlertCount } from "./utils/market";
 import { computeSignals } from "./utils/marketSignals";
 import { CURRENCY_NAMES } from "./utils/tradeResultUtils";
@@ -1174,6 +1175,18 @@ function AppRefactored() {
     currentPurchaseId = null;
     if (purchaseTimeout) { clearTimeout(purchaseTimeout); purchaseTimeout = null; }
 
+    // The listing's fetch came back empty: sold or taken down. The card is
+    // crossed out and its button says so (utils/listingStatus).
+    if (status === "GONE") {
+      markListingGone(id, "purchase");
+      setPurchaseStates(prev => {
+        const next = new Map(prev);
+        next.delete(id);
+        return next;
+      });
+      return;
+    }
+
     const state: 'success' | 'error' = status === "SUCCESS" ? 'success' : 'error';
     setPurchaseStates(prev => {
       const next = new Map(prev);
@@ -1251,6 +1264,20 @@ function AppRefactored() {
           return next;
         });
       }, 5000);
+    }
+  };
+
+  // ↻ on a Trade tab card: is the listing still listed? (1 fetch)
+  const handleRefreshListing = async (result: TradeResultItem) => {
+    const info = searchInfo();
+    if (!info) return;
+    try {
+      const fresh = await refreshListings([result], { isPoe2: result.is_poe2 ?? activeIsPoe2(), queryId: info.queryId });
+      if (fresh.length === 0) return;
+      const byId = new Map(fresh.map(f => [f.id, f]));
+      setTradeResults(prev => prev.map(r => byId.get(r.id) ?? r));
+    } catch (e) {
+      showToast({ title: "Couldn't check the listing", message: String(e), type: "error" });
     }
   };
 
@@ -3203,6 +3230,7 @@ function AppRefactored() {
                   rateLimitCountdown={rateLimitCountdown()}
                   rateWaitCountdown={rateWaitCountdown()}
                   onPurchaseClick={handlePurchaseClick}
+                  onRefreshListing={handleRefreshListing}
                   purchaseStates={purchaseStates()}
                   isTradeAuthed={isTradeAuthed()}
                   onDiagnose={handleDiagnostics}

@@ -38,7 +38,7 @@
   padding: 1px 5px;
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-  color: rgba(224, 224, 224, var(--opacity-text));
+  color: rgba(222, 213, 190, var(--opacity-text));
   background: var(--color-bg-elevated);
   border: 1px solid var(--color-border-input);
   border-radius: var(--radius-sm);
@@ -124,7 +124,7 @@
 .trade-tabs__tab:not(.trade-tabs__tab--active) {
   color: #e8c478;
   border-color: rgba(175, 96, 37, 0.45);
-  text-shadow: 0 0 6px rgba(240, 198, 116, 0.25);
+  text-shadow: none;
   background: rgba(175, 96, 37, 0.08);
 }
 
@@ -162,11 +162,11 @@
 
 /* --- Active tab — vibrant gold with full glow --- */
 .trade-tabs__tab--active {
-  color: #ffe8a0;
+  color: #f0dca8;
   border-color: rgba(240, 198, 116, 0.7);
-  text-shadow: 0 0 12px rgba(255, 220, 120, 0.6), 0 0 24px rgba(175, 96, 37, 0.35);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.8);
   background: rgba(175, 96, 37, 0.14);
-  animation: tab-glow-pulse 2.5s ease-in-out infinite;
+  box-shadow: 0 1px 6px rgba(175, 96, 37, 0.2); /* steady, no pulse */
 }
 
 /* Bottom-up gold glow */
@@ -415,7 +415,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--spacing-md);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
 }
 
 .mods-view__stat {
@@ -513,6 +513,7 @@
 /* --- Tier filter chips --- */
 .mods-view__filters {
   display: flex;
+  flex-wrap: wrap; /* the regex box moves to its own line when there's no room */
   align-items: center;
   gap: 4px;
   margin-bottom: var(--spacing-xs);
@@ -520,6 +521,8 @@
 }
 
 .mods-view__filter-chip {
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: calc(11px * var(--text-scale));
   padding: 2px 8px;
   border-radius: 10px;
@@ -553,48 +556,90 @@
 }
 
 /* --- Stash regex generator --- */
-.mods-view__regex-group {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-  flex-shrink: 1;
-  min-width: 0;
+/* Row labels ("Show", "Stash search"): same width, so the two rows line up */
+.mods-view__row-label {
+  flex-shrink: 0;
+  min-width: calc(86px * var(--text-scale));
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
 }
 
+/* --- Stash tab search: its own row, under the Show filters --- */
+.mods-view__regex {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: var(--spacing-xs);
+}
+
+/* A segmented switch (one choice), so it can't be mistaken for the filter chips */
+.mods-view__regex-modes {
+  display: inline-flex;
+  flex-shrink: 0;
+  border: 1px solid var(--color-border-input);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.mods-view__regex-mode {
+  padding: 2px 10px;
+  border: none;
+  border-left: 1px solid var(--color-border-input);
+  background: transparent;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mods-view__regex-mode:first-child {
+  border-left: none;
+}
+
+.mods-view__regex-mode:hover:not(.mods-view__regex-mode--on) {
+  color: var(--color-text-primary);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.mods-view__regex-mode--on {
+  background: rgba(138, 106, 58, 0.4);
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.mods-view__regex-count {
+  font-weight: 400;
+  opacity: 0.85;
+}
+
+/* The search text itself: what gets copied, in a box like an input */
 .mods-view__regex-text {
-  font-size: calc(10px * var(--text-scale));
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 2px 8px;
+  border: 1px solid #6f6352;
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.35);
   font-family: monospace;
-  color: var(--color-text-muted);
-  max-width: 200px;
+  font-size: calc(12px * var(--text-scale));
+  color: var(--color-text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.mods-view__regex-toggle {
-  font-size: calc(10px * var(--text-scale));
-  padding: 2px 8px;
-  border-radius: 10px;
-  border: 1px solid var(--color-border);
-  background: transparent;
-  color: var(--color-text-muted);
-  cursor: pointer;
-  transition: all 0.15s;
-  white-space: nowrap;
-}
-
-.mods-view__regex-toggle:hover {
-  border-color: var(--color-text-secondary);
-}
-
-.mods-view__regex-toggle--active {
-  border-color: var(--color-success);
-  color: var(--color-success);
+/* No search for this choice: why, and which choice would use the marks */
+.mods-view__regex-empty {
+  flex: 1 1 200px;
+  min-width: 0;
+  font-size: var(--font-size-sm);
+  font-style: italic;
+  color: var(--color-text-secondary);
 }
 
 .mods-view__regex-copy {
-  font-size: calc(10px * var(--text-scale));
+  font-size: calc(11px * var(--text-scale));
   padding: 2px 8px;
   border-radius: 10px;
   border: 1px solid var(--color-accent);
@@ -2261,7 +2306,7 @@
 
 .item-header__type {
   font-size: var(--font-size-sm);
-  color: rgba(255, 255, 255, var(--opacity-text));
+  color: rgba(222, 213, 190, var(--opacity-text));
 }
 
 /* =========================================
@@ -2283,12 +2328,12 @@
 }
 
 .item-stats__label {
-  color: rgba(255, 255, 255, var(--opacity-text));
+  color: rgba(222, 213, 190, var(--opacity-text));
   font-size: var(--font-size-sm);
 }
 
 .item-stats__value {
-  color: rgba(255, 255, 255, var(--opacity-text));
+  color: rgba(222, 213, 190, var(--opacity-text));
   font-size: var(--font-size-sm);
 }
 
@@ -2399,7 +2444,7 @@
 
 .searches-view__filter-btn--active {
   background: rgba(175, 96, 37, 0.25);
-  color: rgba(224, 224, 224, var(--opacity-text));
+  color: rgba(222, 213, 190, var(--opacity-text));
 }
 
 .searches-view__import {
@@ -2467,7 +2512,7 @@
   cursor: pointer;
   font-family: var(--font-family-poe);
   font-size: var(--font-size-base);
-  color: rgba(224, 224, 224, var(--opacity-text));
+  color: rgba(222, 213, 190, var(--opacity-text));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2486,7 +2531,7 @@
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 2px;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   color: rgba(143, 143, 143, var(--opacity-text));
 }
 
@@ -2511,7 +2556,7 @@
 
 .saved-search__confirm {
   font-size: var(--font-size-sm);
-  color: rgba(224, 224, 224, var(--opacity-text));
+  color: rgba(222, 213, 190, var(--opacity-text));
 }
 
 .searches-view__btn {
@@ -2680,7 +2725,7 @@
   border-radius: 8px;
   background: rgba(175, 96, 37, 0.25);
   font-size: var(--font-size-xs);
-  color: rgba(224, 224, 224, var(--opacity-text));
+  color: rgba(222, 213, 190, var(--opacity-text));
 }
 
 .ss-group__rename {
@@ -2748,7 +2793,7 @@
 .ss-dropzone--active {
   border-color: var(--color-accent-bright);
   background: rgba(175, 96, 37, 0.12);
-  color: rgba(224, 224, 224, var(--opacity-text));
+  color: rgba(222, 213, 190, var(--opacity-text));
 }
 
 /* Stash regex warnings: anything not filtered must be visible before copying */
@@ -2874,7 +2919,7 @@
 
 .live-alerts__hint {
   margin: 2px 0 0;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   color: rgba(143, 143, 143, var(--opacity-text));
 }
 
@@ -2887,7 +2932,7 @@
 .live-search__sound-select {
   padding-top: 0;
   padding-bottom: 0;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
 }
 
 .live-search__test-btn {
@@ -2934,7 +2979,7 @@
   cursor: pointer;
   font-family: var(--font-family-poe);
   font-size: var(--font-size-base);
-  color: rgba(224, 224, 224, var(--opacity-text));
+  color: rgba(222, 213, 190, var(--opacity-text));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2950,7 +2995,7 @@
   align-items: center;
   gap: 6px;
   margin-top: 2px;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   color: rgba(143, 143, 143, var(--opacity-text));
 }
 
@@ -2969,7 +3014,7 @@
   border: none;
   background: none;
   cursor: pointer;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   color: var(--color-accent-text);
   text-decoration: underline;
 }
@@ -2977,7 +3022,7 @@
 .live-search__details {
   margin: 4px 0 2px;
   padding-left: 16px;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   line-height: var(--line-height-relaxed);
   color: rgba(200, 200, 200, var(--opacity-text));
 }
@@ -3005,7 +3050,7 @@
 
 .live-search__message {
   margin: 4px 0 0;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   color: rgba(200, 200, 200, var(--opacity-text));
 }
 
@@ -3054,7 +3099,7 @@
 .live-feed__title {
   flex: 1;
   margin: 0;
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-lg);
   font-weight: 600;
   color: rgba(214, 186, 120, var(--opacity-text));
 }
@@ -3114,7 +3159,7 @@
   display: flex;
   gap: 4px;
   padding: 0 2px 2px;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   color: rgba(143, 143, 143, var(--opacity-text));
 }
 

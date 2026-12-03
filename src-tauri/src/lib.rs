@@ -1527,6 +1527,27 @@ fn list_live_searches() -> Vec<services::live_search_service::LiveSearchInfo> {
     services::live_search_service::list()
 }
 
+/// Tauri command: re-check up to 10 listings (still listed with their current
+/// price, or gone). `live_search_id` set: listings in that live search's feed
+/// (`background` = the feed's automatic check, idle-only priority); otherwise
+/// listings of the Trade tab's search `query_id`.
+#[tauri::command]
+async fn refresh_listings(
+    app: tauri::AppHandle,
+    ids: Vec<String>,
+    is_poe2: bool,
+    query_id: Option<String>,
+    live_search_id: Option<String>,
+    background: Option<bool>,
+) -> Result<services::trade_api::ListingRefresh, String> {
+    if let Some(live) = live_search_id {
+        return services::live_search_service::refresh(&app, &live, ids, background.unwrap_or(false)).await;
+    }
+    services::trade_api::valid_listing_ids(&ids)?;
+    let query_id = query_id.filter(|q| !q.is_empty()).ok_or("No search to check the listing against")?;
+    services::trade_api::refresh_trade_listings(&query_id, &ids, is_poe2).await
+}
+
 /// Tauri command: Cloudflare check state for the banner ("native" | "needed" |
 /// "active"; see browser_bridge). Changes arrive as `cloudflare-check` events.
 #[tauri::command]
@@ -1753,11 +1774,26 @@ fn ensure_trade_webview(
                 if let Some(ctx) = take_pending_fallback() {
                     let app = app_handle_title.clone();
                     tauri::async_runtime::spawn(async move {
+                        // A known token skipped the page's fetch: check once
+                        // whether the listing is gone before the slow fallback
+                        if ctx.token_used && purchase_listing_gone(&ctx).await {
+                            log_purchase("listing gone (sold or delisted), found after the direct request failed");
+                            let _ = app.emit("purchase-result", "GONE".to_string());
+                            return;
+                        }
                         if let Err(e) = run_click_purchase(app.clone(), ctx).await {
                             let _ = app.emit("purchase-result", format!("ERROR:{}", e));
                         }
                     });
                 }
+                return;
+            }
+            if status == "GONE" {
+                // The listing's fetch came back null: sold or delisted. The
+                // click method can't find it either, so don't fall back.
+                log_purchase("listing gone (sold or delisted)");
+                take_pending_fallback();
+                let _ = app_handle_title.emit("purchase-result", "GONE".to_string());
                 return;
             }
             if status == "DIRECT_SUCCESS" {
@@ -2011,6 +2047,9 @@ struct PurchaseCtx {
     /// The listing's search request when it isn't the Trade tab's last search
     /// (a live search); the click fallback searches by seller with it.
     base_request: Option<serde_json::Value>,
+    /// The direct request used a known hideout token (no fetch in the page), so
+    /// a failure doesn't yet say whether the listing is gone
+    token_used: bool,
 }
 
 /// Set while a direct hideout request is in flight: the context to fall back to
@@ -2041,7 +2080,8 @@ fn log_purchase(line: &str) {
 ///    the buyer), so Agora's own anonymous fetches never carry it;
 /// 2. POST `/api/<base>/whisper` `{"token": listing.hideout_token}` → `{"success":true}`
 ///    (format verified Nov 30 2026 from the real button, purchase_log.txt).
-/// Reports AGORA_PURCHASE_DIRECT_SUCCESS or AGORA_PURCHASE_DIRECT_FAILED:<why>.
+/// Reports AGORA_PURCHASE_DIRECT_SUCCESS, AGORA_PURCHASE_GONE (the fetch answered
+/// `null`: sold or delisted) or AGORA_PURCHASE_DIRECT_FAILED:<why>.
 fn build_direct_purchase_js(api_base: &str, listing_id: &str, query_id: &str, known_token: Option<&str>) -> String {
     format!(r#"
     (function() {{
@@ -2068,6 +2108,12 @@ fn build_direct_purchase_js(api_base: &str, listing_id: &str, query_id: &str, kn
                 if (!r.ok) throw new Error('fetch HTTP ' + r.status);
                 return r.json();
             }}).then(function(j) {{
+                // A sold / delisted listing comes back as null in its slot
+                if (j && Array.isArray(j.result) && j.result.length === 1 && j.result[0] === null) {{
+                    var gone = new Error('gone');
+                    gone.agoraGone = true;
+                    throw gone;
+                }}
                 var item = j && j.result && j.result[0];
                 var listing = item && item.listing;
                 if (!listing) throw new Error('listing not found (sold or delisted?)');
@@ -2089,6 +2135,7 @@ fn build_direct_purchase_js(api_base: &str, listing_id: &str, query_id: &str, kn
             try {{ var j = JSON.parse(res.text); ok = res.status === 200 && j && j.success === true; }} catch (e) {{}}
             report(ok ? 'DIRECT_SUCCESS' : 'DIRECT_FAILED:whisper HTTP ' + res.status + ' ' + res.text.substring(0, 200));
         }}).catch(function(e) {{
+            if (e && e.agoraGone) {{ report('GONE'); return; }}
             report('DIRECT_FAILED:' + (e && e.message ? e.message : e));
         }});
     }})();
@@ -2363,7 +2410,8 @@ async fn initiate_purchase(
     let known_token = hideout_token.filter(|t| !t.is_empty());
     let query_id = query_id_from_trade_url(&trade_url);
     let base_request = live_search_id.as_deref().and_then(services::live_search_service::request_of);
-    let ctx = PurchaseCtx { trade_url, listing_id, is_poe2, seller_account, league, base_request };
+    let token_used = known_token.is_some();
+    let ctx = PurchaseCtx { trade_url, listing_id, is_poe2, seller_account, league, base_request, token_used };
 
     if let Some(query_id) = query_id {
         let webview = app.get_webview("trade-browser").filter(|w| {
@@ -2409,11 +2457,36 @@ async fn initiate_purchase(
     run_click_purchase(app, ctx).await
 }
 
+/// Whether the listing being bought is gone: one fetch through the rate limiter
+/// (`null` = sold or delisted). Errors count as "not known to be gone".
+async fn purchase_listing_gone(ctx: &PurchaseCtx) -> bool {
+    let Some(query_id) = query_id_from_trade_url(&ctx.trade_url) else { return false };
+    if services::trade_api::valid_listing_ids(std::slice::from_ref(&ctx.listing_id)).is_err() {
+        return false;
+    }
+    match services::trade_api::fetch_items_checked(
+        &query_id,
+        std::slice::from_ref(&ctx.listing_id),
+        ctx.is_poe2,
+        &Default::default(),
+        None,
+        None,
+    )
+    .await
+    {
+        Ok(r) => r.gone.contains(&ctx.listing_id),
+        Err(e) => {
+            log_purchase(&format!("couldn't check whether the listing is gone: {}", e));
+            false
+        }
+    }
+}
+
 /// Slow purchase path: targeted search by seller (so the listing is on the
 /// page), load that search page in the hidden trade webview, click the
 /// listing's "Travel to Hideout" button.
 async fn run_click_purchase(app: tauri::AppHandle, ctx: PurchaseCtx) -> Result<(), String> {
-    let PurchaseCtx { trade_url, listing_id, is_poe2, seller_account, league, base_request } = ctx;
+    let PurchaseCtx { trade_url, listing_id, is_poe2, seller_account, league, base_request, .. } = ctx;
     // Make a targeted search reusing the last search's filters + seller account
     let _ = app.emit("trade-diag", format!("PURCHASE_PARAMS:seller={},league={},poe2={}", seller_account, league, is_poe2));
 
@@ -4445,6 +4518,7 @@ pub fn run() {
             restart_live_search,
             remove_live_search,
             list_live_searches,
+            refresh_listings,
             get_stat_texts,
             get_hotkeys,
             set_hotkey,

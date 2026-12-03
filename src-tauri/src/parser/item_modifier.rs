@@ -871,6 +871,9 @@ fn is_property_line(line: &str) -> bool {
         "radius:",
         "talisman tier:",
         "memory strands:",
+        // The seller's price note on a listed item ("Note: ~b/o 46 vaal"): not a
+        // mod. It was read as an Explicit mod and recorded as a new waystone mod.
+        "note:",
         // Waystone/Map properties (PoE2)
         "revives available:",
         "monster pack size:",

@@ -52,6 +52,7 @@ permissions = [
   "allow-restart-live-search",
   "allow-remove-live-search",
   "allow-list-live-searches",
+  "allow-refresh-listings",
   "allow-get-stat-texts",
   "allow-get-hotkeys",
   "allow-set-hotkey",

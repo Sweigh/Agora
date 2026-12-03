@@ -11,6 +11,9 @@
  *   listing has are said once above the list (hiddenChips), and "≈ value" only
  *   when the list mixes currencies.
  * - Tiers, roll ranges, item level and the full mod list are in the expanded view.
+ * - Availability (utils/listingStatus): ↻ re-checks the listing; a listing found
+ *   gone (re-check or purchase attempt) is crossed out, a repriced one shows
+ *   its old price.
  * Click to expand.
  */
 
@@ -18,6 +21,7 @@ import { For, Show } from "solid-js";
 import type { ResultColumn, TradeResultItem } from "../../types";
 import { TradeResultDetail } from "./TradeResultDetail";
 import { PurchaseButton } from "./PurchaseButton";
+import { listingStatus } from "../../utils/listingStatus";
 import {
   formatAmount,
   formatPrice,
@@ -66,7 +70,11 @@ interface TradeResultRowProps {
   onShowListing?: (id: string) => void;
   /** Show "≈ value in base unit" (only useful when the list mixes currencies); default true */
   showEquiv?: boolean;
+  /** Re-check whether the listing is still listed (↻); omitted = no button */
+  onRefresh?: (result: TradeResultItem) => void;
 }
+
+const clockTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 /** DOM id of a result card (the "beaten by" link scrolls to it) */
 export const resultCardId = (id: string) => `rc-${id}`;
@@ -77,7 +85,12 @@ export function TradeResultRow(props: TradeResultRowProps) {
   const handleRowClick = (e: MouseEvent) => {
     // Buttons inside the card do their own thing
     const target = e.target as HTMLElement;
-    if (target.closest('.trade-result-row__star-btn') || target.closest('.trade-result-row__purchase-btn') || target.closest('.rc__beaten')) {
+    if (
+      target.closest('.trade-result-row__star-btn') ||
+      target.closest('.trade-result-row__purchase-btn') ||
+      target.closest('.rc__beaten') ||
+      target.closest('.rc__refresh')
+    ) {
       return;
     }
     props.onToggleExpand(props.result.id);
@@ -107,6 +120,15 @@ export function TradeResultRow(props: TradeResultRowProps) {
       ? props.priceInBase?.(props.result.price_amount, props.result.price_currency) ?? null
       : null;
   const showBase = () => !!props.result.name && props.result.type_line !== props.result.name;
+  const status = () => listingStatus(props.result.id);
+  const gone = () => status()?.state === "gone";
+  const checking = () => status()?.state === "checking";
+  /** "was 5 ex" when a re-check found another price */
+  const wasPrice = () => {
+    const w = status()?.was;
+    if (!w || gone()) return null;
+    return w.amount != null && w.currency ? `${formatPrice(w.amount)} ${getCurrencyAbbrev(w.currency)}` : "no price";
+  };
   const beatenPrice = () => {
     const b = props.beatenBy;
     return b && b.price_amount != null && b.price_currency ? `${formatPrice(b.price_amount)} ${getCurrencyAbbrev(b.price_currency)}` : "";
@@ -114,7 +136,7 @@ export function TradeResultRow(props: TradeResultRowProps) {
 
   return (
     <div class="rc-wrap" id={resultCardId(props.result.id)}>
-      <div class="rc" classList={{ 'rc--expanded': props.isExpanded }} onClick={handleRowClick}>
+      <div class="rc" classList={{ 'rc--expanded': props.isExpanded, 'rc--gone': gone() }} onClick={handleRowClick}>
         <div class="rc__lead">
           <button
             class="trade-result-row__expand-btn"
@@ -164,6 +186,35 @@ export function TradeResultRow(props: TradeResultRowProps) {
                   >
                     Beaten by {b().name || b().type_line}
                   </button>
+                )}
+              </Show>
+              <Show when={status()}>
+                {(st) => (
+                  <Show
+                    when={st().state === "gone"}
+                    fallback={
+                      <Show when={st().state === "available" || st().state === "error"}>
+                        <span
+                          class="rc__check"
+                          classList={{ "rc__check--error": st().state === "error" }}
+                          title={st().state === "error"
+                            ? `Couldn't check this listing: ${st().message ?? "unknown error"}`
+                            : `Agora checked this listing at ${new Date(st().at).toLocaleTimeString()} and it was still for sale. The age on the right is when it was listed.`}
+                        >
+                          {st().state === "error" ? "Couldn't check" : `✓ Still available · checked ${clockTime(st().at)}`}
+                        </span>
+                      </Show>
+                    }
+                  >
+                    <span
+                      class="rc__gone"
+                      title={st().via === "purchase"
+                        ? `Found gone when buying, at ${new Date(st().at).toLocaleTimeString()}: sold or taken down`
+                        : `Gone when checked at ${new Date(st().at).toLocaleTimeString()}: sold or taken down`}
+                    >
+                      No longer listed
+                    </span>
+                  </Show>
                 )}
               </Show>
               <span
@@ -231,9 +282,26 @@ export function TradeResultRow(props: TradeResultRowProps) {
               <span class="rc__price-amount">{formatPrice(props.result.price_amount!)}</span>
               <span class="rc__price-currency">{getCurrencyAbbrev(props.result.price_currency!)}</span>
             </div>
+            <Show when={wasPrice()}>
+              {(w) => <div class="rc__was" title="The seller changed the price since the listing was loaded">was {w()}</div>}
+            </Show>
             <Show when={equiv()}>
               {(e) => <div class="rc__equiv" title="Value in one currency, from Agora's live rates">≈ {formatAmount(e().value)} {e().unit}</div>}
             </Show>
+          </Show>
+          <Show when={props.onPurchaseClick || props.onRefresh}>
+            <div class="rc__actions">
+          <Show when={props.onRefresh}>
+            <button
+              class="rc__refresh"
+              classList={{ 'rc__refresh--busy': checking() }}
+              disabled={checking()}
+              aria-label={checking() ? "Checking if this listing is still listed" : "Check if this listing is still listed"}
+              title={checking() ? "Checking…" : "Check if it's still listed (and its current price)"}
+              onClick={(e) => { e.stopPropagation(); if (!checking()) props.onRefresh!(props.result); }}
+            >
+              <span aria-hidden="true">↻</span>
+            </button>
           </Show>
           <Show when={props.onPurchaseClick}>
             <PurchaseButton
@@ -243,6 +311,8 @@ export function TradeResultRow(props: TradeResultRowProps) {
               blocked={props.purchaseBlocked}
               isTradeAuthed={props.isTradeAuthed}
             />
+          </Show>
+            </div>
           </Show>
         </div>
       </div>

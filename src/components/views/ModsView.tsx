@@ -62,24 +62,37 @@ export function ModsView(props: ModsViewProps) {
     });
   };
 
-  // Regex mode: 0=dangerous only, 1=dangerous+warning, 2=dangerous+warning+include good
-  const [regexMode, setRegexMode] = createSignal<RegexMode>(0);
-  const cycleRegexMode = () => setRegexMode(m => ((m + 1) % 3) as RegexMode);
-
-  const regexModeLabel = () => {
-    switch (regexMode()) {
-      case 0: return "Dangerous";
-      case 1: return "Dangerous & Warning";
-      case 2: return "Good, Warning & Dangerous";
-    }
+  // Stash search mode: 0 = hide Dangerous, 1 = hide Dangerous + Warning,
+  // 2 = hide Dangerous + Warning and require a Good mod. Remembered.
+  const REGEX_MODE_KEY = "agora.mods.regexMode";
+  const storedMode = Number(localStorage.getItem(REGEX_MODE_KEY));
+  const [regexMode, setRegexModeRaw] = createSignal<RegexMode>(storedMode === 1 || storedMode === 2 ? storedMode : 0);
+  const setRegexMode = (m: RegexMode) => {
+    setRegexModeRaw(m);
+    localStorage.setItem(REGEX_MODE_KEY, String(m));
   };
 
-  const regexModeTooltip = () => {
-    switch (regexMode()) {
-      case 0: return "Excludes Dangerous mods only — highlights all maps without dangerous mods";
-      case 1: return "Excludes Dangerous and Warning mods — highlights only maps with safe mods";
-      case 2: return "Excludes Dangerous and Warning mods, requires at least one Good mod";
-    }
+  /** How many pool mods are marked Good (1) / Warning (2) / Dangerous (3) */
+  const markCounts = createMemo(() => {
+    const c = { 1: 0, 2: 0, 3: 0 } as Record<1 | 2 | 3, number>;
+    for (const m of props.areaMods ?? []) if (m.tier === 1 || m.tier === 2 || m.tier === 3) c[m.tier as 1 | 2 | 3]++;
+    return c;
+  });
+  const REGEX_MODES: { mode: RegexMode; label: string; count: () => number; title: string }[] = [
+    { mode: 0, label: "Hide Dangerous", count: () => markCounts()[3],
+      title: "The search hides waystones with a Dangerous mod. Warning and Good marks are ignored." },
+    { mode: 1, label: "Hide Dangerous & Warning", count: () => markCounts()[3] + markCounts()[2],
+      title: "The search hides waystones with a Dangerous or Warning mod. Good marks are ignored." },
+    { mode: 2, label: "…and require Good", count: () => markCounts()[3] + markCounts()[2] + markCounts()[1],
+      title: "The search hides waystones with a Dangerous or Warning mod, and only shows those with at least one Good mod." },
+  ];
+  /** Why there's no search text for the chosen mode, and what would give one */
+  const regexEmptyHint = () => {
+    const c = markCounts();
+    if (c[1] + c[2] + c[3] === 0) return "Click mods in the list below to mark them Good / Warning / Dangerous; the search is built from your marks.";
+    if (regexMode() === 0 && c[2] > 0) return "No Dangerous mods marked. Choose \"Hide Dangerous & Warning\" to use your Warning marks.";
+    if (regexMode() < 2 && c[1] > 0) return "Only Good mods are marked. Choose \"…and require Good\" to use them.";
+    return "Nothing to search for with this choice.";
   };
 
   // Generate stash tab regex from categorized mods (self-checked; see stashRegex.ts)
@@ -214,7 +227,8 @@ export function ModsView(props: ModsViewProps) {
           </div>
 
           {/* Tier Filters */}
-          <div class="mods-view__filters">
+          <div class="mods-view__filters" role="group" aria-label="Show only these marks">
+            <span class="mods-view__row-label">Show</span>
             <button
               class="mods-view__filter-chip mods-view__filter-chip--good"
               classList={{ 'mods-view__filter-chip--active': tierFilter().has(1) }}
@@ -230,39 +244,47 @@ export function ModsView(props: ModsViewProps) {
               classList={{ 'mods-view__filter-chip--active': tierFilter().has(3) }}
               onClick={() => toggleTierFilter(3)}
             >&#10007; Dangerous</button>
-
-            {/* Stash tab regex pattern */}
-            <Show when={stashRegex()}>
-              <div class="mods-view__regex-group">
-                <button
-                  class="mods-view__regex-toggle"
-                  classList={{ 'mods-view__regex-toggle--active': regexMode() > 0 }}
-                  onClick={cycleRegexMode}
-                  title={regexModeTooltip()}
-                >
-                  {regexModeLabel()}
-                </button>
-                <span class="mods-view__regex-text" title={stashRegex()}>
-                  {stashRegex()}
-                </span>
-                <button
-                  class="mods-view__regex-copy"
-                  onClick={copyRegex}
-                  disabled={regexBroken()}
-                  title={regexBroken() ? "The regex failed its self-check (see below)" : "Copy stash tab regex to clipboard"}
-                >
-                  {copied() ? "Copied!" : "Copy"}
-                </button>
-              </div>
-            </Show>
-            <Show when={regexWarnings().length > 0}>
-              <ul class="mods-view__regex-warnings" role="alert">
-                <For each={regexWarnings()}>
-                  {(w) => <li class={`mods-view__regex-warning mods-view__regex-warning--${w.level}`}>{w.text}</li>}
-                </For>
-              </ul>
-            </Show>
           </div>
+
+          {/* Stash tab search: its own row, always shown, so every mode can be chosen
+              (it was hidden whenever the chosen mode had nothing to search for) */}
+          <div class="mods-view__regex" role="group" aria-label="Stash tab search">
+            <span class="mods-view__row-label">Stash search</span>
+            <div class="mods-view__regex-modes" role="radiogroup" aria-label="What the stash search does">
+              <For each={REGEX_MODES}>
+                {(o) => (
+                  <button
+                    class="mods-view__regex-mode"
+                    role="radio"
+                    aria-checked={regexMode() === o.mode}
+                    classList={{ 'mods-view__regex-mode--on': regexMode() === o.mode }}
+                    onClick={() => setRegexMode(o.mode)}
+                    title={o.title}
+                  >
+                    {o.label} <span class="mods-view__regex-count">({o.count()})</span>
+                  </button>
+                )}
+              </For>
+            </div>
+            <Show when={stashRegex()} fallback={<span class="mods-view__regex-empty">{regexEmptyHint()}</span>}>
+              <code class="mods-view__regex-text" title={stashRegex()}>{stashRegex()}</code>
+            </Show>
+            <button
+              class="mods-view__regex-copy"
+              onClick={copyRegex}
+              disabled={!stashRegex() || regexBroken()}
+              title={regexBroken() ? "The regex failed its self-check (see below)" : "Copy the stash tab search to the clipboard"}
+            >
+              {copied() ? "Copied!" : "Copy"}
+            </button>
+          </div>
+          <Show when={regexWarnings().length > 0}>
+            <ul class="mods-view__regex-warnings" role="alert">
+              <For each={regexWarnings()}>
+                {(w) => <li class={`mods-view__regex-warning mods-view__regex-warning--${w.level}`}>{w.text}</li>}
+              </For>
+            </ul>
+          </Show>
 
           {/* Search */}
           <div class="mods-view__search">

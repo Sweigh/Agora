@@ -138,10 +138,11 @@ export function ComparisonPanel(props: ComparisonPanelProps) {
                                 >
                                   {c.text}
                                   <Show when={r.best.includes(i())}><span class="rc-sr"> (best)</span></Show>
-                                  <Show when={c.sub || c.desecrated || c.mutated}>
+                                  <Show when={c.sub || c.desecrated || c.fractured || c.mutated}>
                                     <span class="cmp__sub">
                                       {c.sub}
                                       <Show when={c.desecrated}><span class="cmp__desec">desecrated</span></Show>
+                                      <Show when={c.fractured}><span class="cmp__frac">fractured</span></Show>
                                       <Show when={c.mutated}>{(m) => <span class="cmp__mut">{m().toLowerCase()}</span>}</Show>
                                     </span>
                                   </Show>

@@ -379,6 +379,9 @@ export function TradeFilterSections(props: Props) {
                 </div>
                 <Show when={isOpen(g)}>
                   <div class="tf-grid">
+                    <Show when={off()}>
+                      <p class="tf-section__off-note">Section off: these filters are kept but not searched. Tick the box above to use them.</p>
+                    </Show>
                     <Show when={g.id === "type_filters" && props.typeExtras}>
                       <div class="tf-row tf-row--full tf-row--extras">{props.typeExtras}</div>
                     </Show>

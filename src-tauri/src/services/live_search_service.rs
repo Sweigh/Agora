@@ -848,6 +848,45 @@ async fn fetch_batch(app: &AppHandle, id: &str, batch: Vec<String>) {
     }
 }
 
+/// A background re-check waits at most this long for the limiter
+const RECHECK_MAX_WAIT_MS: u64 = 30_000;
+
+/// Re-check listings in a live search's feed: still listed (current price,
+/// fresh hideout token) or gone (the API answers `null` for a sold or delisted
+/// listing). Fetched by listing id (the `query=` parameter isn't checked
+/// against the listing: verified Dec 1 2026), LOGGED IN when a session is
+/// known, so the hideout token comes back for Purchase.
+///
+/// `background`: the feed's automatic check. Idle-only priority with headroom
+/// (`send_limited_background`), never delaying a price check or a new live
+/// listing; refuses instead of waiting more than 30 s. A Refresh click runs at
+/// normal priority.
+pub async fn refresh(app: &AppHandle, id: &str, ids: Vec<String>, background: bool) -> Result<trade_api::ListingRefresh, String> {
+    trade_api::valid_listing_ids(&ids)?;
+    let (query_id, is_poe2, keys, cached) = LIVE
+        .lock()
+        .ok()
+        .and_then(|m| m.get(id).map(|e| (e.query_id.clone(), e.info.is_poe2, e.searched_keys.clone(), e.session.clone())))
+        .ok_or("This live search was removed")?;
+    let session = match cached {
+        Some(s) => Some(s),
+        None => session_candidates(app).await.into_iter().next(),
+    };
+    let removed = {
+        let id = id.to_string();
+        move || LIVE.lock().map(|m| !m.contains_key(&id)).unwrap_or(true)
+    };
+    let on_wait = |_ms: u64| {};
+    let bg = rate_limit_service::BackgroundOptions { max_wait_ms: RECHECK_MAX_WAIT_MS, cancelled: &removed, on_wait: &on_wait };
+    let result = trade_api::fetch_items_checked(&query_id, &ids, is_poe2, &keys, session.as_deref(), background.then_some(&bg)).await;
+    if let Ok(r) = &result {
+        if !r.gone.is_empty() {
+            log(&format!("{}: {} of {} checked listing(s) gone{}", id, r.gone.len(), ids.len(), if background { " (background check)" } else { "" }));
+        }
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

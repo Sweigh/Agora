@@ -41,6 +41,9 @@ import {
   removeCustomSound,
   type SearchSound,
   stopLiveSearch,
+  refreshLiveListing,
+  liveRecheck,
+  setLiveRecheck,
 } from "../../utils/liveSearch";
 import { showToast } from "../Toast";
 import { SOUNDS, alertSoundLabel, customSound, toAlertSound, type AlertSound } from "../../utils/liveSounds";
@@ -551,6 +554,13 @@ export function LiveView(props: LiveViewProps) {
           <Show when={filtersActive()}>
             <button class="searches-view__btn" onClick={resetFilters}>Reset</button>
           </Show>
+          <label
+            class="live-feed__tool"
+            title="While a live search runs, Agora re-checks the newest listings every few minutes (up to 10 at a time, only when the trade API is idle) and crosses out the ones that are gone. ↻ on a listing checks it right away."
+          >
+            <input type="checkbox" checked={liveRecheck()} onChange={(e) => setLiveRecheck(e.currentTarget.checked)} />
+            Cross out sold listings
+          </label>
           <span class="live-feed__count" aria-live="polite">
             {visible().length === shown().length ? `${shown().length} listings` : `Showing ${visible().length} of ${shown().length}`}
           </span>
@@ -611,6 +621,7 @@ export function LiveView(props: LiveViewProps) {
                       allColumns={feedColumns()}
                       hiddenChips={feedHiddenChips()}
                       showEquiv={feedMixedCurrencies()}
+                      onRefresh={search() ? (r) => void act("check the listing", () => refreshLiveListing(entry.searchId, r)) : undefined}
                     />
                   </div>
                 );

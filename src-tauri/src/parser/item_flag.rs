@@ -292,11 +292,15 @@ impl ItemFlag {
 
         // Maps / Waystones
         if is_poe2 {
-            if class_lower.contains("waystone") || text.contains("waystone") {
-                self.waystones = true;
-            }
+            // By item class only. The text fallback (no class line) looks at the
+            // header block, never the mods: a Precursor Tablet's mod "#% increased
+            // Quantity of Waystones found in Map" made it a waystone (Dec 2 2026),
+            // and its mods were recorded as new waystone mods.
+            let header = text.split("--------").next().unwrap_or("");
             if class_lower.contains("tablet") {
                 self.tablet = true;
+            } else if class_lower.contains("waystone") || (class_lower.is_empty() && header.contains("waystone")) {
+                self.waystones = true;
             }
         } else {
             if !self.temple && (class_lower.contains("map") || text.contains("map tier:")) {

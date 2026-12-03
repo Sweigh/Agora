@@ -4772,13 +4772,48 @@ pub async fn fetch_items_as(
     // the user's browser; None = normal (foreground) priority
     background: Option<&rate_limit_service::BackgroundOptions<'_>>,
 ) -> Result<Vec<TradeResultItem>, String> {
+    fetch_items_checked(query_id, result_ids, is_poe2, searched_keys, session, background)
+        .await
+        .map(|r| r.items)
+}
+
+/// A fetch's listings, plus the requested ids that came back empty
+#[derive(Debug, Clone, Serialize)]
+pub struct ListingRefresh {
+    pub items: Vec<TradeResultItem>,
+    /// Requested listing ids the API answered with `null`: sold or delisted
+    pub gone: Vec<String>,
+}
+
+/// Requested ids the fetch answered with `null`. GGG keeps the request order
+/// and puts `null` in the slot of a listing that no longer exists (verified
+/// Dec 1 2026, PoE2: `fetch/<unknown>,<real>` → `[null, {...}]`, HTTP 200).
+/// If the lengths ever differ, ids missing from the returned ones count instead.
+fn gone_ids(requested: &[&String], result: &[Option<FetchResultItem>]) -> Vec<String> {
+    if requested.len() == result.len() {
+        return requested.iter().zip(result).filter(|(_, r)| r.is_none()).map(|(id, _)| id.to_string()).collect();
+    }
+    let returned: std::collections::HashSet<&str> = result.iter().flatten().map(|r| r.id.as_str()).collect();
+    requested.iter().filter(|id| !returned.contains(id.as_str())).map(|id| id.to_string()).collect()
+}
+
+/// `fetch_items_as`, also reporting which requested listings are gone (the
+/// listing re-check: Refresh on a card, the Live feed's background check)
+pub async fn fetch_items_checked(
+    query_id: &str,
+    result_ids: &[String],
+    is_poe2: bool,
+    searched_keys: &std::collections::HashSet<String>,
+    session: Option<&str>,
+    background: Option<&rate_limit_service::BackgroundOptions<'_>>,
+) -> Result<ListingRefresh, String> {
     log_to_file(&format!("--- fetch_trade_results called ---"));
     log_to_file(&format!("Query ID: {}", query_id));
     log_to_file(&format!("Result IDs count: {}", result_ids.len()));
 
     if result_ids.is_empty() {
         log_to_file("No result IDs provided, returning empty");
-        return Ok(Vec::new());
+        return Ok(ListingRefresh { items: Vec::new(), gone: Vec::new() });
     }
 
     // Fetch up to 10 items at a time (API limit)
@@ -4812,6 +4847,11 @@ pub async fn fetch_items_as(
 
     let fetch_data: FetchResponse = serde_json::from_str(&response_text)
         .map_err(|e| format!("Parse failed: {} - Response: {}", e, &response_text.chars().take(500).collect::<String>()))?;
+
+    let gone = gone_ids(&ids_to_fetch, &fetch_data.result);
+    if !gone.is_empty() {
+        log_to_file(&format!("{} of {} listing(s) gone (null)", gone.len(), ids_to_fetch.len()));
+    }
 
     // Convert to enhanced format with full item details
     // Using manual JSON extraction for resilience against API changes
@@ -4938,7 +4978,30 @@ pub async fn fetch_items_as(
     }
     log_to_file(&format!("--- End fetch_trade_results ---"));
 
-    Ok(results)
+    Ok(ListingRefresh { items: results, gone })
+}
+
+/// Re-check listings of the Trade tab's search (Refresh on a card): still
+/// listed (with their current price) or gone. Anonymous, like the tab's own
+/// fetches; foreground priority (the user clicked).
+pub async fn refresh_trade_listings(query_id: &str, ids: &[String], is_poe2: bool) -> Result<ListingRefresh, String> {
+    let searched_keys = LAST_TRADE_REQUEST
+        .lock()
+        .ok()
+        .and_then(|c| c.as_ref().filter(|(_, p2)| *p2 == is_poe2).map(|(r, _)| searched_stat_keys(r)))
+        .unwrap_or_default();
+    fetch_items_checked(query_id, ids, is_poe2, &searched_keys, None, None).await
+}
+
+/// Listing ids a re-check may put into a fetch URL: hex ids, at most 10
+pub fn valid_listing_ids(ids: &[String]) -> Result<(), String> {
+    if ids.is_empty() || ids.len() > 10 {
+        return Err("Between 1 and 10 listings can be checked at once".into());
+    }
+    if ids.iter().any(|id| id.is_empty() || id.len() > 128 || !id.chars().all(|c| c.is_ascii_alphanumeric())) {
+        return Err("Not a listing id".into());
+    }
+    Ok(())
 }
 
 /// Check which mods in an item are searchable (exist in the trade API filter database).
@@ -5124,6 +5187,36 @@ pub fn check_mod_searchability(item: &ItemData) -> Vec<bool> {
 mod tests {
     use super::*;
     use crate::services::config_service::normalize_mod_text;
+
+    /// The listing re-check: `null` slots are gone listings (fetch keeps the
+    /// request order, verified Dec 1 2026)
+    #[test]
+    fn gone_listings_are_the_null_slots() {
+        let listing = |id: &str| -> Option<FetchResultItem> {
+            Some(serde_json::from_value(serde_json::json!({
+                "id": id,
+                "listing": { "price": null, "account": { "name": "Seller#1" }, "indexed": "2026-12-01T00:00:00Z" },
+                "item": {}
+            })).unwrap())
+        };
+        let (a, b, c) = ("aa".to_string(), "bb".to_string(), "cc".to_string());
+        let requested = vec![&a, &b, &c];
+        assert_eq!(gone_ids(&requested, &[None, listing("bb"), None]), vec!["aa", "cc"]);
+        assert!(gone_ids(&requested, &[listing("aa"), listing("bb"), listing("cc")]).is_empty());
+        // Lengths differ: whatever didn't come back counts as gone
+        assert_eq!(gone_ids(&requested, &[listing("bb")]), vec!["aa", "cc"]);
+        let parsed: FetchResponse = serde_json::from_str(r#"{"result":[null]}"#).unwrap();
+        assert_eq!(gone_ids(&[&a], &parsed.result), vec!["aa"]);
+    }
+
+    #[test]
+    fn listing_ids_are_validated() {
+        assert!(valid_listing_ids(&["a6747884bf395647".into()]).is_ok());
+        assert!(valid_listing_ids(&[]).is_err());
+        assert!(valid_listing_ids(&vec!["ab".to_string(); 11]).is_err());
+        assert!(valid_listing_ids(&["../x".into()]).is_err());
+        assert!(valid_listing_ids(&["a,b".into()]).is_err());
+    }
 
     #[test]
     fn test_normalize_mod_text() {
@@ -5769,6 +5862,34 @@ mod search_correctness_tests {
         // Both affixes feeding the line are kept (only the first was, before)
         assert_eq!(d[0].affix_names, vec!["Dazzling".to_string(), "Archon's".to_string()]);
         assert_eq!(d[0].affix_tiers, vec!["P4".to_string(), "P2".to_string()]);
+    }
+
+    /// Empyrean Turn (PoE2 live search, Dec 2 2026 fetch): fractured and desecrated
+    /// mods both sit in explicitMods, told apart only by domain / flags. The
+    /// expanded view tagged only Desecrated; Fractured needs the domain too.
+    #[test]
+    fn poe2_fractured_line_keeps_its_domain() {
+        let item = serde_json::json!({
+            "fractured": true, "corrupted": true, "doubleCorrupted": true, "desecrated": true,
+            "enchantMods": [{"description": "+15 to [Strength|Strength]", "domain": "enchant", "hash": "stat.enchant.stat_4080418644", "mods": [{}]}],
+            "explicitMods": [
+                {"description": "Adds 24 to 51 [Physical|Physical] Damage to [Attack|Attacks]", "flags": {"fractured": true},
+                 "domain": "fractured", "hash": "stat.fractured.stat_3032590688", "mods": [{"name": "Flaring", "tier": "P1", "level": 75}]},
+                {"description": "+10 to maximum Life", "domain": "explicit", "hash": "stat.explicit.stat_3299347043", "mods": [{"name": "Hale", "tier": "P8"}]},
+                {"description": "Adds 38 to 57 [Cold] damage to [Attack|Attacks]", "flags": {"desecrated": true},
+                 "domain": "desecrated", "hash": "stat.desecrated.stat_4067062424", "mods": [{"name": "Entombing", "tier": "P1", "level": 75}]}
+            ]
+        });
+        let tiers = inline_tier_data(&item).unwrap();
+        let d = mod_details(&item, &Default::default(), &tiers, true);
+        let line = |prefix: &str| d.iter().find(|l| l.text.starts_with(prefix)).unwrap();
+        assert_eq!((line("Adds 24").section.as_str(), line("Adds 24").domain.as_str()), ("explicit", "fractured"));
+        assert_eq!(line("Adds 24").affix, "prefix");
+        assert_eq!(line("Adds 38").domain, "desecrated");
+        // Plain lines: domain only kept where it differs from the section
+        assert_eq!(line("+10").domain, "");
+        // The enchant: its own section, no source given by the trade data
+        assert_eq!((line("+15 to Strength").section.as_str(), line("+15 to Strength").domain.as_str()), ("enchant", ""));
     }
 
     #[test]

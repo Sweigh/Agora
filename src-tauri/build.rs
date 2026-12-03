@@ -54,6 +54,7 @@ const COMMANDS: &[&str] = &[
     "restart_live_search",
     "remove_live_search",
     "list_live_searches",
+    "refresh_listings",
     "get_stat_texts",
     "get_hotkeys",
     "set_hotkey",

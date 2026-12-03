@@ -5,10 +5,43 @@
  * starts and the installer relaunches it.
  */
 
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { UpdateInfo, UpdateProgress, UpdateStatus } from "../../types/update";
+import { parseReleaseNotes, type InlinePart } from "../../utils/releaseNotes";
+
+/** One line of notes text with its **bold** / `code` parts */
+function Inline(p: { parts: InlinePart[] }) {
+  return (
+    <For each={p.parts}>
+      {(part) => (part.bold ? <strong>{part.text}</strong> : part.code ? <code>{part.text}</code> : part.text)}
+    </For>
+  );
+}
+
+/** The release notes (Markdown in latest.json) as headings, lists and paragraphs */
+function ReleaseNotes(p: { notes: string; version: string }) {
+  const blocks = () => parseReleaseNotes(p.notes);
+  return (
+    <section class="updates-notes" aria-label={`What's new in Agora ${p.version}`}>
+      <h4 class="updates-notes__title">What's new</h4>
+      <For each={blocks()}>
+        {(b) =>
+          b.kind === "heading" ? (
+            <h5 class="updates-notes__heading"><Inline parts={b.parts} /></h5>
+          ) : b.kind === "list" ? (
+            <ul class="updates-notes__list">
+              <For each={b.items}>{(item) => <li><Inline parts={item} /></li>}</For>
+            </ul>
+          ) : (
+            <p class="updates-notes__para"><Inline parts={b.parts} /></p>
+          )
+        }
+      </For>
+    </section>
+  );
+}
 
 interface Props {
   /** called when the check finds (or clears) an update, so the header pill can follow */
@@ -138,7 +171,7 @@ export function UpdatesSection(props: Props) {
               </button>
             </div>
             <Show when={info().notes}>
-              {(notes) => <pre class="updates-section__notes">{notes()}</pre>}
+              {(notes) => <ReleaseNotes notes={notes()} version={info().version} />}
             </Show>
             <Show when={installing()}>
               <div class="updates-section__progress">

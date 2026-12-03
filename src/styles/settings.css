@@ -114,7 +114,7 @@
   text-transform: uppercase;
   letter-spacing: 1px;
   margin: 0;
-  text-shadow: 0 0 8px rgba(175, 96, 37, 0.3);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.8);
 }
 
 /* =========================================
@@ -148,7 +148,7 @@
 }
 
 .settings-tab:hover {
-  color: rgba(224, 224, 224, var(--opacity-text));
+  color: rgba(222, 213, 190, var(--opacity-text));
 }
 
 .settings-tab.active {
@@ -201,14 +201,68 @@
   background-color: rgba(22, 163, 74, 0.08);
 }
 
-.updates-section__notes {
-  margin-top: var(--spacing-sm);
-  max-height: 160px;
+/* Release notes ("What's new"): readable size, on a solid panel, scrolls
+   only when long (the 0.5.0 notes are ~25 lines) */
+.updates-notes {
+  margin-top: var(--spacing-md, 12px);
+  max-height: min(60vh, 520px);
   overflow: auto;
-  white-space: pre-wrap;
-  font-family: inherit;
-  font-size: var(--font-size-xs);
-  color: rgba(200, 200, 200, var(--opacity-text));
+  padding: 14px 18px 16px;
+  border: 1px solid var(--color-border, rgba(255, 255, 255, 0.12));
+  border-radius: 6px;
+  background: rgba(var(--agora-panel, 15, 13, 10), 0.92);
+  font-size: var(--font-size-base);
+  line-height: 1.55;
+  color: rgba(222, 213, 190, var(--opacity-text));
+}
+
+.updates-notes__title {
+  margin: 0 0 8px;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  color: var(--color-accent-text);
+}
+
+.updates-notes__heading {
+  margin: 14px 0 4px;
+  font-size: var(--font-size-base);
+  font-weight: 700;
+  color: var(--color-accent-text);
+}
+
+.updates-notes__heading:first-of-type {
+  margin-top: 4px;
+}
+
+.updates-notes__para {
+  margin: 6px 0;
+}
+
+.updates-notes__list {
+  margin: 4px 0 6px;
+  padding-left: 20px;
+  list-style: disc;
+}
+
+.updates-notes__list li {
+  margin: 3px 0;
+  padding-left: 2px;
+}
+
+.updates-notes__list li::marker {
+  color: var(--color-accent-text);
+}
+
+.updates-notes strong {
+  font-weight: 700;
+  color: rgba(240, 240, 240, var(--opacity-text));
+}
+
+.updates-notes code {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 0.95em;
 }
 
 .updates-section__progress {

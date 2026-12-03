@@ -24,6 +24,7 @@ import {
   lowerIsBetter,
   maxAffixes,
   mutatedLabel,
+  isFracturedLine,
   statusChips,
 } from "./resultColumns";
 import { formatAmount, formatPrice, getCurrencyAbbrev } from "./tradeResultUtils";
@@ -37,6 +38,8 @@ export interface MatrixCell {
   title?: string;
   /** The value comes from a desecrated mod */
   desecrated?: boolean;
+  /** The value comes from a fractured mod (PoE2: domain "fractured" in the explicit list) */
+  fractured?: boolean;
   /** The value comes from a mutated (PoE2 corruption) / Foulborn (PoE1) mod: its label */
   mutated?: string;
 }
@@ -179,8 +182,9 @@ export function buildMatrix(
     const lines = c.kind === "stat" ? (item.matched_mods ?? []).filter((m) => m.stat === c.key) : [];
     const tier = lines.length === 1 ? lines[0].tier : "";
     const desecrated = lines.some((m) => m.kind === "desecrated");
+    const fractured = lines.some((m) => m.kind === "fractured");
     const mutated = lines.some((m) => m.mutated) ? mutatedLabel(item.is_poe2) : undefined;
-    return { text: cell.display + (cell.multi ? " Σ" : ""), value: cell.value, sub: tier || undefined, title: cell.title, desecrated, mutated };
+    return { text: cell.display + (cell.multi ? " Σ" : ""), value: cell.value, sub: tier || undefined, title: cell.title, desecrated, fractured, mutated };
   }), lowerIsBetter(c) ? "lower" : "higher", { tag: categoryTag(c, isPoe2), title: columnTitle(c) })));
 
   // ---- Defences & properties ----
@@ -258,6 +262,7 @@ export function buildMatrix(
           sub: tier || undefined,
           title: lines.map((l) => l.text).join("\n"),
           desecrated: lines.some((l) => l.domain === "desecrated" || l.section === "desecrated"),
+          fractured: lines.some((l) => isFracturedLine(l)),
           mutated: lines.some((l) => l.mutated) ? mutatedLabel(isPoe2) : undefined,
         };
       });

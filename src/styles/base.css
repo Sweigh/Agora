@@ -67,7 +67,7 @@ body {
   line-height: var(--line-height-normal);
   /* Use numeric RGB with opacity variable - rgba() doesn't work with hex values */
   /* #e0e0e0 = rgb(224, 224, 224) */
-  color: rgba(224, 224, 224, var(--opacity-text));
+  color: rgba(222, 213, 190, var(--opacity-text));
   background: transparent;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;

@@ -457,6 +457,26 @@ export function mutatedLabel(isPoe2: boolean | undefined): string {
   return isPoe2 === false ? "Foulborn" : "Mutated";
 }
 
+/** A mod line from a fractured mod: PoE1 lists them apart (`fracturedMods`),
+ *  PoE2 inside the explicit list with domain "fractured" (verified Dec 2 2026) */
+export const isFracturedLine = (l: Pick<ModDetail, "section" | "domain">) => l.section === "fractured" || l.domain === "fractured";
+
+/**
+ * PoE2: whether an enchant line came from corrupting the item (a "Corruption
+ * Enhancement" in the advanced copy). INFERRED: the trade data lists it as a
+ * plain enchant (domain "enchant", no source). From the game data (RePoE,
+ * Dec 2 2026), of the 1,001 PoE2 enchant stats 875 are anoints ("Allocates …"),
+ * 13 are waystone / tablet lines ("… in Area / Map"), 101 are corruption
+ * enhancements and 11 have no current source (likely older corruption mods).
+ * So on corrupted PoE2 gear, an enchant that is neither is from corruption.
+ */
+export function isCorruptionEnchant(item: TradeResultItem, l: Pick<ModDetail, "section" | "text">): boolean {
+  if (!item.is_poe2 || l.section !== "enchant") return false;
+  const corrupted = item.corrupted === true || (item.states ?? []).includes("corrupted");
+  if (!corrupted) return false;
+  return !/^Allocates\b/i.test(l.text) && !/\b(Area|Map)\b/.test(l.text);
+}
+
 /** Non-critical chips every listing has (2+ listings): said once above the
  *  list instead of on every card. Critical states always stay on the card. */
 export function commonChips(items: TradeResultItem[]): StatusChip[] {

@@ -11,6 +11,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { LiveFeedEntry, LiveSearchInfo, TradeResultItem } from "../types";
 import { formatPrice, getCurrencyAbbrev } from "./tradeResultUtils";
+import { forgetListingStatus, listingStatus, refreshListings } from "./listingStatus";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import {
   DEFAULT_SOUND,
@@ -268,12 +269,13 @@ export async function initLiveSearch(): Promise<() => void> {
     onItems(e.payload.search_id, e.payload.items);
   });
   void loadCustomSounds();
+  const stopRecheck = startRecheckLoop();
   try {
     store.setSearches(await invoke<LiveSearchInfo[]>("list_live_searches"));
   } catch (err) {
     console.error("Failed to list live searches:", err);
   }
-  return () => { unStatus(); unItems(); initialised = false; };
+  return () => { unStatus(); unItems(); stopRecheck(); initialised = false; };
 }
 
 const removed = new Set<string>();
@@ -281,6 +283,8 @@ let arrivalSeq = 0;
 
 function onItems(searchId: string, items: TradeResultItem[]) {
   const now = Date.now();
+  // Announced again (relisted): any earlier "gone" mark no longer applies
+  forgetListingStatus(items.map((i) => i.id));
   const entries: LiveFeedEntry[] = items.map((item) => ({ key: `${searchId}:${item.id}:${++arrivalSeq}`, searchId, receivedAt: now, item }));
   store.setFeed((prev) => {
     // A relisted item replaces its older entry
@@ -396,4 +400,97 @@ export async function removeLiveSearch(id: string) {
 
 export function clearLiveFeed(searchId?: string | null) {
   store.setFeed((prev) => (searchId ? prev.filter((f) => f.searchId !== searchId) : []));
+}
+
+// ---- Availability re-checks ---------------------------------------------------
+
+/** Swap re-checked listings into the feed (current price, fresh hideout token),
+ *  keeping each entry's place and arrival time */
+function applyRefreshed(searchId: string, items: TradeResultItem[]) {
+  if (items.length === 0) return;
+  const byId = new Map(items.map((i) => [i.id, i]));
+  store.setFeed((prev) =>
+    prev.map((e) => (e.searchId === searchId && byId.has(e.item.id) ? { ...e, item: byId.get(e.item.id)! } : e)),
+  );
+}
+
+/** Refresh on a live card: is this listing still listed? (normal priority) */
+export async function refreshLiveListing(searchId: string, item: TradeResultItem) {
+  const s = store.searches().find((x) => x.id === searchId);
+  if (!s) throw new Error("This live search was removed");
+  applyRefreshed(searchId, await refreshListings([item], { isPoe2: s.is_poe2, liveSearchId: searchId }));
+}
+
+const RECHECK_KEY = "agora.live.recheck";
+/** One background check (≤ 10 listings, one request) this often */
+const RECHECK_INTERVAL_MS = 3 * 60_000;
+/** Only the newest listings of the feed are re-checked automatically */
+const RECHECK_NEWEST = 30;
+/** A listing checked this recently (e.g. by Refresh) is skipped */
+const RECHECK_MIN_AGE_MS = 2 * 60_000;
+
+const recheck = createRoot(() => createSignal(localStorage.getItem(RECHECK_KEY) !== "false"));
+/** Re-check the feed's newest listings in the background (crossed out once gone) */
+export const liveRecheck = recheck[0];
+
+export function setLiveRecheck(on: boolean) {
+  recheck[1](on);
+  localStorage.setItem(RECHECK_KEY, String(on));
+}
+
+/**
+ * The listings the next background check covers: among the feed's newest
+ * RECHECK_NEWEST that aren't known to be gone, the least recently checked
+ * (never checked first, then newest first), all from one live search (one
+ * fetch is for one search), at most 10. Pure, for testing.
+ */
+export function pickRecheckBatch(
+  feed: LiveFeedEntry[],
+  statusOf: (id: string) => { state: string; at: number } | undefined,
+  searchExists: (id: string) => boolean,
+  now: number,
+): { searchId: string; items: TradeResultItem[] } | null {
+  const candidates = feed
+    .slice(0, RECHECK_NEWEST)
+    .map((e, order) => ({ e, order, s: statusOf(e.item.id) }))
+    .filter(({ e, s }) => searchExists(e.searchId) && s?.state !== "gone" && s?.state !== "checking")
+    .filter(({ s }) => !s || now - s.at >= RECHECK_MIN_AGE_MS)
+    .sort((a, b) => (a.s?.at ?? 0) - (b.s?.at ?? 0) || a.order - b.order);
+  if (candidates.length === 0) return null;
+  const searchId = candidates[0].e.searchId;
+  const items = candidates.filter((c) => c.e.searchId === searchId).slice(0, 10).map((c) => c.e.item);
+  return { searchId, items };
+}
+
+let recheckBusy = false;
+
+/** One background check, if there's anything to check */
+async function recheckTick() {
+  if (recheckBusy || !recheck[0]()) return;
+  // Only while something is live: a stopped feed is a snapshot (Refresh still works)
+  if (runningLiveCount() === 0) return;
+  const searches = new Map(store.searches().map((s) => [s.id, s]));
+  const batch = pickRecheckBatch(store.feed(), listingStatus, (id) => searches.has(id), Date.now());
+  if (!batch) return;
+  const s = searches.get(batch.searchId)!;
+  recheckBusy = true;
+  try {
+    const fresh = await refreshListings(batch.items, { isPoe2: s.is_poe2, liveSearchId: s.id }, { background: true });
+    applyRefreshed(batch.searchId, fresh);
+  } catch (e) {
+    // Background: a busy limiter or a dropped connection just means "next time"
+    console.warn("[Live] background re-check skipped:", e);
+  } finally {
+    recheckBusy = false;
+  }
+}
+
+let recheckTimer: number | undefined;
+
+function startRecheckLoop(): () => void {
+  if (recheckTimer === undefined) recheckTimer = window.setInterval(() => void recheckTick(), RECHECK_INTERVAL_MS);
+  return () => {
+    if (recheckTimer !== undefined) window.clearInterval(recheckTimer);
+    recheckTimer = undefined;
+  };
 }

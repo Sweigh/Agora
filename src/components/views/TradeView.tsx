@@ -184,6 +184,8 @@ interface TradeViewProps {
 
   // Purchase / auth props
   onPurchaseClick?: (result: TradeResultItem) => void;
+  /** ↻ on a result card: is the listing still listed? */
+  onRefreshListing?: (result: TradeResultItem) => void;
   purchaseStates?: Map<string, 'idle' | 'loading' | 'success' | 'error'>;
   isTradeAuthed?: boolean | null;
 
@@ -797,6 +799,7 @@ export function TradeView(props: TradeViewProps) {
                 expandedId={props.expandedResultId}
                 onToggleExpand={props.onToggleExpand}
                 onPurchaseClick={props.onPurchaseClick}
+                onRefreshListing={props.onRefreshListing}
                 purchaseStates={props.purchaseStates}
                 isTradeAuthed={props.isTradeAuthed}
               />

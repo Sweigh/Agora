@@ -1487,6 +1487,53 @@ mod tests {
     use super::*;
 
     #[test]
+    fn poe2_tablet_with_a_waystone_mod_is_not_a_waystone() {
+        // Dec 2 2026: "waystone" anywhere in the text made this a waystone, and
+        // its mods were recorded as "New" waystone mods
+        let clipboard = "Item Class: Tablet
+Rarity: Magic
+Precursor Tablet of the Sky
+--------
+Item Level: 79
+--------
+{ Prefix Modifier \"Bountiful\" }
+12(10-15)% increased Quantity of Waystones found in Map
+{ Suffix Modifier \"of the Spirits\" }
+Map contains 1 additional Azmeri Spirit
+--------
+Can be used in a Map Device to add modifiers to a Map.";
+        let item = ItemData::parse(clipboard, true);
+        assert!(item.flag.tablet, "tablet flag");
+        assert!(!item.flag.waystones, "a tablet mentioning waystones is not a waystone");
+    }
+
+    #[test]
+    fn poe2_price_note_is_not_a_mod() {
+        // A listed waystone copied from the seller's stash: the note line was read
+        // as an Explicit mod (and recorded as a new waystone mod)
+        let clipboard = "Item Class: Waystones
+Rarity: Magic
+Profane Waystone (Tier 10)
+--------
+Waystone Tier: 10
+Waystone Drop Chance: +15% (augmented)
+Item Rarity: +15% (augmented)
+--------
+Item Level: 76
+--------
+{ Prefix Modifier \"Profane\" (Tier: 1) }
+Monsters deal 14(10-29)% of Damage as Extra Chaos
+--------
+Can be used in a Map Device, allowing you to enter a Map. Waystones can only be used once.
+--------
+Note: ~b/o 46 vaal";
+        let item = ItemData::parse(clipboard, true);
+        assert!(item.flag.waystones);
+        assert!(!item.all_mods.iter().any(|m| m.raw_text.to_lowercase().contains("note:")), "price note read as a mod");
+        assert!(item.all_mods.iter().any(|m| m.raw_text.contains("Extra Chaos")), "the real mod is still there");
+    }
+
+    #[test]
     fn poe2_unrevealed_desecrated_and_essence_mods() {
         // Advanced copy of a PoE2 body armour, Dec 1 2026
         let clipboard = "Item Class: Body Armours

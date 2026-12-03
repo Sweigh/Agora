@@ -12,7 +12,7 @@ export default {
           'bg-dark': '#080808',
           'border': '#3a3a3a',
           'border-light': '#5a5a5a',
-          'text': '#c8c8c8',
+          'text': '#cbc0a2', /* warm parchment (eye-strain pass); rarity 'normal' stays #c8c8c8 */
           'muted': '#8f8f8f',
           'accent': '#af6025',
           'accent-text': '#d4843f',

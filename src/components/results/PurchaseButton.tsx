@@ -3,9 +3,11 @@
  * listing: result cards and the Compare tab. Only one purchase can be pending
  * at a time (single shared trade webview, the result event carries no listing
  * id), so `blocked` disables it while another listing's purchase runs.
+ * A listing a re-check or purchase found gone can't be bought ("Sold").
  */
 
 import type { TradeResultItem } from "../../types";
+import { isListingGone } from "../../utils/listingStatus";
 
 export type PurchaseState = 'idle' | 'loading' | 'success' | 'error';
 
@@ -30,11 +32,13 @@ function purchaseLabel(isAuthed: boolean | null | undefined, state: PurchaseStat
 }
 
 export function PurchaseButton(props: PurchaseButtonProps) {
-  const disabled = () => props.state === 'loading' || !!props.blocked || props.isTradeAuthed === null;
+  const gone = () => isListingGone(props.result.id) && props.state !== 'loading';
+  const disabled = () => gone() || props.state === 'loading' || !!props.blocked || props.isTradeAuthed === null;
   return (
     <button
       class="trade-result-row__purchase-btn"
       classList={{
+        'trade-result-row__purchase-btn--gone': gone(),
         'trade-result-row__purchase-btn--loading': props.state === 'loading',
         'trade-result-row__purchase-btn--success': props.state === 'success',
         'trade-result-row__purchase-btn--error': props.state === 'error',
@@ -46,8 +50,9 @@ export function PurchaseButton(props: PurchaseButtonProps) {
         if (!disabled()) props.onPurchase(props.result);
       }}
       disabled={disabled()}
+      title={gone() ? "No longer listed: sold or taken down" : undefined}
     >
-      {purchaseLabel(props.isTradeAuthed, props.state)}
+      {gone() ? 'No longer listed' : purchaseLabel(props.isTradeAuthed, props.state)}
     </button>
   );
 }

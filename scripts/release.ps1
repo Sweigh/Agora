@@ -34,7 +34,9 @@ Set-Location $root
 
 $conf = Get-Content "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json
 $version = $conf.version
-if ($NotesFile) { $Notes = Get-Content $NotesFile -Raw }
+# -Encoding UTF8: Windows PowerShell 5.1 reads a BOM-less file as ANSI, which
+# garbled the arrow in "Settings -> Display" in the 0.5.0 notes
+if ($NotesFile) { $Notes = Get-Content $NotesFile -Raw -Encoding UTF8 }
 if (-not $Notes) { $Notes = "Agora $version" }
 Write-Host "Agora $version -> $Repo" -ForegroundColor Cyan
 

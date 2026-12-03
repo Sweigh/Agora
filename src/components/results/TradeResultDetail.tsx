@@ -13,7 +13,15 @@
 import { For, Show } from "solid-js";
 import type { ModDetail, ResultColumn, TradeResultItem } from "../../types";
 import { getQuality, getTierBadgeClass, stripMarkup } from "../../utils/tradeResultUtils";
-import { AFFIX_SECTIONS, affixCount, affixLines, cardFacts, formatAge, itemNumbers, maxAffixes, mutatedLabel } from "../../utils/resultColumns";
+import { AFFIX_SECTIONS, affixCount, affixLines, cardFacts, formatAge, isCorruptionEnchant, isFracturedLine, itemNumbers, maxAffixes, mutatedLabel } from "../../utils/resultColumns";
+
+/** Hover text of a line tag, where the word alone could mislead */
+const TAG_TITLES: Record<string, string> = {
+  Fractured: "Fractured: this mod is locked and can't be changed or removed",
+  Corruption:
+    "Added when the item was corrupted (a corruption enhancement). The trade site lists it as a plain enchant; " +
+    "Agora infers the source: on corrupted PoE2 gear every enchant except anoints (\"Allocates …\") comes from corruption.",
+};
 
 interface TradeResultDetailProps {
   item: TradeResultItem;
@@ -79,10 +87,13 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
    *  desecrated): the trade site marks each one, and players need to see which. */
   const lineTags = (l: ModDetail, groupKey: string): string[] => {
     const tags: string[] = [];
+    // PoE2 fractured mods sit in the explicit list (domain "fractured"), like
+    // desecrated ones: tagged by domain too (only the PoE1 section was before)
+    if (isFracturedLine(l) && groupKey !== "fractured") tags.push("Fractured");
     if (groupKey === "prefix" || groupKey === "suffix") {
-      if (l.section === "fractured") tags.push("Fractured");
       if (l.section === "crafted") tags.push("Crafted");
     }
+    if (isCorruptionEnchant(props.item, l)) tags.push("Corruption");
     if (l.section === "veiled") tags.push("Unrevealed");
     else if ((l.domain === "desecrated" || l.section === "desecrated") && groupKey !== "desecrated") tags.push("Desecrated");
     // Essence mods are crafted (PoE2: domain "crafted" inside the explicit list)
@@ -161,7 +172,7 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
                             {(r) => <span class="rd__range" title="Roll range of this tier"> [{r()}]</span>}
                           </Show>
                           <For each={lineTags(l, g.key)}>
-                            {(t) => <span class={`rd__tag rd__tag--${t.toLowerCase()}`}>{t}</span>}
+                            {(t) => <span class={`rd__tag rd__tag--${t.toLowerCase()}`} title={TAG_TITLES[t]}>{t}</span>}
                           </For>
                           <Show when={l.searched}><span class="rc-sr"> (searched)</span></Show>
                         </span>

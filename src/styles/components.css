@@ -332,8 +332,8 @@ input:checked + .toggle-slider::before {
 
 .tier-badge--desecrated {
   background: var(--poe-tier-desecrated-bg);
-  color: var(--poe-tier-desecrated);
-  border: 1px solid rgba(208, 32, 144, 0.4);
+  color: var(--poe-tier-desecrated); /* 7.4:1 on a mod row */
+  border: 1px solid rgba(150, 170, 40, 0.5);
 }
 
 .tier-badge--mutated {
@@ -496,8 +496,15 @@ input:checked + .toggle-slider::before {
   color: var(--color-text-secondary);
 }
 
-.mod-row--unsearchable {
-  opacity: 0.6;
+/* Not searchable: readable (no opacity fade on the text), shown by the muted
+   italic text and the disabled toggle, which may dim as a disabled control */
+.mod-row--unsearchable .mod-row__text {
+  color: var(--color-text-secondary);
+  font-style: italic;
+}
+
+.mod-row--unsearchable .mod-row__badges {
+  opacity: 0.7;
 }
 
 .mod-row--unsearchable .toggle-slider {
@@ -561,7 +568,7 @@ input:checked + .toggle-slider::before {
      long mod lists (price check, map/waystone pool). */
   font-size: var(--font-size-base);
   font-family: var(--font-family-poe);
-  color: rgba(255, 255, 255, var(--opacity-text));
+  color: rgba(222, 213, 190, var(--opacity-text));
 }
 
 .mod-row__text--negative {
@@ -569,7 +576,7 @@ input:checked + .toggle-slider::before {
 }
 
 .mod-row__range {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 
@@ -616,7 +623,7 @@ input:checked + .toggle-slider::before {
 }
 
 .mod-list__title {
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-lg); /* small caps (Fontin SmallCaps via the theme) */
   font-weight: 600;
   color: var(--color-accent-text);
 }
@@ -636,7 +643,7 @@ input:checked + .toggle-slider::before {
 }
 
 .mod-list__hint {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   font-weight: normal;
   color: var(--color-text-muted);
 }
@@ -678,8 +685,8 @@ input:checked + .toggle-slider::before {
 }
 
 .search-mode-toggle__option--active {
-  color: #ffe8a0;
-  text-shadow: 0 0 6px rgba(240, 198, 116, 0.3);
+  color: #e8d6a6;
+  text-shadow: none;
 }
 
 /* Highlight inactive option on hover */
@@ -706,7 +713,7 @@ input:checked + .toggle-slider::before {
 
 .search-mode-toggle__indicator--right {
   transform: translateX(100%);
-  animation: toggle-glow-pulse 2.5s ease-in-out infinite;
+  /* (no pulse: always-on motion pulls the eye; eye-strain pass Dec 2 2026) */
 }
 
 @keyframes toggle-glow-pulse {
@@ -939,7 +946,7 @@ input:checked + .toggle-slider::before {
 /* Min/max labels on either end */
 .mod-slider__min,
 .mod-slider__max {
-  font-size: calc(10px * var(--text-scale));
+  font-size: calc(11px * var(--text-scale));
   font-family: var(--font-mono);
   color: var(--color-text-muted);
   min-width: 24px;
@@ -1041,7 +1048,7 @@ input:checked + .toggle-slider::before {
   top: 50%;
   transform: translate(-50%, -50%);
   z-index: 2;
-  font-size: calc(10px * var(--text-scale));
+  font-size: calc(11px * var(--text-scale));
   font-weight: 600;
   font-family: var(--font-mono);
   color: var(--color-accent-bright);
@@ -1197,12 +1204,12 @@ input:checked + .toggle-slider::before {
 
 .mod-slider--condensed .mod-slider__min,
 .mod-slider--condensed .mod-slider__max {
-  font-size: calc(10px * var(--text-scale));
+  font-size: calc(11px * var(--text-scale));
   min-width: 18px;
 }
 
 .mod-slider--condensed .mod-slider__thumb-value {
-  font-size: calc(10px * var(--text-scale));
+  font-size: calc(11px * var(--text-scale));
   padding: 1px 4px;
   min-width: 20px;
 }
@@ -1392,7 +1399,7 @@ input:checked + .toggle-slider::before {
   border: 1px solid rgba(46, 139, 87, 0.3);
   border-radius: 10px;
   color: rgba(180, 180, 180, var(--opacity-text));
-  font-size: calc(10px * var(--text-scale));
+  font-size: calc(11px * var(--text-scale));
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -1920,7 +1927,7 @@ input:checked + .toggle-slider::before {
 .item-search-chip__option:hover,
 .item-search-chip__option--selected {
   background: rgba(175, 96, 37, 0.25);
-  color: rgba(224, 224, 224, var(--opacity-text));
+  color: rgba(222, 213, 190, var(--opacity-text));
 }
 
 .item-search-chip__cat-hint {
@@ -2332,7 +2339,7 @@ input:checked + .toggle-slider::before {
 
 .rd__meta-item dd {
   margin: 0;
-  color: rgba(224, 224, 224, var(--opacity-text));
+  color: rgba(222, 213, 190, var(--opacity-text));
   font-variant-numeric: tabular-nums;
 }
 
@@ -2433,6 +2440,26 @@ input:checked + .toggle-slider::before {
 }
 
 /* Desecrated mods: the trade site's green, as text (not colour alone) */
+/* Fractured: PoE's fractured-mod tan; Corruption: the Corrupted chip's red */
+.rd__tag--fractured {
+  padding: 0 4px;
+  border: 1px solid rgba(186, 160, 98, 0.55);
+  border-radius: 3px;
+  color: #d2b77c;
+  background: rgba(162, 145, 96, 0.14);
+  font-weight: 600;
+}
+
+.rd__tag--corruption {
+  padding: 0 4px;
+  border: 1px solid rgba(220, 60, 60, 0.5);
+  border-radius: 3px;
+  color: #ff8a8a;
+  background: rgba(210, 0, 0, 0.12);
+  font-weight: 600;
+  cursor: help;
+}
+
 .rd__tag--desecrated {
   padding: 0 4px;
   border: 1px solid rgba(150, 170, 40, 0.5);
@@ -2493,7 +2520,7 @@ input:checked + .toggle-slider::before {
 
 .comparison-panel__btn:hover {
   border-color: rgba(175, 96, 37, 0.4);
-  color: rgba(224, 224, 224, var(--opacity-text));
+  color: rgba(222, 213, 190, var(--opacity-text));
 }
 
 .comparison-panel__btn--clear:hover {
@@ -2619,7 +2646,7 @@ input:checked + .toggle-slider::before {
 }
 
 .cmp__item-base {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   font-weight: 400;
   color: rgba(160, 160, 160, var(--opacity-text));
 }
@@ -2652,7 +2679,7 @@ input:checked + .toggle-slider::before {
 }
 
 .cmp__cell {
-  color: rgba(224, 224, 224, var(--opacity-text));
+  color: rgba(222, 213, 190, var(--opacity-text));
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -2667,6 +2694,14 @@ input:checked + .toggle-slider::before {
 }
 
 /* The value comes from a desecrated mod */
+.cmp__frac {
+  margin-left: 4px;
+  color: #d2b77c;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
 .cmp__desec {
   margin-left: 4px;
   color: #b6d14a;
@@ -2810,7 +2845,7 @@ input:checked + .toggle-slider::before {
 .tf-section__title {
   flex: 1;
   font-family: var(--font-family-poe);
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-lg);
   letter-spacing: 0.06em;
   font-variant: small-caps;
   color: rgba(214, 186, 120, var(--opacity-text));
@@ -2824,8 +2859,9 @@ input:checked + .toggle-slider::before {
   height: 18px;
   padding: 0 5px;
   border-radius: 9px;
-  background: rgba(192, 128, 32, 0.9);
-  color: rgba(255, 245, 210, 0.95);
+  background: #5e4524;
+  border: 1px solid rgba(184, 135, 63, 0.6);
+  color: #f1e6c8;
   font-size: var(--font-size-xs);
   font-weight: 700;
 }
@@ -2860,14 +2896,29 @@ input:checked + .toggle-slider::before {
   text-decoration-color: rgba(196, 160, 88, 0.5);
 }
 
+/* Off sections stay readable (no opacity fade): a note, a dashed edge and
+   muted labels say the filters are kept but not searched */
 .tf-section--off .tf-grid {
-  opacity: 0.5;
+  border-left: 2px dashed rgba(196, 160, 88, 0.45);
+  padding-left: 8px;
+}
+
+.tf-section--off .tf-row__label {
+  color: rgba(163, 154, 130, var(--opacity-text));
+}
+
+.tf-section__off-note {
+  grid-column: 1 / -1;
+  margin: 2px 0 4px;
+  font-size: var(--font-size-sm);
+  font-style: italic;
+  color: var(--color-text-secondary);
 }
 
 .tf-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 4px 8px;
+  grid-template-columns: repeat(auto-fill, minmax(calc(340px * var(--text-scale)), 1fr));
+  gap: 6px 10px;
   padding: 8px;
 }
 
@@ -2875,7 +2926,7 @@ input:checked + .toggle-slider::before {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: calc(30px * var(--text-scale));
+  min-height: calc(36px * var(--text-scale));
   padding: 3px 8px;
   border: 1px solid rgba(58, 58, 58, var(--opacity-background));
   border-radius: 3px;
@@ -2894,11 +2945,11 @@ input:checked + .toggle-slider::before {
 }
 
 .tf-row--active {
-  border-color: rgba(175, 96, 37, 0.75);
+  border-color: rgba(165, 121, 58, 0.7);
 }
 
 .tf-row--active .tf-row__label {
-  color: rgba(224, 224, 224, var(--opacity-text));
+  color: rgba(203, 192, 162, var(--opacity-text));
 }
 
 .tf-row__check {
@@ -2912,17 +2963,17 @@ input:checked + .toggle-slider::before {
   flex: 1;
   min-width: 0;
   font-family: var(--font-family-poe);
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-lg); /* small caps: 15px reads like 13px plain text */
   font-variant: small-caps;
   letter-spacing: 0.02em;
-  color: rgba(176, 168, 150, var(--opacity-text));
+  color: rgba(185, 173, 134, var(--opacity-text));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .tf-row__label[title]:not([title=""]) {
-  text-decoration: underline dotted rgba(176, 168, 150, 0.5);
+  text-decoration: underline dotted rgba(185, 173, 134, 0.45);
   text-underline-offset: 3px;
   cursor: help;
 }
@@ -2938,10 +2989,10 @@ input:checked + .toggle-slider::before {
   box-sizing: border-box;
   height: calc(1.4em + 8px);
   padding: 2px 6px;
-  font-size: var(--font-size-sm);
-  color: rgba(224, 224, 224, var(--opacity-text));
+  font-size: var(--font-size-base);
+  color: rgba(203, 192, 162, var(--opacity-text));
   background: rgba(0, 0, 0, 0.45);
-  border: 1px solid var(--color-border-input);
+  border: 1px solid #6f6352; /* warm, 3.4:1 (form outline rule: >= 3:1) */
   border-radius: var(--radius-sm);
 }
 
@@ -2951,11 +3002,11 @@ input:checked + .toggle-slider::before {
 }
 
 .tf-input::placeholder {
-  color: rgba(143, 143, 143, var(--opacity-text));
+  color: rgba(148, 138, 114, var(--opacity-text)); /* 5.8:1 */
 }
 
 .tf-input--num {
-  width: calc(64px * var(--text-scale));
+  width: calc(68px * var(--text-scale));
   text-align: center;
   -moz-appearance: textfield;
 }
@@ -3061,7 +3112,7 @@ input:checked + .toggle-slider::before {
   white-space: nowrap;
   font-family: var(--font-family-poe);
   font-size: var(--font-size-base);
-  color: rgba(224, 224, 224, var(--opacity-text));
+  color: rgba(222, 213, 190, var(--opacity-text));
 }
 
 .sg-stat__weight-label {
@@ -3147,7 +3198,7 @@ input:checked + .toggle-slider::before {
   padding: 3px 8px;
   border-radius: 3px;
   background: rgba(var(--agora-panel, 15, 13, 10), calc(0.85 * var(--opacity-background)));
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   color: rgba(190, 190, 190, var(--opacity-text));
 }
 
@@ -3179,7 +3230,8 @@ input:checked + .toggle-slider::before {
 
 .rc {
   --rc-lead-w: 22px;
-  --rc-price-w: calc(112px * var(--text-scale));
+  /* Fits ↻ + "Purchase Now" at 11 px (112 px did at 10 px) */
+  --rc-price-w: calc(124px * var(--text-scale));
   --rc-cell-w: calc(70px * var(--text-scale));
   display: grid;
   grid-template-columns: var(--rc-lead-w) minmax(0, 1fr) var(--rc-price-w);
@@ -3297,7 +3349,7 @@ input:checked + .toggle-slider::before {
 }
 
 .rc__fact {
-  color: rgba(224, 224, 224, var(--opacity-text));
+  color: rgba(222, 213, 190, var(--opacity-text));
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -3310,7 +3362,7 @@ input:checked + .toggle-slider::before {
 }
 
 .rc__age {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   color: rgba(190, 190, 190, var(--opacity-text));
   font-variant-numeric: tabular-nums;
 }
@@ -3326,7 +3378,7 @@ input:checked + .toggle-slider::before {
   border: none;
   background: none;
   font: inherit;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   color: rgba(214, 178, 128, var(--opacity-text));
   text-decoration: underline dotted;
   text-underline-offset: 2px;
@@ -3466,7 +3518,7 @@ input:checked + .toggle-slider::before {
 }
 
 .rc__equiv {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   color: rgba(160, 160, 160, var(--opacity-text));
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -3478,6 +3530,101 @@ input:checked + .toggle-slider::before {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ---- Availability (utils/listingStatus) ---- */
+.rc__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.rc__refresh {
+  flex-shrink: 0;
+  width: calc(20px * var(--text-scale));
+  height: calc(20px * var(--text-scale));
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+  border: 1px solid var(--color-border-input);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.3);
+  color: rgba(190, 190, 190, var(--opacity-text));
+  font-size: calc(12px * var(--text-scale));
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rc__refresh:hover:not(:disabled),
+.rc__refresh:focus-visible {
+  border-color: var(--color-accent);
+  color: var(--color-accent-bright);
+}
+
+.rc__refresh--busy {
+  cursor: wait;
+  color: var(--color-accent-bright);
+}
+
+.rc__refresh--busy span {
+  display: inline-block;
+  animation: spin 0.9s linear infinite;
+}
+
+/* Still listed when last checked */
+.rc__check {
+  font-size: var(--font-size-sm);
+  color: #4ade80;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.rc__check--error {
+  color: var(--color-accent-text);
+}
+
+/* Sold or taken down: crossed out (still readable: the price is worth seeing) */
+.rc__gone {
+  padding: 0 6px;
+  border: 1px solid rgba(248, 113, 113, 0.6);
+  border-radius: 3px;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: #f87171;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.rc--gone .rc__name,
+.rc--gone .rc__base,
+.rc--gone .rc__price {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+.rc--gone .rc__price-amount {
+  color: rgba(190, 190, 190, var(--opacity-text));
+}
+
+.rc__was {
+  font-size: var(--font-size-sm);
+  color: rgba(190, 190, 190, var(--opacity-text));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.trade-result-row__purchase-btn--gone,
+.trade-result-row__purchase-btn--gone:disabled {
+  opacity: 1;
+  border-color: rgba(248, 113, 113, 0.5);
+  border-style: dashed;
+  color: #f87171;
 }
 
 /* Buy stays quiet until its card is hovered or focused (ten identical bright
