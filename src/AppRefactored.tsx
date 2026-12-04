@@ -78,6 +78,7 @@ import { WindowChrome, Navigation } from "./components/layout";
 import { TradeView, ModsView, CurrencyView, StashView } from "./components/views";
 import { SearchesView } from "./components/views/SearchesView";
 import { LiveView } from "./components/views/LiveView";
+import { HelpView } from "./components/views/HelpView";
 import { initLiveSearch, liveUnseen, setLiveViewVisible, startLiveSearch, updateLiveSearch } from "./utils/liveSearch";
 import { queryTitle } from "./utils/querySummary";
 import type { LiveSearchInfo } from "./types";
@@ -1357,16 +1358,6 @@ function AppRefactored() {
       authRetryTimer = setTimeout(() => {
         if (isTradeAuthed() === null) void triggerAuthCheck(false);
       }, 15000);
-    }
-  };
-
-  // Diagnostic: inject DOM inspection JS into the trade webview
-  const handleDiagnostics = async () => {
-    try {
-      await invoke("diagnose_trade_dom");
-      console.log("[TradeDiag] Diagnostic JS injected — check console for AGORA_DIAG_ events");
-    } catch (e) {
-      console.error("[TradeDiag] Failed:", e);
     }
   };
 
@@ -3437,11 +3428,15 @@ function AppRefactored() {
                   onRefreshListing={handleRefreshListing}
                   purchaseStates={purchaseStates()}
                   isTradeAuthed={isTradeAuthed()}
-                  onDiagnose={handleDiagnostics}
                 />
               </Show>
 
               {/* Mods View (Map Check) */}
+              {/* Help: report a problem (GitHub issues), logs */}
+              <Show when={currentView() === 'help' && !mapCheckMode()}>
+                <HelpView isPoe2={activeIsPoe2()} league={selectedLeague()} />
+              </Show>
+
               <Show when={currentView() === 'mods' || mapCheckMode()}>
                 <ModsView
                   item={parsedItem()}

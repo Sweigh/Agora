@@ -301,25 +301,26 @@
   cursor: not-allowed;
 }
 
-.trade-view__diag-row {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: var(--spacing-xs);
+/* =========================================
+   HELP VIEW (report a problem, logs; Dec 4 2026)
+   ========================================= */
+.help-view__value {
+  color: rgba(222, 213, 190, var(--opacity-text));
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 
-.trade-view__diag-btn {
-  font-size: calc(10px * var(--text-scale));
-  padding: 1px 6px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.05);
-  color: rgba(180, 180, 180, 0.6);
-  cursor: pointer;
-}
-
-.trade-view__diag-btn:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: rgba(220, 220, 220, 0.8);
+/* A confirmation above the groups (the error case uses .settings-alert) */
+.help-view__notice {
+  margin: 0 0 var(--spacing-md);
+  padding: 6px 10px;
+  border: 1px solid rgba(201, 154, 78, 0.5);
+  border-radius: var(--radius-sm);
+  background: rgba(120, 88, 46, 0.18);
+  color: rgba(222, 213, 190, var(--opacity-text));
+  font-size: var(--font-size-sm);
 }
 
 /* =========================================

@@ -192,9 +192,6 @@ interface TradeViewProps {
   onRefreshListing?: (result: TradeResultItem) => void;
   purchaseStates?: Map<string, 'idle' | 'loading' | 'success' | 'error'>;
   isTradeAuthed?: boolean | null;
-
-  // Diagnostic
-  onDiagnose?: () => void;
 }
 
 /** Category selector with dropdown autocomplete */
@@ -833,19 +830,6 @@ export function TradeView(props: TradeViewProps) {
               >
                 {props.isLoadingMore ? 'Loading...' : `Load More (${props.loadedCount}/${props.searchInfo?.total ?? 0})`}
               </button>
-            </Show>
-
-            {/* Diag DOM - developer debug button (dev builds only) */}
-            <Show when={import.meta.env.DEV && props.onDiagnose}>
-              <div class="trade-view__diag-row">
-                <button
-                  class="trade-view__diag-btn"
-                  onClick={() => props.onDiagnose?.()}
-                  data-tip="Run DOM diagnostics on trade webview (check console)"
-                >
-                  Diag DOM
-                </button>
-              </div>
             </Show>
           </div>
 

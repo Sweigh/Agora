@@ -1,0 +1,42 @@
+name: Feature suggestion
+description: An idea for something Agora could do, or do better.
+title: "[Idea] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. Please check the [open reports](https://github.com/Sweigh/Agora-releases/issues) first: if someone suggested it already, add your thoughts there.
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What would you like Agora to do?
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: What would it help with?
+      description: The situation in game or in Agora where you'd use it.
+
+  - type: input
+    id: version
+    attributes:
+      label: Agora version
+      description: Filled in when you suggest from Agora (Help → Suggest a feature).
+      placeholder: "0.7.1"
+
+  - type: input
+    id: game
+    attributes:
+      label: Game
+      description: Path of Exile 1, Path of Exile 2, or both.
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Your setup
+      description: Filled in when you suggest from Agora.

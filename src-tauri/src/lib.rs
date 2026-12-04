@@ -2218,83 +2218,6 @@ fn build_auth_check_js(_is_poe2: bool) -> String {
     "#.to_string()
 }
 
-/// Build JavaScript for diagnosing the trade webview DOM state.
-/// Reports: current URL, page readiness, listing row count, first 5 listing IDs,
-/// and whether key containers (div.results, div.resultset) exist.
-/// Results are sent via sequential document.title changes with AGORA_DIAG_ prefix.
-fn build_diagnostic_js() -> String {
-    r#"
-    (function() {
-        var origTitle = document.title;
-        var msgs = [];
-
-        // 1. Current URL
-        msgs.push('URL:' + window.location.href);
-
-        // 2. Page state
-        msgs.push('READY:' + document.readyState);
-
-        // 3. Key containers
-        var hasResults = !!document.querySelector('div.results');
-        var hasResultset = !!document.querySelector('div.resultset');
-        msgs.push('CONTAINERS:results=' + hasResults + ',resultset=' + hasResultset);
-
-        // 4. Listing rows
-        var rows = document.querySelectorAll('div.row[data-id]');
-        msgs.push('ROWS:' + rows.length);
-
-        // 5. First 10 listing IDs
-        var ids = [];
-        for (var i = 0; i < Math.min(rows.length, 10); i++) {
-            ids.push(rows[i].getAttribute('data-id'));
-        }
-        if (ids.length > 0) {
-            msgs.push('IDS:' + ids.join(','));
-        }
-
-        // 6. Check for buttons in first row
-        if (rows.length > 0) {
-            var firstRow = rows[0];
-            var btns = firstRow.querySelectorAll('button');
-            var btnInfo = [];
-            for (var j = 0; j < btns.length; j++) {
-                var cls = btns[j].className || 'no-class';
-                var txt = (btns[j].textContent || '').trim().substring(0, 30);
-                btnInfo.push(cls + '|' + txt);
-            }
-            msgs.push('BTNS:' + btnInfo.join(';'));
-        }
-
-        msgs.push('DONE');
-
-        // Send messages sequentially via title changes
-        var idx = 0;
-        function sendNext() {
-            if (idx < msgs.length) {
-                document.title = 'AGORA_DIAG_' + msgs[idx];
-                idx++;
-                setTimeout(sendNext, 100);
-            } else {
-                document.title = origTitle;
-            }
-        }
-        sendNext();
-    })();
-    "#.to_string()
-}
-
-/// Tauri command: Run DOM diagnostics on the trade webview without navigating.
-/// Injects diagnostic JS into the current state of the webview.
-/// Results emitted via 'trade-diag' events.
-#[tauri::command]
-async fn diagnose_trade_dom(app: tauri::AppHandle) -> Result<(), String> {
-    let webview = app.get_webview("trade-browser")
-        .ok_or("Trade webview not found. Run a search first.")?;
-    let js = build_diagnostic_js();
-    webview.eval(&js).map_err(|e| format!("Failed to inject diagnostic JS: {}", e))?;
-    Ok(())
-}
-
 /// Build JavaScript for finding a listing and clicking "Travel to Hideout" on the PoE trade site.
 /// Uses verified DOM selectors from diagnostic inspection:
 ///   - Listing row: div.row[data-id="LISTING_ID"]
@@ -2989,6 +2912,33 @@ fn set_ui_solid_on_show(enabled: bool) -> Result<(), String> {
 #[tauri::command]
 fn watch_outside_clicks(enabled: bool) {
     overlay::mouse_tracker::WATCH_OUTSIDE_CLICKS.store(enabled, Ordering::SeqCst);
+}
+
+/// Tauri command: Help page facts only the backend knows (version, Windows,
+/// WebView2). See services/support_service.rs.
+#[tauri::command]
+fn get_support_info(app: tauri::AppHandle) -> services::support_service::SupportInfo {
+    services::support_service::support_info(app.package_info().version.to_string())
+}
+
+/// Tauri command: open a GitHub issue page of the public releases repo in the
+/// browser: "bug" / "feature" (a new issue, form fields pre-filled) or "list".
+/// Only those pages: the URL is built here from a fixed base, never taken
+/// from the page.
+#[tauri::command]
+async fn open_issue_page(kind: String, fields: std::collections::BTreeMap<String, String>) -> Result<(), String> {
+    let url = services::support_service::issue_url(&kind, &fields)?;
+    open::that(&url).map_err(|e| format!("Couldn't open the browser: {}", e))
+}
+
+/// Tauri command: open %APPDATA%\Agora (the log files) in Explorer
+#[tauri::command]
+async fn open_logs_folder() -> Result<(), String> {
+    let dir = dirs::config_dir().ok_or("No application data folder")?.join("Agora");
+    if !dir.is_dir() {
+        return Err("Agora's data folder doesn't exist yet".to_string());
+    }
+    open::that(&dir).map_err(|e| format!("Couldn't open the folder: {}", e))
 }
 
 /// Tauri command: Get the text size setting (percent, 80-150)
@@ -4805,7 +4755,6 @@ pub fn run() {
             check_trade_auth,
             navigate_trade_login,
             initiate_purchase,
-            diagnose_trade_dom,
             get_leagues,
             get_selected_league,
             set_selected_league,
@@ -4853,6 +4802,9 @@ pub fn run() {
             set_ui_solid_on_show,
             watch_outside_clicks,
             get_text_scale,
+            get_support_info,
+            open_issue_page,
+            open_logs_folder,
             set_text_scale,
             get_auto_close_on_blur,
             set_auto_close_on_blur,

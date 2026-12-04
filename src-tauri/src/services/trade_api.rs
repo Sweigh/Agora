@@ -4616,7 +4616,10 @@ fn matched_mods(item: &serde_json::Value, keys: &std::collections::HashSet<Strin
                 continue;
             }
             let kind = if !l.domain.is_empty() { l.domain.clone() } else { key.trim_end_matches("Mods").to_string() };
-            if !out.iter().any(|m| m.text == l.text) {
+            // The same line can be listed twice (PoE2: a desecrated mod in
+            // explicitMods with its domain); an implicit and an explicit that
+            // read alike ("+7 to all Attributes") are two lines
+            if !out.iter().any(|m| m.text == l.text && m.id == l.stat_id) {
                 let (values, _) = template_values(&l.text, stat_template(&l.stat_id, is_poe2).as_deref());
                 out.push(MatchedMod {
                     mutated: l.mutated,
@@ -4766,6 +4769,12 @@ pub struct ResultColumn {
     pub text: String,
     pub min: Option<f64>,
     pub max: Option<f64>,
+    /// stat: line families (`line_family`) of OTHER columns for the same stat
+    /// key ("implicit" on the explicit column of a unique with both an implicit
+    /// and an explicit "+# to all Attributes"). A cell never takes those lines:
+    /// they have their own column.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub others: Vec<String>,
 }
 
 /// Numeric item filters shown as result columns (ids as in both games'
@@ -4778,9 +4787,21 @@ const PROP_COLUMNS: &[(&str, &str)] = &[
     ("gem_level", "Gem Level"), ("quality", "Quality"), ("ilvl", "Item Level"),
 ];
 
+/// Which mod slot a stat category's lines sit in. Explicit, desecrated,
+/// fractured and crafted are sources of the same explicit affix (an item has
+/// a stat from one of them, and an Explicit filter matches them all), so they
+/// share a column; an implicit, enchant, augment or pseudo line is a separate
+/// line of the item and gets its own.
+pub fn line_family(category: &str) -> &str {
+    match category {
+        "explicit" | "desecrated" | "fractured" | "crafted" => "explicit",
+        other => other,
+    }
+}
+
 /// The columns of a search's result list: every enabled stat filter (enabled,
-/// non-"not" groups; each stat once) with its trade wording, then the numeric
-/// item filters that have a min or max.
+/// non-"not" groups; each stat once per line family, `line_family`) with its
+/// trade wording, then the numeric item filters that have a min or max.
 pub fn result_columns(request: &serde_json::Value, is_poe2: bool) -> Vec<ResultColumn> {
     let query = &request["query"];
     let mut cols: Vec<ResultColumn> = Vec::new();
@@ -4795,7 +4816,13 @@ pub fn result_columns(request: &serde_json::Value, is_poe2: bool) -> Vec<ResultC
             }
             let Some(id) = f["id"].as_str() else { continue };
             let key = stat_key(id).to_string();
-            if !seen.insert(key.clone()) {
+            // One column per line family + stat, not per stat: Astramentis
+            // (PoE2) has "+# to all Attributes" as its implicit (+7) and as an
+            // explicit (+97); keyed by the stat alone, the explicit roll (the
+            // price driver) had no column (user report, Dec 4 2026). An explicit
+            // and a desecrated filter of one stat (alternatives) stay one column.
+            let family = line_family(id.split('.').next().unwrap_or(""));
+            if !seen.insert(format!("{}:{}", family, key)) {
                 continue;
             }
             let text = crate::services::filter_service::find_entry_by_id(id, is_poe2)
@@ -4808,8 +4835,19 @@ pub fn result_columns(request: &serde_json::Value, is_poe2: bool) -> Vec<ResultC
                 text,
                 min: f["value"]["min"].as_f64(),
                 max: f["value"]["max"].as_f64(),
+                others: Vec::new(),
             });
         }
+    }
+    // Line families of the other columns sharing each stat key
+    let fams: Vec<(String, String)> = cols.iter()
+        .map(|c| (c.key.clone(), line_family(c.id.split('.').next().unwrap_or("")).to_string()))
+        .collect();
+    for (i, c) in cols.iter_mut().enumerate() {
+        c.others = fams.iter().enumerate()
+            .filter(|(j, (k, fam))| *j != i && *k == c.key && *fam != fams[i].1)
+            .map(|(_, (_, fam))| fam.clone())
+            .collect();
     }
     // Filter groups are an object (GGG's compact queries use [] for none)
     if let Some(groups) = query["filters"].as_object() {
@@ -4823,7 +4861,7 @@ pub fn result_columns(request: &serde_json::Value, is_poe2: bool) -> Vec<ResultC
                 (min.is_some() || max.is_some()).then_some((min, max))
             });
             if let Some((min, max)) = found {
-                cols.push(ResultColumn { kind: "prop".into(), key: pid.to_string(), id: pid.to_string(), text: label.to_string(), min, max });
+                cols.push(ResultColumn { kind: "prop".into(), key: pid.to_string(), id: pid.to_string(), text: label.to_string(), min, max, others: Vec::new() });
             }
         }
     }
@@ -6483,6 +6521,28 @@ Item Level: 82
         // GGG's compact form: "filters": []
         let compact = serde_json::json!({"query": {"filters": [], "stats": []}});
         assert!(result_columns(&compact, false).is_empty());
+    }
+
+    #[test]
+    fn implicit_and_explicit_of_one_stat_are_two_columns() {
+        // Astramentis (PoE2, Dec 4 2026): "+# to all Attributes" as implicit
+        // (+7) and explicit (+97). Keyed by the stat alone, the explicit roll
+        // had no column. Explicit / desecrated alternatives stay one column.
+        let request = serde_json::json!({"query": {"stats": [
+            {"type": "and", "filters": [
+                {"id": "implicit.stat_1379411836", "value": {"min": 7}},
+                {"id": "explicit.stat_1379411836", "value": {"min": 97}}
+            ]},
+            {"type": "count", "value": {"min": 1}, "filters": [
+                {"id": "explicit.stat_3372524247"}, {"id": "desecrated.stat_3372524247"}
+            ]}
+        ]}});
+        let cols = result_columns(&request, true);
+        let ids: Vec<&str> = cols.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, vec!["implicit.stat_1379411836", "explicit.stat_1379411836", "explicit.stat_3372524247"]);
+        assert_eq!(cols[0].others, vec!["explicit".to_string()]);
+        assert_eq!(cols[1].others, vec!["implicit".to_string()]);
+        assert!(cols[2].others.is_empty());
     }
 
     #[test]

@@ -104,6 +104,10 @@ export interface ResultColumn {
   text: string;
   min: number | null;
   max: number | null;
+  /** stat: line families of other columns for the same stat ("implicit" on the
+   *  explicit column when a unique has both): their lines are never this
+   *  column's (see `lineFamily`) */
+  others?: string[];
 }
 
 /** A listing's line matching a searched stat */

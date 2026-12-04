@@ -1,0 +1,70 @@
+name: Bug report
+description: Something in Agora doesn't work, shows the wrong thing or finds the wrong listings.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. The quickest way here is **Help → Report a bug** in Agora: it fills in your version and setup below.
+
+        **Reports are public.** Never paste your POESESSID, and check logs and screenshots before attaching them.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What went wrong, and where in Agora (Trade, Live, Currency, Mods, Settings…).
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: How to make it happen again, if you know.
+      placeholder: |
+        1. Hover an item in game and press Ctrl+D
+        2. Switch to the Search tab
+        3. …
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+
+  - type: textarea
+    id: item
+    attributes:
+      label: Item text
+      description: For a problem with an item, hover it in game, press Ctrl+Alt+C and paste it here.
+      render: text
+
+  - type: input
+    id: version
+    attributes:
+      label: Agora version
+      description: Filled in when you report from Agora. Settings → Updates shows it too.
+      placeholder: "0.7.1"
+    validations:
+      required: true
+
+  - type: input
+    id: game
+    attributes:
+      label: Game
+      description: Path of Exile 1 or Path of Exile 2.
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Your setup
+      description: Filled in when you report from Agora (Windows, league, text size, transparency…).
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: |
+        Optional. In Agora, Help → Open logs folder, then drag a file here.
+        Logs can contain item text, sellers' account names and your league (never your POESESSID). Remove anything you don't want to share.

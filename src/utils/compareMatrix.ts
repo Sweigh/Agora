@@ -14,6 +14,7 @@ import {
   affixLines,
   categoryTag,
   cellFor,
+  columnLines,
   columnTitle,
   comparablePrice,
   findBeaten,
@@ -176,10 +177,12 @@ export function buildMatrix(
 
   // ---- Searched stats (every one, also those that aren't list columns) ----
   const labels = labelsWithin(columns, columns);
-  add("searched", "Searched stats", columns.map((c, ci) => row(`col:${c.key}`, labels[ci], items.map((item, ii) => {
+  add("searched", "Searched stats", columns.map((c, ci) => row(`col:${c.id}`, labels[ci], items.map((item, ii) => {
     const cell = cellFor(item, c, nums[ii]);
     if (cell.value == null) return NONE;
-    const lines = c.kind === "stat" ? (item.matched_mods ?? []).filter((m) => m.stat === c.key) : [];
+    // The lines this column's value came from (an implicit and an explicit of
+    // one stat are two columns: each its own line's tier and tags)
+    const lines = columnLines(item, c);
     const tier = lines.length === 1 ? lines[0].tier : "";
     const desecrated = lines.some((m) => m.kind === "desecrated");
     const fractured = lines.some((m) => m.kind === "fractured");

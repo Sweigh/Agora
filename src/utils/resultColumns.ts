@@ -185,20 +185,39 @@ function fmtNum(v: number): string {
 
 const EMPTY: Cell = { value: null, display: "—", title: "Not on this listing", multi: false, parts: [], source: null };
 
-/** This listing's value for a column. A stat column prefers lines of the
- *  filter's own category (an explicit filter → the explicit roll); when the stat
- *  only comes from other categories (desecrated, augment ...), those count.
- *  Several lines are summed and the cell is marked. */
+/** Which mod slot a stat category's lines sit in (same rule as the backend's
+ *  `line_family`): explicit, desecrated, fractured and crafted are sources of
+ *  one explicit affix; implicit, enchant, augment, pseudo ... are lines of
+ *  their own. */
+export function lineFamily(category: string): string {
+  return ["explicit", "desecrated", "fractured", "crafted"].includes(category) ? "explicit" : category;
+}
+
+const categoryOf = (id: string) => id.split(".")[0];
+
+/** A listing's lines for a stat column: the stat's lines, minus those of a
+ *  family that has its own column (`col.others`: the implicit +7 of
+ *  Astramentis must not land in its explicit column, Dec 4 2026), preferring
+ *  the filter's own category (an explicit filter → the explicit roll); when
+ *  the stat only comes from other categories (desecrated, augment ...), those. */
+export function columnLines(item: TradeResultItem, col: ResultColumn): MatchedMod[] {
+  if (col.kind !== "stat") return [];
+  const others = col.others ?? [];
+  const lines = (item.matched_mods ?? []).filter((m) =>
+    m.stat === col.key && m.values.length > 0 && !others.includes(lineFamily(categoryOf(m.id))));
+  const own = lines.filter((m) => categoryOf(m.id) === categoryOf(col.id));
+  return own.length > 0 ? own : lines;
+}
+
+/** This listing's value for a column (`columnLines`). Several lines are summed
+ *  and the cell is marked. */
 export function cellFor(item: TradeResultItem, col: ResultColumn, nums?: Map<string, PropNumber>): Cell {
   if (col.kind === "prop") {
     const n = (nums ?? itemNumbers(item)).get(col.key);
     return n ? { value: n.value, display: n.display, title: `${col.text}: ${n.display}`, multi: false, parts: [n.display], source: null } : EMPTY;
   }
-  const lines = (item.matched_mods ?? []).filter((m) => m.stat === col.key && m.values.length > 0);
-  if (lines.length === 0) return EMPTY;
-  const cat = (id: string) => id.split(".")[0];
-  const own = lines.filter((m) => cat(m.id) === cat(col.id));
-  const use = own.length > 0 ? own : lines;
+  const use = columnLines(item, col);
+  if (use.length === 0) return EMPTY;
   const width = use[0].values.length;
   const same = use.filter((m) => m.values.length === width);
   const sums = Array.from({ length: width }, (_, i) => same.reduce((s, m) => s + m.values[i], 0));

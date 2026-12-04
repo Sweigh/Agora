@@ -48,6 +48,15 @@ const StashIcon = () => (
   </svg>
 );
 
+/** Help: a "?" in a bronze ring (report a problem, logs) */
+const HelpIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <circle cx="12" cy="12" r="9.5" fill="#2a1d12" stroke="#c99a4e" stroke-width="1.6" />
+    <path d="M9.2 9.4a2.9 2.9 0 1 1 4.3 2.5c-.9.5-1.5 1.1-1.5 2.1v.6" fill="none" stroke="#e8c27a" stroke-width="1.9" stroke-linecap="round" />
+    <circle cx="12" cy="17.4" r="1.15" fill="#e8c27a" />
+  </svg>
+);
+
 // Main navigation items
 const navItems: NavItem[] = [
   // Search features first (Trade, Live, Searches), then Currency, Mods, Stash
@@ -59,7 +68,8 @@ const navItems: NavItem[] = [
   { id: 'stash', label: 'Stash', icon: StashIcon, shortcut: '6' },
 ];
 
-// Settings item (separate, at bottom)
+// Help and Settings (separate, at the bottom)
+const helpItem: NavItem = { id: 'help', label: 'Help', icon: HelpIcon };
 const settingsItem: NavItem = { id: 'settings', label: 'Settings', icon: LogoIcon, shortcut: 'O' };
 
 interface NavigationProps {
@@ -110,8 +120,21 @@ export function Navigation(props: NavigationProps) {
         }}
       </For>
 
-      {/* Spacer to push settings to bottom */}
+      {/* Spacer to push Help and Settings to the bottom */}
       <div class="nav-rail__spacer" />
+
+      {/* Help: report a bug / suggest a feature, logs */}
+      <button
+        class="nav-item"
+        classList={{ 'nav-item--active': props.currentView === helpItem.id }}
+        onClick={() => props.onViewChange(helpItem.id)}
+        data-tip="Help: report a bug, suggest a feature"
+      >
+        <span class="nav-item__icon">{typeof helpItem.icon === 'string' ? helpItem.icon : helpItem.icon()}</span>
+        <Show when={!props.collapsed}>
+          <span class="nav-item__label">{helpItem.label}</span>
+        </Show>
+      </button>
 
       {/* Settings button at bottom */}
       <button
