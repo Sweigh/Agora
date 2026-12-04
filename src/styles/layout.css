@@ -23,41 +23,41 @@
   position: relative;
 }
 
-/* Top edge resize handle — overrides the -webkit-app-region: drag on window chrome */
-.resize-handle-n {
+/* Resize handles on every edge and corner (AppRefactored RESIZE_HANDLES).
+   The window has no frame or shadow (tauri.conf.json "shadow": false), so
+   these are the only way to resize it. Above everything in the shell, and
+   no-drag so the title bar's drag region doesn't take the top edge. */
+.resize-handle {
   position: absolute;
-  top: 0;
-  left: 12px;
-  right: 12px;
-  height: 5px;
-  cursor: n-resize;
   z-index: 100;
   -webkit-app-region: no-drag;
 }
 
-.resize-handle-nw {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 12px;
-  height: 12px;
-  cursor: nw-resize;
-  z-index: 101;
-  -webkit-app-region: no-drag;
-  border-radius: var(--radius-xl) 0 0 0;
-}
+.resize-handle--n,
+.resize-handle--s { left: 12px; right: 12px; height: 5px; }
+.resize-handle--n { top: 0; cursor: n-resize; }
+.resize-handle--s { bottom: 0; cursor: s-resize; }
 
-.resize-handle-ne {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 12px;
-  height: 12px;
-  cursor: ne-resize;
-  z-index: 101;
-  -webkit-app-region: no-drag;
-  border-radius: 0 var(--radius-xl) 0 0;
-}
+.resize-handle--e,
+.resize-handle--w { top: 12px; bottom: 12px; width: 5px; }
+.resize-handle--e { right: 0; cursor: e-resize; }
+.resize-handle--w { left: 0; cursor: w-resize; }
+
+.resize-handle--nw,
+.resize-handle--ne,
+.resize-handle--sw,
+.resize-handle--se { width: 12px; height: 12px; z-index: 101; }
+.resize-handle--nw { top: 0; left: 0; cursor: nw-resize; border-radius: var(--radius-xl) 0 0 0; }
+.resize-handle--ne { top: 0; right: 0; cursor: ne-resize; border-radius: 0 var(--radius-xl) 0 0; }
+.resize-handle--sw { bottom: 0; left: 0; cursor: sw-resize; border-radius: 0 0 0 var(--radius-xl); }
+.resize-handle--se { bottom: 0; right: 0; cursor: se-resize; border-radius: 0 0 var(--radius-xl) 0; }
+
+/* While a handle is dragged (html[data-resizing], until window-resize-ended),
+   keep its cursor everywhere in the window */
+html[data-resizing="n"] *, html[data-resizing="s"] * { cursor: ns-resize !important; }
+html[data-resizing="e"] *, html[data-resizing="w"] * { cursor: ew-resize !important; }
+html[data-resizing="nw"] *, html[data-resizing="se"] * { cursor: nwse-resize !important; }
+html[data-resizing="ne"] *, html[data-resizing="sw"] * { cursor: nesw-resize !important; }
 
 /* Cloudflare browser-check banner (above the nav rail and content) */
 .cf-banner {

@@ -20,6 +20,7 @@
         "minHeight": 400,
         "decorations": false,
         "transparent": true,
+        "shadow": false,
         "backgroundColor": "#00000000",
         "dragDropEnabled": false,
         "alwaysOnTop": true,

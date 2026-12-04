@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager, Window};
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use once_cell::sync::OnceCell;
@@ -78,6 +78,120 @@ static COPY_WORKER_BUSY: AtomicBool = AtomicBool::new(false);
 /// Incremented by every toast. A toast only hides the shared toast window if it
 /// is still the latest one when its timer expires.
 static TOAST_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// "Find Agora": a pending request for the page to reveal the window (solid for
+/// a moment with a pulsing frame, then back to the Transparency setting), so a
+/// see-through window in an odd spot can be found. The page takes it with
+/// `take_window_reveal` (also when it loaded after the event was sent).
+/// 0 = none; the larger request wins.
+static WINDOW_REVEAL: AtomicU8 = AtomicU8::new(0);
+/// The window's first show this session: revealed only if Agora is transparent
+const REVEAL_FIRST_SHOW: u8 = 1;
+/// Asked for from the tray: always revealed
+const REVEAL_ASKED: u8 = 2;
+/// Set once the main window has been shown this session
+static FIRST_SHOW_DONE: AtomicBool = AtomicBool::new(false);
+
+/// Ask the page to reveal the window (see WINDOW_REVEAL)
+fn request_reveal(app: &tauri::AppHandle, kind: u8) {
+    WINDOW_REVEAL.fetch_max(kind, Ordering::SeqCst);
+    let _ = app.emit_to("main", "reveal-window", ());
+}
+
+/// Tauri command: take the pending reveal request (0 = none)
+#[tauri::command]
+fn take_window_reveal() -> u8 {
+    WINDOW_REVEAL.swap(0, Ordering::SeqCst)
+}
+
+/// Smallest window size in logical pixels (keep in step with minWidth /
+/// minHeight of the main window in tauri.conf.json)
+const WINDOW_MIN_LOGICAL: f64 = 400.0;
+/// Set while `start_window_resize` follows the cursor
+static WINDOW_RESIZING: AtomicBool = AtomicBool::new(false);
+
+/// Tauri command: resize the main window from one of the page's edge / corner
+/// handles (`edge`: n, s, e, w, ne, nw, se, sw) while the mouse button is held.
+///
+/// The window has no frame or shadow (tauri.conf.json `shadow: false`, so it
+/// can fade with the Transparency setting). Windows' own sizing loop, started by
+/// `startResizeDragging`, then only worked from the top edge, and Tauri's edge
+/// strip didn't resize at all (Dec 3 2026). This follows the cursor itself
+/// (`win32::follow_resize`) and emits `window-resize-ended` when released.
+#[tauri::command]
+fn start_window_resize(app: tauri::AppHandle, edge: String) -> Result<(), String> {
+    let edges = match edge.as_str() {
+        "n" => (false, false, true, false),
+        "s" => (false, false, false, true),
+        "e" => (false, true, false, false),
+        "w" => (true, false, false, false),
+        "ne" => (false, true, true, false),
+        "nw" => (true, false, true, false),
+        "se" => (false, true, false, true),
+        "sw" => (true, false, false, true),
+        _ => return Err(format!("Unknown window edge: {}", edge)),
+    };
+    #[cfg(windows)]
+    {
+        let window = app.get_window("main").ok_or("Main window not found")?;
+        if window.is_maximized().unwrap_or(false) {
+            return Ok(());
+        }
+        if WINDOW_RESIZING.swap(true, Ordering::SeqCst) {
+            return Ok(());
+        }
+        let hwnd = match window.hwnd() {
+            Ok(h) => h.0 as isize,
+            Err(e) => {
+                WINDOW_RESIZING.store(false, Ordering::SeqCst);
+                return Err(e.to_string());
+            }
+        };
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let min = (WINDOW_MIN_LOGICAL * scale).round() as i32;
+        // In case Tauri's strip came back (it is re-attached on some window changes)
+        let _ = app.run_on_main_thread(move || {
+            win32::remove_tauri_resize_strip(hwnd);
+        });
+        std::thread::spawn(move || {
+            win32::follow_resize(hwnd, edges, min, min);
+            WINDOW_RESIZING.store(false, Ordering::SeqCst);
+            let _ = app.emit_to("main", "window-resize-ended", ());
+        });
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, edges);
+    }
+    Ok(())
+}
+
+/// Centre the main window on the monitor under the mouse cursor (where the user
+/// just clicked the tray icon), shrunk to fit that monitor's work area. A
+/// maximized window is restored first. The page saves the new position.
+fn move_main_window_to_cursor_screen(app: &tauri::AppHandle) {
+    let Some(window) = app.get_window("main") else { return };
+    let monitor = app
+        .cursor_position()
+        .ok()
+        .and_then(|c| app.monitor_from_point(c.x, c.y).ok().flatten())
+        .or_else(|| window.primary_monitor().ok().flatten());
+    let Some(monitor) = monitor else { return };
+    if window.is_maximized().unwrap_or(false) {
+        let _ = window.unmaximize();
+    }
+    let wa = monitor.work_area();
+    let area = ScreenRect::new(wa.position.x, wa.position.y, wa.size.width, wa.size.height);
+    let size = window
+        .outer_size()
+        .unwrap_or(tauri::PhysicalSize::new(460, 600));
+    let (w, h) = (size.width.min(wa.size.width), size.height.min(wa.size.height));
+    if (w, h) != (size.width, size.height) {
+        let _ = window.set_size(tauri::Size::Physical(tauri::PhysicalSize::new(w, h)));
+    }
+    let (x, y) = centered_position(&area, w, h);
+    let _ = window.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(x, y)));
+}
 /// What clicking the current toast opens: (toast generation, action). Only
 /// "live" (the Live searches tab) exists.
 static TOAST_ACTION: once_cell::sync::Lazy<Mutex<Option<(u64, String)>>> =
@@ -168,7 +282,97 @@ mod win32 {
         HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
         GetForegroundWindow, GetWindowThreadProcessId,
         SetForegroundWindow, BringWindowToTop, ShowWindow, SW_SHOWNA, FindWindowW,
+        SWP_FRAMECHANGED, SWP_NOZORDER,
+        DestroyWindow, FindWindowExW, GetCursorPos, GetSystemMetrics, GetWindowRect, SM_SWAPBUTTON,
     };
+    use windows::Win32::Foundation::{POINT, RECT};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+
+    /// Remove Tauri's own resize strip for frameless windows (a child window,
+    /// class TAURI_DRAG_RESIZE_BORDERS, covering the outer few pixels above the
+    /// page). In Agora it showed resize cursors but never resized (Dec 3 2026),
+    /// and it sat over the page's own handles. Must run on the main thread
+    /// (DestroyWindow only works from the thread that owns the window).
+    pub fn remove_tauri_resize_strip(hwnd: isize) -> bool {
+        unsafe {
+            let parent = HWND(hwnd as *mut core::ffi::c_void);
+            match FindWindowExW(
+                parent,
+                HWND::default(),
+                windows::core::w!("TAURI_DRAG_RESIZE_BORDERS"),
+                windows::core::w!("TAURI_DRAG_RESIZE_WINDOW"),
+            ) {
+                Ok(child) if !child.is_invalid() => DestroyWindow(child).is_ok(),
+                _ => false,
+            }
+        }
+    }
+
+    /// Resize the window by following the cursor until the (primary) mouse
+    /// button is released: `edges` = (left, right, top, bottom) being dragged.
+    /// Replaces Windows' own sizing loop, which only worked from the top edge
+    /// for this frameless, layered window (see `start_window_resize`).
+    pub fn follow_resize(hwnd: isize, edges: (bool, bool, bool, bool), min_w: i32, min_h: i32) {
+        let (left, right, top, bottom) = edges;
+        unsafe {
+            let handle = HWND(hwnd as *mut core::ffi::c_void);
+            // GetAsyncKeyState reads PHYSICAL buttons: with swapped buttons the
+            // primary one is the physical right button
+            let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+            let mut start_rect = RECT::default();
+            let mut start = POINT::default();
+            if GetWindowRect(handle, &mut start_rect).is_err() || GetCursorPos(&mut start).is_err() {
+                return;
+            }
+            let began = std::time::Instant::now();
+            let mut last = start_rect;
+            // Safety net: never follow the cursor for more than 2 minutes
+            while GetAsyncKeyState(button.0 as i32) < 0 && began.elapsed().as_secs() < 120 {
+                let mut p = POINT::default();
+                if GetCursorPos(&mut p).is_ok() {
+                    let (dx, dy) = (p.x - start.x, p.y - start.y);
+                    let mut r = start_rect;
+                    if left { r.left = (start_rect.left + dx).min(start_rect.right - min_w); }
+                    if right { r.right = (start_rect.right + dx).max(start_rect.left + min_w); }
+                    if top { r.top = (start_rect.top + dy).min(start_rect.bottom - min_h); }
+                    if bottom { r.bottom = (start_rect.bottom + dy).max(start_rect.top + min_h); }
+                    if r != last {
+                        let _ = SetWindowPos(
+                            handle,
+                            HWND::default(),
+                            r.left, r.top, r.right - r.left, r.bottom - r.top,
+                            SWP_NOZORDER | SWP_NOACTIVATE,
+                        );
+                        last = r;
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(8));
+            }
+        }
+    }
+    use windows::Win32::Graphics::Gdi::{
+        RedrawWindow, HRGN, RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW,
+    };
+
+    /// Repaint the whole window, WebView2's child window included.
+    ///
+    /// The window turns layered (`setup_overlay_window`) after it was created,
+    /// which gives it a new surface that nothing has painted yet. On the very
+    /// first show, Agora was composed over that surface (white) instead of tao's
+    /// transparent erase, so the Transparency setting showed a white window
+    /// until it was hidden and shown again (Dec 3 2026, 0.6.0). Repainting on
+    /// every show makes the background erase run before anyone sees it.
+    pub fn repaint(hwnd: isize) {
+        unsafe {
+            let handle = HWND(hwnd as *mut core::ffi::c_void);
+            let _ = RedrawWindow(
+                handle,
+                None,
+                HRGN::default(),
+                RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW,
+            );
+        }
+    }
 
     /// Make the window visible WITHOUT activating it.
     /// tao's `window.show()` uses ShowWindow(SW_SHOW), which activates the window —
@@ -258,6 +462,15 @@ mod win32 {
                 | WS_EX_LAYERED.0 as isize
                 | WS_EX_TRANSPARENT.0 as isize;
             SetWindowLongPtrW(handle, GWL_EXSTYLE, new_style);
+            // Style changes made with SetWindowLongPtr only fully apply after
+            // SWP_FRAMECHANGED (Microsoft's SetWindowLong docs). Without it the
+            // first show used a stale, unpainted surface (white).
+            let _ = SetWindowPos(
+                handle,
+                HWND::default(),
+                0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
         }
         Ok(())
     }
@@ -302,6 +515,12 @@ fn show_window_internal(app: &tauri::AppHandle, window: &Window, mode: ShowMode)
         window.show().map_err(|e| e.to_string())?;
         // Topmost without activation
         win32::show_without_focus(hwnd)?;
+        // Paint the transparent background before anything shows through it
+        win32::repaint(hwnd);
+        // First show this session: let the user see where Agora is
+        if !FIRST_SHOW_DONE.swap(true, Ordering::SeqCst) {
+            request_reveal(app, REVEAL_FIRST_SHOW);
+        }
         match mode {
             ShowMode::NoActivate => {}
             ShowMode::Focus => {
@@ -747,10 +966,17 @@ async fn close_splash_with_fade(app: tauri::AppHandle) {
 /// Internal: Setup system tray icon with menu
 fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // Create menu items
+    let find_item = MenuItem::with_id(app, "find", "Find Agora", true, None::<&str>)?;
+    let move_item = MenuItem::with_id(app, "move_here", "Move Agora to This Screen", true, None::<&str>)?;
     let live_item = MenuItem::with_id(app, "live", "Live Searches", true, None::<&str>)?;
     let settings_item = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Exit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&live_item, &settings_item, &quit_item])?;
+    let sep1 = PredefinedMenuItem::separator(app)?;
+    let sep2 = PredefinedMenuItem::separator(app)?;
+    let menu = Menu::with_items(
+        app,
+        &[&find_item, &move_item, &sep1, &live_item, &settings_item, &sep2, &quit_item],
+    )?;
 
     // Load tray icon - embedded at compile time from icons/icon.ico
     let icon_bytes = include_bytes!("../icons/icon.ico");
@@ -765,6 +991,17 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .tooltip("Agora - PoE Overlay")
         .on_menu_event(|app, event| {
             match event.id.as_ref() {
+                // A see-through window in an odd spot: show it and make it stand out
+                "find" => {
+                    show_main_window(app, ShowMode::Focus);
+                    request_reveal(app, REVEAL_ASKED);
+                }
+                // Lost on another (or a disconnected) screen: bring it to this one
+                "move_here" => {
+                    move_main_window_to_cursor_screen(app);
+                    show_main_window(app, ShowMode::Focus);
+                    request_reveal(app, REVEAL_ASKED);
+                }
                 "live" => open_live_view(app, ShowMode::Focus),
                 "settings" => {
                     // Show window (shared path registers the close hotkey) and open settings
@@ -793,6 +1030,7 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                     hide_main_window(app);
                 } else {
                     show_main_window(app, ShowMode::Focus);
+                    request_reveal(app, REVEAL_ASKED);
                 }
             }
         })
@@ -2708,6 +2946,26 @@ fn set_ui_solid_on_hover(enabled: bool) -> Result<(), String> {
     config_service::set_ui_solid_on_hover(enabled)
 }
 
+/// Tauri command: Is "solid until you click elsewhere" on? (Settings → Display)
+#[tauri::command]
+fn get_ui_solid_on_show() -> bool {
+    config_service::get_ui_solid_on_show()
+}
+
+/// Tauri command: Turn "solid until you click elsewhere" on or off
+#[tauri::command]
+fn set_ui_solid_on_show(enabled: bool) -> Result<(), String> {
+    config_service::set_ui_solid_on_show(enabled)
+}
+
+/// Tauri command: report mouse clicks outside the main window as
+/// `clicked-outside` events (on while the page holds Agora solid after showing
+/// something; off otherwise, so clicks in the game cost nothing)
+#[tauri::command]
+fn watch_outside_clicks(enabled: bool) {
+    overlay::mouse_tracker::WATCH_OUTSIDE_CLICKS.store(enabled, Ordering::SeqCst);
+}
+
 /// Tauri command: Get the text size setting (percent, 80-150)
 #[tauri::command]
 fn get_text_scale() -> f64 {
@@ -4454,6 +4712,9 @@ pub fn run() {
                     if let Ok(hwnd) = window.hwnd() {
                         let hwnd_value = hwnd.0 as isize;
                         let _ = win32::setup_overlay_window(hwnd_value);
+                        // Its edges don't resize this window; the page's handles do
+                        let removed = win32::remove_tauri_resize_strip(hwnd_value);
+                        println!("[Startup] Tauri resize strip removed: {}", removed);
 
                         // Start mouse tracking
                         let mut tracker = MouseTracker::new(hwnd_value);
@@ -4489,6 +4750,8 @@ pub fn run() {
             show_without_focus,
             hide_window,
             get_click_through_state,
+            take_window_reveal,
+            start_window_resize,
             search_trade,
             fetch_results,
             check_mod_searchability,
@@ -4545,6 +4808,9 @@ pub fn run() {
             set_ui_transparency,
             get_ui_solid_on_hover,
             set_ui_solid_on_hover,
+            get_ui_solid_on_show,
+            set_ui_solid_on_show,
+            watch_outside_clicks,
             get_text_scale,
             set_text_scale,
             get_auto_close_on_blur,

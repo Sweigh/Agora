@@ -10,7 +10,7 @@ import {
   DEFAULT_SEARCH_DEFAULTS, LISTING_STATUS_OPTIONS, type BaseTypeMode, type SearchDefaults,
 } from '../utils/searchDefaults';
 import {
-  applyTransparency, clampTransparency, setSolidOnHover, setTransparencyPreview, UI_TRANSPARENCY_MAX,
+  applyTransparency, clampTransparency, setSolidOnHover, setSolidOnShow, setTransparencyPreview, UI_TRANSPARENCY_MAX,
 } from '../utils/transparency';
 
 // Settings section type
@@ -129,6 +129,7 @@ export function SettingsPanel(props: Props) {
   // Display settings. Transparency: percent, 0 = solid (utils/transparency.ts)
   const [transparency, setTransparency] = createSignal(0);
   const [solidOnHover, setSolidOnHoverSignal] = createSignal(true);
+  const [solidOnShow, setSolidOnShowSignal] = createSignal(true);
   const [textScale, setTextScale] = createSignal(100);
   const [autoCloseOnBlur, setAutoCloseOnBlur] = createSignal(true);
   const [descriptiveAffixLabels, setDescriptiveAffixLabels] = createSignal(false);
@@ -192,6 +193,7 @@ export function SettingsPanel(props: Props) {
     try {
       setTransparency(clampTransparency(await invoke<number>('get_ui_transparency')));
       setSolidOnHoverSignal(await invoke<boolean>('get_ui_solid_on_hover'));
+      setSolidOnShowSignal(await invoke<boolean>('get_ui_solid_on_show'));
     } catch (e) {
       console.error('Failed to load transparency:', e);
     }
@@ -267,6 +269,15 @@ export function SettingsPanel(props: Props) {
       await invoke('set_ui_transparency', { transparency: transparency() });
     } catch (e) {
       console.error('Failed to save transparency:', e);
+    }
+  };
+  const updateSolidOnShow = async (enabled: boolean) => {
+    setSolidOnShowSignal(enabled);
+    setSolidOnShow(enabled);
+    try {
+      await invoke('set_ui_solid_on_show', { enabled });
+    } catch (e) {
+      console.error('Failed to save solid-on-show setting:', e);
     }
   };
   const updateSolidOnHover = async (enabled: boolean) => {
@@ -737,6 +748,13 @@ export function SettingsPanel(props: Props) {
                 tip="Agora turns solid when you point at it to read or click, and fades back when the mouse returns to the game. Only matters when Transparency is above Solid. While you point at the Transparency slider, Agora shows its value so you can judge it."
               >
                 <Toggle id="settings-solid-on-hover" checked={solidOnHover()} onChange={updateSolidOnHover} />
+              </SettingRow>
+              <SettingRow
+                label="Solid Until You Click Elsewhere"
+                for="settings-solid-on-show"
+                tip="When a price check, map check or another shortcut shows something in Agora, it turns solid and stays solid, wherever the mouse is, until you click outside it (back in the game, for example). Then Agora hides or fades as usual. Only matters when Transparency is above Solid."
+              >
+                <Toggle id="settings-solid-on-show" checked={solidOnShow()} onChange={updateSolidOnShow} />
               </SettingRow>
             </SettingsGroup>
 

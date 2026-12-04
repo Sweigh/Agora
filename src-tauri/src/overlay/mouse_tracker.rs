@@ -18,6 +18,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetWindowLongPtrW, GetWindowRect, SetWindowLongPtrW,
     GWL_EXSTYLE, WS_EX_LAYERED, WS_EX_TRANSPARENT,
 };
+#[cfg(windows)]
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
+
+/// While true, a mouse button pressed with the cursor outside the window emits
+/// `clicked-outside` to the main window ("Solid until you click elsewhere":
+/// set by the page through `watch_outside_clicks` only while it holds Agora
+/// solid, so ordinary clicks in the game send nothing).
+pub static WATCH_OUTSIDE_CLICKS: AtomicBool = AtomicBool::new(false);
 
 /// Mouse tracker that polls cursor position and toggles click-through
 pub struct MouseTracker {
@@ -45,9 +53,21 @@ impl MouseTracker {
 
         thread::spawn(move || {
             let mut was_inside = false;
+            let mut was_button_down = false;
 
             while !shutdown.load(Ordering::SeqCst) {
                 let is_inside = Self::is_cursor_in_window(hwnd);
+
+                // A new press (any button) outside the window = "clicked elsewhere".
+                // Tracked on every poll, so a button already held when watching
+                // starts doesn't count.
+                let button_down = Self::any_mouse_button_down();
+                if button_down && !was_button_down && !is_inside
+                    && WATCH_OUTSIDE_CLICKS.load(Ordering::SeqCst)
+                {
+                    let _ = app.emit_to("main", "clicked-outside", ());
+                }
+                was_button_down = button_down;
 
                 if is_inside != was_inside {
                     was_inside = is_inside;
@@ -106,6 +126,22 @@ impl MouseTracker {
 
     #[cfg(not(windows))]
     fn is_cursor_in_window(_hwnd: isize) -> bool {
+        false
+    }
+
+    /// Any of the left / right / middle mouse buttons held (physical buttons,
+    /// so swapped buttons don't matter here)
+    #[cfg(windows)]
+    fn any_mouse_button_down() -> bool {
+        unsafe {
+            [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
+                .iter()
+                .any(|vk| GetAsyncKeyState(vk.0 as i32) < 0)
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn any_mouse_button_down() -> bool {
         false
     }
 

@@ -215,6 +215,11 @@ pub struct AgoraTauriConfig {
     #[serde(default = "default_true")]
     pub ui_solid_on_hover: bool,
 
+    /// With Transparency on: when a price check or another action shows
+    /// something, Agora stays solid until the user clicks outside it (default on)
+    #[serde(default = "default_true")]
+    pub ui_solid_on_show: bool,
+
     /// Text size in percent of the built-in font sizes (80-150)
     #[serde(default = "default_text_scale")]
     pub text_scale: f64,
@@ -327,6 +332,7 @@ impl Default for AgoraTauriConfig {
             hotkeys: default_hotkeys(),
             ui_transparency: 0.0,
             ui_solid_on_hover: true,
+            ui_solid_on_show: true,
             text_scale: default_text_scale(),
             window_x: None,
             window_y: None,
@@ -886,6 +892,16 @@ pub fn set_ui_solid_on_hover(enabled: bool) -> Result<(), String> {
     update_config(|config| config.ui_solid_on_hover = enabled)
 }
 
+/// Solid after showing something, until a click outside Agora (only matters
+/// with Transparency above 0)
+pub fn get_ui_solid_on_show() -> bool {
+    get_config().ui_solid_on_show
+}
+
+pub fn set_ui_solid_on_show(enabled: bool) -> Result<(), String> {
+    update_config(|config| config.ui_solid_on_show = enabled)
+}
+
 /// Get the text size setting (percent of the built-in font sizes)
 pub fn get_text_scale() -> f64 {
     let s = get_config().text_scale;
@@ -1436,6 +1452,7 @@ mod tests {
         ).unwrap();
         assert_eq!(config.ui_transparency, 0.0);
         assert!(config.ui_solid_on_hover, "solid on hover defaults to on");
+        assert!(config.ui_solid_on_show, "solid on show defaults to on");
         let json = serde_json::to_string(&config).unwrap();
         assert!(!json.contains("opacity"), "{}", json);
         assert!(json.contains("\"ui_transparency\":0.0"), "{}", json);

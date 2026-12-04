@@ -81,6 +81,34 @@ body {
   user-select: none;
 }
 
+/* "Find Agora" (utils/transparency.ts revealWindow): solid at once with a
+   pulsing gold frame, then a slower fade back to the Transparency setting */
+html.agora-reveal body {
+  transition: none;
+}
+
+html.agora-reveal-fade body {
+  transition: opacity 700ms ease-in;
+}
+
+html.agora-reveal .app-shell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1000;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 2px var(--color-accent-bright),
+    inset 0 0 22px 4px rgba(220, 184, 108, 0.45);
+  animation: agora-reveal-pulse 0.4s ease-in-out 4 alternate;
+}
+
+@keyframes agora-reveal-pulse {
+  from { opacity: 1; }
+  to { opacity: 0.3; }
+}
+
 /* Remove default margins */
 h1, h2, h3, h4, h5, h6, p {
   margin: 0;

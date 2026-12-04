@@ -8,7 +8,7 @@
  * 2. Update App.css import to styles/index.css
  */
 
-import { createSignal, createMemo, onMount, onCleanup, Show, createEffect, untrack, on } from "solid-js";
+import { createSignal, createMemo, onMount, onCleanup, Show, For, createEffect, untrack, on } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
@@ -61,7 +61,7 @@ import { computeSmartDefaults } from "./utils/smartDefaults";
 import { emptySelections, initialSelections, toApiSelections, typedStatFiltersForSend } from "./utils/tradeFilters";
 import type { FilterGroupDef, FilterSelectionState } from "./utils/tradeFilters";
 import { toApiStatGroups } from "./utils/statGroups";
-import { applyTransparency, setPointerInside, setSolidOnHover } from "./utils/transparency";
+import { applyTransparency, holdSolid, releaseHold, revealWindow, setPointerInside, setResizing, setSolidOnHover, setSolidOnShow } from "./utils/transparency";
 import { DEFAULT_SEARCH_DEFAULTS, defaultBaseType, withCollapseDefault, type SearchDefaults } from "./utils/searchDefaults";
 import type { StatGroupState } from "./utils/statGroups";
 import { PRICE_SORT, nextSort, type ResultSort } from "./utils/resultColumns";
@@ -92,6 +92,9 @@ import { SettingsPanel, type SettingsSection } from "./components/SettingsPanel"
 import { ToastContainer } from "./components/Toast";
 import { TooltipLayer } from "./components/TooltipLayer";
 import type { UpdateInfo, UpdateStatus } from "./types/update";
+
+/** Window resize handles (edge / corner names of the start_window_resize command) */
+const RESIZE_HANDLES = ["n", "s", "e", "w", "nw", "ne", "sw", "se"] as const;
 
 function AppRefactored() {
   // Window state
@@ -678,8 +681,11 @@ function AppRefactored() {
   // Unlisten functions
   let unlistenClickThrough: UnlistenFn | null = null;
   let unlistenItemCopied: UnlistenFn | null = null;
+  let unlistenClickedOutside: UnlistenFn | null = null;
   let unlistenOpenSettings: UnlistenFn | null = null;
   let unlistenOpenLive: UnlistenFn | null = null;
+  let unlistenReveal: UnlistenFn | null = null;
+  let unlistenResizeEnded: UnlistenFn | null = null;
   let unlistenOpenCurrency: UnlistenFn | null = null;
   let unlistenCloudflare: UnlistenFn | null = null;
   let unlistenWindowMove: UnlistenFn | null = null;
@@ -1377,6 +1383,7 @@ function AppRefactored() {
       // Transparency (Settings > Display): one opacity for the whole UI
       try {
         setSolidOnHover(await invoke<boolean>("get_ui_solid_on_hover"));
+        setSolidOnShow(await invoke<boolean>("get_ui_solid_on_show"));
         applyTransparency(await invoke<number>("get_ui_transparency"));
       } catch (e) {
         applyTransparency(0);
@@ -1463,11 +1470,16 @@ function AppRefactored() {
         setPointerInside(!event.payload);
       });
 
+      // "Solid until you click elsewhere": the mouse tracker reports the click
+      unlistenClickedOutside = await listen("clicked-outside", () => releaseHold());
+
       unlistenItemCopied = await listen<ItemCopiedPayload>("item-copied", async (event) => {
+        holdSolid(); // a price / map check shows its result: solid until a click elsewhere
         await handleItemCopied(event.payload);
       });
 
       unlistenOpenSettings = await listen("open-settings", () => {
+        holdSolid();
         setShowSettings(true);
       });
 
@@ -1475,6 +1487,7 @@ function AppRefactored() {
       setMarketToast((t) => showToast(t));
       void loadMarket();
       unlistenOpenCurrency = await listen<{ is_poe2: boolean; name: string }>("open-currency", async (e) => {
+        holdSolid();
         setShowSettings(false);
         if (e.payload.is_poe2 !== currentGameIsPoe2()) await loadLeagues(e.payload.is_poe2, true);
         setCurrentView('currency');
@@ -1483,9 +1496,22 @@ function AppRefactored() {
 
       // Live searches hotkey / tray item / clicked live alert
       unlistenOpenLive = await listen("open-live", () => {
+        holdSolid();
         setShowSettings(false);
         setCurrentView('live');
       });
+
+      // "Find Agora": the first show of the session, or the tray. The request is
+      // taken from the backend so one sent before this listener existed isn't lost.
+      const takeReveal = () =>
+        invoke<number>("take_window_reveal").then(revealWindow).catch(() => {});
+      unlistenReveal = await listen("reveal-window", () => void takeReveal());
+      // The resize handles' drag ended (keeps the resize cursor until then)
+      unlistenResizeEnded = await listen("window-resize-ended", () => {
+        delete document.documentElement.dataset.resizing;
+        setResizing(false);
+      });
+      void takeReveal();
 
       // Cloudflare browser check (services/browser_bridge.rs)
       unlistenCloudflare = await listen<string>("cloudflare-check", (e) => applyCloudflareState(e.payload));
@@ -1708,8 +1734,11 @@ function AppRefactored() {
   onCleanup(() => {
     unlistenClickThrough?.();
     unlistenItemCopied?.();
+    unlistenClickedOutside?.();
     unlistenOpenSettings?.();
     unlistenOpenLive?.();
+    unlistenReveal?.();
+    unlistenResizeEnded?.();
     unlistenOpenCurrency?.();
     unlistenCloudflare?.();
     unlistenWindowMove?.();
@@ -3098,10 +3127,31 @@ function AppRefactored() {
   // Render
   return (
     <div class="app-shell">
-      {/* Top-edge resize handles — override -webkit-app-region: drag on window chrome */}
-      <div class="resize-handle-nw" onMouseDown={() => getCurrentWindow().startResizeDragging('NorthWest')} />
-      <div class="resize-handle-n"  onMouseDown={() => getCurrentWindow().startResizeDragging('North')} />
-      <div class="resize-handle-ne" onMouseDown={() => getCurrentWindow().startResizeDragging('NorthEast')} />
+      {/* Resize handles on every edge and corner. The window has no frame or
+          shadow, and Windows' own sizing only worked from the top, so the backend
+          follows the cursor itself (start_window_resize, Dec 3 2026). The top
+          ones also override -webkit-app-region: drag on the window chrome. */}
+      <Show when={!windowMaximized()}>
+        <For each={RESIZE_HANDLES}>
+          {(edge) => (
+            <div
+              class={`resize-handle resize-handle--${edge}`}
+              aria-hidden="true"
+              onMouseDown={(e) => {
+                if (e.button !== 0) return;
+                e.preventDefault(); // no text selection while dragging
+                document.documentElement.dataset.resizing = edge;
+                setResizing(true);
+                invoke("start_window_resize", { edge }).catch((err) => {
+                  delete document.documentElement.dataset.resizing;
+                  setResizing(false);
+                  console.error("Window resize failed:", err);
+                });
+              }}
+            />
+          )}
+        </For>
+      </Show>
 
       {/* Window Chrome */}
       <WindowChrome
