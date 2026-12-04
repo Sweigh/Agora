@@ -74,6 +74,32 @@ export interface GuideHost {
   /** The last search's price figures, as shown above the results; null without
    *  priced listings */
   priceSummary(): { cheapest: string; typical: string | null } | null;
+
+  // Phase 2 (Trading, Currency, Maps guides)
+  /** The view on screen ("settings" while Settings is open, "mods" during a map check) */
+  currentView(): ViewType;
+  /** The Trade view's tab */
+  tradeTab(): "filters" | "results" | "browser" | "compare";
+  /** Open the Trade view on a tab (no search is started) */
+  openTradeTab(tab: "filters" | "results" | "compare"): void;
+  /** Listings starred for the Compare tab */
+  starredCount(): number;
+  /** Saved searches (both games) */
+  savedCount(): number;
+  /** The currency selected in the Currency view, or null */
+  highlightedCurrency(): string | null;
+  /** Open the Currency view on a tab */
+  openCurrency(tab?: "prices" | "alerts" | "portfolio"): void;
+  /** Open the Mods view, optionally on a section (Tablets: PoE2) */
+  openMods(section?: "waystones" | "tablets"): void;
+  /** Map / waystone mods marked Good / Warning / Dangerous */
+  areaMarks(): { good: number; warning: number; dangerous: number };
+  /** The tablet mod list exists (PoE2, once loaded) */
+  hasTablets(): boolean;
+  /** Tablet mods marked wanted */
+  tabletMarks(): number;
+  /** The checked item is a map / waystone, a tablet, or neither */
+  checkedMapKind(): "map" | "tablet" | null;
 }
 
 /** A part of a guide ("Set up", "Your first price check"): the progress track
@@ -98,7 +124,13 @@ export interface GuideStep {
    * for the Trade Site tab: the trade site is a native webview drawn above the
    * page, which no HTML can cover. The page shrinks to make room.
    */
-  placement?: "dock";
+  placement?: "dock" | ((h: GuideHost) => "dock" | undefined);
+  /**
+   * More `data-guide` ids framed together with `anchor` while they're on
+   * screen (a dropdown or form it opens), so the box never covers them: the
+   * frame, the cut-out and the box's place use the area around all of them.
+   */
+  include?: string[];
   /** Open the part of Agora the step is about (on entry, and "Show me") */
   goTo?: (h: GuideHost) => void | Promise<void>;
   /** The user did what the step asks: moves on by itself (after a moment) */
@@ -108,6 +140,9 @@ export interface GuideStep {
   recheck?: (h: GuideHost) => void;
   /** Left out when this is true on arrival (e.g. already logged in) */
   skip?: (h: GuideHost) => boolean;
+  /** Only when this is true (e.g. PoE2 only): unlike `skip`, a step that
+   *  doesn't apply is left out of the count and the track from the start */
+  only?: (h: GuideHost) => boolean;
   /** A step that waits for something the user may not want or be able to do:
    *  offers "Skip this step" */
   optional?: boolean;
@@ -187,6 +222,31 @@ const [carried, setCarried] = createSignal<string | null>(null);
 /** The previous step's success message, for the top of this step */
 export const guideCarriedSuccess = carried;
 
+// ---------------------------------------------------------------------------
+// Guide events: things the user did inside a view (a stash search copied, an
+// alert created, a mod marked) that the app doesn't otherwise expose. The view
+// calls noteGuideEvent("area.thing"); a step's `done` checks guideEventSince.
+// Counted always (cheap), so a step can also ask "ever done?".
+
+const [events, setEvents] = createSignal<Record<string, number>>({});
+/** Counts when the current step opened */
+let eventsAtStep: Record<string, number> = {};
+
+/** A view reports that the user did something a guide may wait for */
+export function noteGuideEvent(name: string): void {
+  setEvents((e) => ({ ...e, [name]: (e[name] ?? 0) + 1 }));
+}
+
+/** How often it happened since the current step opened (reactive) */
+export function guideEventSince(name: string): number {
+  return (events()[name] ?? 0) - (eventsAtStep[name] ?? 0);
+}
+
+/** How often it happened this session (reactive) */
+export function guideEventCount(name: string): number {
+  return events()[name] ?? 0;
+}
+
 /** The app registers itself once (AppRefactored onMount) */
 export function registerGuideHost(h: GuideHost): void {
   host = h;
@@ -224,7 +284,20 @@ export const currentStep = (): GuideStep | null => {
 export const guideActive = () => active() !== null;
 
 /** The step is a docked bar (the page shrinks; the Trade Site webview can show) */
-export const guideDocked = () => currentStep()?.placement === "dock";
+/** The step asks to be the docked bar (now) */
+export const guideWantsDock = (): boolean => {
+  const p = currentStep()?.placement;
+  if (typeof p === "function") return host ? p(host) === "dock" : false;
+  return p === "dock";
+};
+
+/** The docked bar is on screen. Set by GuideLayer: a step that docks first
+ *  glides its box down to the bottom (so the eye follows it from where the
+ *  user clicked), and only then becomes the bar (Dec 4 2026: the bar appearing
+ *  at the bottom while the user looked at the top went unnoticed). */
+const [dockShown, setDockShown] = createSignal(false);
+export const guideDocked = dockShown;
+export const setGuideDockShown = setDockShown;
 
 /** A box over the page: the native Trade Site webview must step aside, or it
  *  would hide the box (HTML can't be drawn above it) */
@@ -246,9 +319,19 @@ export function setGuideSpotlight(id: string | null): void {
 }
 
 /** Each step's chapter id (a step without one takes the previous step's) */
+/** The step doesn't apply here at all (`only`) */
+const notHere = (s: GuideStep) => !!(host && s.only && !s.only(host));
+
 function stepChapters(guide: Guide): string[] {
   let current = guide.chapters?.[0]?.id ?? "";
   return guide.steps.map((s) => (current = s.chapter ?? current));
+}
+
+/** The guide's chapters that have a step that applies here (a PoE2-only
+ *  chapter isn't listed in PoE1) */
+export function applicableChapters(guide: Guide): GuideChapter[] {
+  const ids = stepChapters(guide);
+  return (guide.chapters ?? []).filter((c) => guide.steps.some((s, i) => ids[i] === c.id && !notHere(s)));
 }
 
 export interface TrackChapter {
@@ -267,7 +350,7 @@ export function guideTrack(): TrackChapter[] {
   const chapters: TrackChapter[] = (a.guide.chapters?.length ? a.guide.chapters : [{ id: "", title: "" }])
     .map((c) => ({ id: c.id, title: c.title, steps: [], current: false }));
   ids.forEach((cid, i) => {
-    if (a.skipped.has(i)) return;
+    if (a.skipped.has(i) || notHere(a.guide.steps[i])) return;
     const c = chapters.find((x) => x.id === cid) ?? chapters[chapters.length - 1];
     const state = i < a.index ? "done" : i === a.index ? "current" : "todo";
     c.steps.push(state);
@@ -318,7 +401,7 @@ function settle(guide: Guide, index: number, dir: 1 | -1, passed?: Set<number>):
   let i = index;
   while (i >= 0 && i < guide.steps.length) {
     const s = guide.steps[i];
-    if (!(host && s.skip?.(host))) return i;
+    if (!(host && (s.skip?.(host) || notHere(s)))) return i;
     passed?.add(i);
     i += dir;
   }
@@ -331,6 +414,7 @@ function enter(guide: Guide, index: number, dir: 1 | -1 = 1, carry: string | nul
   const skipped = new Set(a && a.guide.id === guide.id ? a.skipped : []);
   const i = settle(guide, index, dir, skipped);
   skipped.delete(i); // a step skipped earlier that applies now (going back) counts again
+  eventsAtStep = { ...events() };
   setSpotlight(null);
   setCarried(carry);
   setActive({ guide, index: i, skipped });
@@ -370,7 +454,7 @@ export function nextStep(): void {
   }
   // Everything after this step is skipped: finished
   const last = a.guide.steps[settle(a.guide, a.index + 1, 1)];
-  if (host && last.skip?.(host)) {
+  if (host && (last.skip?.(host) || notHere(last))) {
     finishGuide();
     return;
   }
@@ -418,6 +502,11 @@ export function stepPosition(): { n: number; of: number } | null {
   const a = active();
   if (!a) return null;
   let before = 0;
-  for (const i of a.skipped) if (i < a.index) before++;
-  return { n: a.index + 1 - before, of: a.guide.steps.length - a.skipped.size };
+  let out = 0;
+  a.guide.steps.forEach((s, i) => {
+    if (!a.skipped.has(i) && !notHere(s)) return;
+    out++;
+    if (i < a.index) before++;
+  });
+  return { n: a.index + 1 - before, of: a.guide.steps.length - out };
 }

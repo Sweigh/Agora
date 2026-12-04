@@ -96,9 +96,11 @@ import { ToastContainer } from "./components/Toast";
 import { TooltipLayer } from "./components/TooltipLayer";
 import { GuideLayer } from "./components/guide/GuideLayer";
 import {
-  activeGuide, guideActive, guideCoversPage, guideDocked, guideKeepsWindowOpen, loadGuideState, registerGuideHost,
-  startGuide,
+  activeGuide, guideActive, guideCoversPage, guideDocked, guideKeepsWindowOpen, loadGuideState, noteGuideEvent,
+  registerGuideHost, startGuide,
 } from "./utils/guides";
+import { requestModsSection } from "./components/views/ModsView";
+import { requestCurrencyTab } from "./components/views/CurrencyView";
 import "./guides";
 import type { UpdateInfo, UpdateStatus } from "./types/update";
 
@@ -2350,6 +2352,8 @@ function AppRefactored() {
       });
       // A new item was looked up meanwhile — index refers to the old item's mods
       if (parsedItem() !== item) return;
+      noteGuideEvent("mods.marked");
+      noteGuideEvent(`mods.marked.${nextTier}`);
 
       setModTiers(prev => {
         const newMap = new Map(prev);
@@ -2396,6 +2400,7 @@ function AppRefactored() {
         ...prev,
         mods: prev.mods.map(m => (m.id === mod.id ? { ...m, marked } : m)),
       });
+      if (marked) noteGuideEvent("tablets.marked");
     } catch (e) {
       console.error("Failed to save tablet mod mark:", e);
     }
@@ -2412,6 +2417,8 @@ function AppRefactored() {
         isPoe1Map,
       });
       if (isPoe2 !== currentGameIsPoe2()) return;
+      noteGuideEvent("mods.marked");
+      noteGuideEvent(`mods.marked.${newTier}`); // 1 Good, 2 Warning, 3 Dangerous, 0 none
       // Update local state
       setAreaMods(prev =>
         prev.map(m => m.stat_id === statId ? { ...m, tier: newTier } : m)
@@ -2779,6 +2786,7 @@ function AppRefactored() {
     try {
       if (isTradeAuthed() !== true) void triggerAuthCheck();
       await startLiveSearch(args);
+      noteGuideEvent("live.started");
       setCurrentView('live');
     } catch (e) {
       // Cloudflare check: started (and shown) as soon as it's passed
@@ -2882,6 +2890,7 @@ function AppRefactored() {
       setEditingSaved({ id: saved.id, name: saved.name, group: saved.group });
       setLastSaveGroup(saved.group);
       await loadSavedSearches();
+      noteGuideEvent("trade.saved");
       showToast({ title: "Search saved", message: saved.group ? `${saved.group} › ${saved.name}` : saved.name, type: "success", duration: 2500 });
       return null;
     } catch (e) {
@@ -2933,6 +2942,7 @@ function AppRefactored() {
 
   /** Run a saved search exactly as stored (its filters are shown in the editor too). */
   const runSavedSearch = async (s: SavedSearch) => {
+    noteGuideEvent("saved.run");
     await loadQueryIntoEditor(s);
     setEditingSaved({ id: s.id, name: s.name, group: s.group });
     setCurrentView('trade');
@@ -3362,6 +3372,46 @@ function AppRefactored() {
       const fmt = (x: { amount: number; currency: string }) =>
         `${formatSummaryAmount(x.amount)} ${getCurrencyAbbrev(x.currency)}`;
       return { cheapest: fmt(p.cheapest), typical: p.typical ? fmt(p.typical) : null };
+    },
+    currentView: () => (showSettings() ? 'settings' : mapCheckMode() ? 'mods' : currentView()),
+    tradeTab: () => activeTradeTab(),
+    openTradeTab: (tab) => {
+      setShowSettings(false);
+      setMapCheckMode(false);
+      setCurrentView('trade');
+      setActiveTradeTab(tab);
+    },
+    starredCount: () => starredItems().size,
+    savedCount: () => savedSearches().length,
+    highlightedCurrency: () => highlightedCurrency(),
+    openCurrency: (tab) => {
+      setShowSettings(false);
+      setMapCheckMode(false);
+      setCurrentView('currency');
+      requestCurrencyTab(tab ?? 'prices');
+    },
+    openMods: (section) => {
+      setShowSettings(false);
+      setCurrentView('mods');
+      if (areaMods().length === 0) void loadAreaMods();
+      if (section) requestModsSection(section);
+    },
+    areaMarks: () => {
+      const c = { good: 0, warning: 0, dangerous: 0 };
+      for (const m of areaMods()) {
+        if (m.tier === 1) c.good++;
+        else if (m.tier === 2) c.warning++;
+        else if (m.tier === 3) c.dangerous++;
+      }
+      return c;
+    },
+    hasTablets: () => (tabletMods()?.mods.length ?? 0) > 0,
+    tabletMarks: () => tabletMods()?.mods.filter((m) => m.marked).length ?? 0,
+    checkedMapKind: () => {
+      const item = parsedItem();
+      if (!item) return null;
+      if (item.flag.tablet) return 'tablet';
+      return item.flag.map || item.flag.waystones ? 'map' : null;
     },
   });
   // Text size / transparency may have changed in Settings since startup: the

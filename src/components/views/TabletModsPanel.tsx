@@ -8,6 +8,7 @@
 import { Show, For, createSignal, createMemo, createEffect } from "solid-js";
 import type { ItemData, ItemModifier, TabletModEntry, TabletModList } from "../../types";
 import { pressable } from "../../utils/a11y";
+import { noteGuideEvent } from "../../utils/guides";
 import { InfoTip, type InfoSection } from "../InfoTip";
 import { generateTabletRegex } from "../../utils/stashRegex";
 import { matchTabletLine, tabletBadge, tabletGroup, tabletTypeClass, tabletTypeLabel } from "../../utils/tabletMods";
@@ -110,17 +111,18 @@ export function TabletModsPanel(props: TabletModsPanelProps) {
     const text = regex();
     if (!text || regexBroken()) return;
     await navigator.clipboard.writeText(text);
+    noteGuideEvent("tablets.copied");
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
 
   return (
-    <div class="mods-view__area-section">
+    <div class="mods-view__area-section" data-guide="tablets.panel">
       <div class="mods-view__section-title">
         All Tablet Mods ({filtered().length})
       </div>
 
-      <div class="mods-view__filters" role="group" aria-label="Show only these tablet mods">
+      <div class="mods-view__filters" data-guide="tablets.filters" role="group" aria-label="Show only these tablet mods">
         <span class="mods-view__row-label">Show</span>
         <button
           class="mods-view__filter-chip mods-view__filter-chip--good"
@@ -141,7 +143,7 @@ export function TabletModsPanel(props: TabletModsPanelProps) {
         </For>
       </div>
 
-      <div class="mods-view__regex" role="group" aria-label="Stash tab search for tablets">
+      <div class="mods-view__regex" data-guide="tablets.search" role="group" aria-label="Stash tab search for tablets">
         <span class="mods-view__row-label">Stash search</span>
         <span class="mods-view__regex-what" data-tip="Paste it into the stash search: tablets with at least one wanted mod light up.">
           Highlight tablets with a wanted mod ({markedCount()})
@@ -154,6 +156,7 @@ export function TabletModsPanel(props: TabletModsPanelProps) {
         </Show>
         <button
           class="mods-view__regex-copy"
+          data-guide="tablets.copy"
           onClick={copyRegex}
           disabled={!regex() || regexBroken()}
           title={regexBroken() ? "The search failed its self-check (see below)" : "Copy the stash tab search to the clipboard"}
@@ -194,7 +197,7 @@ export function TabletModsPanel(props: TabletModsPanelProps) {
         </Show>
       </div>
 
-      <div class="mods-view__area-list">
+      <div class="mods-view__area-list" data-guide="tablets.list">
         <For each={filtered()}>
           {(mod) => (
             <TabletModRow
@@ -256,6 +259,7 @@ function TabletModRow(props: { mod: TabletModEntry; intrinsic?: IntrinsicNote; m
   return (
     <div
       class="mod-row mod-row--clickable"
+      data-guide="tablets.row"
       classList={{ 'mod-row--good': props.mod.marked }}
       onClick={props.onToggle}
       {...pressable(props.onToggle)}
@@ -294,7 +298,7 @@ export function TabletCheck(props: { item: ItemData; list: TabletModList; intrin
   const wantedCount = () => rows().filter(r => r.matches.some(x => x.marked)).length;
 
   return (
-    <div class="mods-view__item-section">
+    <div class="mods-view__item-section" data-guide="tablets.checked">
       <div class="mods-view__header">
         <div class="mods-view__title-row">
           <span class="mods-view__label">Tablet:</span>

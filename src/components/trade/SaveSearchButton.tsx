@@ -51,7 +51,7 @@ export function SaveSearchButton(props: Props) {
   };
 
   return (
-    <div class="save-search">
+    <div class="save-search" data-guide="trade.save">
       <button
         class="trade-tabs__clear-btn save-search__btn"
         aria-expanded={open()}
@@ -64,6 +64,7 @@ export function SaveSearchButton(props: Props) {
       <Show when={open()}>
         <form
           class="save-search__form"
+          data-guide="trade.save-form"
           onSubmit={(e) => { e.preventDefault(); save(); }}
           onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}
         >

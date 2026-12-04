@@ -120,7 +120,7 @@ export function PortfolioPanel(props: PortfolioPanelProps) {
   const sortedEntries = createMemo(() => [...entries()].sort((a, b) => b.time - a.time));
 
   return (
-    <div class="market-panel">
+    <div class="market-panel" data-guide="currency.portfolio">
       <div class="market-panel__header">
         <h2 class="market-panel__title">Portfolio · {props.league}</h2>
         <label class="market-inline">

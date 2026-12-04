@@ -48,14 +48,14 @@ export function ComparisonPanel(props: ComparisonPanelProps) {
       when={props.starredItems.size > 0}
       fallback={<div class="trade-results__empty">Star listings (☆ on a result card) to compare them here.</div>}
     >
-      <section class="comparison-panel comparison-panel--tab" aria-label="Comparison of starred listings">
+      <section class="comparison-panel comparison-panel--tab" data-guide="compare.panel" aria-label="Comparison of starred listings">
         <div class="comparison-panel__header">
           <span class="comparison-panel__title">
             Comparing {props.starredItems.size} listing{props.starredItems.size > 1 ? 's' : ''}
           </span>
           <div class="comparison-panel__actions">
             <Show when={items().length > 1}>
-              <label class="comparison-panel__toggle">
+              <label class="comparison-panel__toggle" data-guide="compare.diff">
                 <input type="checkbox" checked={onlyDiff()} onChange={(e) => setOnlyDiff(e.currentTarget.checked)} />
                 Only differences
               </label>

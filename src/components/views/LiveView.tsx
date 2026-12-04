@@ -362,12 +362,13 @@ export function LiveView(props: LiveViewProps) {
   );
 
   return (
-    <div class="searches-view live-view">
+    <div class="searches-view live-view" data-guide="live.view">
       <div class="searches-view__header">
         <h2 class="searches-view__title">Live Searches</h2>
         <div class="live-view__options">
-          <span class="live-view__count">{runningLiveCount()} / {MAX_LIVE_SEARCHES} running</span>
+          <span class="live-view__count" data-guide="live.count">{runningLiveCount()} / {MAX_LIVE_SEARCHES} running</span>
           <button
+            data-guide="live.alerts"
             class="searches-view__btn"
             aria-expanded={alertsOpen()}
             aria-controls="live-alert-settings"
@@ -494,7 +495,7 @@ export function LiveView(props: LiveViewProps) {
           </div>
         }
       >
-        <ul class="searches-view__list">
+        <ul class="searches-view__list" data-guide="live.list">
           <For each={liveSearches()}>{(s) => SearchRow(s)}</For>
         </ul>
 
@@ -513,7 +514,7 @@ export function LiveView(props: LiveViewProps) {
           </button>
         </div>
 
-        <div class="live-feed__tools" role="group" aria-label="Sort and filter the listings">
+        <div class="live-feed__tools" data-guide="live.feed-tools" role="group" aria-label="Sort and filter the listings">
           <label class="live-feed__tool">
             Sort
             <select class="tf-input tf-input--select" onChange={(e) => setSortBy(e.currentTarget.value as FeedSort)}>

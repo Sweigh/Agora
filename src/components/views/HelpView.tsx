@@ -250,7 +250,6 @@ export function HelpView(props: HelpViewProps) {
                 );
               }}
             </For>
-            <p class="guides-list__meta help-view__guides-more">More guides are on the way: trading, currency and maps.</p>
           </SettingsGroup>
 
           <SettingsGroup

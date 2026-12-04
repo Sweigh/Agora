@@ -103,7 +103,7 @@ export function StatGroupsEditor(props: Props) {
   const typeInfo = (t: StatGroupType) => STAT_GROUP_TYPES.find((x) => x.id === t)!;
 
   return (
-    <div class="sg">
+    <div class="sg" data-guide="trade.stat-groups">
       <Index each={props.groups}>
         {(g) => (
           <div class="sg-card" classList={{ "sg-card--off": !g().enabled }}>

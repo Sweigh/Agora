@@ -13,6 +13,7 @@ import { generateStashRegex, waystoneModNotes, type RegexMode, type WaystoneModN
 import { InfoTip, type InfoSection } from "../InfoTip";
 import { TabletModsPanel, TabletCheck, intrinsicNotes } from "./TabletModsPanel";
 import { tabletNameTexts } from "../../utils/tabletMods";
+import { noteGuideEvent } from "../../utils/guides";
 
 interface ModsViewProps {
   item: ItemData | null;
@@ -31,6 +32,16 @@ interface ModsViewProps {
 
 type ModsSection = "waystones" | "tablets";
 const SECTION_KEY = "agora.mods.section";
+
+/** A guide asks for a section (Maps guide); the view follows when it's open
+ *  or the next time it opens */
+const [requestedSection, setRequestedSection] = createSignal<{ section: ModsSection; n: number } | null>(null);
+/** The last request acted on (the view mounts anew each time it opens) */
+let handledSectionRequest = 0;
+export function requestModsSection(section: ModsSection): void {
+  localStorage.setItem(SECTION_KEY, section);
+  setRequestedSection((r) => ({ section, n: (r?.n ?? 0) + 1 }));
+}
 
 /** Get tier icon for display */
 function getTierIcon(tier: ModHighlightTierType): string {
@@ -61,6 +72,17 @@ export function ModsView(props: ModsViewProps) {
   const setSection = (s: ModsSection) => {
     setSectionRaw(s);
     localStorage.setItem(SECTION_KEY, s);
+  };
+  createEffect(on(requestedSection, (r) => {
+    if (r && r.n > handledSectionRequest) {
+      handledSectionRequest = r.n;
+      setSectionRaw(r.section);
+    }
+  }));
+  /** The user picked a section (a guide may wait for it) */
+  const pickSection = (s: ModsSection) => {
+    setSection(s);
+    noteGuideEvent(`mods.section.${s}`);
   };
   const hasTablets = () => (props.tabletMods?.mods.length ?? 0) > 0;
   /** The tablet list only exists in PoE2; PoE1 always shows its maps */
@@ -110,6 +132,7 @@ export function ModsView(props: ModsViewProps) {
   const setRegexMode = (m: RegexMode) => {
     setRegexModeRaw(m);
     localStorage.setItem(REGEX_MODE_KEY, String(m));
+    noteGuideEvent("mods.mode");
   };
 
   /** How many pool mods are marked Good (1) / Warning (2) / Dangerous (3) */
@@ -169,6 +192,7 @@ export function ModsView(props: ModsViewProps) {
     const text = stashRegex();
     if (!text || regexBroken()) return;
     await navigator.clipboard.writeText(text);
+    noteGuideEvent("mods.copied");
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
@@ -199,20 +223,20 @@ export function ModsView(props: ModsViewProps) {
     <div class="mods-view">
       {/* Waystones / Tablets switch (PoE2, once the tablet list has loaded) */}
       <Show when={hasTablets()}>
-        <div class="mods-view__sections" role="tablist" aria-label="Mod list">
+        <div class="mods-view__sections" data-guide="mods.sections" role="tablist" aria-label="Mod list">
           <button
             class="mods-view__regex-mode"
             role="tab"
             aria-selected={section() === "waystones"}
             classList={{ 'mods-view__regex-mode--on': section() === "waystones" }}
-            onClick={() => setSection("waystones")}
+            onClick={() => pickSection("waystones")}
           >Waystones</button>
           <button
             class="mods-view__regex-mode"
             role="tab"
             aria-selected={section() === "tablets"}
             classList={{ 'mods-view__regex-mode--on': section() === "tablets" }}
-            onClick={() => setSection("tablets")}
+            onClick={() => pickSection("tablets")}
           >Tablets</button>
         </div>
       </Show>
@@ -244,7 +268,7 @@ export function ModsView(props: ModsViewProps) {
       {/* Item Mods Section (from current CTRL+X lookup) */}
       <Show when={checkedWaystone()}>
         {(item) => (
-          <div class="mods-view__item-section">
+          <div class="mods-view__item-section" data-guide="mods.checked">
             {/* Minimal Header */}
             <div class="mods-view__header">
               <div class="mods-view__title-row">
@@ -295,13 +319,13 @@ export function ModsView(props: ModsViewProps) {
 
       {/* All Area Mods Section (always visible when data loaded) */}
       <Show when={(props.areaMods?.length ?? 0) > 0}>
-        <div class="mods-view__area-section">
+        <div class="mods-view__area-section" data-guide="mods.pool">
           <div class="mods-view__section-title">
             All Map/Waystone Mods ({filteredAreaMods().length})
           </div>
 
           {/* Tier Filters */}
-          <div class="mods-view__filters" role="group" aria-label="Show only these marks">
+          <div class="mods-view__filters" data-guide="mods.filters" role="group" aria-label="Show only these marks">
             <span class="mods-view__row-label">Show</span>
             <button
               class="mods-view__filter-chip mods-view__filter-chip--good"
@@ -322,9 +346,9 @@ export function ModsView(props: ModsViewProps) {
 
           {/* Stash tab search: its own row, always shown, so every mode can be chosen
               (it was hidden whenever the chosen mode had nothing to search for) */}
-          <div class="mods-view__regex" role="group" aria-label="Stash tab search">
+          <div class="mods-view__regex" data-guide="mods.search" role="group" aria-label="Stash tab search">
             <span class="mods-view__row-label">Stash search</span>
-            <div class="mods-view__regex-modes" role="radiogroup" aria-label="What the stash search does">
+            <div class="mods-view__regex-modes" data-guide="mods.search-mode" role="radiogroup" aria-label="What the stash search does">
               <For each={REGEX_MODES}>
                 {(o) => (
                   <button
@@ -345,6 +369,7 @@ export function ModsView(props: ModsViewProps) {
             </Show>
             <button
               class="mods-view__regex-copy"
+              data-guide="mods.copy"
               onClick={copyRegex}
               disabled={!stashRegex() || regexBroken()}
               title={regexBroken() ? "The regex failed its self-check (see below)" : "Copy the stash tab search to the clipboard"}
@@ -391,7 +416,7 @@ export function ModsView(props: ModsViewProps) {
           </div>
 
           {/* Scrollable Area Mod List */}
-          <div class="mods-view__area-list">
+          <div class="mods-view__area-list" data-guide="mods.list">
             <For each={filteredAreaMods()}>
               {(mod) => (
                 <AreaModRow
@@ -546,6 +571,7 @@ function AreaModRow(props: { mod: AreaModEntry; sections: InfoSection[]; onCycle
   return (
     <div
       class={`mod-row mod-row--clickable ${getTierClass(tier())}`}
+      data-guide="mods.row"
       onClick={props.onCycleTier}
       {...pressable(props.onCycleTier)}
       title="Click to cycle highlight tier"

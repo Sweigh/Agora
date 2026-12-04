@@ -216,6 +216,9 @@
     rgb(10, 8, 6);
   border-top: 2px solid transparent;
   border-image: var(--guide-gold) 1;
+  /* Arrives where the box glided down to: a short rise and a gold glow that
+     fades, so the eye lands on it */
+  animation: guide-dock-in 1.1s ease-out;
   color: rgb(222, 213, 190);
   font-size: var(--font-size-base);
   line-height: var(--line-height-normal);
@@ -680,35 +683,94 @@
   color: rgb(185, 173, 134);
 }
 
-/* Around Agora: pointing at a line lights up its nav item */
-.guide-around {
+/* Lines about parts of the screen (GuideParts GuidePoints): the hint first,
+   then buttons that light their part up (hover, focus, click; a short
+   demonstration when the step opens) */
+.guide-points__hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 2px 0 6px;
+  font-size: var(--font-size-sm);
+  color: var(--color-accent-text);
+}
+
+.guide-points__hint-icon {
+  flex-shrink: 0;
+  width: calc(13px * var(--text-scale));
+  height: calc(13px * var(--text-scale));
+  margin-top: 2px;
+}
+
+.guide-points {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
   margin: 0 0 6px;
   padding: 0;
   list-style: none;
 }
 
-.guide-around__item {
+.guide-point {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid rgba(111, 99, 82, 0.55);
+  border-left: 3px solid rgba(111, 99, 82, 0.55);
+  border-radius: 3px;
+  background: rgba(30, 26, 20, 0.6);
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.guide-point:hover {
+  border-color: #8a6a3a;
+  background: rgba(46, 38, 28, 0.9);
+}
+
+/* The part lit up right now (hovered, clicked, or the demonstration's) */
+.guide-point--on {
+  border-color: #b08a4a;
+  border-left-color: #f0cd77;
+  background: rgba(138, 106, 58, 0.28);
+}
+
+.guide-point__body {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  padding: 4px 8px;
-  border-radius: 3px;
-  cursor: default;
 }
 
-.guide-around__item:hover,
-.guide-around__item:focus-visible {
-  background: rgba(138, 106, 58, 0.2);
-}
-
-.guide-around__title {
+.guide-point__title {
   font-family: 'Fontin SmallCaps', var(--font-family-poe);
   font-size: calc(15px * var(--text-scale));
   color: var(--agora-gold-leaf, #dcb86c);
 }
 
-.guide-around__text {
+.guide-point__text {
   font-size: var(--font-size-sm);
   color: rgb(203, 192, 162);
+}
+
+.guide-point__locate {
+  flex-shrink: 0;
+  width: calc(16px * var(--text-scale));
+  height: calc(16px * var(--text-scale));
+  color: rgb(185, 173, 134);
+  opacity: 0.7;
+  transition: opacity 0.15s, color 0.15s;
+}
+
+.guide-point:hover .guide-point__locate,
+.guide-point--on .guide-point__locate {
+  opacity: 1;
+  color: #f0cd77;
 }
 
 /* The last step: what the user did */
@@ -885,7 +947,29 @@
   color: var(--color-accent-text);
 }
 
-.help-view__guides-more {
-  margin: 0;
-  padding: 8px 12px;
+/* Maps guide: the marks a click gives, in the Mods view's colours */
+.guide-marks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.guide-mark {
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.guide-mark--good { color: var(--poe-tier-good); }
+.guide-mark--warning { color: var(--poe-tier-warning); }
+.guide-mark--dangerous { color: var(--poe-tier-dangerous); }
+
+@keyframes guide-dock-in {
+  0% { transform: translateY(10px); box-shadow: 0 -10px 30px rgba(245, 195, 95, 0.6); }
+  30% { transform: none; box-shadow: 0 -8px 26px rgba(245, 195, 95, 0.5); }
+  100% { transform: none; box-shadow: 0 -2px 8px rgba(0, 0, 0, 0); }
 }

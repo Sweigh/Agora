@@ -4,6 +4,7 @@
  * trading-volume level, plus repeat behaviour and sound.
  */
 
+import { noteGuideEvent } from "../../utils/guides";
 import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { Portal } from "solid-js/web";
 import type { PricingItem } from "../../types";
@@ -80,6 +81,7 @@ export function AlertEditor(props: AlertEditorProps) {
     if (!props.items.some((i) => i.name === x.currency)) return setError(`"${x.currency}" isn't in this game's price list.`);
     if (x.kind !== "signal" && !(x.value > 0)) return setError("Enter a value above 0.");
     saveAlert({ ...x, currency: x.currency.trim(), enabled: true });
+    noteGuideEvent("currency.alert-saved");
     props.onClose();
   };
 

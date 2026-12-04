@@ -82,7 +82,7 @@ export function AdditionalModFilters(props: AdditionalModFiltersProps) {
   };
 
   return (
-    <div class="mod-list">
+    <div class="mod-list" data-guide="trade.add-stats">
       {/* Added filter rows */}
       <Show when={props.filters.length > 0}>
         <div class="mod-list__header">

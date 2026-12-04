@@ -44,9 +44,14 @@ const missing = [];
 let count = 0;
 for (const f of walk(join(src, "guides"))) {
   const text = readFileSync(f, "utf8");
-  for (const m of text.matchAll(/\banchor:\s*"([^"]+)"/g)) {
+  const ids = [...text.matchAll(/\banchor:\s*"([^"]+)"/g)].map((m) => m[1]);
+  // include: ["a", "b"] (extra elements framed with the anchor)
+  for (const m of text.matchAll(/\binclude:\s*\[([^\]]*)\]/g)) {
+    for (const q of m[1].matchAll(/"([^"]+)"/g)) ids.push(q[1]);
+  }
+  for (const id of ids) {
     count++;
-    if (!defined.has(m[1])) missing.push(`${relative(root, f)}: ${m[1]}`);
+    if (!defined.has(id)) missing.push(`${relative(root, f)}: ${id}`);
   }
 }
 

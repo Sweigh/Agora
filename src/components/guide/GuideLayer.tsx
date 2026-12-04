@@ -30,7 +30,7 @@ import { Index, Show, createEffect, createSignal, createUniqueId, on, onCleanup 
 import { Portal } from "solid-js/web";
 import {
   activeGuide, closeGuide, currentStep, getGuideHost, guideCarriedSuccess, guideDocked, guideTarget, guideTrack,
-  nextStep, prevStep, showCurrentStep, stepPosition, type GuideStep,
+  guideWantsDock, nextStep, prevStep, setGuideDockShown, showCurrentStep, stepPosition, type GuideStep,
 } from "../../utils/guides";
 import { CheckIcon } from "./GuideParts";
 import medallion from "../../assets/agora/logo-medallion@2x.png";
@@ -322,6 +322,10 @@ export function GuideLayer() {
    *  where it was (no detour through the centre) until it is, or it's missing */
   let searching = false;
   let pingedFor: string | null = null;
+  /** Gliding down to become the docked bar: the box stays at the bottom */
+  let toDock = false;
+  let dockTimer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(dockTimer));
   let pingTimer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(pingTimer));
 
@@ -365,6 +369,19 @@ export function GuideLayer() {
     const spot = guideTarget();
     const spotRect = spot && spot !== step?.anchor ? shown(find(spot)) : null;
     let r = shown(el);
+    /** The anchor plus whatever of `include` is on screen (a form it opened) */
+    const withIncluded = (base: DOMRect): DOMRect => {
+      let { left, top, right, bottom } = base;
+      for (const id of step?.include ?? []) {
+        const x = shown(find(id));
+        if (!x) continue;
+        left = Math.min(left, x.left);
+        top = Math.min(top, x.top);
+        right = Math.max(right, x.right);
+        bottom = Math.max(bottom, x.bottom);
+      }
+      return new DOMRect(left, top, right - left, bottom - top);
+    };
     if (!step || !step.anchor) {
       searching = false;
       setRect(null);
@@ -384,8 +401,9 @@ export function GuideLayer() {
     }
     searching = false;
     setMissing(false);
-    setRect((prev) => (sameRect(prev, r) ? prev : r));
-    updateTarget(spotRect ?? r, spotRect ? spot : step.anchor);
+    const area = withIncluded(r!);
+    setRect((prev) => (sameRect(prev, area) ? prev : area));
+    updateTarget(spotRect ?? area, spotRect ? spot : step.anchor);
     return true;
   };
 
@@ -461,14 +479,45 @@ export function GuideLayer() {
     onCleanup(() => clearInterval(timer));
   });
 
+  /** Bottom centre, where the docked bar will be */
+  const placeAtBottom = (box: HTMLElement) => {
+    box.style.left = `${Math.round((window.innerWidth - box.offsetWidth) / 2)}px`;
+    box.style.top = `${Math.round(window.innerHeight - box.offsetHeight - 8)}px`;
+  };
+
+  // A step that wants the docked bar: the box glides down first, then becomes
+  // the bar (and the trade site shows). Straight to the bar when no box is up
+  // yet (a guide resumed on a docked step); back to the box at once.
+  createEffect(on(guideWantsDock, (want) => {
+    clearTimeout(dockTimer);
+    if (!want) {
+      toDock = false;
+      setGuideDockShown(false);
+      return;
+    }
+    const box = boxRef;
+    if (!box || box.style.visibility !== "visible" || guideDocked()) {
+      setGuideDockShown(true);
+      return;
+    }
+    toDock = true;
+    placeAtBottom(box);
+    dockTimer = setTimeout(() => {
+      toDock = false;
+      setGuideDockShown(true);
+    }, GLIDE_MS + 80);
+  }));
+  onCleanup(() => setGuideDockShown(false));
+
   // Place the box whenever the element moves or the box changes size
   createEffect(() => {
-    const r = rect();
+    rect();
     const step = currentStep();
     if (!step || guideDocked() || !boxRef) return;
     const box = boxRef;
-    placeBox(box, r);
-    const again = () => placeBox(box, rect());
+    const place = () => (toDock ? placeAtBottom(box) : placeBox(box, rect()));
+    place();
+    const again = place;
     const ro = new ResizeObserver(again);
     ro.observe(box);
     // The window resized: a centred box (no element) has nothing else to follow

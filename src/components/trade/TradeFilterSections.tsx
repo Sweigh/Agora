@@ -314,12 +314,12 @@ export function TradeFilterSections(props: Props) {
   };
 
   return (
-    <div class="tf-sections">
+    <div class="tf-sections" data-guide="trade.filters">
       {/* Top bar: listing type (in-game "Instant Buyout" dropdown) + Show all */}
       <div class="tf-topbar">
         <Show when={listingDef()}>
           {(def) => (
-            <label class="tf-topbar__listing">
+            <label class="tf-topbar__listing" data-guide="trade.listing">
               <span class="tf-topbar__label">Listing</span>
               <select
                 class="tf-input tf-input--select"
@@ -336,7 +336,7 @@ export function TradeFilterSections(props: Props) {
             </label>
           )}
         </Show>
-        <label class="tf-topbar__showall" data-tip="Show every section and filter the trade site offers">
+        <label class="tf-topbar__showall" data-guide="trade.showall" data-tip="Show every section and filter the trade site offers">
           <input type="checkbox" checked={props.showAll} onChange={(e) => props.onShowAllChange(e.currentTarget.checked)} />
           <span>Show all filters</span>
           <Show when={!props.showAll && hiddenCount() > 0}>

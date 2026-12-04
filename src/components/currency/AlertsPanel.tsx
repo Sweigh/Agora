@@ -75,7 +75,7 @@ export function AlertsPanel(props: AlertsPanelProps) {
   ];
 
   return (
-    <div class="market-panel">
+    <div class="market-panel" data-guide="currency.alerts">
       <div class="market-panel__header">
         <h2 class="market-panel__title">Price alerts</h2>
         <button class="market-btn market-btn--primary" onClick={() => setEditing({ alert: defaultAlert(props.isPoe2, ""), existing: false })}>

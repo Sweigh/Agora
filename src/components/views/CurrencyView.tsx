@@ -12,6 +12,7 @@ import { Portal } from "solid-js/web";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { pressable } from "../../utils/a11y";
+import { noteGuideEvent } from "../../utils/guides";
 import { createChart, HistogramSeries, LineSeries, TickMarkType, type IChartApi, type UTCTimestamp } from "lightweight-charts";
 import type { ItemData, PricingItem, CurrencyHistoryPoint, CurrencyHistoryResponse, HourlyPricePoint, ChartDataPoint, ItemDescription } from "../../types";
 import { computeSignals, median, robustChange, signalReading, TREND_ARROW, THIN_UNITS_PER_HOUR, type DeviationSignal } from "../../utils/marketSignals";
@@ -677,6 +678,17 @@ interface CurrencyViewProps {
 type SortColumn = 'name' | 'chaos' | 'highTier' | 'divine' | 'volume' | 'volumeUnit' | 'change24h' | 'change' | 'signal';
 type SortDirection = 'asc' | 'desc';
 
+
+type CurrencyTab = 'prices' | 'alerts' | 'portfolio';
+/** A guide asks for a tab (Currency guide); the view follows when it's open or
+ *  as it mounts */
+const [requestedTab, setRequestedTab] = createSignal<{ tab: CurrencyTab; n: number } | null>(null);
+/** The last request acted on: one made before the view first mounted is taken then */
+let handledTabRequest = 0;
+export function requestCurrencyTab(tab: CurrencyTab): void {
+  setRequestedTab((r) => ({ tab, n: (r?.n ?? 0) + 1 }));
+}
+
 export function CurrencyView(props: CurrencyViewProps) {
   const [showConverter, setShowConverter] = createSignal(false);
   const [pricingLoaded, setPricingLoaded] = createSignal(false);
@@ -684,7 +696,18 @@ export function CurrencyView(props: CurrencyViewProps) {
   const [currencySearch, setCurrencySearch] = createSignal("");
 
   // Market tools
-  const [tab, setTab] = createSignal<'prices' | 'alerts' | 'portfolio'>('prices');
+  const [tab, setTab] = createSignal<CurrencyTab>('prices');
+  /** The user picked a tab (a guide may wait for it) */
+  const pickTab = (t: CurrencyTab) => {
+    setTab(t);
+    noteGuideEvent(`currency.tab.${t}`);
+  };
+  createEffect(on(requestedTab, (r) => {
+    if (r && r.n > handledTabRequest) {
+      handledTabRequest = r.n;
+      setTab(r.tab);
+    }
+  }));
   const [watchlistFilter, setWatchlistFilter] = createSignal<string>(""); // "" = no filter
   const [alertEditing, setAlertEditing] = createSignal<{ alert: PriceAlert; existing: boolean } | null>(null);
   const [tradeForm, setTradeForm] = createSignal<{ currency: string; side: 'buy' | 'sell' } | null>(null);
@@ -705,6 +728,7 @@ export function CurrencyView(props: CurrencyViewProps) {
       x = r.left + 40; y = r.bottom;
     }
     setCtxMenu({ name, x, y });
+    noteGuideEvent("currency.ctxmenu");
     requestAnimationFrame(() => {
       if (!ctxRef) return;
       const w = ctxRef.offsetWidth, h = ctxRef.offsetHeight;
@@ -1421,6 +1445,7 @@ export function CurrencyView(props: CurrencyViewProps) {
   const handlePricingRowClick = (item: PricingItem) => {
     props.onHighlightCurrency(item.name);
     props.onConverterFromChange(item.name);
+    noteGuideEvent("currency.selected");
   };
 
   return (
@@ -1502,15 +1527,15 @@ export function CurrencyView(props: CurrencyViewProps) {
       </Show>
 
       {/* Prices | Alerts | Portfolio */}
-      <div class="currency-tabs" role="tablist" aria-label="Currency tools">
-        <button role="tab" class="currency-tabs__tab" aria-selected={tab() === 'prices'} classList={{ 'currency-tabs__tab--on': tab() === 'prices' }} onClick={() => setTab('prices')}>Prices</button>
-        <button role="tab" class="currency-tabs__tab" aria-selected={tab() === 'alerts'} classList={{ 'currency-tabs__tab--on': tab() === 'alerts' }} onClick={() => setTab('alerts')}>
+      <div class="currency-tabs" data-guide="currency.tabs" role="tablist" aria-label="Currency tools">
+        <button role="tab" class="currency-tabs__tab" aria-selected={tab() === 'prices'} classList={{ 'currency-tabs__tab--on': tab() === 'prices' }} onClick={() => pickTab('prices')}>Prices</button>
+        <button role="tab" class="currency-tabs__tab" data-guide="currency.tab.alerts" aria-selected={tab() === 'alerts'} classList={{ 'currency-tabs__tab--on': tab() === 'alerts' }} onClick={() => pickTab('alerts')}>
           Alerts
           <Show when={unseenAlertCount() > 0 && tab() !== 'alerts'}>
             <span class="currency-tabs__badge" aria-label={`${unseenAlertCount()} new`}>{unseenAlertCount()}</span>
           </Show>
         </button>
-        <button role="tab" class="currency-tabs__tab" aria-selected={tab() === 'portfolio'} classList={{ 'currency-tabs__tab--on': tab() === 'portfolio' }} onClick={() => setTab('portfolio')}>Portfolio</button>
+        <button role="tab" class="currency-tabs__tab" data-guide="currency.tab.portfolio" aria-selected={tab() === 'portfolio'} classList={{ 'currency-tabs__tab--on': tab() === 'portfolio' }} onClick={() => pickTab('portfolio')}>Portfolio</button>
       </div>
 
       <Show when={tab() === 'alerts'}>
@@ -1539,7 +1564,7 @@ export function CurrencyView(props: CurrencyViewProps) {
 
       {/* Section A: Currency Detail Panel */}
       <Show when={props.highlightedCurrency && (selectedPricing() || props.currencyItem)}>
-        <div class="currency-view__detail-panel">
+        <div class="currency-view__detail-panel" data-guide="currency.detail">
           {/* Row 1: icon + name + pricing values */}
           <div class="currency-view__detail-header">
             <Show when={selectedPricing()?.icon}>
@@ -1613,8 +1638,8 @@ export function CurrencyView(props: CurrencyViewProps) {
 
           {/* Market tools for this currency */}
           <Show when={selectedPricing()}>
-            <div class="currency-actions">
-              <button class="market-btn market-btn--small" onClick={() => openAlertFor(props.highlightedCurrency!)}
+            <div class="currency-actions" data-guide="currency.actions">
+              <button class="market-btn market-btn--small" data-guide="currency.alert-btn" onClick={() => openAlertFor(props.highlightedCurrency!)}
                 data-tip={alertsFor(props.isPoe2, props.highlightedCurrency!).map(a => describeAlert(a)).join('\n') || 'Get notified about this currency'}>
                 🔔 {alertsFor(props.isPoe2, props.highlightedCurrency!).length > 0 ? `Alerts (${alertsFor(props.isPoe2, props.highlightedCurrency!).length})` : 'Set alert'}
               </button>
@@ -1622,12 +1647,12 @@ export function CurrencyView(props: CurrencyViewProps) {
                 <button class="market-btn market-btn--small" onClick={() => setAlertEditing({ alert: defaultAlert(props.isPoe2, props.highlightedCurrency!), existing: false })}>+ Alert</button>
               </Show>
               <button class="market-btn market-btn--small" onClick={() => setTradeForm({ currency: props.highlightedCurrency!, side: 'buy' })}>Log trade</button>
-              <span class="currency-actions__menu">
+              <span class="currency-actions__menu" data-guide="currency.watchlist">
                 <button class="market-btn market-btn--small" aria-expanded={watchMenu()} onClick={() => setWatchMenu(v => !v)}>
                   ☆ Watchlist{watchlists().filter(w => w.items.includes(props.highlightedCurrency!)).length > 0 ? ` (${watchlists().filter(w => w.items.includes(props.highlightedCurrency!)).length})` : ''} ▾
                 </button>
                 <Show when={watchMenu()}>
-                  <div class="currency-actions__dropdown" role="menu">
+                  <div class="currency-actions__dropdown" data-guide="currency.watchlist-menu" role="menu">
                     <For each={watchlists()}>
                       {(w) => (
                         <label class="market-check" role="menuitemcheckbox" aria-checked={w.items.includes(props.highlightedCurrency!)}>
@@ -1758,7 +1783,7 @@ export function CurrencyView(props: CurrencyViewProps) {
             <div class="currency-view__error">{historyError()}</div>
           </Show>
           <Show when={hasChartData()}>
-            <div class="currency-view__history-controls">
+            <div class="currency-view__history-controls" data-guide="currency.chart-controls">
               <Show when={drillDownDate() != null} fallback={
                 <For each={(['today', '7d', '14d', '30d', 'all'] as const)}>
                   {(range) => (
@@ -1870,8 +1895,8 @@ export function CurrencyView(props: CurrencyViewProps) {
           </Show>
 
           <Show when={selectedPricing() && selectedPricing()!.chaos_value > 0}>
-            <div class="currency-tools">
-              <button class="currency-tools__toggle" aria-expanded={showFlip()} onClick={() => setShowFlip(v => !v)}>
+            <div class="currency-tools" data-guide="currency.tools">
+              <button class="currency-tools__toggle" aria-expanded={showFlip()} onClick={() => { if (!showFlip()) noteGuideEvent("currency.flip"); setShowFlip(v => !v); }}>
                 {showFlip() ? '\u25be' : '\u25b8'} Flip calculator
               </button>
               <Show when={showFlip()}>
@@ -1894,7 +1919,7 @@ export function CurrencyView(props: CurrencyViewProps) {
 
       {/* Section B: Pricing Table */}
       <div class="currency-view__pricing">
-        <div class="currency-view__pricing-header">
+        <div class="currency-view__pricing-header" data-guide="currency.toolbar">
           <input
             class="currency-view__search-input"
             type="text"
@@ -1905,6 +1930,7 @@ export function CurrencyView(props: CurrencyViewProps) {
           />
           <select
             class="currency-view__category-select"
+            data-guide="currency.category"
             aria-label="Currency category"
             value={props.selectedCategory}
             on:change={(e) => props.onCategoryChange((e.currentTarget as HTMLSelectElement).value)}
@@ -1952,6 +1978,7 @@ export function CurrencyView(props: CurrencyViewProps) {
         <Show when={props.pricingItems.length > 0}>
           <div
             class="currency-view__pricing-table"
+            data-guide="currency.table"
             classList={{ 'currency-view__pricing-table--divine': props.isPoe2 }}
             ref={tableRef}
             onScroll={onScrollHide}
@@ -2021,6 +2048,7 @@ export function CurrencyView(props: CurrencyViewProps) {
               </span>
               <span
                 class="currency-view__pcol--signal currency-view__pcol--sortable"
+                data-guide="currency.signal"
                 onClick={() => toggleSort('signal')}
                 {...pressable(() => toggleSort('signal'))}
                 data-tip={"Price vs. its 7-day median (poe.ninja; Agora's 48h record when there's no sparkline).\nGreen = below average (buy opportunity).\nAmber = above average (sell opportunity).\n↗ / ↘ = the 7-day trend. Muted = thin market (under 1 traded per hour).\nWeakened for low-volume items. Hover a value for its reading."}
@@ -2035,6 +2063,7 @@ export function CurrencyView(props: CurrencyViewProps) {
                 return (
                   <div
                     class="currency-view__pricing-row"
+                    data-guide="currency.row"
                     classList={{
                       'currency-view__pricing-row--highlighted': props.highlightedCurrency === item.name,
                       'currency-view__pricing-row--signal-buy-strong': signal()?.direction === 'buy' && signal()?.strength === 'strong',

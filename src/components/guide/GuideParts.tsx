@@ -4,8 +4,8 @@
  * styles/guides.css. Kept here so every guide looks and behaves the same.
  */
 
-import { For, Show, onCleanup, type JSX } from "solid-js";
-import { activeGuide, setGuideSpotlight } from "../../utils/guides";
+import { For, Show, createSignal, onCleanup, onMount, type JSX } from "solid-js";
+import { activeGuide, applicableChapters, setGuideSpotlight } from "../../utils/guides";
 
 /** A key as it's shown in the text */
 export function Key(props: { children: string }) {
@@ -74,7 +74,10 @@ export function Choice<T>(props: {
 
 /** The running guide's chapters as a numbered outline (welcome steps) */
 export function GuideOutline() {
-  const chapters = () => activeGuide()?.guide.chapters ?? [];
+  const chapters = () => {
+    const g = activeGuide()?.guide;
+    return g ? applicableChapters(g) : [];
+  };
   return (
     <ol class="guide-outline">
       <For each={chapters()}>
@@ -101,33 +104,109 @@ export interface GuidePoint {
   text: JSX.Element;
 }
 
+/** The element is on screen (a 0×0 one is in a hidden view or tab) */
+function onScreen(id: string): boolean {
+  for (const el of document.querySelectorAll<HTMLElement>(`[data-guide="${CSS.escape(id)}"]`)) {
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 || r.height > 0) return true;
+  }
+  return false;
+}
+
+/** The demonstration starts once the box has glided into place */
+const DEMO_START_MS = 900;
+/** How long the demonstration lights each part */
+const DEMO_EACH_MS = 1500;
+
 /**
- * Lines about parts of the screen: pointing at one (or focusing it) moves the
- * frame onto that part, so the user connects the words with what they see
+ * Lines about parts of the screen: hovering, focusing or clicking one moves
+ * the frame onto that part, so the user connects the words with what they see
  * (Around Agora: the nav items; the listings: columns, Purchase, the star).
+ *
+ * Made obvious (Dec 4 2026, user: "it's not clear to hover over these"): the
+ * hint comes first and says what to do, each line has a locate icon and a
+ * hover state, the lit line is marked, a click keeps it lit, and when the step
+ * opens the frame visits each part once by itself (stops at the user's first
+ * hover, focus or click).
  */
 export function GuidePoints(props: { points: GuidePoint[]; hint?: string }) {
-  onCleanup(() => setGuideSpotlight(null));
-  const point = (id: string | null) => setGuideSpotlight(id);
+  const [lit, setLit] = createSignal<string | null>(null);
+  /** Clicked: stays lit when the pointer leaves */
+  const [pinned, setPinned] = createSignal<string | null>(null);
+  let demoTimer: ReturnType<typeof setTimeout> | undefined;
+  let demoDone = false;
+
+  const show = (id: string | null) => {
+    setLit(id);
+    setGuideSpotlight(id);
+  };
+  /** The user took over: no more demonstration */
+  const takeOver = () => {
+    if (demoDone) return;
+    demoDone = true;
+    clearTimeout(demoTimer);
+  };
+
+  const demo = (i: number) => {
+    if (demoDone) return;
+    const next = props.points.slice(i).findIndex((p) => onScreen(p.anchor));
+    if (next < 0) {
+      demoDone = true;
+      show(null);
+      return;
+    }
+    const at = i + next;
+    show(props.points[at].anchor);
+    demoTimer = setTimeout(() => demo(at + 1), DEMO_EACH_MS);
+  };
+  onMount(() => {
+    demoTimer = setTimeout(() => demo(0), DEMO_START_MS);
+  });
+  onCleanup(() => {
+    clearTimeout(demoTimer);
+    setGuideSpotlight(null);
+  });
+
   return (
     <>
-      <ul class="guide-around" onMouseLeave={() => point(null)}>
+      <p class="guide-points__hint">
+        <svg class="guide-points__hint-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <path stroke-linejoin="round" d="M3 2l9 5-4 1.2L6.6 13z" />
+        </svg>
+        {props.hint ?? "Hover over a line, or click it, to light up that part of the screen."}
+      </p>
+      <ul class="guide-points" onMouseLeave={() => { if (demoDone) show(pinned()); }}>
         <For each={props.points}>
           {(p) => (
-            <li
-              class="guide-around__item"
-              tabindex="0"
-              onMouseEnter={() => point(p.anchor)}
-              onFocus={() => point(p.anchor)}
-              onBlur={() => point(null)}
-            >
-              <span class="guide-around__title">{p.title}</span>
-              <span class="guide-around__text">{p.text}</span>
+            <li>
+              <button
+                type="button"
+                class="guide-point"
+                classList={{ "guide-point--on": lit() === p.anchor }}
+                aria-pressed={pinned() === p.anchor}
+                onMouseEnter={() => { takeOver(); show(p.anchor); }}
+                onFocus={() => { takeOver(); show(p.anchor); }}
+                onBlur={() => show(pinned())}
+                onClick={() => {
+                  takeOver();
+                  const next = pinned() === p.anchor ? null : p.anchor;
+                  setPinned(next);
+                  show(next ?? p.anchor);
+                }}
+              >
+                <span class="guide-point__body">
+                  <span class="guide-point__title">{p.title}</span>
+                  <span class="guide-point__text">{p.text}</span>
+                </span>
+                <svg class="guide-point__locate" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                  <circle cx="8" cy="8" r="4.5" />
+                  <path stroke-linecap="round" d="M8 1v3M8 12v3M1 8h3M12 8h3" />
+                </svg>
+              </button>
             </li>
           )}
         </For>
       </ul>
-      <p class="guide-muted">{props.hint ?? "Point at one to see it."}</p>
     </>
   );
 }

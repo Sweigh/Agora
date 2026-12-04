@@ -325,7 +325,7 @@ function ItemSearch(chipProps: {
   };
 
   return (
-    <div class="item-search-chip item-search-chip--base">
+    <div class="item-search-chip item-search-chip--base" data-guide="trade.item-search">
       <span class="search-toggle__label">Search Items</span>
       <div class="item-search-chip__input-wrap">
         <input
@@ -505,9 +505,10 @@ export function TradeView(props: TradeViewProps) {
       <Show when={showContent()}>
         <>
           {/* Tab Bar */}
-          <div class="trade-tabs">
+          <div class="trade-tabs" data-guide="trade.tabs">
             <button
               class="trade-tabs__tab"
+              data-guide="trade.tab.filters"
               classList={{ 'trade-tabs__tab--active': props.activeTab === 'filters' }}
               onClick={() => props.onTabChange('filters')}
             >
@@ -575,6 +576,7 @@ export function TradeView(props: TradeViewProps) {
             {/* Starred listings side by side (the comparison used to push the results down) */}
             <button
               class="trade-tabs__tab"
+              data-guide="trade.tab.compare"
               classList={{ 'trade-tabs__tab--active': props.activeTab === 'compare' }}
               onClick={() => props.onTabChange('compare')}
               data-tip="Compare the listings you starred (☆) in Search"
@@ -596,6 +598,7 @@ export function TradeView(props: TradeViewProps) {
               <Show when={props.onGoLive}>
                 <button
                   class="trade-tabs__clear-btn trade-tabs__live-btn"
+                  data-guide="trade.live"
                   classList={{ 'trade-tabs__live-btn--editing': !!props.editingLiveName }}
                   onClick={() => props.onGoLive!()}
                   disabled={props.isStartingLive}

@@ -17,17 +17,16 @@
  * (scripts/check-guide-anchors.mjs).
  */
 
-import { For, Show, onCleanup } from "solid-js";
+import { Show, onCleanup } from "solid-js";
 import {
-  defineGuide, finishGuide, hasGamePath, hasGuide, hotkeyText, loadGuideState, startGuide,
+  defineGuide, guideProgress, hasGamePath, hotkeyText, loadGuideState,
   type GuideHost,
 } from "../utils/guides";
 import { setGuideTransparencyPreview } from "../utils/transparency";
 import { CheckIcon, Checklist, Choice, GuideOutline, GuidePoints, Key } from "../components/guide/GuideParts";
+import { FirstCheck, WhereNext, gameName, plural } from "./shared";
 import type { ViewType } from "../types";
 
-const gameName = (h: GuideHost) => (h.isPoe2() ? "Path of Exile 2" : "Path of Exile 1");
-const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
 function GameAndLeague(props: { host: GuideHost }) {
   const h = props.host;
@@ -114,7 +113,7 @@ function AroundAgora(props: { host: GuideHost }) {
   const h = props.host;
   return (
     <GuidePoints
-      hint="Point at one to find it on the left."
+      hint="Hover over a line, or click it, to find that part in the bar on the left."
       points={AROUND.filter((a) => !(a.poe1Only && h.isPoe2())).map((a) => ({
         anchor: `nav.${a.view}`,
         title: a.title,
@@ -123,41 +122,6 @@ function AroundAgora(props: { host: GuideHost }) {
     />
   );
 }
-
-/** Where to go after Getting Started: a later guide once it exists, else the view */
-const NEXT: {
-  guide: string;
-  view: ViewType;
-  icon: string;
-  title: (h: GuideHost) => string;
-  text: (h: GuideHost) => string;
-  /** When it matters, for features a new player won't need yet */
-  tag?: string;
-}[] = [
-  {
-    guide: "trading",
-    view: "live",
-    icon: "⚡",
-    title: () => "Trading",
-    text: () => "Live searches, the trade site, comparing listings and saving searches.",
-  },
-  {
-    guide: "currency",
-    view: "currency",
-    icon: "💰",
-    title: () => "Currency & market",
-    text: () => "Prices, charts, alerts and your portfolio.",
-  },
-  {
-    guide: "maps",
-    view: "mods",
-    icon: "🗺️",
-    title: (h) => (h.isPoe2() ? "Waystones & tablets" : "Maps"),
-    text: (h) =>
-      `Once you reach the endgame's ${h.isPoe2() ? "waystones" : "maps"}: mark the mods you don't want, and copy a stash search that hides them.`,
-    tag: "Endgame",
-  },
-];
 
 function Recap(props: { host: GuideHost }) {
   const h = props.host;
@@ -203,74 +167,6 @@ function Recap(props: { host: GuideHost }) {
         },
       ]}
     />
-  );
-}
-
-function WhereNext(props: { host: GuideHost }) {
-  const h = props.host;
-  const go = (n: (typeof NEXT)[number]) => {
-    finishGuide();
-    if (hasGuide(n.guide)) void startGuide(n.guide, { restart: true });
-    else h.openView(n.view);
-  };
-  return (
-    <>
-      <p class="guide-label">Where next</p>
-      <div class="guide-next">
-        <For each={NEXT}>
-          {(n) => (
-            <button type="button" class="guide-next__card" onClick={() => go(n)}>
-              <span class="guide-next__icon" aria-hidden="true">{n.icon}</span>
-              <span class="guide-next__body">
-                <span class="guide-next__head">
-                  <span class="guide-next__title">
-                    {n.title(h)}
-                    <Show when={n.tag}>
-                      <span class="guide-next__tag">{n.tag}</span>
-                    </Show>
-                  </span>
-                  <span class="guide-next__go">{hasGuide(n.guide) ? "Start the guide →" : "Take a look →"}</span>
-                </span>
-                <span class="guide-next__text">{n.text(h)}</span>
-              </span>
-            </button>
-          )}
-        </For>
-      </div>
-    </>
-  );
-}
-
-function FirstCheck(props: { host: GuideHost }) {
-  const h = props.host;
-  return (
-    <>
-      <p>
-        In the game, hover over a piece of gear and press <Key>{hotkeyText("run", "Ctrl+D")}</Key>. Agora reads the
-        item and opens here with its search filters.
-      </p>
-      <Show when={h.itemKind() === "currency"}>
-        <p class="guide-note">
-          That was currency: its price is in the Currency view. For this guide, check a piece of gear, or use the
-          example item.
-        </p>
-      </Show>
-      <Show when={h.itemKind() === "map"}>
-        <p class="guide-note">
-          That was a map check. For this guide, check a piece of gear with {hotkeyText("run", "Ctrl+D")}, or use the
-          example item.
-        </p>
-      </Show>
-      <p class="guide-muted">
-        Agora may hide when you click into the game. Your price check brings it back.
-      </p>
-      <div class="guide-actions">
-        <span class="guide-muted">Game not open?</span>
-        <button type="button" class="settings-btn" onClick={() => void h.loadExampleItem()}>
-          Use an example item
-        </button>
-      </div>
-    </>
   );
 }
 
@@ -580,7 +476,7 @@ export const gettingStarted = defineGuide({
       body: (h) => (
         <>
           <Recap host={h} />
-          <WhereNext host={h} />
+          <WhereNext host={h} current="getting-started" progress={guideProgress()} />
           <p class="guide-muted">Run this guide again from Help → Guides.</p>
         </>
       ),

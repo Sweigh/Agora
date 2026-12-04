@@ -130,6 +130,7 @@ export function SearchesView(props: Props) {
     return (
       <li
         class="saved-search"
+        data-guide="saved.row"
         classList={{ "saved-search--editing": props.editingId === s.id, "saved-search--dragging": dragging()?.id === s.id }}
         draggable={renamingId() !== s.id && newGroupForId() !== s.id}
         data-tip="Drag onto a group to move it"
@@ -176,7 +177,7 @@ export function SearchesView(props: Props) {
             when={confirmDeleteId() === s.id}
             fallback={
               <>
-                <button class="searches-view__btn searches-view__btn--primary" onClick={() => props.onRun(s)}>Run</button>
+                <button class="searches-view__btn searches-view__btn--primary" data-guide="saved.run" onClick={() => props.onRun(s)}>Run</button>
                 <Show when={props.onLive}>
                   <button class="searches-view__btn" onClick={() => props.onLive!(s)} data-tip="Watch for new listings (Live tab)">⚡ Live</button>
                 </Show>
@@ -237,7 +238,7 @@ export function SearchesView(props: Props) {
   };
 
   return (
-    <div class="searches-view">
+    <div class="searches-view" data-guide="saved.view">
       <div class="searches-view__header">
         <h2 class="searches-view__title">Saved Searches</h2>
         <div class="searches-view__filter" role="group" aria-label="Show searches for">
@@ -260,7 +261,7 @@ export function SearchesView(props: Props) {
         </div>
       </div>
 
-      <form class="searches-view__import" onSubmit={(e) => { e.preventDefault(); doImport(); }}>
+      <form class="searches-view__import" data-guide="saved.import" onSubmit={(e) => { e.preventDefault(); doImport(); }}>
         <input
           type="text"
           class="tf-input tf-input--text searches-view__import-input"

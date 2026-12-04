@@ -135,7 +135,7 @@ export function MarketSummary(props: MarketSummaryProps) {
   );
 
   return (
-    <section class="market-summary" aria-label="What changed">
+    <section class="market-summary" data-guide="currency.summary" aria-label="What changed">
       <button class="currency-tools__toggle" aria-expanded={open()} onClick={toggle}>
         {open() ? "▾" : "▸"} What changed
       </button>
