@@ -37,7 +37,7 @@ pub struct HotkeyConfig {
     pub enabled: bool,
     pub modifier: u8,      // Ctrl=0x2, Alt=0x1, Shift=0x4
     pub keycode: u32,      // Virtual key code
-    pub fonction: String,  // Identifier: "run", "mapcheck", "config", "close"
+    pub fonction: String,  // Identifier: "run", "quickcheck", "mapcheck", "config", "close", ...
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,  // Optional custom URL for link hotkeys
 }
@@ -58,11 +58,12 @@ impl Default for HotkeyConfig {
 fn default_hotkeys() -> Vec<HotkeyConfig> {
     vec![
         HotkeyConfig { enabled: true, modifier: 0x2, keycode: 68, fonction: "run".into(), value: None },      // Ctrl+D
+        HotkeyConfig { enabled: true, modifier: 0x6, keycode: 68, fonction: "quickcheck".into(), value: None }, // Ctrl+Shift+D: price check that searches right away
         HotkeyConfig { enabled: true, modifier: 0x2, keycode: 88, fonction: "mapcheck".into(), value: None }, // Ctrl+X
         HotkeyConfig { enabled: true, modifier: 0x2, keycode: 79, fonction: "config".into(), value: None },   // Ctrl+O
         HotkeyConfig { enabled: true, modifier: 0, keycode: 27, fonction: "close".into(), value: None },       // Escape
         HotkeyConfig { enabled: false, modifier: 0x3, keycode: 68, fonction: "wiki".into(), value: None },    // Ctrl+Alt+D (disabled)
-        HotkeyConfig { enabled: false, modifier: 0x6, keycode: 68, fonction: "ninja".into(), value: None },   // Ctrl+Shift+D (disabled)
+        HotkeyConfig { enabled: false, modifier: 0x3, keycode: 78, fonction: "ninja".into(), value: None },   // Ctrl+Alt+N (disabled; was Ctrl+Shift+D until the quick price check took it, Dec 3 2026)
         HotkeyConfig { enabled: false, modifier: 0x4, keycode: 84, fonction: "coe".into(), value: None },     // Shift+T (disabled)
         HotkeyConfig { enabled: false, modifier: 0, keycode: 116, fonction: "hideout".into(), value: None },  // F5 (disabled)
         HotkeyConfig { enabled: false, modifier: 0x6, keycode: 67, fonction: "signal_summary".into(), value: None }, // Ctrl+Shift+C (disabled)
@@ -130,6 +131,54 @@ pub struct SearchDefaults {
     /// When false, they default to "Explicit" (wider search results).
     #[serde(default = "default_true")]
     pub search_fractured_as_fractured: bool,
+
+    /// Rare items: affixes up to this tier start enabled (1 = T1 only, 2 = T1-T2,
+    /// 3 = T1-T3). Fractured, essence and corrupted-implicit rules apply anyway.
+    #[serde(default = "default_rare_max_tier")]
+    pub rare_max_tier: u8,
+
+    /// Rare items with no affix up to `rare_max_tier`: enable their best-tier
+    /// affixes instead (smartDefaults RARE_FALLBACK_MODS); off = none
+    #[serde(default = "default_true")]
+    pub rare_best_mods_fallback: bool,
+
+    /// The minimum an enabled mod starts with: "tier_floor" (the bottom of its
+    /// tier), "own_value" (the item's roll) or "below_own" (`min_below_pct`
+    /// below the roll). Never stricter than the item itself.
+    #[serde(default = "default_min_mode")]
+    pub min_mode: String,
+
+    /// Percent below the item's own roll for `min_mode` "below_own" (1-50)
+    #[serde(default = "default_min_below_pct")]
+    pub min_below_pct: f64,
+
+    /// Life and resistance lines: "mods" (each line) or "totals" (GGG's pseudo
+    /// totals instead of the flat life / resistance lines they replace)
+    #[serde(default = "default_life_res_mode")]
+    pub life_res_mode: String,
+}
+
+pub const MIN_MODE_TIER_FLOOR: &str = "tier_floor";
+pub const MIN_MODE_OWN_VALUE: &str = "own_value";
+pub const MIN_MODE_BELOW_OWN: &str = "below_own";
+pub const LIFE_RES_MODS: &str = "mods";
+pub const LIFE_RES_TOTALS: &str = "totals";
+pub const MIN_BELOW_PCT_MAX: f64 = 50.0;
+
+fn default_rare_max_tier() -> u8 {
+    2
+}
+
+fn default_min_mode() -> String {
+    MIN_MODE_TIER_FLOOR.to_string()
+}
+
+fn default_min_below_pct() -> f64 {
+    10.0
+}
+
+fn default_life_res_mode() -> String {
+    LIFE_RES_MODS.to_string()
 }
 
 impl Default for SearchDefaults {
@@ -142,6 +191,11 @@ impl Default for SearchDefaults {
             collapse_by_account: false,
             include_rarity: true,
             search_fractured_as_fractured: true,
+            rare_max_tier: default_rare_max_tier(),
+            rare_best_mods_fallback: true,
+            min_mode: default_min_mode(),
+            min_below_pct: default_min_below_pct(),
+            life_res_mode: default_life_res_mode(),
         }
     }
 }
@@ -168,6 +222,18 @@ impl SearchDefaults {
         self.include_base_type = self.base_type_mode != BASE_TYPE_NEVER;
         if !LISTING_STATUSES.contains(&self.listing_status.as_str()) {
             self.listing_status = default_listing_status();
+        }
+        self.rare_max_tier = self.rare_max_tier.clamp(1, 3);
+        if ![MIN_MODE_TIER_FLOOR, MIN_MODE_OWN_VALUE, MIN_MODE_BELOW_OWN].contains(&self.min_mode.as_str()) {
+            self.min_mode = default_min_mode();
+        }
+        self.min_below_pct = if self.min_below_pct.is_finite() {
+            self.min_below_pct.round().clamp(1.0, MIN_BELOW_PCT_MAX)
+        } else {
+            default_min_below_pct()
+        };
+        if ![LIFE_RES_MODS, LIFE_RES_TOTALS].contains(&self.life_res_mode.as_str()) {
+            self.life_res_mode = default_life_res_mode();
         }
         self
     }
@@ -788,16 +854,24 @@ pub fn set_tablet_mod_marked(id: &str, text: &str, marked: bool) -> Result<(), S
 /// Get all configured hotkeys, merging in any new defaults that were added since the config was saved.
 /// This ensures new hotkeys appear in the settings panel for existing users.
 pub fn get_hotkeys() -> Vec<HotkeyConfig> {
-    let mut hotkeys = get_config().hotkeys;
-    let defaults = default_hotkeys();
+    merge_default_hotkeys(get_config().hotkeys, &default_hotkeys())
+}
 
-    // Add any default hotkeys that don't exist in the saved config
-    for default_hk in &defaults {
-        if !hotkeys.iter().any(|h| h.fonction == default_hk.fonction) {
-            hotkeys.push(default_hk.clone());
+/// Add the default hotkeys a saved config doesn't have yet (functions added
+/// since it was saved). A new default whose combination the user already uses
+/// for an enabled hotkey (e.g. poe.ninja moved to Ctrl+Shift+D, the quick price
+/// check's default) is added switched off: the user's own binding wins. Pure.
+fn merge_default_hotkeys(mut hotkeys: Vec<HotkeyConfig>, defaults: &[HotkeyConfig]) -> Vec<HotkeyConfig> {
+    for default_hk in defaults {
+        if hotkeys.iter().any(|h| h.fonction == default_hk.fonction) {
+            continue;
         }
+        let mut hk = default_hk.clone();
+        if find_hotkey_conflict(&hotkeys, &hk.fonction, hk.enabled, hk.modifier, hk.keycode).is_some() {
+            hk.enabled = false;
+        }
+        hotkeys.push(hk);
     }
-
     hotkeys
 }
 
@@ -1220,8 +1294,9 @@ mod tests {
         assert_eq!(find_hotkey_conflict(&hks, "config", true, 0x2, 68), Some("run".to_string()));
         // Re-saving run's own combo is not a conflict
         assert_eq!(find_hotkey_conflict(&hks, "run", true, 0x2, 68), None);
-        // Different modifier = different combo
-        assert_eq!(find_hotkey_conflict(&hks, "config", true, 0x6, 68), None);
+        // Different modifier = different combo (Ctrl+Shift+D is the quick price check)
+        assert_eq!(find_hotkey_conflict(&hks, "config", true, 0x6, 68), Some("quickcheck".to_string()));
+        assert_eq!(find_hotkey_conflict(&hks, "config", true, 0x4, 68), None);
         // Disabled or unbound candidates never conflict
         assert_eq!(find_hotkey_conflict(&hks, "config", false, 0x2, 68), None);
         assert_eq!(find_hotkey_conflict(&hks, "config", true, 0, 0), None);
@@ -1229,6 +1304,37 @@ mod tests {
         assert_eq!(find_hotkey_conflict(&hks, "config", true, 0x3, 68), None);
         // Close (Escape) counts too
         assert_eq!(find_hotkey_conflict(&hks, "hideout", true, 0, 27), Some("close".to_string()));
+    }
+
+    #[test]
+    fn new_default_hotkey_never_takes_a_users_combination() {
+        let defaults = default_hotkeys();
+        // An older config: the user enabled poe.ninja on Ctrl+Shift+D, no quick check yet
+        let saved: Vec<HotkeyConfig> = defaults
+            .iter()
+            .filter(|h| h.fonction != "quickcheck")
+            .map(|h| {
+                let mut h = h.clone();
+                if h.fonction == "ninja" {
+                    h.enabled = true;
+                    h.modifier = 0x6;
+                    h.keycode = 68;
+                }
+                h
+            })
+            .collect();
+        let merged = merge_default_hotkeys(saved, &defaults);
+        let quick = merged.iter().find(|h| h.fonction == "quickcheck").expect("quick check added");
+        assert!(!quick.enabled, "the user's poe.ninja binding must win");
+        assert!(merged.iter().find(|h| h.fonction == "ninja").unwrap().enabled);
+
+        // Without a clash it's added as the default (on)
+        let saved: Vec<HotkeyConfig> = defaults.iter().filter(|h| h.fonction != "quickcheck").cloned().collect();
+        let merged = merge_default_hotkeys(saved, &defaults);
+        let quick = merged.iter().find(|h| h.fonction == "quickcheck").unwrap();
+        assert!(quick.enabled && quick.modifier == 0x6 && quick.keycode == 68);
+        // An existing entry is never touched
+        assert_eq!(merge_default_hotkeys(merged.clone(), &defaults).len(), merged.len());
     }
 
     #[test]
@@ -1275,7 +1381,7 @@ mod tests {
         assert_eq!(parsed.selected_league_poe1, Some("Standard".to_string()));
         assert_eq!(parsed.selected_league_poe2, Some("Hardcore".to_string()));
         assert_eq!(parsed.hotkeys.len(), default_hotkeys().len());
-        assert_eq!(parsed.hotkeys.len(), 10);
+        assert_eq!(parsed.hotkeys.len(), 11);
         assert_eq!(parsed.currency_favorites_poe1, vec!["Divine Orb".to_string()]);
         assert_eq!(parsed.stash_monitored_tabs, vec!["tab1".to_string()]);
         assert_eq!(parsed.stash_min_score, Some(5));
@@ -1485,6 +1591,39 @@ mod tests {
         let bad = bad.normalized();
         assert_eq!(bad.base_type_mode, BASE_TYPE_NORMAL_MAGIC);
         assert_eq!(bad.listing_status, "securable");
+    }
+
+    #[test]
+    fn test_search_defaults_mod_choices() {
+        // Files from before the settings: today's behaviour
+        let old: SearchDefaults = serde_json::from_str(r#"{"include_category": true}"#).unwrap();
+        let old = old.normalized();
+        assert_eq!(old.rare_max_tier, 2);
+        assert!(old.rare_best_mods_fallback);
+        assert_eq!(old.min_mode, MIN_MODE_TIER_FLOOR);
+        assert_eq!(old.min_below_pct, 10.0);
+        assert_eq!(old.life_res_mode, LIFE_RES_MODS);
+
+        // Kept when valid
+        let set: SearchDefaults = serde_json::from_str(
+            r#"{"rare_max_tier": 3, "rare_best_mods_fallback": false, "min_mode": "below_own", "min_below_pct": 15, "life_res_mode": "totals"}"#,
+        ).unwrap();
+        let set = set.normalized();
+        assert_eq!((set.rare_max_tier, set.rare_best_mods_fallback), (3, false));
+        assert_eq!((set.min_mode.as_str(), set.min_below_pct, set.life_res_mode.as_str()), ("below_own", 15.0, "totals"));
+
+        // Repaired when not
+        let bad: SearchDefaults = serde_json::from_str(
+            r#"{"rare_max_tier": 9, "min_mode": "exact", "min_below_pct": 80.4, "life_res_mode": "both"}"#,
+        ).unwrap();
+        let bad = bad.normalized();
+        assert_eq!(bad.rare_max_tier, 3);
+        assert_eq!(bad.min_mode, MIN_MODE_TIER_FLOOR);
+        assert_eq!(bad.min_below_pct, MIN_BELOW_PCT_MAX);
+        assert_eq!(bad.life_res_mode, LIFE_RES_MODS);
+        let zero: SearchDefaults = serde_json::from_str(r#"{"rare_max_tier": 0, "min_below_pct": 0}"#).unwrap();
+        let zero = zero.normalized();
+        assert_eq!((zero.rare_max_tier, zero.min_below_pct), (1, 1.0));
     }
 
     #[test]

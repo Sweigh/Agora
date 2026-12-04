@@ -7,7 +7,10 @@ use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::Mutex;
+use std::time::Instant;
 
 use crate::parser::ItemData;
 use crate::parser::item_modifier::{ItemModifier, ModKind};
@@ -20,6 +23,81 @@ use super::rate_limit_service;
 /// search reuses it. JSON rather than TradeRequest so saved / imported queries
 /// (sent as-is) work too.
 static LAST_TRADE_REQUEST: Lazy<Mutex<Option<(serde_json::Value, bool)>>> = Lazy::new(|| Mutex::new(None));
+
+/// Newest search ticket the page has issued (`supersede_searches`). A search
+/// sent with an older ticket is for an item the user has moved on from: it
+/// gives up while it waits in the rate limiter instead of being sent.
+static LATEST_SEARCH_TICKET: AtomicU64 = AtomicU64::new(0);
+
+/// Error of a search given up because a newer lookup replaced it
+pub const SEARCH_SUPERSEDED: &str = "Search replaced by a newer lookup";
+
+/// The page invalidated its trade requests (new item, Clear, league change):
+/// searches with an older ticket give up. `fetch_max`, so the order in which
+/// concurrent IPC calls arrive doesn't matter.
+pub fn supersede_searches(ticket: u64) {
+    LATEST_SEARCH_TICKET.fetch_max(ticket, AtomicOrdering::SeqCst);
+}
+
+fn is_superseded(ticket: u64) -> bool {
+    LATEST_SEARCH_TICKET.load(AtomicOrdering::SeqCst) > ticket
+}
+
+/// Options of a search from the Trade tab (`send_search_json_with`)
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SearchOptions {
+    /// The page's trade ticket when the search started (see `supersede_searches`)
+    pub ticket: Option<u64>,
+    /// Quick price check: an identical search (same request, game and league)
+    /// answered this recently is reused instead of searching again
+    pub reuse_within: Option<std::time::Duration>,
+}
+
+/// How long a quick price check reuses an identical search's result. The
+/// listings themselves are fetched fresh (current prices; sold ones come back
+/// empty), only the list of matching ids is this old at most.
+pub const QUICK_CHECK_REUSE: std::time::Duration = std::time::Duration::from_secs(180);
+
+/// Recently answered searches, newest last (`RECENT_SEARCH_LIMIT`)
+static RECENT_SEARCHES: Lazy<Mutex<VecDeque<RecentSearch>>> = Lazy::new(|| Mutex::new(VecDeque::new()));
+const RECENT_SEARCH_LIMIT: usize = 20;
+
+#[derive(Debug, Clone)]
+struct RecentSearch {
+    key: String,
+    at: Instant,
+    result: SearchResult,
+}
+
+/// Identity of a search for reuse: game, league and the exact request JSON
+fn recent_search_key(request_json: &serde_json::Value, is_poe2: bool, league: &str) -> String {
+    format!("{}|{}|{}", if is_poe2 { 2 } else { 1 }, league, request_json)
+}
+
+/// The newest entry for `key` answered within `within` of `now`. Pure.
+fn find_recent(entries: &VecDeque<RecentSearch>, key: &str, now: Instant, within: std::time::Duration) -> Option<SearchResult> {
+    entries
+        .iter()
+        .rev()
+        .find(|e| e.key == key && now.saturating_duration_since(e.at) <= within)
+        .map(|e| e.result.clone())
+}
+
+/// Add an answer, replacing an older one for the same key, keeping `limit`. Pure.
+fn remember_recent(entries: &mut VecDeque<RecentSearch>, entry: RecentSearch, limit: usize) {
+    entries.retain(|e| e.key != entry.key);
+    entries.push_back(entry);
+    while entries.len() > limit {
+        entries.pop_front();
+    }
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
 
 /// Get the log file path in AppData
 fn get_log_path() -> PathBuf {
@@ -1177,6 +1255,11 @@ pub struct SearchResult {
     pub total: i32,
     /// What the search filtered on: the result list's columns (see `result_columns`)
     pub columns: Vec<ResultColumn>,
+    /// The request's `query` object, for the "Searched with" line above the results
+    pub query: serde_json::Value,
+    /// When GGG answered this search (unix seconds). Older than "now" when a
+    /// quick price check reused an identical recent search.
+    pub searched_at: u64,
 }
 
 /// Response from trade fetch API (getting item details)
@@ -3721,6 +3804,7 @@ pub async fn search_trade(
     fractured_as_explicit_indices: Option<&[usize]>,
     filter_selections: Option<&FilterSelections>,
     extra_stat_groups: Option<&[StatGroupInput]>,
+    options: SearchOptions,
 ) -> Result<SearchResult, String> {
     // Clear log at the start of each search
     clear_log();
@@ -3772,7 +3856,7 @@ pub async fn search_trade(
         stat_filters, search_toggles, fractured_as_explicit_indices, filter_selections, extra_stat_groups,
     );
 
-    send_search_json(request_json, is_poe2, league).await
+    send_search_json_with(request_json, is_poe2, league, options).await
 }
 
 /// The complete request JSON a search sends (typed builder + filter selections
@@ -3805,11 +3889,59 @@ pub async fn send_search_json(
     is_poe2: bool,
     league: &str,
 ) -> Result<SearchResult, String> {
-    // Cache for purchase flow reuse (includes all filters, item name/type, stats)
-    if let Ok(mut cache) = LAST_TRADE_REQUEST.lock() {
-        *cache = Some((request_json.clone(), is_poe2));
+    send_search_json_with(request_json, is_poe2, league, SearchOptions::default()).await
+}
+
+/// `send_search_json` with a ticket (gives up when superseded) and optional
+/// reuse of an identical recent search (quick price check).
+pub async fn send_search_json_with(
+    request_json: serde_json::Value,
+    is_poe2: bool,
+    league: &str,
+    options: SearchOptions,
+) -> Result<SearchResult, String> {
+    let key = recent_search_key(&request_json, is_poe2, league);
+    if let Some(within) = options.reuse_within {
+        let hit = RECENT_SEARCHES
+            .lock()
+            .ok()
+            .and_then(|entries| find_recent(&entries, &key, Instant::now(), within));
+        if let Some(result) = hit {
+            log_to_file(&format!(
+                "Reusing an identical search from {}s ago (quick price check): {} results",
+                unix_now().saturating_sub(result.searched_at),
+                result.total
+            ));
+            set_last_request(request_json, is_poe2);
+            return Ok(result);
+        }
     }
-    post_search(request_json, is_poe2, league).await
+
+    let result = match options.ticket {
+        Some(ticket) => {
+            supersede_searches(ticket);
+            if is_superseded(ticket) {
+                return Err(SEARCH_SUPERSEDED.to_string());
+            }
+            let cancel = move || is_superseded(ticket);
+            post_search_inner(request_json.clone(), is_poe2, league, None, Some(&cancel)).await?
+        }
+        None => post_search_inner(request_json.clone(), is_poe2, league, None, None).await?,
+    };
+
+    // The shown search, for the purchase flow, re-sorting and result matching.
+    // Set once answered, so a search that failed or gave up never replaces it.
+    set_last_request(request_json, is_poe2);
+    if let Ok(mut entries) = RECENT_SEARCHES.lock() {
+        remember_recent(&mut entries, RecentSearch { key, at: Instant::now(), result: result.clone() }, RECENT_SEARCH_LIMIT);
+    }
+    Ok(result)
+}
+
+fn set_last_request(request_json: serde_json::Value, is_poe2: bool) {
+    if let Ok(mut cache) = LAST_TRADE_REQUEST.lock() {
+        *cache = Some((request_json, is_poe2));
+    }
 }
 
 /// A trade sort key (verified against the PoE2 API Dec 1 2026): "price", a stat
@@ -3854,7 +3986,7 @@ async fn trade_request(
     session: Option<&str>,
     background: Option<&rate_limit_service::BackgroundOptions<'_>>,
 ) -> Result<TradeHttp, String> {
-    trade_request_inner(endpoint, url, json_body, session, background, false).await
+    trade_request_inner(endpoint, url, json_body, session, background, None, false).await
 }
 
 /// How long a request waits for the browser view to be (re)cleared before
@@ -3867,6 +3999,7 @@ async fn trade_request_inner(
     json_body: Option<&serde_json::Value>,
     session: Option<&str>,
     background: Option<&rate_limit_service::BackgroundOptions<'_>>,
+    cancel: rate_limit_service::CancelCheck<'_>,
     resent: bool,
 ) -> Result<TradeHttp, String> {
     use crate::services::browser_bridge;
@@ -3878,9 +4011,15 @@ async fn trade_request_inner(
     }
     match background {
         Some(opts) => rate_limit_service::acquire_background(endpoint, opts).await,
-        None => rate_limit_service::acquire_slot(endpoint).await,
+        None => rate_limit_service::acquire_slot_cancellable(endpoint, cancel).await,
     }
-    .map_err(|e| format!("Rate limited: {}", e))?;
+    .map_err(|e| {
+        if e == rate_limit_service::CANCELLED && cancel.is_some() {
+            SEARCH_SUPERSEDED.to_string()
+        } else {
+            format!("Rate limited: {}", e)
+        }
+    })?;
 
     let (status, headers, body) = if browser_bridge::is_active() {
         let body = json_body.map(|b| b.to_string());
@@ -3925,7 +4064,7 @@ async fn trade_request_inner(
         browser_bridge::on_challenge();
         // Resend once through the browser view if it gets through right away
         if !resent && browser_bridge::wait_until_active(CHECK_WAIT).await {
-            return Box::pin(trade_request_inner(endpoint, url, json_body, session, background, true)).await;
+            return Box::pin(trade_request_inner(endpoint, url, json_body, session, background, cancel, true)).await;
         }
         return Err(browser_bridge::needed_message());
     }
@@ -3945,22 +4084,25 @@ async fn trade_request_inner(
 
 /// POST a search request through the rate limiter WITHOUT making it "the last
 /// search" (live searches use this: the Trade tab's pagination and purchase
-/// fallback keep their own search).
-pub async fn post_search(
-    request_json: serde_json::Value,
-    is_poe2: bool,
-    league: &str,
-) -> Result<SearchResult, String> {
-    post_search_as(request_json, is_poe2, league, None).await
-}
-
-/// `post_search`, optionally as the logged-in account (`session` = POESESSID).
-/// Live searches create their search logged in, as the trade site does.
+/// fallback keep their own search), optionally as the logged-in account
+/// (`session` = POESESSID). Live searches create their search logged in, as
+/// the trade site does.
 pub async fn post_search_as(
     request_json: serde_json::Value,
     is_poe2: bool,
     league: &str,
     session: Option<&str>,
+) -> Result<SearchResult, String> {
+    post_search_inner(request_json, is_poe2, league, session, None).await
+}
+
+/// `post_search_as`; `cancel` lets it give up while it waits in the rate limiter
+async fn post_search_inner(
+    request_json: serde_json::Value,
+    is_poe2: bool,
+    league: &str,
+    session: Option<&str>,
+    cancel: rate_limit_service::CancelCheck<'_>,
 ) -> Result<SearchResult, String> {
     // Serialize for debugging
     let json = serde_json::to_string_pretty(&request_json)
@@ -3974,7 +4116,7 @@ pub async fn post_search_as(
     let api_base = if is_poe2 { "trade2" } else { "trade" };
     let url = format!("https://www.pathofexile.com/api/{}/search/{}", api_base, league);
 
-    let resp = trade_request(rate_limit_service::EndpointType::TradeSearch, &url, Some(&request_json), session, None).await?;
+    let resp = trade_request_inner(rate_limit_service::EndpointType::TradeSearch, &url, Some(&request_json), session, None, cancel, false).await?;
     if !(200..300).contains(&resp.status) {
         return Err(format!("API error {}: {}", resp.status, resp.body));
     }
@@ -4006,6 +4148,8 @@ pub async fn post_search_as(
         result_ids: result.result,
         total: result.total,
         columns: result_columns(&request_json, is_poe2),
+        query: request_json.get("query").cloned().unwrap_or(serde_json::Value::Null),
+        searched_at: unix_now(),
     })
 }
 
@@ -4094,6 +4238,8 @@ pub async fn search_for_purchase(
         result_ids: result.result,
         total: result.total,
         columns: Vec::new(),
+        query: serde_json::Value::Null,
+        searched_at: unix_now(),
     })
 }
 
@@ -6999,5 +7145,66 @@ Used automatically when condition is met. Can only hold charges while in belt. R
         assert_eq!(swap_mod_antonyms("cannot be stunned unless you have energy shield"), None);
         assert_eq!(swap_mod_antonyms("#% less damage"), Some("#% more damage".to_string()));
         assert_eq!(swap_mod_antonyms("gain # life per enemy hit"), Some("lose # life per enemy hit".to_string()));
+    }
+}
+
+#[cfg(test)]
+mod quick_check_tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn result(total: i32) -> SearchResult {
+        SearchResult {
+            trade_url: String::new(),
+            query_id: format!("q{}", total),
+            result_ids: Vec::new(),
+            total,
+            columns: Vec::new(),
+            query: serde_json::Value::Null,
+            searched_at: 0,
+        }
+    }
+
+    #[test]
+    fn identical_search_is_reused_only_while_recent() {
+        let req = serde_json::json!({"query": {"type": "Ruby Ring"}, "sort": {"price": "asc"}});
+        let key = recent_search_key(&req, true, "Standard");
+        let start = Instant::now();
+        let mut entries = VecDeque::new();
+        remember_recent(&mut entries, RecentSearch { key: key.clone(), at: start, result: result(7) }, 20);
+
+        let within = Duration::from_secs(180);
+        assert_eq!(find_recent(&entries, &key, start + Duration::from_secs(179), within).map(|r| r.total), Some(7));
+        assert!(find_recent(&entries, &key, start + Duration::from_secs(181), within).is_none());
+        // Another league, game or request is another search
+        assert!(find_recent(&entries, &recent_search_key(&req, true, "Hardcore"), start, within).is_none());
+        assert!(find_recent(&entries, &recent_search_key(&req, false, "Standard"), start, within).is_none());
+        let other = serde_json::json!({"query": {"type": "Sapphire Ring"}, "sort": {"price": "asc"}});
+        assert!(find_recent(&entries, &recent_search_key(&other, true, "Standard"), start, within).is_none());
+    }
+
+    #[test]
+    fn recent_searches_keep_the_newest_answer_and_a_limit() {
+        let start = Instant::now();
+        let mut entries = VecDeque::new();
+        remember_recent(&mut entries, RecentSearch { key: "a".into(), at: start, result: result(1) }, 3);
+        remember_recent(&mut entries, RecentSearch { key: "a".into(), at: start, result: result(2) }, 3);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(find_recent(&entries, "a", start, Duration::from_secs(1)).map(|r| r.total), Some(2));
+        for k in ["b", "c", "d"] {
+            remember_recent(&mut entries, RecentSearch { key: k.into(), at: start, result: result(0) }, 3);
+        }
+        assert_eq!(entries.len(), 3);
+        assert!(find_recent(&entries, "a", start, Duration::from_secs(1)).is_none(), "oldest dropped");
+    }
+
+    #[test]
+    fn older_tickets_are_superseded_in_any_arrival_order() {
+        // Tickets are the page's Date.now()-based counters: far above earlier tests' values
+        let base = 9_000_000_000_000u64;
+        supersede_searches(base + 2);
+        supersede_searches(base + 1); // arrives late: must not lower the bar
+        assert!(is_superseded(base + 1));
+        assert!(!is_superseded(base + 2));
     }
 }

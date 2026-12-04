@@ -1006,8 +1006,20 @@ pub fn get_http_client() -> &'static reqwest::Client {
     super::http::client()
 }
 
-/// Sleep for `wait_ms` with 1-second UI countdown updates.
-async fn countdown_wait(endpoint: EndpointType, wait_ms: u64, label: &str) {
+/// Checked while a foreground request waits in the limiter; true = give up
+/// (`acquire_slot_cancellable`). Must not block: it runs under the limiter lock.
+pub type CancelCheck<'a> = Option<&'a (dyn Fn() -> bool + Send + Sync)>;
+
+/// Error of a request cancelled while it waited (`acquire_slot_cancellable`)
+pub const CANCELLED: &str = "Cancelled";
+
+fn is_cancelled(cancel: CancelCheck<'_>) -> bool {
+    cancel.is_some_and(|c| c())
+}
+
+/// Sleep for `wait_ms` with 1-second UI countdown updates. Ends early once
+/// `cancel` says so (the caller re-checks and gives up).
+async fn countdown_wait(endpoint: EndpointType, wait_ms: u64, label: &str, cancel: CancelCheck<'_>) {
     let limiter = RATE_LIMITER.clone();
 
     println!(
@@ -1030,6 +1042,10 @@ async fn countdown_wait(endpoint: EndpointType, wait_ms: u64, label: &str) {
     while remaining_ms > 1000 {
         tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
         remaining_ms = remaining_ms.saturating_sub(1000);
+        if is_cancelled(cancel) {
+            remaining_ms = 0;
+            break;
+        }
         {
             let mut rl = limiter.lock().await;
             rl.wait_secs = remaining_ms as f64 / 1000.0;
@@ -1051,9 +1067,13 @@ async fn countdown_wait(endpoint: EndpointType, wait_ms: u64, label: &str) {
 
 /// Wait for any in-flight request on this endpoint to finish, then atomically
 /// claim in_flight = true. Check and set happen in the SAME lock acquisition
-/// to prevent TOCTOU races. Returns Err (without claiming) on emergency stop.
-async fn claim_in_flight(endpoint: EndpointType, label: &str) -> Result<(), String> {
+/// to prevent TOCTOU races. Returns Err (without claiming) on emergency stop or
+/// once `cancel` says so.
+async fn claim_in_flight(endpoint: EndpointType, label: &str, cancel: CancelCheck<'_>) -> Result<(), String> {
     loop {
+        if is_cancelled(cancel) {
+            return Err(CANCELLED.to_string());
+        }
         let notify = {
             let mut rl = RATE_LIMITER.lock().await;
             if let Some(msg) = rl.blocked_message(endpoint) {
@@ -1078,15 +1098,19 @@ async fn claim_in_flight(endpoint: EndpointType, label: &str) -> Result<(), Stri
 }
 
 /// While owning in_flight: wait until the sliding-window model allows one more
-/// request, then record the hit. Re-checks after each wait. On emergency stop,
-/// releases in_flight and returns Err.
-async fn wait_and_record_hit(endpoint: EndpointType, label: &str) -> Result<(), String> {
+/// request, then record the hit. Re-checks after each wait. On emergency stop
+/// or cancellation, releases in_flight and returns Err (no hit recorded).
+async fn wait_and_record_hit(endpoint: EndpointType, label: &str, cancel: CancelCheck<'_>) -> Result<(), String> {
     loop {
         let wait_ms = {
             let mut rl = RATE_LIMITER.lock().await;
             if let Some(msg) = rl.blocked_message(endpoint) {
                 rl.release_in_flight(endpoint);
                 return Err(msg);
+            }
+            if is_cancelled(cancel) {
+                rl.release_in_flight(endpoint);
+                return Err(CANCELLED.to_string());
             }
             let wait_ms = rl.get_wait_ms(endpoint, Priority::Foreground);
             if wait_ms == 0 {
@@ -1097,7 +1121,7 @@ async fn wait_and_record_hit(endpoint: EndpointType, label: &str) -> Result<(), 
         if wait_ms == 0 {
             return Ok(());
         }
-        countdown_wait(endpoint, wait_ms, label).await;
+        countdown_wait(endpoint, wait_ms, label, cancel).await;
     }
 }
 
@@ -1110,9 +1134,17 @@ async fn wait_and_record_hit(endpoint: EndpointType, label: &str) -> Result<(), 
 /// clear_in_flight() when done.
 /// Returns Err if emergency stop (429) is active.
 pub async fn acquire_slot(endpoint: EndpointType) -> Result<(), String> {
+    acquire_slot_cancellable(endpoint, None).await
+}
+
+/// `acquire_slot` that gives up with `CANCELLED` (nothing sent, no hit
+/// recorded, in_flight released) once `cancel` returns true while the request
+/// is queued or waiting. A superseded price check then costs nothing: before,
+/// it was still sent when its turn came and only its answer was dropped.
+pub async fn acquire_slot_cancellable(endpoint: EndpointType, cancel: CancelCheck<'_>) -> Result<(), String> {
     let _fg = ForegroundGuard::new(endpoint);
-    claim_in_flight(endpoint, "acquire_slot").await?;
-    wait_and_record_hit(endpoint, "acquire_slot").await
+    claim_in_flight(endpoint, "acquire_slot", cancel).await?;
+    wait_and_record_hit(endpoint, "acquire_slot", cancel).await
 }
 
 fn format_minutes(ms: u64) -> String {
@@ -1220,8 +1252,8 @@ pub async fn acquire_background(endpoint: EndpointType, opts: &BackgroundOptions
 pub async fn reserve_slot(endpoint: EndpointType) -> Result<(), String> {
     {
         let _fg = ForegroundGuard::new(endpoint);
-        claim_in_flight(endpoint, "reserve_slot").await?;
-        wait_and_record_hit(endpoint, "reserve_slot").await?;
+        claim_in_flight(endpoint, "reserve_slot", None).await?;
+        wait_and_record_hit(endpoint, "reserve_slot", None).await?;
         let mut rl = RATE_LIMITER.lock().await;
         rl.release_in_flight(endpoint);
     }

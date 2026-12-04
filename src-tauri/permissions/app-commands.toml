@@ -11,6 +11,7 @@ permissions = [
   "allow-take-window-reveal",
   "allow-start-window-resize",
   "allow-search-trade",
+  "allow-supersede-trade-searches",
   "allow-fetch-results",
   "allow-check-mod-searchability",
   "allow-search-filters",

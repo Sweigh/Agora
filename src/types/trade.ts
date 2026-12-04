@@ -85,6 +85,11 @@ export interface SearchResult {
   total: number;
   /** What the search filtered on: the result list's columns */
   columns: ResultColumn[];
+  /** The request's GGG `query` object ("Searched with" line above the results) */
+  query?: unknown;
+  /** When GGG answered the search (unix seconds); older than now when a quick
+   *  price check reused an identical recent search */
+  searched_at?: number;
 }
 
 /** A column of the result list: one value the search filtered on (trade_api::ResultColumn) */

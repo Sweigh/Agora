@@ -7,7 +7,8 @@ import { availableThemes } from '../themes';
 import { UpdatesSection } from './settings/UpdatesSection';
 import { SettingRange, SettingRow, SettingsGroup } from './settings/SettingHelp';
 import {
-  DEFAULT_SEARCH_DEFAULTS, LISTING_STATUS_OPTIONS, type BaseTypeMode, type SearchDefaults,
+  DEFAULT_SEARCH_DEFAULTS, LIFE_RES_OPTIONS, LISTING_STATUS_OPTIONS, MIN_MODE_OPTIONS, RARE_TIER_OPTIONS,
+  type BaseTypeMode, type SearchDefaults,
 } from '../utils/searchDefaults';
 import {
   applyTransparency, clampTransparency, setSolidOnHover, setSolidOnShow, setTransparencyPreview, UI_TRANSPARENCY_MAX,
@@ -77,10 +78,25 @@ function getKeyName(keycode: number): string {
   return keyMap[keycode] || `Key${keycode}`;
 }
 
+/** Settings order: the price checks first, then the rest as configured (a
+ *  hotkey added in a later version is appended to older configs). */
+const HOTKEY_ORDER = ['run', 'quickcheck', 'mapcheck'];
+function sortHotkeys(hks: HotkeyConfig[]): HotkeyConfig[] {
+  const rank = (f: string) => {
+    const i = HOTKEY_ORDER.indexOf(f);
+    return i < 0 ? HOTKEY_ORDER.length : i;
+  };
+  return hks
+    .map((h, i) => ({ h, i }))
+    .sort((a, b) => rank(a.h.fonction) - rank(b.h.fonction) || a.i - b.i)
+    .map(({ h }) => h);
+}
+
 // Get display label for fonction identifier
 function getHotkeyLabel(fonction: string): string {
   const labels: Record<string, string> = {
     'run': 'Price Check',
+    'quickcheck': 'Quick Price Check',
     'mapcheck': 'Map/Waystone Check',
     'config': 'Open Settings',
     'close': 'Close Window',
@@ -97,7 +113,8 @@ function getHotkeyLabel(fonction: string): string {
 // Get description for fonction
 function getHotkeyDescription(fonction: string): string {
   const descriptions: Record<string, string> = {
-    'run': 'Price checks the item under the cursor',
+    'run': 'Price checks the item under the cursor: opens its search filters, Search runs it',
+    'quickcheck': 'Price checks the item under the cursor and searches right away with the default filters. The Filters tab still shows what was searched, to adjust and search again.',
     'mapcheck': 'Shows dangerous mod highlighting for maps/waystones',
     'config': 'Opens the settings panel',
     'close': 'Hides the Agora overlay window',
@@ -184,7 +201,7 @@ export function SettingsPanel(props: Props) {
     // Load hotkeys
     try {
       const hks = await invoke<HotkeyConfig[]>('get_hotkeys');
-      setHotkeys(hks);
+      setHotkeys(sortHotkeys(hks));
     } catch (e) {
       console.error('Failed to load hotkeys:', e);
     }
@@ -963,6 +980,122 @@ export function SettingsPanel(props: Props) {
                   checked={searchDefaults().search_fractured_as_fractured}
                   onChange={(v) => updateSearchDefaults({ search_fractured_as_fractured: v })}
                 />
+              </SettingRow>
+            </SettingsGroup>
+
+            <SettingsGroup title="Mods" tip={[
+              { text: "Which of an item's mods a price check starts with, and their minimums. Applies from the next price check (Ctrl+D and the quick check Ctrl+Shift+D); each search can still change them in the Filters tab." },
+              {
+                title: "Always, whatever is set here",
+                items: [
+                  "Fractured and essence mods on rares are searched",
+                  "Implicits of corrupted rares are searched",
+                  "A minimum is never stricter than the item's own roll",
+                  "Unique items search by name, with up to 3 of their varying mods",
+                ],
+              },
+            ]}>
+              <SettingRow
+                label="Rare Mods"
+                for="settings-rare-max-tier"
+                tip={[
+                  { text: "Which of a rare item's prefixes and suffixes start enabled, by tier (T1 = the best rolls)." },
+                  {
+                    items: [
+                      "T1 only: the narrowest search, for items whose value is in a few top mods",
+                      "T1–T2: the default",
+                      "T1–T3: a wider comparison, more mods have to match",
+                    ],
+                  },
+                ]}
+              >
+                <select
+                  id="settings-rare-max-tier"
+                  class="tf-input tf-input--select settings-select"
+                  onChange={(e) => updateSearchDefaults({ rare_max_tier: Number(e.currentTarget.value) })}
+                >
+                  <For each={RARE_TIER_OPTIONS}>
+                    {(o) => <option value={o.id} selected={o.id === searchDefaults().rare_max_tier}>{o.label}</option>}
+                  </For>
+                </select>
+              </SettingRow>
+              <SettingRow
+                label="Best Mods When None Qualify"
+                for="settings-rare-fallback"
+                tip="A rare with no mod of those tiers starts with its 3 best-tier mods instead. Off: it starts with no mods selected, and the quick check (Ctrl+Shift+D) asks you to pick them."
+              >
+                <Toggle
+                  id="settings-rare-fallback"
+                  checked={searchDefaults().rare_best_mods_fallback}
+                  onChange={(v) => updateSearchDefaults({ rare_best_mods_fallback: v })}
+                />
+              </SettingRow>
+              <SettingRow
+                label="Starting Minimum"
+                for="settings-min-mode"
+                tip={[
+                  { text: "The minimum each enabled mod is searched with (rares, magic items, flasks and jewels)." },
+                  {
+                    items: [
+                      "Bottom of the mod's tier: compares with items of the same tier (a 95 life roll in the 90–99 tier searches 90+)",
+                      "The item's own roll: items at least as good as this one (95+)",
+                      "A percentage below its roll: a little room, as many players set by hand (10% below 95 = 85+)",
+                    ],
+                  },
+                ]}
+              >
+                <select
+                  id="settings-min-mode"
+                  class="tf-input tf-input--select settings-select"
+                  onChange={(e) => updateSearchDefaults({ min_mode: e.currentTarget.value as SearchDefaults['min_mode'] })}
+                >
+                  <For each={MIN_MODE_OPTIONS}>
+                    {(o) => <option value={o.id} selected={o.id === searchDefaults().min_mode}>{o.label}</option>}
+                  </For>
+                </select>
+              </SettingRow>
+              <Show when={searchDefaults().min_mode === 'below_own'}>
+                <SettingRow
+                  label="Below the Roll By"
+                  for="settings-min-below-pct"
+                  tip="How far below the item's own roll the minimum starts. Rounded down, so whole numbers stay whole. Mods with two numbers (Adds 10 to 20) use their average, as the trade site does."
+                >
+                  <SettingRange
+                    id="settings-min-below-pct"
+                    min={1}
+                    max={50}
+                    step={1}
+                    value={searchDefaults().min_below_pct}
+                    display={`${Math.round(searchDefaults().min_below_pct)}%`}
+                    onInput={(v) => setSearchDefaults({ ...searchDefaults(), min_below_pct: v })}
+                    onChange={(v) => updateSearchDefaults({ min_below_pct: v })}
+                    onReset={searchDefaults().min_below_pct !== 10 ? () => updateSearchDefaults({ min_below_pct: 10 }) : undefined}
+                    resetTip="Reset to 10%"
+                  />
+                </SettingRow>
+              </Show>
+              <SettingRow
+                label="Life and Resistances"
+                for="settings-life-res-mode"
+                tip={[
+                  { text: "How enabled life and resistance mods are searched." },
+                  {
+                    items: [
+                      "Each mod: every line on its own, as on the item",
+                      "Totals: the trade site's total life and total resistance instead, which is what buyers compare. The total counts every source on the item (Strength for life, mods that weren't enabled), so it can be stricter than the lines. Fractured lines and lines of a two-line mod stay as they are.",
+                    ],
+                  },
+                ]}
+              >
+                <select
+                  id="settings-life-res-mode"
+                  class="tf-input tf-input--select settings-select"
+                  onChange={(e) => updateSearchDefaults({ life_res_mode: e.currentTarget.value as SearchDefaults['life_res_mode'] })}
+                >
+                  <For each={LIFE_RES_OPTIONS}>
+                    {(o) => <option value={o.id} selected={o.id === searchDefaults().life_res_mode}>{o.label}</option>}
+                  </For>
+                </select>
               </SettingRow>
             </SettingsGroup>
           </Show>

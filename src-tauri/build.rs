@@ -13,6 +13,7 @@ const COMMANDS: &[&str] = &[
     "take_window_reveal",
     "start_window_resize",
     "search_trade",
+    "supersede_trade_searches",
     "fetch_results",
     "check_mod_searchability",
     "search_filters",

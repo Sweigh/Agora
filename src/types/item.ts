@@ -132,6 +132,10 @@ export interface PseudoStats {
   total_elemental_resistance: number;  // fire + cold + lightning
   total_resistance: number;            // elemental + chaos
   total_energy_shield: number;
+  /** Indices into all_mods of the flat "+# to maximum Life" lines (not Strength) */
+  life_mods?: number[];
+  /** Indices into all_mods of the lines that add any resistance */
+  resistance_mods?: number[];
 }
 
 /** A categorized line of item description text */

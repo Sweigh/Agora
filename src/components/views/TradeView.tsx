@@ -155,7 +155,9 @@ interface TradeViewProps {
   // Pagination props (for results tab)
   hasSearched: boolean;
   loadedCount: number;
-  searchInfo: { queryId: string; total: number } | null;
+  searchInfo: { queryId: string; total: number; query?: unknown; searchedAt?: number } | null;
+  /** "Search again" on a reused quick-check search: a fresh search */
+  onSearchAgain?: () => void;
   allResultIds: string[];
   isLoadingMore: boolean;
   onLoadMore: (count?: number) => void;
@@ -793,6 +795,12 @@ export function TradeView(props: TradeViewProps) {
                 total={props.totalResults}
                 isLoading={props.isSearching}
                 error={props.searchError}
+                isPoe2={props.isPoe2}
+                query={props.searchInfo?.query}
+                searchedAt={props.searchInfo?.searchedAt}
+                onAdjustFilters={() => props.onTabChange('filters')}
+                onSearchAgain={props.onSearchAgain}
+                waitSecs={props.isRateWaiting ? props.rateWaitCountdown : 0}
                 starredItems={props.starredItems}
                 onToggleStar={props.onToggleStar}
                 onClearStarred={props.onClearStarred}

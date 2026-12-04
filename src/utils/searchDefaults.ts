@@ -5,6 +5,7 @@
 
 import type { ItemData } from "../types";
 import { emptyGenericValue, type FilterSelectionState } from "./tradeFilters";
+import type { MinMode, SmartDefaultOptions } from "./smartDefaults";
 
 /** Which items search by their base type */
 export type BaseTypeMode = "always" | "normal_magic" | "never";
@@ -20,6 +21,16 @@ export interface SearchDefaults {
   listing_status: string;
   /** One listing per seller (trade_filters.collapse) */
   collapse_by_account: boolean;
+  /** Rare items: affixes up to this tier start enabled (1-3) */
+  rare_max_tier: number;
+  /** Rare items with none: their best-tier affixes instead */
+  rare_best_mods_fallback: boolean;
+  /** Where an enabled mod's minimum starts */
+  min_mode: MinMode;
+  /** Percent below the item's roll for min_mode "below_own" (1-50) */
+  min_below_pct: number;
+  /** "mods": each life / resistance line; "totals": GGG's pseudo totals */
+  life_res_mode: "mods" | "totals";
 }
 
 export const DEFAULT_SEARCH_DEFAULTS: SearchDefaults = {
@@ -30,7 +41,41 @@ export const DEFAULT_SEARCH_DEFAULTS: SearchDefaults = {
   search_fractured_as_fractured: true,
   listing_status: "securable",
   collapse_by_account: false,
+  rare_max_tier: 2,
+  rare_best_mods_fallback: true,
+  min_mode: "tier_floor",
+  min_below_pct: 10,
+  life_res_mode: "mods",
 };
+
+export const RARE_TIER_OPTIONS: { id: number; label: string }[] = [
+  { id: 1, label: "T1 only" },
+  { id: 2, label: "T1–T2" },
+  { id: 3, label: "T1–T3" },
+];
+
+export const MIN_MODE_OPTIONS: { id: MinMode; label: string }[] = [
+  { id: "tier_floor", label: "Bottom of the mod's tier" },
+  { id: "own_value", label: "The item's own roll" },
+  { id: "below_own", label: "A percentage below its roll" },
+];
+
+export const LIFE_RES_OPTIONS: { id: SearchDefaults["life_res_mode"]; label: string }[] = [
+  { id: "mods", label: "Each mod" },
+  { id: "totals", label: "Totals" },
+];
+
+/** The mod choices of a price check's defaults (smartDefaults.ts). Missing
+ *  fields (an older backend) keep today's behaviour. */
+export function smartOptionsFrom(d: Partial<SearchDefaults> | null | undefined): SmartDefaultOptions {
+  return {
+    rareMaxTier: d?.rare_max_tier ?? 2,
+    rareFallback: d?.rare_best_mods_fallback ?? true,
+    minMode: d?.min_mode ?? "tier_floor",
+    minBelowPct: d?.min_below_pct ?? 10,
+    lifeResTotals: d?.life_res_mode === "totals",
+  };
+}
 
 /** Listing types, in the trade site's order and wording (status_filters) */
 export const LISTING_STATUS_OPTIONS: { id: string; label: string }[] = [

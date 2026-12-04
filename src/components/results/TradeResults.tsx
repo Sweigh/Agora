@@ -11,6 +11,7 @@ import { TradeResultRow, resultCardId } from "./TradeResultRow";
 import { ResultColumnsHeader } from "./ResultColumnsHeader";
 import { commonChips, comparablePrice, findBeaten, isCheapestFirst, labelsWithin, sortKeyFor, splitColumns, visibleColumns, type ResultSort } from "../../utils/resultColumns";
 import { createColumnFit } from "./columnFit";
+import { PriceSummary } from "./PriceSummary";
 
 interface TradeResultsProps {
   results: TradeResultItem[];
@@ -42,6 +43,15 @@ interface TradeResultsProps {
   sortingKey?: string | null;
   /** Number of listings the search found (all of them are sorted, not just the loaded page) */
   total?: number;
+  /** Price summary + "Searched with" line (PriceSummary.tsx) */
+  isPoe2?: boolean;
+  /** The search's GGG query and when it was answered (SearchResult.query / searched_at) */
+  query?: unknown;
+  searchedAt?: number | null;
+  onAdjustFilters?: () => void;
+  onSearchAgain?: () => void;
+  /** Seconds the search waits for GGG's rate limit (0 = not waiting) */
+  waitSecs?: number;
 }
 
 /** Scroll a result card into view and highlight it briefly. `top`: bring it to
@@ -105,10 +115,29 @@ export function TradeResults(props: TradeResultsProps) {
 
       {/* Loading State */}
       <Show when={props.isLoading}>
-        <div class="trade-results__loading">
+        <div class="trade-results__loading" role="status">
           <div class="trade-results__spinner"></div>
-          <span>Searching...</span>
+          <span>
+            {(props.waitSecs ?? 0) > 0
+              ? `Searching in ${props.waitSecs}s (waiting for GGG's rate limit)...`
+              : "Searching..."}
+          </span>
         </div>
+      </Show>
+
+      {/* What it's worth + what was searched (also above "No results found") */}
+      <Show when={!props.isLoading && !props.error && (props.results.length > 0 || props.query)}>
+        <PriceSummary
+          results={props.results}
+          total={props.total ?? props.results.length}
+          cheapestFirst={cheapestFirst()}
+          isPoe2={props.isPoe2 ?? props.results[0]?.is_poe2 ?? false}
+          priceInBase={props.priceInBase}
+          query={props.query}
+          searchedAt={props.searchedAt}
+          onAdjustFilters={props.onAdjustFilters}
+          onSearchAgain={props.onSearchAgain}
+        />
       </Show>
 
       {/* Results List */}

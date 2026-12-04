@@ -28,6 +28,24 @@ pub struct PseudoStats {
 
     /// Total flat maximum energy shield (pseudo.pseudo_total_energy_shield)
     pub total_energy_shield: i32,
+
+    /// Indices (into `all_mods`) of the lines that add flat maximum Life.
+    /// Strength lines aren't listed: they also add Life, but Strength has a
+    /// value of its own. Settings → Search "Life and Resistances: totals"
+    /// searches the total instead of these lines.
+    #[serde(default)]
+    pub life_mods: Vec<usize>,
+
+    /// Indices of the lines that add any resistance (elemental or chaos)
+    #[serde(default)]
+    pub resistance_mods: Vec<usize>,
+}
+
+/// What one mod line adds to the totals
+#[derive(Default, PartialEq, Debug)]
+struct Contribution {
+    life: bool,
+    resistance: bool,
 }
 
 /// Per-mod contributions (before game-specific Strength conversion)
@@ -50,8 +68,16 @@ impl PseudoStats {
         }
 
         let mut t = Totals::default();
-        for modifier in modifiers {
-            Self::accumulate_mod(&mut t, &modifier.parsed_text, &modifier.values);
+        let mut life_mods = Vec::new();
+        let mut resistance_mods = Vec::new();
+        for (i, modifier) in modifiers.iter().enumerate() {
+            let c = Self::accumulate_mod(&mut t, &modifier.parsed_text, &modifier.values);
+            if c.life {
+                life_mods.push(i);
+            }
+            if c.resistance {
+                resistance_mods.push(i);
+            }
         }
 
         let life_per_strength = if is_poe2 { 2.0 } else { 0.5 };
@@ -60,6 +86,8 @@ impl PseudoStats {
             total_elemental_resistance: t.elemental_res.round() as i32,
             total_resistance: (t.elemental_res + t.chaos_res).round() as i32,
             total_energy_shield: t.energy_shield.round() as i32,
+            life_mods,
+            resistance_mods,
         };
 
         if stats.total_life != 0.0
@@ -73,22 +101,25 @@ impl PseudoStats {
         }
     }
 
-    /// Accumulate values from a single mod into the running totals
-    fn accumulate_mod(t: &mut Totals, mod_text: &str, values: &[f64]) {
+    /// Accumulate values from a single mod into the running totals; returns
+    /// which totals it added to
+    fn accumulate_mod(t: &mut Totals, mod_text: &str, values: &[f64]) -> Contribution {
+        let mut c = Contribution::default();
         let m = mod_text.to_lowercase();
         if Self::is_excluded_mod(&m) {
-            return;
+            return c;
         }
         // Signed primary value (the parser keeps the minus sign)
         let v = values.first().copied().unwrap_or(0.0);
         if v == 0.0 {
-            return;
+            return c;
         }
         let is_flat = !m.contains('%') && !m.contains("increased") && !m.contains("reduced");
 
         // Flat life: "+X to maximum Life"
         if is_flat && m.contains("to maximum life") {
             t.flat_life += v;
+            c.life = true;
         }
 
         // Strength: "+X to Strength", "+X to Strength and Dexterity", "+X to all Attributes"
@@ -113,9 +144,11 @@ impl PseudoStats {
         {
             if m.contains("all elemental resistances") {
                 t.elemental_res += 3.0 * v;
+                c.resistance = true;
             } else if m.contains("all resistances") {
                 t.elemental_res += 3.0 * v;
                 t.chaos_res += v;
+                c.resistance = true;
             } else {
                 let elements = ["fire", "cold", "lightning"]
                     .iter()
@@ -125,8 +158,10 @@ impl PseudoStats {
                 if m.contains("chaos") {
                     t.chaos_res += v;
                 }
+                c.resistance = elements > 0.0 || m.contains("chaos");
             }
         }
+        c
     }
 
     /// Mods that never count toward the player's pseudo totals
@@ -350,5 +385,25 @@ mod tests {
         flag.jewel = true;
         let stats = PseudoStats::calculate(&flag, &mods, false);
         assert!(stats.is_none());
+    }
+
+    #[test]
+    fn lists_the_lines_that_feed_life_and_resistance_totals() {
+        let mods = vec![
+            make_mod("+80 to maximum Life", vec![80.0]),            // 0 life
+            make_mod("+30 to Strength", vec![30.0]),                // 1 adds life, not listed
+            make_mod("+40% to Fire Resistance", vec![40.0]),        // 2 res
+            make_mod("+20% to Fire and Cold Resistances", vec![20.0]), // 3 res
+            make_mod("-10% to Chaos Resistance", vec![-10.0]),      // 4 res (negative)
+            make_mod("10% increased maximum Life", vec![10.0]),     // 5 not flat
+            make_mod("+1% to maximum Fire Resistance", vec![1.0]),  // 6 maximum: not a total
+            make_mod("+50 to maximum Energy Shield", vec![50.0]),   // 7 ES
+        ];
+        let stats = PseudoStats::calculate(&identified_flag(), &mods, true).unwrap();
+        assert_eq!(stats.life_mods, vec![0]);
+        assert_eq!(stats.resistance_mods, vec![2, 3, 4]);
+        assert_eq!(stats.total_life, 80.0 + 60.0);
+        assert_eq!(stats.total_elemental_resistance, 80);
+        assert_eq!(stats.total_resistance, 70);
     }
 }

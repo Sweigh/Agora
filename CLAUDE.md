@@ -38,6 +38,8 @@ Open items (Dec 1 2026):
 - **Search defaults (Dec 2 2026):** confirmed by the user: the Base Type choice (a rare tablet searched by its base), the Fractured fix (non-fractured items returned with the setting off) and the Listing Type default (kept after a restart, Dec 3 2026). One Listing per Seller reaches GGG (`"collapse": {"option": "true"}` in `api_trade_log.txt`), but no search has yet shown a seller's listings being collapsed (no result had two from one seller). Still unchecked: that collapsing, and Purchase Now on a collapsed search.
 - **Transparency (Dec 2–3 2026): confirmed by the user in the app** (Dec 3 2026): the game shows through, the first-show white window is fixed, solid-on-hover and the slider preview work, no shadow halo (`"shadow": false`), resizing from every edge and corner (native follow, see "No window shadow"), solid while resizing, **Find Agora** and **Solid until you click elsewhere**. Settings → System → Start with Windows works. **Not yet in a release** (after 0.6.0).
 - **Tablet mods (Dec 2 2026): confirmed by the user in the app** (Dec 3 2026): Ctrl+X on a real tablet, the mod highlights, and the copied stash search in game (see "Tablet Mods").
+- **Search → Mods settings (Dec 3 2026) are untested in the app** (see "Search Defaults"). Checked with Rust tests (settings repair, the pseudo line lists), `tsc`, Vite, and node runs of every option on synthetic items. Unverified: real items (totals on a PoE1 item with Strength, a two-line life mod), the Mods group's layout at 150% text.
+- **Quick Price Check (Ctrl+Shift+D, Dec 3 2026) is untested in the app** (see "Quick Price Check"). Checked with Rust tests (ticket supersede, search reuse, hotkey merge), `tsc`, a Vite transform of every changed module and a node run of the price-summary maths. Unverified: that PoE copies the item with the injected Shift release (Ctrl+Shift+D held), the summary's look at 100% / 150% text and in a narrow window, and that a superseded search really gives up in the limiter during a fast run through a stash (`[RateLimit]` lines in the `tauri dev` console).
 - **Live searches don't survive a restart** (session-only). Offered to the user: restart them automatically at startup.
 - **Listing availability (Dec 1 2026) is untested in the app** (see "Listing Availability"). Checked with Rust tests, `tsc`, a Vite transform of every changed module and a node run of the background picker; the API behaviour was verified with direct requests. Unverified: how soon a *sold* listing turns `null` (only unknown ids were tested), the GONE purchase answer, and the background check's rate-limit cost in a busy session.
 - **0.6.0 released Dec 3 2026** (user: published, live). Tablets, Transparency, search defaults, the Settings polish pass and the eye-strain / font passes. Its notes in `latest.json` have no encoding damage (checked). The bump commit `3d271bc` was not pushed to the source repo at release time. The untested items above and below (Transparency, collapse by seller, tablets) are now in users' hands: watch for reports.
@@ -302,7 +304,8 @@ When reducing text opacity against a dark background, text appears **darker** (b
 **Available Hotkeys:**
 | Function | Default | Description |
 |----------|---------|-------------|
-| `run` | Ctrl+D | Price Check - copies item and searches trade API |
+| `run` | Ctrl+D | Price Check - copies the item, opens the Filters tab (Search runs it) |
+| `quickcheck` | Ctrl+Shift+D | Quick Price Check - same setup, searches right away, opens on the results (see "Quick Price Check") |
 | `mapcheck` | Ctrl+X | Map/Waystone Check - shows dangerous mod highlighting |
 | `config` | Ctrl+O | Open Settings panel |
 | `live` | Ctrl+Alt+L | Show Agora on the Live searches tab (works outside PoE too) |
@@ -570,6 +573,14 @@ Best cells are marked by colour, weight and a tint (not colour alone). "Only dif
 
 **Matched mods** (`trade_api::matched_mods`): searched keys come from the cached last request (`searched_stat_keys`: enabled stats of enabled, non-`not` groups). They are compared by the part after the category (`stat_key`), so an explicit search matches desecrated/fractured rolls. Line stat ids come from the object `hash`, or for plain strings from `extended.hashes.<category>[i][0]` (display order). `pseudoMods` are included. Each carries `id`, `stat` and the line's numbers (`values`) for the cells. **Pseudo values need `&pseudos[]=pseudo.<key>` on the fetch URL** (`pseudos_param`, added Dec 1 2026; verified: without it the fetch has no `pseudoMods` at all), so before that pseudo stats never reached the cards.
 
+### Quick Price Check (Implemented Dec 3 2026)
+
+For "what is this worth?" without the filter step. **Ctrl+Shift+D** (`quickcheck` hotkey) runs the same item setup as Ctrl+D (`handleItemCopied`: smart defaults, Settings → Search defaults, item flags), then searches at once and opens on the Search tab (`runQuickCheck`). Ctrl+D is unchanged. The Filters tab holds exactly what was searched: adjust and search again as usual.
+- **Not searched on its own** (`quickCheckBlocker`, toast, stays on Filters): nothing copied, or a non-unique, non-gem item with nothing item-specific selected (no mods, base type, stat / pseudo / added filters), which would list every rare of the category. Currency and divination cards go to the Currency view as before. **No listings:** back to Filters with a toast.
+- **Price summary** (`components/results/PriceSummary.tsx`, maths in `utils/priceSummary.ts`), above the results of **every** search: Cheapest (the listing's own price), Typical (median of the 10 cheapest; mixed currencies compared in the base unit with live rates and said in the currency most of them use; none with < 3 priced or an unknown rate), N listed, and "Few listings: a rough guess" under 5. Price figures only when sorted cheapest first. Then "Searched with: <`summarizeQuery` line>" (tooltip: the other filters) and **Adjust filters** (→ Filters tab). Data comes from `SearchResult.query` / `searched_at`, kept in `searchInfo`.
+- **Reuse:** a quick check reuses an identical search (same request JSON, game, league) answered within 3 min (`QUICK_CHECK_REUSE`, `RECENT_SEARCHES` ≤ 20 in `trade_api`): no search spent, the first page is still fetched fresh. The summary then says "Search from N min ago" with **Search again** (a normal, fresh search). `LAST_TRADE_REQUEST` is set to the reused request, so purchase / re-sort / matching follow it.
+- **Hotkey:** default enabled. `get_hotkeys` adds a new default **switched off** when an enabled hotkey already uses its combination (`merge_default_hotkeys`): poe.ninja's old default was Ctrl+Shift+D (disabled), now Ctrl+Alt+N for new installs. Settings lists Price Check, Quick Price Check, Map Check first (`sortHotkeys`). `copy_item_from_game` releases a held Shift before Ctrl+Alt+C (`release_shift_if_held`), and the released main key is now the configured one (was hard-coded D / X).
+
 ### Search Defaults (Settings → Search, reworked Dec 2 2026)
 
 How each price check's search starts (`config_service::SearchDefaults`, frontend `utils/searchDefaults.ts`; every value can still be changed per search in the Filters tab).
@@ -581,7 +592,13 @@ How each price check's search starts (`config_service::SearchDefaults`, frontend
 - **Bugs fixed (Dec 2 2026):**
   - **Include Base Type did nothing for rares and jewels** (the items checked most): the lookup cleared their base type whatever the setting said. Now the three-way choice decides.
   - **"Search Fractured as Fractured" off still returned only fractured items:** the fractured mods were switched to Explicit, but the item-level "Fractured: Yes" toggle (set from the item) was left on. It's now "Any" when the setting is off, as when the mods are switched by hand.
-- Other defaults suggested to the user, not built yet: which rare mods start enabled (fixed T1–T2, `smartDefaults.ts`), the starting minimum (tier floor), pseudo totals instead of single life / resistance lines, defences / DPS on armour and weapons, item level on normal / magic bases.
+- **Mods group (Dec 3 2026, user's choice: keep `smartDefaults.ts` as the engine, expose only real preferences).** `computeSmartDefaults(item, searchability, smartOptionsFrom(defaults))`; `handleItemCopied` now loads the search defaults **before** choosing mods (it used to fetch them after). Applies from the next price check, not to the item on screen.
+  - **Rare Mods** (`rare_max_tier` 1–3, default 2): prefixes / suffixes / influence mods up to that tier start enabled.
+  - **Best Mods When None Qualify** (`rare_best_mods_fallback`, default on): a rare with none gets its best-tier affixes (`RARE_FALLBACK_MODS` = 3, `bestTierAffixes`; ties in item order; never crafted / enchant / implicit / tierless). Before Dec 3 2026 nothing was enabled and the search matched every rare of the category.
+  - **Starting Minimum** (`min_mode`: `tier_floor` default / `own_value` / `below_own` + `min_below_pct` 1–50, default 10): rares, magic, flasks, jewels (where the tier floor applied). Own / below also cover enabled mods without tier data. `ownValueBound`: two-number mods take the % off their **average** (the backend searches the average and shifts the first value by `value_offset`), rounded towards a looser search (whole numbers stay whole). Skipped: exact values (Timeless seeds), a tablet's uses. Uniques and maps unchanged.
+  - **Life and Resistances** (`life_res_mode`: `mods` default / `totals`): enabled flat-life lines → `pseudo_total_life`, enabled resistance lines → `pseudo_total_resistance` if the item's chaos res is positive, else `pseudo_total_elemental_resistance`; the row's min is the item's total (less the % with `below_own`). Lines come from the backend (`PseudoStats.life_mods` / `resistance_mods`, indices into `all_mods`; Strength lines aren't listed). Kept as lines: fractured ones and lines of a multi-line mod. A total is only enabled if one of its lines was.
+  - Not settings (correctness, always on): unsearchable never, fractured / essence / corrupted implicits / tablet uses on, never stricter than the item's roll, uniques by name.
+- Other defaults suggested to the user, not built yet: the starting minimum (tier floor), pseudo totals instead of single life / resistance lines, defences / DPS on armour and weapons, item level on normal / magic bases.
 
 ### Saved Searches (Implemented Nov 30 2026)
 
@@ -640,7 +657,7 @@ The trade site's "Live search": new listings matching a search appear the moment
   - 50 ids per message;
   - **batching without delay:** new listings go into a per-search queue (`enqueue`/`drain`). The first is fetched at once; arrivals during an in-flight fetch go together in the next request (up to 10), one fetch at a time per search. Whether several tokens per request work is checked on the first burst and remembered (`TOKEN_BATCH`; a 400 means one at a time).
   - at most 40 queued listings (`MAX_QUEUED`). Beyond that a search drops listings and says "narrow the search".
-- **Starting** (`start_live_search`, 1 search via `trade_api::post_search`, which does NOT replace `LAST_TRADE_REQUEST`, so the Trade tab's pagination/purchase stay on its own search):
+- **Starting** (`start_live_search`, 1 search via `trade_api::post_search_as`, which does NOT replace `LAST_TRADE_REQUEST`, so the Trade tab's pagination/purchase stay on its own search):
   - Trade tab bar "⚡ Live" (current filters via `build_trade_query`);
   - Searches view "⚡ Live" (the stored query, in the selected league of its game).
   - The same query+league is never opened twice (a running one is returned, a stopped one restarted).
@@ -1172,6 +1189,16 @@ Secondary bug: `acquire_slot` sets `in_flight = true`, but these phantom webview
 - When using `tokio::sync::Notify` with `notify_waiters()`, always use a timeout on `.notified().await` to handle the inherent race between lock release and await registration
 - NEVER return early from a function that owns `in_flight = true` without clearing it first
 - Check-then-act patterns on shared state MUST happen in a single lock acquisition
+
+### Superseded Searches Were Still Sent (Fixed — Dec 3 2026)
+
+**Issue:** a search waiting in the Rust rate limiter (seconds to minutes near a limit) was sent when its turn came even after the user had moved to another item; the page only dropped its answer (`tradeGen`). Every Ctrl+D + Search on an item the user then left cost a search, and a quick-check key pressed on each stash item would have queued one per item.
+
+**Fix:** the page sends a **ticket** with each Trade-tab search (`search_trade` `ticket`, time-based `tradeTicket`, also kept across page reloads). `invalidateTradeRequests` issues a new one and calls `supersede_trade_searches`; the backend keeps the newest (`fetch_max`, so IPC arrival order doesn't matter). A search with an older ticket gives up before it's sent: `rate_limit_service::acquire_slot_cancellable` checks the cancel closure while queued (`claim_in_flight`), before recording the hit (`wait_and_record_hit`, releases in_flight, records nothing) and once a second during the countdown. Error `SEARCH_SUPERSEDED`; the page ignores it (already stale). Saved-search runs, re-sorts and live searches don't take tickets.
+
+Also: `LAST_TRADE_REQUEST` is set **after** a search is answered (it was set before sending, so a failed or abandoned search replaced the shown one used by purchase / re-sort).
+
+**Prevention:** a request the user can abandon needs a way to give up *before* it is sent, not just a stale-answer check after. Cancellation must release in_flight and must not record a hit.
 
 ### Auth Check Made Untracked Searches After Every Price Check (Fixed — regression)
 

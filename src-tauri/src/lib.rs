@@ -1621,6 +1621,8 @@ async fn search_trade(
     fractured_as_explicit_indices: Option<Vec<usize>>,
     filter_selections: Option<trade_api::FilterSelections>,
     stat_groups: Option<Vec<trade_api::StatGroupInput>>,
+    ticket: Option<u64>,
+    reuse_recent: Option<bool>,
 ) -> Result<trade_api::SearchResult, String> {
     // Ensure filters are loaded for the correct game version
     if filter_service::get_cached_filter_data(is_poe2).is_none() {
@@ -1640,7 +1642,20 @@ async fn search_trade(
         fractured_as_explicit_indices.as_deref(),
         filter_selections.as_ref(),
         stat_groups.as_deref(),
+        trade_api::SearchOptions {
+            ticket,
+            // Quick price check (Ctrl+Shift+D): an identical recent search is reused
+            reuse_within: reuse_recent.unwrap_or(false).then_some(trade_api::QUICK_CHECK_REUSE),
+        },
     ).await
+}
+
+/// Tauri command: the page moved on (new item, Clear, league change). Searches
+/// it started with an older ticket give up while they wait in the rate limiter
+/// instead of being sent (`trade_api::supersede_searches`).
+#[tauri::command]
+fn supersede_trade_searches(ticket: u64) {
+    trade_api::supersede_searches(ticket);
 }
 
 /// Tauri command: the trade query a search with these inputs would send, without
@@ -3636,7 +3651,7 @@ fn setup_hotkeys(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 /// run_on_main_thread by the helpers.
 fn dispatch_hotkey(app_handle: &tauri::AppHandle, fonction: &str) {
     match fonction {
-        "run" | "mapcheck" => {
+        "run" | "mapcheck" | "quickcheck" => {
             if !DATA_READY.load(Ordering::Acquire) {
                 println!("[Hotkey] '{}' pressed before startup data was loaded", fonction);
                 let app_for_toast = app_handle.clone();
@@ -3651,7 +3666,11 @@ fn dispatch_hotkey(app_handle: &tauri::AppHandle, fonction: &str) {
                 });
                 return;
             }
-            let hotkey: &'static str = if fonction == "run" { "run" } else { "mapcheck" };
+            let hotkey: &'static str = match fonction {
+                "run" => "run",
+                "quickcheck" => "quickcheck",
+                _ => "mapcheck",
+            };
             let app = app_handle.clone();
             spawn_copy_worker(hotkey, move || handle_item_lookup(app, hotkey));
         }
@@ -3754,6 +3773,9 @@ fn copy_item_from_game(hotkey_vk: u16) -> Option<CopyResult> {
     if hotkey_vk != 0 {
         send_key_release(hotkey_vk);
     }
+    // A Shift still held from the hotkey (Ctrl+Shift+D) would turn the copy
+    // into Ctrl+Alt+Shift+C
+    services::input_service::release_shift_if_held();
 
     let game_version = game_state.get_active_game().unwrap_or(1); // Default to PoE2
 
@@ -3798,13 +3820,20 @@ fn copy_item_from_game(hotkey_vk: u16) -> Option<CopyResult> {
     Some(CopyResult { game_version, copied })
 }
 
-/// Handle item lookup hotkey (CTRL+D or CTRL+X)
+/// Handle an item lookup hotkey: price check (Ctrl+D), quick price check
+/// (Ctrl+Shift+D: the page searches right away) or map check (Ctrl+X)
 fn handle_item_lookup(app: tauri::AppHandle, hotkey: &'static str) {
-    let hotkey_vk = match hotkey {
-        "run" => 0x44,      // D key
-        "mapcheck" => 0x58, // X key
-        _ => 0,
-    };
+    // The hotkey's main key as configured (released before copying, so the
+    // game doesn't act on it); the defaults if it can't be read
+    let hotkey_vk = config_service::get_hotkeys()
+        .iter()
+        .find(|h| h.fonction == hotkey && h.keycode != 0)
+        .and_then(|h| u16::try_from(h.keycode).ok())
+        .unwrap_or(match hotkey {
+            "run" | "quickcheck" => 0x44, // D key
+            "mapcheck" => 0x58,           // X key
+            _ => 0,
+        });
 
     // If Agora window is visible (e.g., user clicked on it, giving it focus),
     // hide it first so PoE regains focus for the copy command.
@@ -4753,6 +4782,7 @@ pub fn run() {
             take_window_reveal,
             start_window_resize,
             search_trade,
+            supersede_trade_searches,
             fetch_results,
             check_mod_searchability,
             search_filters,

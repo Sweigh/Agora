@@ -6,10 +6,38 @@
  */
 
 import type { ItemData, ItemModifier } from "../types";
+import type { PseudoKey } from "../types/trade";
+
+/** Where an enabled mod's minimum starts (Settings → Search "Starting Minimum") */
+export type MinMode = "tier_floor" | "own_value" | "below_own";
+
+/** The user's choices from Settings → Search (config SearchDefaults) */
+export interface SmartDefaultOptions {
+  /** Rare items: affixes up to this tier start enabled (1-3) */
+  rareMaxTier: number;
+  /** Rare items with no such affix: enable the best-tier ones instead */
+  rareFallback: boolean;
+  minMode: MinMode;
+  /** For "below_own": percent below the item's roll (1-50) */
+  minBelowPct: number;
+  /** Search GGG's life / resistance totals instead of the lines they replace */
+  lifeResTotals: boolean;
+}
+
+/** Today's behaviour (and what a config without the settings gets) */
+export const DEFAULT_SMART_OPTIONS: SmartDefaultOptions = {
+  rareMaxTier: 2,
+  rareFallback: true,
+  minMode: "tier_floor",
+  minBelowPct: 10,
+  lifeResTotals: false,
+};
 
 export interface SmartDefaultResult {
   enabledIndices: Set<number>;
   defaultAdjustments: Map<number, { min?: number; max?: number }>;
+  /** Pseudo total rows to enable, with their starting minimum ("totals" mode) */
+  pseudo: Partial<Record<PseudoKey, number>>;
 }
 
 /**
@@ -21,23 +49,26 @@ export interface SmartDefaultResult {
  */
 export function computeSmartDefaults(
   item: ItemData,
-  searchability: boolean[]
+  searchability: boolean[],
+  opts: SmartDefaultOptions = DEFAULT_SMART_OPTIONS,
 ): SmartDefaultResult {
   const enabled = new Set<number>();
   const adjustments = new Map<number, { min?: number; max?: number }>();
+  const pseudo: Partial<Record<PseudoKey, number>> = {};
+  const result = { enabledIndices: enabled, defaultAdjustments: adjustments, pseudo };
 
   if (!item || item.all_mods.length === 0) {
-    return { enabledIndices: enabled, defaultAdjustments: adjustments };
+    return result;
   }
 
   // Gems: no mods (gem-level filters handle pricing)
   if (item.flag.gem) {
-    return { enabledIndices: enabled, defaultAdjustments: adjustments };
+    return result;
   }
 
   // Unidentified: no mods enabled
   if (!item.flag.identified) {
-    return { enabledIndices: enabled, defaultAdjustments: adjustments };
+    return result;
   }
 
   // Dispatch by category/rarity.
@@ -51,21 +82,23 @@ export function computeSmartDefaults(
     applyUniqueStrategy(item, searchability, enabled);
   } else if (item.flag.flask) {
     enableAllSearchable(item, searchability, enabled);
-    applyTierBoundaryAdjustments(item, enabled, adjustments);
+    applyMinimums(item, enabled, adjustments, opts);
   } else if (item.flag.jewel) {
     enableAllSearchable(item, searchability, enabled);
-    applyTierBoundaryAdjustments(item, enabled, adjustments);
+    applyMinimums(item, enabled, adjustments, opts);
   } else if (item.flag.magic) {
     enableAllSearchable(item, searchability, enabled);
-    applyTierBoundaryAdjustments(item, enabled, adjustments);
+    applyMinimums(item, enabled, adjustments, opts);
   } else if (item.flag.rare) {
-    applyRareStrategy(item, searchability, enabled, adjustments);
+    applyRareStrategy(item, searchability, enabled, adjustments, opts);
   } else {
     // Fallback (normal rarity, etc.): enable all
     enableAllSearchable(item, searchability, enabled);
   }
 
-  return { enabledIndices: enabled, defaultAdjustments: adjustments };
+  if (opts.lifeResTotals) applyLifeResTotals(item, enabled, adjustments, pseudo, opts);
+
+  return result;
 }
 
 /** Enable all searchable mods. */
@@ -81,19 +114,34 @@ function enableAllSearchable(
   }
 }
 
+/** Rare with no affix within the tier setting: this many of its best-tier affixes are enabled instead */
+export const RARE_FALLBACK_MODS = 3;
+
+/** Kinds that are rolled affixes (the ones the T1-T2 rule and its fallback cover) */
+const AFFIX_KINDS = [
+  'prefix', 'suffix',
+  'shaper', 'elder', 'crusader', 'redeemer', 'hunter', 'warlord',
+  'searingexarch', 'eaterofworlds',
+];
+
 /**
  * Rare item strategy:
- * - T1-T2 explicit mods enabled
+ * - Explicit mods up to opts.rareMaxTier enabled (default T1-T2)
+ * - None within it: the best-tier affixes instead (up to RARE_FALLBACK_MODS,
+ *   unless opts.rareFallback is off),
+ *   so a mediocre rare is still compared on its best mods instead of with
+ *   nothing selected (which matched every rare of the category)
  * - Implicits disabled (except corrupted implicits)
  * - Fractured mods always enabled
  * - Essence mods always enabled
- * - Tier-boundary min/max applied
+ * - Starting minimums per opts.minMode
  */
 function applyRareStrategy(
   item: ItemData,
   searchability: boolean[],
   enabled: Set<number>,
-  adjustments: Map<number, { min?: number; max?: number }>
+  adjustments: Map<number, { min?: number; max?: number }>,
+  opts: SmartDefaultOptions,
 ): void {
   for (let i = 0; i < item.all_mods.length; i++) {
     if (searchability[i] === false) continue;
@@ -101,18 +149,41 @@ function applyRareStrategy(
     const mod = item.all_mods[i];
     if (mod.is_continuation) continue; // continuation lines follow their parent
 
-    if (shouldAutoEnableRareMod(item, mod)) {
+    if (shouldAutoEnableRareMod(item, mod, opts.rareMaxTier)) {
       enabled.add(i);
       // Also enable continuation lines for multi-line mods
       enableContinuations(item, i, enabled);
     }
   }
 
-  applyTierBoundaryAdjustments(item, enabled, adjustments);
+  const affixEnabled = [...enabled].some(i => AFFIX_KINDS.includes(item.all_mods[i].mod_kind));
+  if (!affixEnabled && opts.rareFallback) {
+    for (const i of bestTierAffixes(item, searchability, RARE_FALLBACK_MODS)) {
+      enabled.add(i);
+      enableContinuations(item, i, enabled);
+    }
+  }
+
+  applyMinimums(item, enabled, adjustments, opts);
+}
+
+/** Indices of the item's best-tier rolled affixes (lowest tier number first;
+ *  equal tiers keep the item's order), searchable ones with tier data only.
+ *  Crafted, enchant, implicit and other kinds are left out, as in the T1-T2 rule. */
+function bestTierAffixes(item: ItemData, searchability: boolean[], count: number): number[] {
+  const candidates: { i: number; tier: number }[] = [];
+  for (let i = 0; i < item.all_mods.length; i++) {
+    const mod = item.all_mods[i];
+    if (searchability[i] === false || mod.is_continuation) continue;
+    if (!AFFIX_KINDS.includes(mod.mod_kind) || mod.tier == null) continue;
+    candidates.push({ i, tier: mod.tier });
+  }
+  candidates.sort((a, b) => a.tier - b.tier || a.i - b.i);
+  return candidates.slice(0, count).map(c => c.i);
 }
 
 /** Determine if a mod on a rare item should be auto-enabled. */
-function shouldAutoEnableRareMod(item: ItemData, mod: ItemModifier): boolean {
+function shouldAutoEnableRareMod(item: ItemData, mod: ItemModifier, maxTier: number): boolean {
   // Fractured mods: always enabled (they define crafting value)
   if (mod.mod_kind === 'fractured' || mod.affix_flag.fractured) {
     return true;
@@ -140,9 +211,9 @@ function shouldAutoEnableRareMod(item: ItemData, mod: ItemModifier): boolean {
     return false;
   }
 
-  // Explicit mods (prefix/suffix): only T1-T2
+  // Explicit mods (prefix/suffix): only up to the tier setting (default T1-T2)
   if (mod.mod_kind === 'prefix' || mod.mod_kind === 'suffix') {
-    return mod.tier != null && mod.tier <= 2;
+    return mod.tier != null && mod.tier <= maxTier;
   }
 
   // Crafted mods: disabled (crafted mods can be changed)
@@ -155,13 +226,9 @@ function shouldAutoEnableRareMod(item: ItemData, mod: ItemModifier): boolean {
     return false;
   }
 
-  // Influence mods (shaper, elder, etc.): enable if T1-T2
-  const influenceKinds = [
-    'shaper', 'elder', 'crusader', 'redeemer', 'hunter', 'warlord',
-    'searingexarch', 'eaterofworlds',
-  ];
-  if (influenceKinds.includes(mod.mod_kind)) {
-    return mod.tier != null && mod.tier <= 2;
+  // Influence mods (shaper, elder, etc.): same tier rule
+  if (AFFIX_KINDS.includes(mod.mod_kind)) {
+    return mod.tier != null && mod.tier <= maxTier;
   }
 
   // Rune, scourge, desecrated, unique-kind on rares, unknown: disabled
@@ -232,6 +299,92 @@ function hasVariableRoll(mod: ItemModifier): boolean {
   }
 
   return false;
+}
+
+/** Starting minimums of the enabled mods, per Settings → Search "Starting Minimum" */
+function applyMinimums(
+  item: ItemData,
+  enabled: Set<number>,
+  adjustments: Map<number, { min?: number; max?: number }>,
+  opts: SmartDefaultOptions,
+): void {
+  if (opts.minMode === "tier_floor") {
+    applyTierBoundaryAdjustments(item, enabled, adjustments);
+    return;
+  }
+  for (const idx of enabled) {
+    const mod = item.all_mods[idx];
+    if (!mod || mod.is_continuation || mod.use_exact_value || mod.values.length === 0) continue;
+    // A tablet's uses: searched as at least its own uses, never fewer
+    if (item.flag.tablet && mod.mod_kind === 'implicit') continue;
+    const bound = ownValueBound(mod.values, opts.minMode === "below_own" ? opts.minBelowPct : 0);
+    if (bound == null) continue;
+    adjustments.set(idx, mod.is_negative ? { max: bound } : { min: bound });
+  }
+}
+
+/**
+ * The item's own roll, or `pct` percent less strong: the minimum for a positive
+ * value, the maximum for a negative one (both in display space, first value,
+ * as the slider; see applyTierBoundaryAdjustments). Mods with two numbers
+ * ("Adds 10 to 20") are compared by their average in the trade API (the backend
+ * shifts the first value to it), so the percentage is taken off the average.
+ * Rounded towards a looser search: whole numbers stay whole.
+ */
+export function ownValueBound(values: number[], pct: number): number | null {
+  const first = values[0];
+  if (first == null || !Number.isFinite(first)) return null;
+  if (pct <= 0) return first;
+  const nums = values.length >= 2 ? values.slice(0, 2) : [first];
+  const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
+  const raw = first - (pct / 100) * mean;
+  const whole = values.every(v => Number.isInteger(v));
+  const scale = whole ? 1 : 100;
+  // Looser = smaller for positive values, closer to zero (larger) for negative ones
+  const rounded = first >= 0 ? Math.floor(raw * scale) / scale : Math.ceil(raw * scale) / scale;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+/**
+ * "Life and Resistances: totals": the enabled flat life lines are replaced by
+ * GGG's total life, the enabled resistance lines by the total resistance
+ * (elemental + chaos when the item has positive chaos resistance, else the
+ * elemental total). The total counts every source on the item (also lines that
+ * weren't enabled, and Strength for life), which is what buyers compare.
+ * Kept as lines: fractured ones (they are the crafting base) and lines of a
+ * multi-line mod (they can't be switched apart).
+ */
+function applyLifeResTotals(
+  item: ItemData,
+  enabled: Set<number>,
+  adjustments: Map<number, { min?: number; max?: number }>,
+  pseudo: Partial<Record<PseudoKey, number>>,
+  opts: SmartDefaultOptions,
+): void {
+  const ps = item.pseudo_stats;
+  if (!ps) return; // uniques, jewels, unidentified: no totals
+  const standalone = (i: number) => {
+    const mod = item.all_mods[i];
+    const next = item.all_mods[i + 1];
+    return !!mod && !mod.is_continuation && !(next && next.is_continuation) && !mod.affix_flag.fractured;
+  };
+  const swap = (lines: number[] | undefined, key: PseudoKey, total: number) => {
+    const replaced = (lines ?? []).filter(i => enabled.has(i) && standalone(i));
+    if (replaced.length === 0 || !(total > 0)) return;
+    for (const i of replaced) {
+      enabled.delete(i);
+      adjustments.delete(i);
+    }
+    const pct = opts.minMode === "below_own" ? opts.minBelowPct : 0;
+    pseudo[key] = Math.floor(total * (1 - pct / 100));
+  };
+  swap(ps.life_mods, "total_life", ps.total_life);
+  const withChaos = ps.total_resistance > ps.total_elemental_resistance || ps.total_elemental_resistance <= 0;
+  swap(
+    ps.resistance_mods,
+    withChaos ? "total_resistance" : "total_elemental_resistance",
+    withChaos ? ps.total_resistance : ps.total_elemental_resistance,
+  );
 }
 
 /**

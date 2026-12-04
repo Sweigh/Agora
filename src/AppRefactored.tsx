@@ -62,7 +62,7 @@ import { emptySelections, initialSelections, toApiSelections, typedStatFiltersFo
 import type { FilterGroupDef, FilterSelectionState } from "./utils/tradeFilters";
 import { toApiStatGroups } from "./utils/statGroups";
 import { applyTransparency, holdSolid, releaseHold, revealWindow, setPointerInside, setResizing, setSolidOnHover, setSolidOnShow } from "./utils/transparency";
-import { DEFAULT_SEARCH_DEFAULTS, defaultBaseType, withCollapseDefault, type SearchDefaults } from "./utils/searchDefaults";
+import { DEFAULT_SEARCH_DEFAULTS, defaultBaseType, smartOptionsFrom, withCollapseDefault, type SearchDefaults } from "./utils/searchDefaults";
 import type { StatGroupState } from "./utils/statGroups";
 import { PRICE_SORT, nextSort, type ResultSort } from "./utils/resultColumns";
 import { showResultCard } from "./components/results/TradeResults";
@@ -502,7 +502,9 @@ function AppRefactored() {
   const [hasSearchedResults, setHasSearchedResults] = createSignal(false);
   const [filtersChanged, setFiltersChanged] = createSignal(false);
   const [isLoadingMore, setIsLoadingMore] = createSignal(false);
-  const [searchInfo, setSearchInfo] = createSignal<{ queryId: string; total: number; tradeUrl: string } | null>(null);
+  /** The shown search: pagination, trade URL, and its query + answer time for
+   *  the "Searched with" line (PriceSummary) */
+  const [searchInfo, setSearchInfo] = createSignal<{ queryId: string; total: number; tradeUrl: string; query?: unknown; searchedAt?: number } | null>(null);
 
   // Rate limit state
   const [isRateLimited, setIsRateLimited] = createSignal(false);
@@ -534,12 +536,23 @@ function AppRefactored() {
   let searchSeq = 0;
   let loadMoreSeq = 0;
   let leagueLoadGen = 0;
+  // Ticket sent with each search (search_trade `ticket`): the backend lets a
+  // search with an older ticket than the newest it has seen give up while it
+  // waits. Time-based, so it keeps increasing across page reloads (the backend's
+  // newest ticket outlives the page in dev).
+  let tradeTicket = Date.now();
 
   /** Invalidate in-flight trade requests: their responses will be dropped.
    *  Loading flags are released so the user can search again right away (a new
    *  request simply queues behind the old one in the Rust rate limiter). */
   const invalidateTradeRequests = () => {
     tradeGen++;
+    // Searches still waiting in the Rust rate limiter for the old state give up
+    // there instead of being sent (they used to go out, answer dropped). A
+    // quick price check (Ctrl+Shift+D) per stash item would otherwise queue a
+    // search per item.
+    tradeTicket = Math.max(Date.now(), tradeTicket + 1);
+    invoke("supersede_trade_searches", { ticket: tradeTicket }).catch(() => {});
     setIsSearching(false);
     setIsLoadingMore(false);
   };
@@ -1012,6 +1025,7 @@ function AppRefactored() {
         fracturedAsExplicitIndices: fracturedOverrides.length > 0 ? fracturedOverrides : null,
         filterSelections: toApiSelections(filterSelections()),
         statGroups: toApiStatGroups(statGroups()),
+        ticket: tradeTicket,
       });
       // Item / league changed while this search waited (e.g. in the rate limiter):
       // drop the response — never apply it to the new lookup or switch tabs.
@@ -1023,7 +1037,7 @@ function AppRefactored() {
       // sees url === webviewNavigatedUrl and takes the resizeTradeWebview() path
       // instead of calling showTradeWebview() again (preventing a double-navigate).
       webviewNavigatedUrl = url;
-      setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: url });
+      setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: url, query: searchResult.query, searchedAt: searchResult.searched_at });
       setTradeUrl(url);
       setFiltersChanged(false);
       setHasSearched(true);
@@ -1839,6 +1853,12 @@ function AppRefactored() {
     setSearchError(null);
     setExpandedResultId(null);
 
+    // Settings → Search: needed before the mods are chosen (which rare tiers,
+    // starting minimums, life / resistance totals); fetched alongside searchability
+    const defaultsPromise = invoke<SearchDefaults>("get_search_defaults")
+      .then(d => ({ ok: true as const, defaults: d }))
+      .catch(e => ({ ok: false as const, error: e }));
+
     // Check which mods are searchable in the trade API filter database
     let searchability: boolean[] = [];
     if (item && item.all_mods.length > 0) {
@@ -1869,11 +1889,21 @@ function AppRefactored() {
       setUniqueKindMods([]);
     }
 
-    // Smart defaults: enable mods based on rarity, tier, and mod properties
+    const defaultsResult = await defaultsPromise;
+    if (stale()) return;
+
+    // Smart defaults: enable mods based on rarity, tier, mod properties and the
+    // Settings → Search choices
+    let pseudoDefaults: Partial<Record<PseudoKey, number>> = {};
     if (item && item.all_mods.length > 0) {
-      const defaults = computeSmartDefaults(item, searchability);
-      setEnabledMods(defaults.enabledIndices);
-      setModAdjustments(defaults.defaultAdjustments);
+      const smart = computeSmartDefaults(
+        item,
+        searchability,
+        smartOptionsFrom(defaultsResult.ok ? defaultsResult.defaults : null),
+      );
+      setEnabledMods(smart.enabledIndices);
+      setModAdjustments(smart.defaultAdjustments);
+      pseudoDefaults = smart.pseudo;
     } else {
       setEnabledMods(new Set<number>());
       setModAdjustments(new Map());
@@ -1886,7 +1916,12 @@ function AppRefactored() {
     // Initialize stat filters from item values
     if (item) {
       setStatFilters(initStatFiltersFromItem(item));
-      setPseudoFilters(pseudoFiltersFromItem(item));
+      // "Life and Resistances: totals": the rows that replace life / res lines start on
+      const pseudo = pseudoFiltersFromItem(item);
+      for (const [key, min] of Object.entries(pseudoDefaults) as [PseudoKey, number][]) {
+        pseudo[key] = { ...pseudo[key], enabled: true, min };
+      }
+      setPseudoFilters(pseudo);
     } else {
       setStatFilters(createDefaultStatFilters());
       setPseudoFilters(emptyPseudoFilters());
@@ -1904,9 +1939,6 @@ function AppRefactored() {
             "resolve_temple_rooms", { rooms: item.temple_rooms, isPoe2 }
           ).catch(e => { console.error("Failed to resolve temple rooms:", e); return null; })
         : Promise.resolve(null);
-    const defaultsPromise = invoke<SearchDefaults>("get_search_defaults")
-      .then(d => ({ ok: true as const, defaults: d }))
-      .catch(e => ({ ok: false as const, error: e }));
     const tiersPromise = item ? fetchModTiers(item) : Promise.resolve(new Map<number, ModHighlightTierType>());
     if (item) recordUnknownAreaLines(item);
 
@@ -1920,8 +1952,6 @@ function AppRefactored() {
     }
 
     // Reset search toggles to defaults, then auto-set detected item properties to "true"
-    const defaultsResult = await defaultsPromise;
-    if (stale()) return;
     if (defaultsResult.ok) {
       const defaults = defaultsResult.defaults;
       setSearchDefaults(defaults);
@@ -2007,11 +2037,56 @@ function AppRefactored() {
     if (stale()) return;
     setModTiers(tiers);
 
+    // Quick price check (Ctrl+Shift+D): search right away with the defaults set
+    // up above, exactly as if Search were pressed. The Filters tab keeps them.
+    if (hotkey === "quickcheck" && currentView() === 'trade') {
+      const blocker = quickCheckBlocker(item);
+      if (blocker) {
+        showToast({ title: "Choose the filters for this search", message: blocker, type: "warning" });
+      } else {
+        setActiveTradeTab('results');
+        void runQuickCheck();
+      }
+    }
+
     // Show window
     try {
       await invoke("show_without_focus");
     } catch (e) {
       console.error("Failed to show window:", e);
+    }
+  };
+
+  /** Why a quick price check shouldn't search on its own (null = go ahead):
+   *  nothing was copied, or the defaults leave nothing item-specific to search
+   *  for (e.g. a rare whose mods are all unsearchable or unselected, without a
+   *  base type), so it would only list every rare of the category. */
+  const quickCheckBlocker = (item: ItemData | null): string | null => {
+    if (!item) return "No item was copied. Hover over an item in the game and press the key again.";
+    if (item.flag.unique || item.flag.gem) return null;
+    const specific =
+      enabledMods().size > 0 ||
+      !!searchToggles().base_type_value ||
+      Object.values(statFilters()).some(f => f.enabled) ||
+      buildPseudoFilters().length > 0 ||
+      additionalFilters.some(f => f.enabled);
+    return specific
+      ? null
+      : "Nothing specific to this item is selected by default (no mods or base type), so a search would list every item of its kind. Pick what matters on the Filters tab and press Search.";
+  };
+
+  /** The quick price check's search. Nothing listed: back to the Filters tab
+   *  to loosen them, rather than an empty list. */
+  const runQuickCheck = async () => {
+    const gen = tradeGen;
+    const total = await handleSearch({ quick: true });
+    if (total === 0 && gen === tradeGen && activeTradeTab() === 'results') {
+      setActiveTradeTab('filters');
+      showToast({
+        title: "No listings found",
+        message: "Nothing listed matches the default filters. Loosen them (lower minimums, fewer mods) and press Search.",
+        type: "warning",
+      });
     }
   };
 
@@ -2518,7 +2593,13 @@ function AppRefactored() {
     setTotalResults(searchResult.total);
     setResultColumns(searchResult.columns ?? []);
     // Store search info and ALL result IDs for pagination
-    setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: searchResult.trade_url });
+    setSearchInfo({
+      queryId: searchResult.query_id,
+      total: searchResult.total,
+      tradeUrl: searchResult.trade_url,
+      query: searchResult.query,
+      searchedAt: searchResult.searched_at,
+    });
     setAllResultIds(searchResult.result_ids);
     setHasSearched(true);
     setHasSearchedResults(true);
@@ -2893,13 +2974,17 @@ function AppRefactored() {
   };
 
   // Search trade (without opening browser)
-  const handleSearch = async () => {
+  /** Run the editor's search and show the results. `quick`: a quick price
+   *  check (Ctrl+Shift+D), which may reuse an identical search from the last
+   *  few minutes. Resolves to the number of listings found, or null when the
+   *  search failed, was superseded or didn't run. */
+  const handleSearch = async (opts?: { quick?: boolean }): Promise<number | null> => {
     const item = parsedItem();
     const sf = statFilters();
     const enabledAdditional = additionalFilters.filter(f => f.enabled);
 
     // Allow search when: item is loaded, tradeView activated, OR additional filters exist, OR stat filters are enabled
-    if (!item && !tradeViewActivated() && enabledAdditional.length === 0 && !Object.values(sf).some(f => f.enabled)) return;
+    if (!item && !tradeViewActivated() && enabledAdditional.length === 0 && !Object.values(sf).some(f => f.enabled)) return null;
 
     // Captured so a response that lands after a new lookup / league change is dropped
     const gen = tradeGen;
@@ -2910,18 +2995,23 @@ function AppRefactored() {
 
     try {
       const args = searchArgs();
-      const searchResult = await invoke<SearchResult>("search_trade", args);
+      const searchResult = await invoke<SearchResult>("search_trade", {
+        ...args,
+        ticket: tradeTicket,
+        reuseRecent: opts?.quick === true,
+      });
       // The search may have waited minutes in the rate limiter: if the user looked
       // up another item / changed league meanwhile, drop it (no tab auto-switch).
-      if (stale()) return;
+      if (stale()) return null;
       await applySearchResult(searchResult, args.league, args.isPoe2, stale);
-
+      return stale() ? null : searchResult.total;
     } catch (e) {
       console.error("Trade search failed:", e);
       if (!stale()) {
-        const queued = resumeAfterCheck(e, () => { if (!stale()) void handleSearch(); });
+        const queued = resumeAfterCheck(e, () => { if (!stale()) void handleSearch(opts); });
         setSearchError(queued ? "Waiting for the pathofexile.com browser check (see the banner); the search runs once it is passed." : String(e));
       }
+      return null;
     } finally {
       if (seq === searchSeq) setIsSearching(false);
     }
@@ -3303,6 +3393,7 @@ function AppRefactored() {
                   hasSearched={hasSearched()}
                   loadedCount={loadedCount()}
                   searchInfo={searchInfo()}
+                  onSearchAgain={() => void handleSearch()}
                   allResultIds={allResultIds()}
                   isLoadingMore={isLoadingMore()}
                   onLoadMore={loadMoreResults}

@@ -3786,6 +3786,101 @@ input:checked + .toggle-slider::before {
   color: var(--color-accent-text);
 }
 
+/* Price summary above the results (PriceSummary.tsx): the cheapest / typical
+   price and listing count, then what was searched. A solid panel like the
+   list (data never sits on the marble). */
+.price-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 6px;
+  padding: 6px 10px;
+  border: 1px solid rgba(111, 99, 82, var(--opacity-background));
+  border-radius: 4px;
+  background: rgba(var(--agora-panel, 15, 13, 10), calc(0.92 * var(--opacity-background)));
+  font-variant-numeric: tabular-nums;
+}
+
+.price-summary__prices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 20px;
+}
+
+.price-summary__stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.price-summary__label {
+  font-size: var(--font-size-sm);
+  color: rgb(185, 173, 134); /* 8.4:1 */
+}
+
+.price-summary__value {
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  color: var(--agora-gold-leaf, #dcb86c); /* 9.6:1 */
+}
+
+.price-summary__count {
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  color: rgba(222, 213, 190, var(--opacity-text));
+}
+
+.price-summary__warn {
+  font-size: var(--font-size-sm);
+  font-style: italic;
+  color: var(--color-accent-text);
+}
+
+.price-summary__query {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: var(--font-size-sm);
+}
+
+.price-summary__searched {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.price-summary__line {
+  color: rgba(208, 199, 178, var(--opacity-text));
+}
+
+.price-summary__age {
+  font-style: italic;
+  color: var(--color-text-muted);
+}
+
+.price-summary__actions {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.price-summary__btn {
+  padding: 2px 10px;
+  border: 1px solid #6f6352;
+  border-radius: 3px;
+  background: transparent;
+  color: rgb(203, 192, 162);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.price-summary__btn:hover {
+  border-color: var(--color-accent);
+  background: rgba(175, 96, 37, 0.18);
+  color: rgba(222, 213, 190, var(--opacity-text));
+}
+
 /* Narrow lists put the cells on their own row under name and price: no
    "Item" or "Price" label there (the "Sort by +N more" menu stays) */
 .rc-head__item {

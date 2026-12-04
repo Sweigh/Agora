@@ -16,6 +16,10 @@ const VK_CONTROL: u16 = 0x11;
 const VK_MENU: u16 = 0x12; // ALT key
 #[cfg(windows)]
 const VK_C: u16 = 0x43;
+#[cfg(windows)]
+const VK_LSHIFT: u16 = 0xA0;
+#[cfg(windows)]
+const VK_RSHIFT: u16 = 0xA1;
 
 /// Send CTRL+ALT+C keystroke for advanced item copy
 /// This copies extended item details in PoE.
@@ -68,6 +72,23 @@ pub fn send_key_release(vk: u16) {
     let input = create_key_input(vk, true); // keyup
     send_inputs(&[input]);
 }
+
+/// Release Shift if it is still held (a hotkey with Shift, such as the quick
+/// price check's Ctrl+Shift+D): otherwise the game would receive
+/// Ctrl+Alt+Shift+C instead of its advanced-copy key Ctrl+Alt+C. Each side is
+/// released separately, so a held right Shift is released too.
+#[cfg(windows)]
+pub fn release_shift_if_held() {
+    for vk in [VK_LSHIFT, VK_RSHIFT] {
+        // SAFETY: GetAsyncKeyState takes a virtual-key code and has no preconditions.
+        if unsafe { GetAsyncKeyState(vk as i32) } < 0 {
+            send_inputs(&[create_key_input(vk, true)]);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn release_shift_if_held() {}
 
 /// Non-Windows stub for send_key_release
 #[cfg(not(windows))]
