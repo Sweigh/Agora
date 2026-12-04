@@ -148,7 +148,7 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
         <div class="rd__groups">
           <For each={groups()}>
             {(g) => (
-              <section class="rd__group" aria-label={g.title}>
+              <section class={`rd__group rd__group--${g.key}`} aria-label={g.title}>
                 <h4 class="rd__group-title">
                   {g.title}
                   <Show when={g.count}><span class="rd__group-count"> · {g.count}</span></Show>

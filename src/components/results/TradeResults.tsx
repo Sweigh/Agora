@@ -12,6 +12,8 @@ import { ResultColumnsHeader } from "./ResultColumnsHeader";
 import { commonChips, comparablePrice, findBeaten, isCheapestFirst, labelsWithin, sortKeyFor, splitColumns, visibleColumns, type ResultSort } from "../../utils/resultColumns";
 import { createColumnFit } from "./columnFit";
 import { PriceSummary } from "./PriceSummary";
+import { DensitySwitch } from "./DensitySwitch";
+import { resultDensity } from "../../utils/resultDensity";
 
 interface TradeResultsProps {
   results: TradeResultItem[];
@@ -143,6 +145,7 @@ export function TradeResults(props: TradeResultsProps) {
       {/* Results List */}
       <Show when={!props.isLoading && props.results.length > 0}>
         <div class="rc-list-wrap">
+          <div class="rc-toolbar">
           <Show when={common().length > 0 || beaten().size > 0 || sortNote()}>
             <p class="rc-summary">
               <Show when={common().length > 0}>
@@ -160,7 +163,9 @@ export function TradeResults(props: TradeResultsProps) {
               </Show>
             </p>
           </Show>
-          <div class="trade-results__list rc-list">
+          <DensitySwitch />
+          </div>
+          <div class={`trade-results__list rc-list rc-list--${resultDensity()}`}>
             <Show when={columns().length > 0}>
               <ResultColumnsHeader
                 columns={split().main}
@@ -177,6 +182,7 @@ export function TradeResults(props: TradeResultsProps) {
                 <TradeResultRow
                   result={result}
                   isExpanded={props.expandedId === result.id}
+                  density={resultDensity()}
                   onToggleExpand={props.onToggleExpand}
                   isStarred={props.starredItems.has(result.id)}
                   onToggleStar={props.onToggleStar}

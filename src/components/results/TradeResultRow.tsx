@@ -10,7 +10,10 @@
  * - Only what differs between listings is shown: status chips every loaded
  *   listing has are said once above the list (hiddenChips), and "≈ value" only
  *   when the list mixes currencies.
- * - Tiers, roll ranges, item level and the full mod list are in the expanded view.
+ * - Tiers, roll ranges, item level and the full mod list are in the expanded view
+ *   (always open in the Detailed density; see utils/resultDensity.ts).
+ * - Buttons (↻, Purchase) sit in their own column left of the price, not in a
+ *   row of their own under it (Dec 3 2026).
  * - Availability (utils/listingStatus): ↻ re-checks the listing; a listing found
  *   gone (re-check or purchase attempt) is crossed out, a repriced one shows
  *   its old price.
@@ -22,6 +25,7 @@ import type { ResultColumn, TradeResultItem } from "../../types";
 import { TradeResultDetail } from "./TradeResultDetail";
 import { PurchaseButton } from "./PurchaseButton";
 import { listingStatus } from "../../utils/listingStatus";
+import type { ResultDensity } from "../../utils/resultDensity";
 import {
   formatAmount,
   formatPrice,
@@ -72,6 +76,8 @@ interface TradeResultRowProps {
   showEquiv?: boolean;
   /** Re-check whether the listing is still listed (↻); omitted = no button */
   onRefresh?: (result: TradeResultItem) => void;
+  /** Detail level of the list (default relaxed); detailed = the mod list always open */
+  density?: ResultDensity;
 }
 
 const clockTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -82,14 +88,19 @@ export const resultCardId = (id: string) => `rc-${id}`;
 export function TradeResultRow(props: TradeResultRowProps) {
   const displayName = () => props.result.name || props.result.type_line;
 
+  const detailed = () => props.density === "detailed";
+  const compact = () => props.density === "compact";
+
   const handleRowClick = (e: MouseEvent) => {
+    if (detailed()) return; // every listing's details are open already
     // Buttons inside the card do their own thing
     const target = e.target as HTMLElement;
     if (
       target.closest('.trade-result-row__star-btn') ||
       target.closest('.trade-result-row__purchase-btn') ||
       target.closest('.rc__beaten') ||
-      target.closest('.rc__refresh')
+      target.closest('.rc__refresh') ||
+      target.closest('.rc__actions')
     ) {
       return;
     }
@@ -129,6 +140,15 @@ export function TradeResultRow(props: TradeResultRowProps) {
     if (!w || gone()) return null;
     return w.amount != null && w.currency ? `${formatPrice(w.amount)} ${getCurrencyAbbrev(w.currency)}` : "no price";
   };
+  /** Compact hides the "≈" and "was" lines: the price's tooltip says them */
+  const priceTip = () => {
+    const parts: string[] = [];
+    const e = equiv();
+    if (e) parts.push(`≈ ${formatAmount(e.value)} ${e.unit}`);
+    const w = wasPrice();
+    if (w) parts.push(`was ${w}`);
+    return parts.length > 0 ? parts.join("\n") : undefined;
+  };
   const beatenPrice = () => {
     const b = props.beatenBy;
     return b && b.price_amount != null && b.price_currency ? `${formatPrice(b.price_amount)} ${getCurrencyAbbrev(b.price_currency)}` : "";
@@ -136,16 +156,22 @@ export function TradeResultRow(props: TradeResultRowProps) {
 
   return (
     <div class="rc-wrap" id={resultCardId(props.result.id)}>
-      <div class="rc" classList={{ 'rc--expanded': props.isExpanded, 'rc--gone': gone() }} onClick={handleRowClick}>
+      <div
+        class="rc"
+        classList={{ 'rc--expanded': props.isExpanded && !detailed(), 'rc--gone': gone(), 'rc--static': detailed() }}
+        onClick={handleRowClick}
+      >
         <div class="rc__lead">
-          <button
-            class="trade-result-row__expand-btn"
-            aria-expanded={props.isExpanded}
-            aria-label={props.isExpanded ? 'Collapse details' : 'Expand details'}
-            data-tip={props.isExpanded ? 'Collapse details' : 'Expand details'}
-          >
-            {props.isExpanded ? '▲' : '▼'}
-          </button>
+          <Show when={!detailed()}>
+            <button
+              class="trade-result-row__expand-btn"
+              aria-expanded={props.isExpanded}
+              aria-label={props.isExpanded ? 'Collapse details' : 'Expand details'}
+              data-tip={props.isExpanded ? 'Collapse details' : 'Expand details'}
+            >
+              {props.isExpanded ? '▲' : '▼'}
+            </button>
+          </Show>
           <Show when={props.onToggleStar}>
             <button
               class="trade-result-row__star-btn"
@@ -163,7 +189,13 @@ export function TradeResultRow(props: TradeResultRowProps) {
         <div class="rc__body" classList={{ 'rc__body--cols': hasColumns() }}>
           <div class="rc__id">
             <div class="rc__title">
-              <span class={`rc__name ${getFrameTypeClass(itemFrame(props.result))}`} data-tip-overflow data-tip={displayName()}>{displayName()}</span>
+              {/* Compact hides the base type: the name's tooltip has it */}
+              <Show
+                when={compact() && showBase()}
+                fallback={<span class={`rc__name ${getFrameTypeClass(itemFrame(props.result))}`} data-tip-overflow data-tip={displayName()}>{displayName()}</span>}
+              >
+                <span class={`rc__name ${getFrameTypeClass(itemFrame(props.result))}`} data-tip={`${displayName()}\n${props.result.type_line}`}>{displayName()}</span>
+              </Show>
               <Show when={showBase()}><span class="rc__base" data-tip-overflow data-tip={props.result.type_line}>{props.result.type_line}</span></Show>
             </div>
             <div class="rc__meta">
@@ -201,7 +233,15 @@ export function TradeResultRow(props: TradeResultRowProps) {
                             ? `Couldn't check this listing: ${st().message ?? "unknown error"}`
                             : `Agora checked this listing at ${new Date(st().at).toLocaleTimeString()} and it was still for sale. The age on the right is when it was listed.`}
                         >
-                          {st().state === "error" ? "Couldn't check" : `✓ Still available · checked ${clockTime(st().at)}`}
+                          <Show
+                            when={st().state === "error"}
+                            fallback={<>
+                              <span class="rc__check-long">✓ Still available · checked {clockTime(st().at)}</span>
+                              <span class="rc__check-short">✓ {clockTime(st().at)}</span>
+                            </>}
+                          >
+                            Couldn't check
+                          </Show>
                         </span>
                       </Show>
                     }
@@ -278,7 +318,7 @@ export function TradeResultRow(props: TradeResultRowProps) {
             when={props.result.price_amount !== null}
             fallback={<span class="trade-result-row__price--none">No price</span>}
           >
-            <div class="rc__price">
+            <div class="rc__price" data-tip={priceTip()}>
               <span class="rc__price-amount">{formatPrice(props.result.price_amount!)}</span>
               <span class="rc__price-currency">{getCurrencyAbbrev(props.result.price_currency!)}</span>
             </div>
@@ -289,8 +329,10 @@ export function TradeResultRow(props: TradeResultRowProps) {
               {(e) => <div class="rc__equiv" data-tip="Value in one currency, from Agora's live rates">≈ {formatAmount(e().value)} {e().unit}</div>}
             </Show>
           </Show>
-          <Show when={props.onPurchaseClick || props.onRefresh}>
-            <div class="rc__actions">
+        </div>
+
+        <Show when={props.onPurchaseClick || props.onRefresh}>
+          <div class="rc__actions">
           <Show when={props.onRefresh}>
             <button
               class="rc__refresh"
@@ -312,13 +354,12 @@ export function TradeResultRow(props: TradeResultRowProps) {
               isTradeAuthed={props.isTradeAuthed}
             />
           </Show>
-            </div>
-          </Show>
-        </div>
+          </div>
+        </Show>
       </div>
 
-      {/* Expanded detail view */}
-      <Show when={props.isExpanded}>
+      {/* Expanded detail view (always open in the Detailed density) */}
+      <Show when={props.isExpanded || detailed()}>
         <TradeResultDetail item={props.result} columns={props.columns} />
       </Show>
     </div>

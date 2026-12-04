@@ -98,6 +98,8 @@ export function ResultColumnsHeader(props: ResultColumnsHeaderProps) {
             </Index>
           </div>
         </div>
+        {/* The cards' button column (↻, Purchase): empty here, keeps the cells aligned */}
+        <div class="rc__actions rc-head__actions" />
         <Show
           when={props.onSort}
           fallback={<div class="rc__price-col rc-head__price">Price</div>}

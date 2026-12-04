@@ -36,8 +36,10 @@ interface PriceSummaryProps {
   onSearchAgain?: () => void;
 }
 
-/** A reused search older than this says how old it is */
-const SHOW_AGE_AFTER_SECS = 20;
+/** A reused search older than this says how old it is. A minute: below it the
+ *  age would read "just now", which made "Search from just now" + "Search
+ *  again" look like a fresh search offering to search again. */
+const SHOW_AGE_AFTER_SECS = 60;
 
 export function PriceSummary(props: PriceSummaryProps) {
   const baseCurrency = () => (props.isPoe2 ? "exalted" : "chaos");
