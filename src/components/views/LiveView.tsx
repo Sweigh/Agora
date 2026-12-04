@@ -10,9 +10,10 @@ import type { LiveSearchInfo, TradeResultItem } from "../../types";
 import { TradeResultRow } from "../results/TradeResultRow";
 import { ResultColumnsHeader } from "../results/ResultColumnsHeader";
 import { DensitySwitch } from "../results/DensitySwitch";
+import { createListLayout } from "../results/listLayout";
 import { resultDensity } from "../../utils/resultDensity";
-import { commonChips, splitColumns, visibleColumns } from "../../utils/resultColumns";
-import { createColumnFit } from "../results/columnFit";
+import { splitColumns, visibleColumns } from "../../utils/resultColumns";
+import { createColumnFit, CELL_MIN_PX, COMPACT_CELL_MIN_PX } from "../results/columnFit";
 import {
   clearLiveFeed,
   isRunning,
@@ -204,10 +205,10 @@ export function LiveView(props: LiveViewProps) {
     if (ids.size !== 1) return [];
     return visibleColumns(byId().get(list[0].searchId)?.columns, list.map((e) => e.item));
   });
-  const feedFit = createColumnFit();
+  const feedFit = createColumnFit(() => (resultDensity("live") === "compact" ? COMPACT_CELL_MIN_PX : CELL_MIN_PX));
+  // Item | stats | deal from 560 px, stacked below (listLayout.ts)
+  const feedLayout = createListLayout(() => resultDensity("live") === "compact");
   const feedSplit = createMemo(() => splitColumns(feedColumns(), feedFit.fit()));
-  const feedCommon = createMemo(() => commonChips(visible().map((e) => e.item)));
-  const feedHiddenChips = createMemo(() => new Set(feedCommon().map((c) => c.key)));
   const feedMixedCurrencies = createMemo(
     () => new Set(visible().map((e) => e.item.price_currency).filter(Boolean)).size > 1,
   );
@@ -577,12 +578,12 @@ export function LiveView(props: LiveViewProps) {
             </p>
           }
         >
-          <Show when={feedCommon().length > 0}>
-            <p class="rc-summary">
-              <span>All {visible().length} shown: {feedCommon().map((c) => c.label).join(" · ")}</span>
-            </p>
-          </Show>
-          <div class={`rc-list live-feed rc-list--${resultDensity("live")}`} aria-live="polite" aria-relevant="additions">
+          <div
+            ref={feedLayout.ref}
+            class={`rc-list live-feed rc-list--${resultDensity("live")}${feedLayout.wide() ? " rc-list--wide" : ""}`}
+            aria-live="polite"
+            aria-relevant="additions"
+          >
             <Show when={feedColumns().length > 0}>
               <ResultColumnsHeader
                 columns={feedSplit().main}
@@ -630,7 +631,6 @@ export function LiveView(props: LiveViewProps) {
                       columns={feedColumns().length > 0 ? feedSplit().main : undefined}
                       extraColumns={feedSplit().extra}
                       allColumns={feedColumns()}
-                      hiddenChips={feedHiddenChips()}
                       showEquiv={feedMixedCurrencies()}
                       onRefresh={search() ? (r) => void act("check the listing", () => refreshLiveListing(entry.searchId, r)) : undefined}
                     />

@@ -50,6 +50,8 @@ interface TradeViewProps {
   modTiers: Map<number, ModHighlightTierType>;
   fracturedAsExplicit: Set<number>;
   modSearchability?: boolean[];
+  /** Per mod: false = its trade stat has no number (yes/no) */
+  modValued?: boolean[];
   uniqueKindMods?: boolean[];
 
   // Additional (manually-added) stat filters
@@ -186,7 +188,7 @@ interface TradeViewProps {
 
   // Purchase / auth props
   onPurchaseClick?: (result: TradeResultItem) => void;
-  /** ↻ on a result card: is the listing still listed? */
+  /** "Check if still listed" in a result's details: is the listing still listed? */
   onRefreshListing?: (result: TradeResultItem) => void;
   purchaseStates?: Map<string, 'idle' | 'loading' | 'success' | 'error'>;
   isTradeAuthed?: boolean | null;
@@ -696,6 +698,7 @@ export function TradeView(props: TradeViewProps) {
                 showTierHighlight={showTierHighlight()}
                 fracturedAsExplicit={props.fracturedAsExplicit}
                 modSearchability={props.modSearchability}
+                modValued={props.modValued}
                 uniqueKindMods={props.uniqueKindMods}
                 descriptiveAffixLabels={props.descriptiveAffixLabels}
                 isPoe2={props.item!.is_poe2}
@@ -793,6 +796,7 @@ export function TradeView(props: TradeViewProps) {
                 onSort={props.onSortResults}
                 sortingKey={props.sortingKey}
                 total={props.totalResults}
+                ninjaPrice={props.uniquePrice}
                 isLoading={props.isSearching}
                 error={props.searchError}
                 isPoe2={props.isPoe2}

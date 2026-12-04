@@ -7,20 +7,25 @@
  * - Cells: the listing's value for each column (what the search filtered on),
  *   aligned with the list's header (ResultColumnsHeader). Without columns
  *   (e.g. a live feed mixing searches) the searched lines are listed as text.
- * - Only what differs between listings is shown: status chips every loaded
- *   listing has are said once above the list (hiddenChips), and "≈ value" only
- *   when the list mixes currencies.
+ * - Status tags are on every card (critical ones first). A stat value that
+ *   comes from a mechanic (fractured, desecrated, crafted, mutated) is coloured
+ *   like its tag and underlined, with the tag in its tooltip (Cell.source).
+ *   "≈ value" only when the list mixes currencies.
  * - Tiers, roll ranges, item level and the full mod list are in the expanded view
  *   (always open in the Detailed density; see utils/resultDensity.ts).
- * - Buttons (↻, Purchase) sit in their own column left of the price, not in a
- *   row of their own under it (Dec 3 2026).
+ * - Price and Purchase form one "deal" panel at the right of every card
+ *   (.rc__deal: divider + its own tint, full card height), so the stat columns
+ *   never run under them (Dec 3 2026). Re-checking a listing (↻) is in its
+ *   expanded details, and for the whole page above the list.
  * - Availability (utils/listingStatus): ↻ re-checks the listing; a listing found
  *   gone (re-check or purchase attempt) is crossed out, a repriced one shows
  *   its old price.
- * Click to expand.
+ * Click to expand: no arrow any more (Dec 3 2026); hovering the card shows a
+ * small tab on its bottom edge (.rc__expand), which is also the keyboard
+ * control (visible on focus). The compare star has the left column to itself.
  */
 
-import { For, Show } from "solid-js";
+import { For, Show, createEffect, createSignal, on, onCleanup } from "solid-js";
 import type { JSX } from "solid-js";
 import type { ResultColumn, TradeResultItem } from "../../types";
 import { TradeResultDetail } from "./TradeResultDetail";
@@ -37,14 +42,13 @@ import {
 import {
   cardFacts,
   cellFor,
-  formatAge,
-  isStaleListing,
   itemNumbers,
   categoryTag,
   filledLabel,
   labelsWithin,
-  listedTitle,
   statusChips,
+  sourceLabel,
+  withSourceBadge,
 } from "../../utils/resultColumns";
 
 interface TradeResultRowProps {
@@ -67,8 +71,6 @@ interface TradeResultRowProps {
   extraColumns?: ResultColumn[];
   /** Every searched column (labels are unique across all of them) */
   allColumns?: ResultColumn[];
-  /** Status chip keys every loaded listing has (shown once above the list) */
-  hiddenChips?: Set<string>;
   /** A listing that costs the same or less and is at least as good on every column */
   beatenBy?: TradeResultItem | null;
   /** Scroll to / highlight another listing (the "beaten by" link) */
@@ -84,7 +86,6 @@ interface TradeResultRowProps {
   metaLead?: JSX.Element;
 }
 
-const clockTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 /** DOM id of a result card (the "beaten by" link scrolls to it) */
 export const resultCardId = (id: string) => `rc-${id}`;
@@ -103,7 +104,7 @@ export function TradeResultRow(props: TradeResultRowProps) {
       target.closest('.trade-result-row__star-btn') ||
       target.closest('.trade-result-row__purchase-btn') ||
       target.closest('.rc__beaten') ||
-      target.closest('.rc__refresh') ||
+      target.closest('.rc__expand') ||
       target.closest('.rc__actions')
     ) {
       return;
@@ -128,7 +129,83 @@ export function TradeResultRow(props: TradeResultRowProps) {
       .map((x) => ({ ...x, pieces: filledLabel(x.label, x.cell) }));
   };
   const facts = () => cardFacts(props.result, props.columns);
-  const chips = () => statusChips(props.result).filter((c) => !props.hiddenChips?.has(c.key));
+  const chips = () => statusChips(props.result);
+
+  // Compact (one line): what fits beside the name's minimum width. In priority
+  // order: critical tags (never folded), the mechanics, influences, then the
+  // facts (ES ...); the rest fold into "+N" (tooltip). If even the critical
+  // tags don't fit, the name may get shorter than its minimum (rc--tight).
+  // Widths are measured while shown (everything is, before the first fit).
+  let idEl: HTMLDivElement | undefined;
+  let titleEl: HTMLDivElement | undefined;
+  let metaEl: HTMLDivElement | undefined;
+  const [folded, setFolded] = createSignal<Set<string>>(new Set());
+  const [tight, setTight] = createSignal(false);
+  const foldWidths = new Map<string, number>();
+  /** Everything that may fold, by priority (first kept longest) */
+  const foldables = () => [
+    ...chips().map((c) => ({ key: c.key, label: c.label, tip: foldTip(c), critical: !!c.critical })),
+    ...facts().map((f) => ({ key: `fact:${f.key}`, label: `${f.label} ${f.display}`, tip: `${f.label} ${f.display}`, critical: false })),
+  ];
+  /** A folded tag in the "+N" tooltip: mechanics as their coloured badge
+   *  (TooltipLayer), the others as "Label: what it means" */
+  const foldTip = (c: { key: string; label: string; title?: string }) => {
+    const badge = c.key === "fractured" || c.key === "desecrated"
+      ? c.key
+      : c.key === "foulborn" ? (props.result.is_poe2 === false ? "foulborn" : "mutated") : null;
+    if (badge) return `⟦${badge}⟧ ${c.title ?? ""}`.trimEnd();
+    return c.title && c.title !== c.label ? `${c.label}: ${c.title}` : c.label;
+  };
+  const fitLine = () => {
+    const items = foldables();
+    const none = new Set<string>();
+    if (!compact() || !idEl || !titleEl || !metaEl || items.length === 0) { setFolded(none); setTight(false); return; }
+    const idCs = getComputedStyle(idEl);
+    if (idCs.flexWrap === "wrap") { setFolded(none); setTight(false); return; } // stacked Compact wraps instead
+    const gap = parseFloat(getComputedStyle(metaEl).columnGap) || 0;
+    metaEl.querySelectorAll<HTMLElement>("[data-fold]").forEach((el) => foldWidths.set(el.dataset.fold!, el.getBoundingClientRect().width));
+    // What never folds (Beaten, the check status, a live label)
+    let fixed = 0;
+    for (const el of Array.from(metaEl.children) as HTMLElement[]) {
+      if (el.dataset.fold || el.classList.contains("rc__tags-more")) continue;
+      const w = el.getBoundingClientRect().width;
+      if (w > 0) fixed += w + gap;
+    }
+    const content = idEl.clientWidth - (parseFloat(idCs.paddingLeft) || 0) - (parseFloat(idCs.paddingRight) || 0);
+    // The name's minimum: 6em (CSS .rc__title), 3em when tight; from the font
+    // size, not the live min-width (which the tight class itself changes)
+    const em = parseFloat(getComputedStyle(titleEl).fontSize) || 13;
+    const room = (nameMin: number) => content - nameMin - (parseFloat(idCs.columnGap) || 0) - fixed;
+    const w = items.map((it) => (foldWidths.get(it.key) ?? 24) + gap);
+    if (w.reduce((a, b) => a + b, 0) <= room(6 * em)) { setFolded(none); setTight(false); return; }
+    const scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--text-scale")) || 1;
+    const marker = 30 * scale + gap;
+    const out = new Set<string>();
+    let used = items.reduce((a, it, i) => a + (it.critical ? w[i] : 0), 0);
+    // Last resort: the critical tags + "+N" only fit with a shorter name
+    const isTight = used + marker > room(6 * em);
+    setTight(isTight);
+    const avail = room((isTight ? 3 : 6) * em);
+    items.forEach((it, i) => {
+      if (it.critical) return;
+      if (out.size === 0 && used + w[i] + marker <= avail) used += w[i];
+      else out.add(it.key);
+    });
+    setFolded(out);
+  };
+  const observeId = (el: HTMLDivElement) => {
+    idEl = el;
+    const ro = new ResizeObserver(() => requestAnimationFrame(fitLine));
+    ro.observe(el);
+    onCleanup(() => ro.disconnect());
+  };
+  // A new detail level: show everything again, measure, fit
+  createEffect(on(() => props.density, () => {
+    setFolded(new Set<string>());
+    setTight(false);
+    requestAnimationFrame(fitLine);
+  }, { defer: true }));
+  const foldedItems = () => foldables().filter((it) => folded().has(it.key));
   const matched = () => props.result.matched_mods ?? [];
   const equiv = () =>
     props.showEquiv !== false && props.result.price_amount != null && props.result.price_currency
@@ -162,20 +239,10 @@ export function TradeResultRow(props: TradeResultRowProps) {
     <div class="rc-wrap" id={resultCardId(props.result.id)}>
       <div
         class="rc"
-        classList={{ 'rc--expanded': props.isExpanded && !detailed(), 'rc--gone': gone(), 'rc--static': detailed() }}
+        classList={{ 'rc--expanded': props.isExpanded && !detailed(), 'rc--gone': gone(), 'rc--static': detailed(), 'rc--starred': !!props.isStarred, 'rc--tight': tight() }}
         onClick={handleRowClick}
       >
         <div class="rc__lead">
-          <Show when={!detailed()}>
-            <button
-              class="trade-result-row__expand-btn"
-              aria-expanded={props.isExpanded}
-              aria-label={props.isExpanded ? 'Collapse details' : 'Expand details'}
-              data-tip={props.isExpanded ? 'Collapse details' : 'Expand details'}
-            >
-              {props.isExpanded ? '▲' : '▼'}
-            </button>
-          </Show>
           <Show when={props.onToggleStar}>
             <button
               class="trade-result-row__star-btn"
@@ -183,16 +250,18 @@ export function TradeResultRow(props: TradeResultRowProps) {
               onClick={(e) => { e.stopPropagation(); props.onToggleStar!(props.result.id); }}
               aria-pressed={!!props.isStarred}
               aria-label={props.isStarred ? 'Remove from comparison' : 'Add to comparison'}
-              data-tip={props.isStarred ? 'Remove from comparison' : 'Add to comparison'}
+              data-tip={props.isStarred ? 'Remove from comparison' : 'Add to comparison (Compare tab)'}
             >
-              {props.isStarred ? '★' : '☆'}
+              <svg class="rc__star" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 2.8l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 16.8l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" stroke-linejoin="round" />
+              </svg>
             </button>
           </Show>
         </div>
 
         <div class="rc__body" classList={{ 'rc__body--cols': hasColumns() }}>
-          <div class="rc__id">
-            <div class="rc__title">
+          <div class="rc__id" ref={observeId}>
+            <div class="rc__title" ref={(el) => (titleEl = el)}>
               {/* Compact hides the base type: the name's tooltip has it */}
               <Show
                 when={compact() && showBase()}
@@ -202,73 +271,63 @@ export function TradeResultRow(props: TradeResultRowProps) {
               </Show>
               <Show when={showBase()}><span class="rc__base" data-tip-overflow data-tip={props.result.type_line}>{props.result.type_line}</span></Show>
             </div>
-            <div class="rc__meta">
+            <div class="rc__meta" ref={(el) => (metaEl = el)}>
               {props.metaLead}
               <For each={facts()}>
                 {(f) => (
-                  <span class="rc__fact" data-tip={f.title}>
-                    <span class="rc__fact-label">{f.label}</span> {f.display}
-                  </span>
+                  <Show when={!folded().has(`fact:${f.key}`)}>
+                    <span class="rc__fact" data-fold={`fact:${f.key}`} data-tip={f.title}>
+                      <span class="rc__fact-label">{f.label}</span> {f.display}
+                    </span>
+                  </Show>
                 )}
               </For>
               <For each={chips()}>
-                {(c) => <span class={`influence-chip ${c.cls}`} data-tip={c.title}>{c.label}</span>}
+                {(c) => (
+                  <Show when={!folded().has(c.key)}>
+                    <span class={`influence-chip ${c.cls}`} data-fold={c.key} data-tip={c.title}>
+                      {/* Compact shows the short label ("Corr.", "F"), the tooltip the full one */}
+                      <span class="rc__chip-long">{c.label}</span>
+                      <Show when={c.short}><span class="rc__chip-short" aria-hidden="true">{c.short}</span></Show>
+                    </span>
+                  </Show>
+                )}
               </For>
+              <Show when={foldedItems().length > 0}>
+                <span class="rc__tags-more" data-tip={foldedItems().map((it) => it.tip).join("\n")}>
+                  <span aria-hidden="true">+{foldedItems().length}</span>
+                  <span class="rc-sr">, also: {foldedItems().map((it) => it.label).join(", ")}</span>
+                </span>
+              </Show>
               <Show when={props.beatenBy}>
                 {(b) => (
                   <button
                     class="rc__beaten"
                     onClick={(e) => { e.stopPropagation(); props.onShowListing?.(b().id); }}
-                    data-tip={`${b().name || b().type_line} (${beatenPrice()}) costs the same or less and is at least as good on every searched column and on the defences / DPS shown on the cards. Unsearched mods aren't compared. Click to show it.`}
+                    data-tip={`Beaten by ${b().name || b().type_line} (${beatenPrice()}): it costs the same or less and is at least as good on every searched column and on the defences / DPS shown on the cards. Unsearched mods aren't compared. Click to show it.`}
                   >
-                    Beaten by {b().name || b().type_line}
+                    {/* Compact says only "Beaten" (the name is in the tooltip) */}
+                    <span class="rc__beaten-long">Beaten by {b().name || b().type_line}</span>
+                    <span class="rc__beaten-short">Beaten</span>
                   </button>
                 )}
               </Show>
-              <Show when={status()}>
+              {/* Only "No longer listed" is on the card (it decides whether you
+                  can buy); "still listed at 14:32" is in the details */}
+              <Show when={status()?.state === "gone" ? status() : null}>
                 {(st) => (
-                  <Show
-                    when={st().state === "gone"}
-                    fallback={
-                      <Show when={st().state === "available" || st().state === "error"}>
-                        <span
-                          class="rc__check"
-                          classList={{ "rc__check--error": st().state === "error" }}
-                          data-tip={st().state === "error"
-                            ? `Couldn't check this listing: ${st().message ?? "unknown error"}`
-                            : `Agora checked this listing at ${new Date(st().at).toLocaleTimeString()} and it was still for sale. The age on the right is when it was listed.`}
-                        >
-                          <Show
-                            when={st().state === "error"}
-                            fallback={<>
-                              <span class="rc__check-long">✓ Still available · checked {clockTime(st().at)}</span>
-                              <span class="rc__check-short">✓ {clockTime(st().at)}</span>
-                            </>}
-                          >
-                            Couldn't check
-                          </Show>
-                        </span>
-                      </Show>
-                    }
+                  <span
+                    class="rc__gone"
+                    data-tip={st().via === "purchase"
+                      ? `Found gone when buying, at ${new Date(st().at).toLocaleTimeString()}: sold or taken down`
+                      : `Gone when checked at ${new Date(st().at).toLocaleTimeString()}: sold or taken down`}
                   >
-                    <span
-                      class="rc__gone"
-                      data-tip={st().via === "purchase"
-                        ? `Found gone when buying, at ${new Date(st().at).toLocaleTimeString()}: sold or taken down`
-                        : `Gone when checked at ${new Date(st().at).toLocaleTimeString()}: sold or taken down`}
-                    >
-                      No longer listed
-                    </span>
-                  </Show>
+                    No longer listed
+                  </span>
                 )}
               </Show>
-              <span
-                class="rc__age"
-                classList={{ 'rc__age--stale': isStaleListing(props.result.listed_time) }}
-                data-tip={listedTitle(props.result.listed_time)}
-              >
-                {formatAge(props.result.listed_time)}
-              </span>
+              {/* The listing's age is in the details (with the seller): it
+                  informs but doesn't decide a purchase (user, Dec 3 2026) */}
             </div>
           </div>
 
@@ -294,20 +353,41 @@ export function TradeResultRow(props: TradeResultRowProps) {
                     data-tip={cell.title}
                   >
                     <span class="rc-sr">{tag ? `${tag} ` : ""}{label}: </span>
-                    {cell.display}
+                    {/* A value from a mechanic: coloured like its tag + underlined.
+                        One class string (no classList beside a changing class) */}
+                    <span class={cell.source ? `rc__val rc__val--src rc__val--${cell.source}` : "rc__val"}>{cell.display}</span>
+                    <Show when={cell.source}>{(src) => <span class="rc-sr"> ({sourceLabel(src(), props.result.is_poe2)})</span>}</Show>
                     <Show when={cell.multi}><span class="rc__cell-mark" aria-hidden="true">Σ</span></Show>
                   </div>
                 )}
               </For>
+              {/* Compact (one line): the stats that aren't columns as "+N", listed in
+                  its tooltip, in the padding Compact reserves after the last column */}
+              <Show when={extras().length > 0}>
+                <span
+                  class="rc__more"
+                  data-tip={extras().map((x) => withSourceBadge(`${x.pieces.join("")}${x.tag ? ` (${x.tag})` : ""}`, x.cell.source, props.result.is_poe2)).join("\n")}
+                  aria-hidden="true"
+                >
+                  +{extras().length}
+                </span>
+              </Show>
             </div>
             <Show when={extras().length > 0}>
               <div class="rc__extras" aria-label="Other searched stats on this listing">
                 <For each={extras()}>
                   {(x) => (
                     <span class="rc__extra" data-tip={x.cell.title}>
-                      <For each={x.pieces}>
-                        {(piece, i) => (i() % 2 === 1 ? <strong>{piece}</strong> : piece)}
-                      </For>
+                      {/* The text wraps (Compact: cut with "…", the tooltip has
+                          it all); the tag never goes */}
+                      <span class="rc__extra-text">
+                        <For each={x.pieces}>
+                          {(piece, i) => (i() % 2 === 1
+                            ? <strong class={x.cell.source ? `rc__val--src rc__val--${x.cell.source}` : undefined}>{piece}</strong>
+                            : piece)}
+                        </For>
+                        <Show when={x.cell.source}>{(src) => <span class="rc-sr"> ({sourceLabel(src(), props.result.is_poe2)})</span>}</Show>
+                      </span>
                       <Show when={x.tag}>{(t) => <span class="rc-tag">{t()}</span>}</Show>
                     </span>
                   )}
@@ -318,6 +398,8 @@ export function TradeResultRow(props: TradeResultRowProps) {
           </Show>
         </div>
 
+        {/* The deal: price, re-check and buy, set apart from the stats */}
+        <div class="rc__deal">
         <div class="rc__price-col">
           <Show
             when={props.result.price_amount !== null}
@@ -336,20 +418,8 @@ export function TradeResultRow(props: TradeResultRowProps) {
           </Show>
         </div>
 
-        <Show when={props.onPurchaseClick || props.onRefresh}>
+        <Show when={props.onPurchaseClick}>
           <div class="rc__actions">
-          <Show when={props.onRefresh}>
-            <button
-              class="rc__refresh"
-              classList={{ 'rc__refresh--busy': checking() }}
-              disabled={checking()}
-              aria-label={checking() ? "Checking if this listing is still listed" : "Check if this listing is still listed"}
-              title={checking() ? "Checking…" : "Check if it's still listed (and its current price)"}
-              onClick={(e) => { e.stopPropagation(); if (!checking()) props.onRefresh!(props.result); }}
-            >
-              <span aria-hidden="true">↻</span>
-            </button>
-          </Show>
           <Show when={props.onPurchaseClick}>
             <PurchaseButton
               result={props.result}
@@ -361,11 +431,32 @@ export function TradeResultRow(props: TradeResultRowProps) {
           </Show>
           </div>
         </Show>
+        </div>
+
+        {/* Expand / collapse: shown on hover (and keyboard focus), always while open */}
+        <Show when={!detailed()}>
+          <button
+            type="button"
+            class="rc__expand"
+            aria-expanded={props.isExpanded}
+            aria-label={props.isExpanded ? 'Collapse details' : 'Show details'}
+            onClick={(e) => { e.stopPropagation(); props.onToggleExpand(props.result.id); }}
+          >
+            <svg viewBox="0 0 12 8" width="12" height="8" aria-hidden="true">
+              <path d="M1.5 1.5 L6 6 L10.5 1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </Show>
       </div>
 
       {/* Expanded detail view (always open in the Detailed density) */}
       <Show when={props.isExpanded || detailed()}>
-        <TradeResultDetail item={props.result} columns={props.columns} />
+        <TradeResultDetail
+          item={props.result}
+          columns={props.columns}
+          onRefresh={props.onRefresh}
+          checking={checking()}
+        />
       </Show>
     </div>
   );

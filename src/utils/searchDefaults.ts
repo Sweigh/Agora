@@ -17,6 +17,8 @@ export interface SearchDefaults {
   base_type_mode: BaseTypeMode;
   include_rarity: boolean;
   search_fractured_as_fractured: boolean;
+  /** PoE2: desecrated mods start as Desecrated (true) or Explicit (any source) */
+  search_desecrated_as_desecrated: boolean;
   /** Default Listing type (query.status) */
   listing_status: string;
   /** One listing per seller (trade_filters.collapse) */
@@ -39,6 +41,7 @@ export const DEFAULT_SEARCH_DEFAULTS: SearchDefaults = {
   base_type_mode: "normal_magic",
   include_rarity: true,
   search_fractured_as_fractured: true,
+  search_desecrated_as_desecrated: true,
   listing_status: "securable",
   collapse_by_account: false,
   rare_max_tier: 2,

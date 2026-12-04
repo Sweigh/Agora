@@ -1566,6 +1566,11 @@ pub struct ModMatchResult {
     /// `values[0]`/`tier_min`), so this offset translates them to the average
     /// the trade API compares against. 0.0 for single-value mods.
     pub value_offset: f64,
+    /// The trade stat's wording has a "#": it can be searched with a value. A
+    /// stat without one is yes/no ("Ignites you inflict spread to other Enemies
+    /// that stay within 1.5 metres for 1 second"): sending a value with it
+    /// matched nothing (Dec 3 2026, The Searing Touch), so none is sent.
+    pub valued: bool,
 }
 
 impl ModMatchResult {
@@ -1579,6 +1584,7 @@ impl ModMatchResult {
             original_text: text.to_string(),
             antonym_swapped: false,
             value_offset: 0.0,
+            valued: true,
         }
     }
 }
@@ -1631,6 +1637,10 @@ fn resolve_search_bounds(
     result: &ModMatchResult,
     adjustment: Option<&ModAdjustment>,
 ) -> (Option<f64>, Option<f64>) {
+    // A yes/no stat (no "#" in its wording) never gets a value, typed or not
+    if !result.valued {
+        return (None, None);
+    }
     match adjustment {
         Some(adj) if adj.min.is_some() || adj.max.is_some() => {
             let off = result.value_offset;
@@ -2674,7 +2684,22 @@ fn build_anoint_stat_filter(parsed_text: &str, is_poe2: bool) -> Option<StatFilt
 /// Matches mods against filter database and extracts min/max values
 /// enabled_mod_indices: Optional list of mod indices to include (None = all mods)
 /// mod_adjustments: Optional user-provided min/max overrides for specific mods
-/// fractured_as_explicit_indices: Optional list of fractured mod indices to search as Explicit instead
+/// A mod the user can search either in its own category or as Explicit (the
+/// "fractured_as_explicit_indices"): fractured, revealed desecrated (PoE2) and
+/// crafted incl. essences (PoE2). An Explicit filter matches the stat from any of
+/// these sources, so Explicit is the wider search. Verified live, Dec 3 2026, by
+/// searching the category alone and together with the explicit stat (an item
+/// can't roll the stat twice): desecrated fire res ≥ 36, rare body armours,
+/// 7,473 both ways; crafted fire res ≥ 1, rare body armours, 9,335 both ways.
+/// PoE1 crafted mods are not verified, so they stay Crafted. Unrevealed mods
+/// have no stat to search.
+fn has_explicit_alternative(m: &ItemModifier, is_poe2: bool) -> bool {
+    m.affix_flag.fractured
+        || (m.affix_flag.desecrated && !m.affix_flag.veiled)
+        || (is_poe2 && m.affix_flag.crafted)
+}
+
+/// fractured_as_explicit_indices: Optional list of fractured, desecrated or (PoE2) crafted mod indices to search as Explicit instead
 fn build_stat_filters(
     item: &ItemData,
     filter_data: &FilterData,
@@ -2723,7 +2748,7 @@ fn build_stat_filters(
         }
 
         let primary_mod = &item.all_mods[*primary_idx];
-        let affix_type = if primary_mod.affix_flag.fractured {
+        let affix_type = if has_explicit_alternative(primary_mod, item.is_poe2) {
             if let Some(indices) = fractured_as_explicit_indices {
                 if indices.contains(primary_idx) { "Explicit" } else { primary_mod.affix_flag.get_type_name() }
             } else {
@@ -2847,10 +2872,10 @@ fn build_stat_filters(
         }
 
         // Determine affix type from affix_flag
-        // For fractured mods, allow override to search as Explicit instead
+        // For fractured and desecrated mods, allow override to search as Explicit instead
         // For unique mods (ModKind::Unique), use "Unique" which maps to empty label
         // via get_affix_label → searches ALL categories without preference
-        let affix_type = if item_mod.affix_flag.fractured {
+        let affix_type = if has_explicit_alternative(item_mod, item.is_poe2) {
             if let Some(indices) = fractured_as_explicit_indices {
                 if indices.contains(&i) {
                     "Explicit"
@@ -3217,6 +3242,7 @@ fn build_match_result(
         original_text: mod_text.to_string(),
         antonym_swapped,
         value_offset: multi_value_offset(mod_text, &entry.text),
+        valued: entry.text.contains('#'),
     }
 }
 
@@ -3396,6 +3422,10 @@ fn mod_display_numbers(mod_text: &str) -> Vec<f64> {
 /// Multi-value stats (≥2 `#` in the filter text, e.g. "Adds # to # Physical Damage")
 /// are compared by the trade API against the AVERAGE of their values.
 fn mod_search_value(mod_text: &str, filter_text: &str) -> Option<f64> {
+    // A stat without "#" has no value to compare (yes/no): see ModMatchResult::valued
+    if !filter_text.contains('#') {
+        return None;
+    }
     let nums = mod_display_numbers(mod_text);
     let first = *nums.first()?;
     let hash_count = HASH_PATTERN.find_iter(filter_text).count();
@@ -3804,6 +3834,7 @@ pub async fn search_trade(
     fractured_as_explicit_indices: Option<&[usize]>,
     filter_selections: Option<&FilterSelections>,
     extra_stat_groups: Option<&[StatGroupInput]>,
+    compare_mod_indices: Option<&[usize]>,
     options: SearchOptions,
 ) -> Result<SearchResult, String> {
     // Clear log at the start of each search
@@ -3854,6 +3885,7 @@ pub async fn search_trade(
     let request_json = build_full_request(
         item, is_poe2, league, enabled_mod_indices, mod_adjustments, additional_filters,
         stat_filters, search_toggles, fractured_as_explicit_indices, filter_selections, extra_stat_groups,
+        compare_mod_indices,
     );
 
     send_search_json_with(request_json, is_poe2, league, options).await
@@ -3874,11 +3906,46 @@ pub fn build_full_request(
     fractured_as_explicit_indices: Option<&[usize]>,
     filter_selections: Option<&FilterSelections>,
     extra_stat_groups: Option<&[StatGroupInput]>,
+    compare_mod_indices: Option<&[usize]>,
 ) -> serde_json::Value {
     let mut request = build_trade_request(item, is_poe2, league, enabled_mod_indices, mod_adjustments, additional_filters, stat_filters, search_toggles, fractured_as_explicit_indices);
     request.selections = filter_selections.cloned();
-    request.extra_stat_groups = extra_stat_groups.map(|g| g.to_vec()).unwrap_or_default();
+    let mut groups: Vec<StatGroupInput> = Vec::new();
+    if let (Some(item), Some(compare)) = (item, compare_mod_indices.filter(|c| !c.is_empty())) {
+        if let Some(data) = crate::services::filter_service::get_cached_filter_data(is_poe2) {
+            let searched: Vec<String> = request.query.stats.iter().flat_map(|g| g.filters.iter().map(|f| f.id.clone())).collect();
+            let compared = build_stat_filters(item, &data, Some(compare), None, fractured_as_explicit_indices);
+            if let Some(g) = compare_group(compared.into_iter().map(|f| f.id), &searched) {
+                groups.push(g);
+            }
+        }
+    }
+    groups.extend(extra_stat_groups.map(|g| g.to_vec()).unwrap_or_default());
+    request.extra_stat_groups = groups;
     request.to_json()
+}
+
+/// "Compare only" mods (Dec 3 2026): searched in a `count` group with
+/// `min: 0`, which every item matches (verified live Dec 3 2026, PoE2 Hardcore,
+/// Ingenuity: 1,127 listings with the five rolling mods in it, 1,127 by name
+/// alone; range-bottom minimums instead gave 608), so they narrow nothing, yet they're searched stats: the result list
+/// shows them as columns (sortable) and matches them on each listing. Without
+/// values. A stat already searched (an enabled mod) is left out; an empty
+/// group is not sent. Pure.
+pub fn compare_group(ids: impl IntoIterator<Item = String>, searched: &[String]) -> Option<StatGroupInput> {
+    let mut seen = std::collections::HashSet::new();
+    let filters: Vec<StatGroupFilterInput> = ids
+        .into_iter()
+        .filter(|id| !searched.contains(id) && seen.insert(id.clone()))
+        .map(|id| StatGroupFilterInput { id, ..Default::default() })
+        .collect();
+    (!filters.is_empty()).then(|| StatGroupInput {
+        group_type: "count".into(),
+        min: Some(0.0),
+        max: None,
+        disabled: false,
+        filters,
+    })
 }
 
 /// POST a complete search request JSON (`{"query": ..., "sort": ...}`) through
@@ -5171,6 +5238,29 @@ pub fn valid_listing_ids(ids: &[String]) -> Result<(), String> {
 /// A mod is searchable only if some candidate is not Pseudo: the search never
 /// picks Pseudo entries for a mod (see select_best_candidate), so a Pseudo-only
 /// match would be silently skipped while the UI showed the mod as searchable.
+/// Per mod: false when the trade stat it matches has no "#" in its wording (a
+/// yes/no stat: the Filters tab offers no Min / Max or Compare for it). True
+/// when unknown or unmatched (never hides a control wrongly). Same lookups as
+/// `check_mod_searchability`'s first steps.
+pub fn mod_value_kinds(item: &ItemData) -> Vec<bool> {
+    use crate::services::filter_service::lookup_by_normalized_text;
+    item.all_mods
+        .iter()
+        .map(|m| {
+            let key = normalize_mod_to_lookup_key(&m.parsed_text);
+            let mut keys = vec![key.clone()];
+            keys.extend(swap_mod_antonyms(&key));
+            keys.extend(swap_plural_singular(&key));
+            let candidates: Vec<_> = keys
+                .iter()
+                .flat_map(|k| lookup_by_normalized_text(k, item.is_poe2))
+                .filter(|c| !c.category_label.eq_ignore_ascii_case("Pseudo"))
+                .collect();
+            candidates.is_empty() || candidates.iter().any(|c| c.entry.text.contains('#'))
+        })
+        .collect()
+}
+
 fn has_searchable_candidate(candidates: &[crate::services::filter_service::FilterLookupEntry]) -> bool {
     candidates.iter().any(|c| !c.category_label.eq_ignore_ascii_case("Pseudo"))
 }
@@ -5856,6 +5946,154 @@ mod search_correctness_tests {
     }
 
     #[test]
+    fn yes_no_stats_are_searched_without_a_value() {
+        // The Searing Touch (PoE2, Dec 3 2026): the trade stat for "Ignites you
+        // inflict spread ... within 1.5 metres for 1 second" has no "#"; sending
+        // {min: 1.5} with it found nothing at all
+        let clipboard = "Item Class: Staves
+Rarity: Unique
+The Searing Touch
+Pyrophyte Staff
+--------
+Item Level: 80
+--------
+{ Unique Modifier \u{2014} Damage, Elemental, Fire }
+95(80-120)% increased Fire Damage
+{ Unique Modifier }
+Ignites you inflict spread to other Enemies that stay within 1.5 metres for 1 second \u{2014} Unscalable Value";
+        let item = ItemData::parse(clipboard, true);
+        let data = || db(&[("Explicit", &[
+            ("explicit.stat_3962278098", "#% increased Fire Damage"),
+            ("explicit.stat_3314057862", "Ignites you inflict spread to other Enemies that stay within 1.5 metres for 1 second"),
+        ])]);
+        let spread = item.all_mods.iter().position(|m| m.parsed_text.starts_with("Ignites")).unwrap();
+        // A typed minimum is ignored too
+        let adj = [ModAdjustment { mod_index: spread, min: Some(1.0), max: Some(2.0) }];
+        let q = query_json(&item, data(), Some(&adj), None);
+        let f = stat_filters(&q);
+        // No bounds (an empty "value": {} like other bound-less stats, e.g. unrevealed mods)
+        let v = &find_stat(&f, "explicit.stat_3314057862")["value"];
+        assert!(v.get("min").is_none() && v.get("max").is_none(), "yes/no stat sent with a value: {:?}", f);
+        assert_eq!(find_stat(&f, "explicit.stat_3962278098")["value"]["min"], 95.0);
+        // The Filters tab learns which mods have no value
+        let _guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        filter_service::install_test_filter_data(data(), true);
+        let kinds = mod_value_kinds(&item);
+        filter_service::clear_cache(true);
+        assert_eq!(kinds, vec![true, false]);
+    }
+
+    #[test]
+    fn desecrated_mods_can_be_searched_as_explicit() {
+        // Horror Veil (PoE2, Dec 3 2026): a revealed desecrated suffix is searched as
+        // Desecrated by default; its badge switches it to Explicit (any source),
+        // exactly like a fractured mod's
+        let clipboard = "Item Class: Body Armours
+Rarity: Rare
+Horror Veil
+Vile Robe
+--------
+Item Level: 82
+--------
+{ Suffix Modifier \"of the Kiln\" (Tier: 2) \u{2014} Elemental, Fire, Resistance }
++37(36-40)% to Fire Resistance
+{ Desecrated Suffix Modifier \"of Haast\" (Tier: 2) \u{2014} Elemental, Cold, Resistance }
++38(36-40)% to Cold Resistance";
+        let item = ItemData::parse(clipboard, true);
+        let data = || db(&[
+            ("Explicit", &[
+                ("explicit.stat_3372524247", "#% to Fire Resistance"),
+                ("explicit.stat_4220027924", "#% to Cold Resistance"),
+            ]),
+            ("Desecrated", &[
+                ("desecrated.stat_3372524247", "#% to Fire Resistance"),
+                ("desecrated.stat_4220027924", "#% to Cold Resistance"),
+            ]),
+        ]);
+        let cold = item.all_mods.iter().position(|m| m.parsed_text.contains("Cold")).unwrap();
+        assert!(item.all_mods[cold].affix_flag.desecrated);
+        let build = |as_explicit: Option<&[usize]>| {
+            let _guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            filter_service::install_test_filter_data(data(), true);
+            let req = build_trade_request(
+                Some(&item), true, "Standard", None, None, None, None, None, as_explicit,
+            );
+            filter_service::clear_cache(true);
+            stat_filters(&serde_json::to_value(&req).unwrap()["query"])
+        };
+        let f = build(None);
+        find_stat(&f, "desecrated.stat_4220027924");
+        find_stat(&f, "explicit.stat_3372524247");
+        let f = build(Some(&[cold]));
+        find_stat(&f, "explicit.stat_4220027924");
+        assert!(f.iter().all(|s| s["id"] != "desecrated.stat_4220027924"), "{:?}", f);
+    }
+
+    #[test]
+    fn poe2_crafted_mods_can_be_searched_as_explicit() {
+        // An essence suffix (PoE2) is searched as Crafted by default; its badge
+        // switches it to Explicit (any source). PoE1 crafted mods stay Crafted.
+        let poe2 = "Item Class: Body Armours
+Rarity: Rare
+Horror Veil
+Vile Robe
+--------
+Item Level: 82
+--------
+{ Crafted Suffix Modifier \"Essences\" \u{2014} Elemental, Fire, Resistance }
++30(26-30)% to Fire Resistance";
+        let poe1 = "Item Class: Body Armours
+Rarity: Rare
+Horror Veil
+Vaal Regalia
+--------
+Item Level: 82
+--------
+{ Master Crafted Suffix Modifier \"of Craft\" (Rank 3) \u{2014} Elemental, Fire, Resistance }
++30(26-30)% to Fire Resistance";
+        let data = || db(&[
+            ("Explicit", &[("explicit.stat_3372524247", "#% to Fire Resistance")]),
+            ("Crafted", &[("crafted.stat_3372524247", "#% to Fire Resistance")]),
+        ]);
+        let build = |item: &ItemData, as_explicit: Option<&[usize]>| {
+            let _guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            filter_service::install_test_filter_data(data(), item.is_poe2);
+            let req = build_trade_request(
+                Some(item), item.is_poe2, "Standard", None, None, None, None, None, as_explicit,
+            );
+            filter_service::clear_cache(item.is_poe2);
+            stat_filters(&serde_json::to_value(&req).unwrap()["query"])
+        };
+        for (clip, is_poe2) in [(poe2, true), (poe1, false)] {
+            let item = ItemData::parse(clip, is_poe2);
+            let i = item.all_mods.iter().position(|m| m.parsed_text.contains("Fire")).unwrap();
+            assert!(item.all_mods[i].affix_flag.crafted, "{}", clip);
+            find_stat(&build(&item, None), "crafted.stat_3372524247");
+            let switched = build(&item, Some(&[i]));
+            let want = if is_poe2 { "explicit.stat_3372524247" } else { "crafted.stat_3372524247" };
+            find_stat(&switched, want);
+        }
+    }
+
+    #[test]
+    fn compare_only_stats_go_in_a_count_group_with_min_0() {
+        // Already searched stats are left out; duplicates once; nothing → no group
+        let g = compare_group(
+            ["explicit.stat_1".to_string(), "explicit.stat_2".to_string(), "explicit.stat_1".to_string(), "implicit.stat_3".to_string()],
+            &["explicit.stat_2".to_string()],
+        ).expect("a group");
+        let v = g.to_json().unwrap();
+        assert_eq!(v["type"], "count");
+        assert_eq!(v["value"]["min"], 0.0);
+        assert!(v["value"].get("max").is_none());
+        let ids: Vec<&str> = v["filters"].as_array().unwrap().iter().map(|f| f["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["explicit.stat_1", "implicit.stat_3"]);
+        assert!(v["filters"].as_array().unwrap().iter().all(|f| f.get("value").is_none()), "no values: they must not narrow");
+        assert!(compare_group(["explicit.stat_2".to_string()], &["explicit.stat_2".to_string()]).is_none());
+        assert!(compare_group(Vec::<String>::new(), &[]).is_none());
+    }
+
+    #[test]
     fn extra_stat_groups_are_appended_after_the_item_group() {
         let mut req = blank_request(true);
         req.extra_stat_groups = vec![
@@ -6395,6 +6633,77 @@ the Maji more than they ever expected.";
         // "reduced" printed with its crossing-zero range negated: (10--10) → -10..10
         let charges = item.all_mods.iter().find(|m| m.raw_text.contains("Charm Charges used")).unwrap();
         assert_eq!((charges.tier_min, charges.tier_max), (Some(-10.0), Some(10.0)));
+    }
+
+    #[test]
+    fn unique_range_bottom_bounds_reach_the_api_unchanged() {
+        // A unique's rolls sent with the bottom of their roll range as the minimum
+        // (display space): the bounds that reach the API, including ranges crossing
+        // zero and a "reduced" stat (no antonym swap). Real stat ids (PoE2
+        // FiltersTwo.json, Dec 3 2026).
+        // NOT a "matches every copy" guarantee. Live check (PoE2 Hardcore, Dec 3
+        // 2026): 1,127 Ingenuity listings, 608 with these five filters, 653 with
+        // only the three whose range excludes 0, ~690 with any one of them: old
+        // versions of the unique lack the current mods, and a roll of 0 has no line.
+        let clipboard = "Item Class: Belts
+Rarity: Unique
+Ingenuity
+Utility Belt
+--------
+Requires: Level 55
+--------
+Item Level: 82
+--------
+{ Implicit Modifier }
+20% of Flask Recovery applied Instantly
+{ Implicit Modifier \u{2014} Charm }
+Has 2(1-3) Charm Slots
+--------
+{ Unique Modifier }
+30(20-30)% increased bonuses gained from left Equipped Ring
+{ Unique Modifier }
+26(20-30)% increased bonuses gained from right Equipped Ring
+{ Unique Modifier \u{2014} Charm }
+12(-20-20)% increased Charm Charges gained
+{ Unique Modifier \u{2014} Charm }
+7(10--10)% reduced Charm Charges used
+--------
+Experiments with geomancy taught
+the Maji more than they ever expected.";
+        let item = ItemData::parse(clipboard, true);
+        // The minimum the frontend sends: the range's low end (tier_min / tier_max)
+        let adjustments: Vec<ModAdjustment> = item
+            .all_mods
+            .iter()
+            .enumerate()
+            .filter_map(|(i, m)| match (m.tier_min, m.tier_max) {
+                (Some(a), Some(b)) if a != b => Some(ModAdjustment { mod_index: i, min: Some(a.min(b)), max: None }),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(adjustments.len(), 5, "five rolling mods: {:?}", adjustments);
+        let q = query_json(&item, db(&[
+            ("Implicit", &[
+                ("implicit.stat_1416292992", "Has # Charm Slot"),
+                ("implicit.stat_462041840", "#% of Flask Recovery applied Instantly"),
+            ]),
+            ("Explicit", &[
+                ("explicit.stat_513747733", "#% increased bonuses gained from left Equipped Ring"),
+                ("explicit.stat_3885501357", "#% increased bonuses gained from right Equipped Ring"),
+                ("explicit.stat_3585532255", "#% increased Charm Charges gained"),
+                ("explicit.stat_1570770415", "#% reduced Charm Charges used"),
+            ]),
+        ]), Some(&adjustments), None);
+        let f = stat_filters(&q);
+        println!("{}", serde_json::to_string_pretty(&f).unwrap());
+        let bound = |id: &str| (find_stat(&f, id)["value"]["min"].as_f64(), find_stat(&f, id)["value"]["max"].as_f64());
+        assert_eq!(bound("implicit.stat_1416292992"), (Some(1.0), None));
+        assert_eq!(bound("explicit.stat_513747733"), (Some(20.0), None));
+        assert_eq!(bound("explicit.stat_3885501357"), (Some(20.0), None));
+        // Crossing zero: -20 (i.e. up to 20% reduced) and up
+        assert_eq!(bound("explicit.stat_3585532255"), (Some(-20.0), None));
+        // The "reduced" stat itself (no antonym swap): -10 (i.e. 10% increased) and up
+        assert_eq!(bound("explicit.stat_1570770415"), (Some(-10.0), None));
     }
 
     #[test]

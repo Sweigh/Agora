@@ -132,6 +132,12 @@ pub struct SearchDefaults {
     #[serde(default = "default_true")]
     pub search_fractured_as_fractured: bool,
 
+    /// PoE2: when true, revealed desecrated mods default to the "Desecrated"
+    /// category (only items with that mod desecrated). When false, "Explicit"
+    /// (the stat from any source: an Explicit filter matches desecrated rolls).
+    #[serde(default = "default_true")]
+    pub search_desecrated_as_desecrated: bool,
+
     /// Rare items: affixes up to this tier start enabled (1 = T1 only, 2 = T1-T2,
     /// 3 = T1-T3). Fractured, essence and corrupted-implicit rules apply anyway.
     #[serde(default = "default_rare_max_tier")]
@@ -191,6 +197,7 @@ impl Default for SearchDefaults {
             collapse_by_account: false,
             include_rarity: true,
             search_fractured_as_fractured: true,
+            search_desecrated_as_desecrated: true,
             rare_max_tier: default_rare_max_tier(),
             rare_best_mods_fallback: true,
             min_mode: default_min_mode(),

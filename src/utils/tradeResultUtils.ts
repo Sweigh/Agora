@@ -19,9 +19,12 @@ export function frameTypeToRarity(frameType: number): string {
   }
 }
 
-/** Format price for compact display */
+/** Format price for compact display. Whole numbers from 1,000 ("1,075"): "1.1k"
+ *  hid up to 50 of the unit (1,050 and 1,149 both read "1.1k") and disagreed
+ *  with the price summary. "k" only from 100,000. */
 export function formatPrice(price: number): string {
-  if (price >= 1000) return `${(price / 1000).toFixed(1)}k`;
+  if (price >= 100000) return `${Math.round(price / 1000).toLocaleString()}k`;
+  if (price >= 1000) return Math.round(price).toLocaleString();
   if (price >= 100) return price.toFixed(0);
   if (price >= 10) return price.toFixed(1);
   return price.toFixed(2);

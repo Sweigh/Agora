@@ -155,12 +155,23 @@ function AppRefactored() {
 
   // Mod state
   const [enabledMods, setEnabledMods] = createSignal<Set<number>>(new Set());
+  /** A unique's rolling mods: result columns without narrowing the search
+   *  (search_trade `compareModIndices`: a count group with min 0). Set by the
+   *  smart defaults; no control of its own. */
+  const [comparedMods, setComparedMods] = createSignal<Set<number>>(new Set());
+  /** Those that aren't also filtered (a filtered mod is a column anyway) */
+  const compareModIndicesForSend = () => {
+    const list = Array.from(comparedMods()).filter(i => !enabledMods().has(i)).sort((a, b) => a - b);
+    return list.length > 0 ? list : null;
+  };
   const [modAdjustments, setModAdjustments] = createSignal<Map<number, { min?: number; max?: number }>>(new Map());
   const [modTiers, setModTiers] = createSignal<Map<number, ModHighlightTierType>>(new Map());
   // Fractured mod override: set of mod indices where fractured mods should search as Explicit
   const [fracturedAsExplicit, setFracturedAsExplicit] = createSignal<Set<number>>(new Set());
   // Mod searchability: which mods exist in the trade API filter database
   const [modSearchability, setModSearchability] = createSignal<boolean[]>([]);
+  /** Per mod: false when its trade stat has no number (yes/no: no Min / Max or Compare) */
+  const [modValued, setModValued] = createSignal<boolean[]>([]);
   // Unique-kind mods: mods inherent to a unique item (always present on every copy)
   const [uniqueKindMods, setUniqueKindMods] = createSignal<boolean[]>([]);
   // poe.ninja price of the price-checked unique (UniquePriceCard)
@@ -1025,6 +1036,7 @@ function AppRefactored() {
         fracturedAsExplicitIndices: fracturedOverrides.length > 0 ? fracturedOverrides : null,
         filterSelections: toApiSelections(filterSelections()),
         statGroups: toApiStatGroups(statGroups()),
+        compareModIndices: compareModIndicesForSend(),
         ticket: tradeTicket,
       });
       // Item / league changed while this search waited (e.g. in the rate limiter):
@@ -1299,7 +1311,7 @@ function AppRefactored() {
     }
   };
 
-  // ↻ on a Trade tab card: is the listing still listed? (1 fetch)
+  // "Check if still listed" in a result's details: is it still listed? (1 fetch)
   const handleRefreshListing = async (result: TradeResultItem) => {
     const info = searchInfo();
     if (!info) return;
@@ -1871,8 +1883,12 @@ function AppRefactored() {
       }
       if (stale()) return;
       setModSearchability(searchability);
+      invoke<boolean[]>("check_mod_value_kinds", { item })
+        .then(v => { if (!stale()) setModValued(v); })
+        .catch(e => { console.error("Failed to check mod value kinds:", e); setModValued([]); });
     } else {
       setModSearchability([]);
+      setModValued([]);
     }
 
     // Compute unique-kind flags: mods inherent to a unique item
@@ -1903,10 +1919,12 @@ function AppRefactored() {
       );
       setEnabledMods(smart.enabledIndices);
       setModAdjustments(smart.defaultAdjustments);
+      setComparedMods(smart.compareIndices);
       pseudoDefaults = smart.pseudo;
     } else {
       setEnabledMods(new Set<number>());
       setModAdjustments(new Map());
+      setComparedMods(new Set<number>());
     }
 
     // Reset additional stat filters and search field on new item
@@ -2013,19 +2031,18 @@ function AppRefactored() {
 
       setSearchToggles(toggles);
 
-      // Initialize fractured override based on search defaults
-      if (item && defaults.search_fractured_as_fractured === false) {
-        // Default is to NOT search as fractured → mark all fractured mods for explicit search
-        const fracturedIndices = new Set<number>();
+      // Fractured / desecrated mods searched as Explicit from the start (Settings →
+      // Search: "Search Fractured as Fractured" / "Search Desecrated as Desecrated"
+      // off). Unrevealed mods have no stat, so they're left out.
+      const asExplicit = new Set<number>();
+      if (item) {
         for (let i = 0; i < item.all_mods.length; i++) {
-          if (item.all_mods[i].affix_flag.fractured) {
-            fracturedIndices.add(i);
-          }
+          const f = item.all_mods[i].affix_flag;
+          if (f.fractured && defaults.search_fractured_as_fractured === false) asExplicit.add(i);
+          if (f.desecrated && !f.veiled && defaults.search_desecrated_as_desecrated === false) asExplicit.add(i);
         }
-        setFracturedAsExplicit(fracturedIndices);
-      } else {
-        setFracturedAsExplicit(new Set<number>());
       }
+      setFracturedAsExplicit(asExplicit);
     } else {
       console.error('Failed to load search defaults:', defaultsResult.error);
       setSearchToggles({ ...defaultTriStateToggles });
@@ -2138,7 +2155,9 @@ function AppRefactored() {
     setModTiers(tiers);
   };
 
-  // Fractured mod toggle: switch between searching as Fractured vs Explicit
+  // Fractured / desecrated / crafted (PoE2) mod toggle: switch between searching
+  // in the mod's own category and Explicit (the stat from any source). The set's
+  // name predates desecrated and crafted (Dec 3 2026); the backend treats them alike.
   const toggleFracturedAsExplicit = (index: number) => {
     setFracturedAsExplicit(prev => {
       const newSet = new Set(prev);
@@ -2153,7 +2172,7 @@ function AppRefactored() {
     // When a fractured badge is disabled, reset the header chip to "any"
     // if all fractured mods are now disabled (mirrors searing/eater behavior)
     const item = parsedItem();
-    if (item && fracturedAsExplicit().has(index)) {
+    if (item && item.all_mods[index]?.affix_flag?.fractured && fracturedAsExplicit().has(index)) {
       const allFracturedDisabled = item.all_mods.every(
         (m, i) => !m.affix_flag?.fractured || fracturedAsExplicit().has(i)
       );
@@ -2564,6 +2583,7 @@ function AppRefactored() {
       fracturedAsExplicitIndices: fracturedOverrides.length > 0 ? fracturedOverrides : null,
       filterSelections: toApiSelections(filterSelections()),
       statGroups: toApiStatGroups(statGroups()),
+      compareModIndices: compareModIndicesForSend(),
     };
   };
 
@@ -3034,6 +3054,7 @@ function AppRefactored() {
     setEditingLive(null);
     setEnabledMods(new Set<number>());
     setModAdjustments(new Map());
+    setComparedMods(new Set<number>());
     setFracturedAsExplicit(new Set<number>());
     setTradeResults([]);
     setTotalResults(0);
@@ -3327,6 +3348,7 @@ function AppRefactored() {
                   modTiers={modTiers()}
                   fracturedAsExplicit={fracturedAsExplicit()}
                   modSearchability={modSearchability()}
+                  modValued={modValued()}
                   uniqueKindMods={uniqueKindMods()}
                   additionalFilters={additionalFilters}
                   additionalFilterResetKey={itemParseKey()}

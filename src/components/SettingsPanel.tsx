@@ -981,6 +981,17 @@ export function SettingsPanel(props: Props) {
                   onChange={(v) => updateSearchDefaults({ search_fractured_as_fractured: v })}
                 />
               </SettingRow>
+              <SettingRow
+                label="Search Desecrated as Desecrated"
+                for="settings-search-desecrated-as-desecrated"
+                tip="Path of Exile 2. On: desecrated mods default to the Desecrated trade category, so only items with that mod desecrated match. Off: they default to Explicit, the stat from any source (wider results). Override per mod by clicking its Desecrated badge."
+              >
+                <Toggle
+                  id="settings-search-desecrated-as-desecrated"
+                  checked={searchDefaults().search_desecrated_as_desecrated}
+                  onChange={(v) => updateSearchDefaults({ search_desecrated_as_desecrated: v })}
+                />
+              </SettingRow>
             </SettingsGroup>
 
             <SettingsGroup title="Mods" tip={[

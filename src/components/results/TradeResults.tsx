@@ -1,16 +1,19 @@
 /**
  * TradeResults - Container for trade search results (the comparison of
  * starred listings is the Trade view's Compare tab, ComparisonPanel.tsx).
- * Adds the list-level analytics (utils/resultColumns.ts): the column header,
- * "beaten by" marks, and status chips every loaded listing shares (said once).
+ * Adds the list-level analytics (utils/resultColumns.ts): the column header
+ * and "beaten by" marks. Status tags stay on every card (Dec 3 2026: the line
+ * "Every listing shown: Fractured" that replaced shared ones was easy to miss;
+ * a stat value from a mechanic is coloured instead, see Cell.source).
  */
 
 import { Show, For, createMemo } from "solid-js";
-import type { ResultColumn, TradeResultItem } from "../../types";
+import type { ResultColumn, TradeResultItem, UniquePriceLookup } from "../../types";
 import { TradeResultRow, resultCardId } from "./TradeResultRow";
 import { ResultColumnsHeader } from "./ResultColumnsHeader";
-import { commonChips, comparablePrice, findBeaten, isCheapestFirst, labelsWithin, sortKeyFor, splitColumns, visibleColumns, type ResultSort } from "../../utils/resultColumns";
-import { createColumnFit } from "./columnFit";
+import { comparablePrice, findBeaten, isCheapestFirst, labelsWithin, sortKeyFor, splitColumns, visibleColumns, type ResultSort } from "../../utils/resultColumns";
+import { createColumnFit, CELL_MIN_PX, COMPACT_CELL_MIN_PX } from "./columnFit";
+import { createListLayout } from "./listLayout";
 import { PriceSummary } from "./PriceSummary";
 import { DensitySwitch } from "./DensitySwitch";
 import { resultDensity } from "../../utils/resultDensity";
@@ -54,6 +57,8 @@ interface TradeResultsProps {
   onSearchAgain?: () => void;
   /** Seconds the search waits for GGG's rate limit (0 = not waiting) */
   waitSecs?: number;
+  /** poe.ninja's price of the price-checked unique (shown when the search is for it) */
+  ninjaPrice?: UniquePriceLookup | null;
 }
 
 /** Scroll a result card into view and highlight it briefly. `top`: bring it to
@@ -85,11 +90,11 @@ export function TradeResults(props: TradeResultsProps) {
   const columns = createMemo(() => visibleColumns(props.columns, props.results));
   // Only as many columns as fit on one row (wrapped columns can't be read);
   // the rest are listed under each listing's values
-  const columnFit = createColumnFit();
+  const columnFit = createColumnFit(() => (resultDensity() === "compact" ? COMPACT_CELL_MIN_PX : CELL_MIN_PX));
+  // Item | stats | deal from 560 px, stacked below (listLayout.ts)
+  const layout = createListLayout(() => resultDensity() === "compact");
   const split = createMemo(() => splitColumns(columns(), columnFit.fit(), props.sort?.key));
   const allLabels = createMemo(() => labelsWithin(columns(), columns()));
-  const common = createMemo(() => commonChips(props.results));
-  const hiddenChips = createMemo(() => new Set(common().map((c) => c.key)));
   const cheapestFirst = () => isCheapestFirst(props.sort);
   /** What the results are sorted by, said above the list (null = the default, cheapest first) */
   const sortNote = createMemo(() => {
@@ -139,6 +144,7 @@ export function TradeResults(props: TradeResultsProps) {
           searchedAt={props.searchedAt}
           onAdjustFilters={props.onAdjustFilters}
           onSearchAgain={props.onSearchAgain}
+          ninjaPrice={props.ninjaPrice}
         />
       </Show>
 
@@ -146,13 +152,8 @@ export function TradeResults(props: TradeResultsProps) {
       <Show when={!props.isLoading && props.results.length > 0}>
         <div class="rc-list-wrap">
           <div class="rc-toolbar">
-          <Show when={common().length > 0 || beaten().size > 0 || sortNote()}>
+          <Show when={beaten().size > 0 || sortNote()}>
             <p class="rc-summary">
-              <Show when={common().length > 0}>
-                <span>
-                  All {props.results.length} loaded: {common().map((c) => c.label).join(" · ")}
-                </span>
-              </Show>
               <Show when={sortNote()}>
                 <span class="rc-summary__sort">{sortNote()}</span>
               </Show>
@@ -165,18 +166,24 @@ export function TradeResults(props: TradeResultsProps) {
           </Show>
           <DensitySwitch />
           </div>
-          <div class={`trade-results__list rc-list rc-list--${resultDensity()}`}>
-            <Show when={columns().length > 0}>
-              <ResultColumnsHeader
-                columns={split().main}
-                allColumns={columns()}
-                isPoe2={props.results[0]?.is_poe2}
-                cellsRef={columnFit.ref}
-                sort={props.sort}
-                onSort={props.onSort}
-                sortingKey={props.sortingKey}
-              />
-            </Show>
+          <div
+            ref={layout.ref}
+            /* One class string: with `class` AND `classList`, a density change
+               rewrote `class` and dropped the classList's rc-list--wide */
+            class={`trade-results__list rc-list rc-list--${resultDensity()}${layout.wide() ? " rc-list--wide" : ""}`}
+          >
+            {/* Always: with no stat columns it says so (and keeps the Price sort) */}
+            <ResultColumnsHeader
+              columns={split().main}
+              allColumns={columns()}
+              isPoe2={props.results[0]?.is_poe2}
+              cellsRef={columnFit.ref}
+              sort={props.sort}
+              onSort={props.onSort}
+              sortingKey={props.sortingKey}
+              emptyNote={columns().length === 0}
+              onAdjustFilters={props.onAdjustFilters}
+            />
             <For each={props.results}>
               {(result) => (
                 <TradeResultRow
@@ -195,7 +202,6 @@ export function TradeResults(props: TradeResultsProps) {
                   columns={columns().length > 0 ? split().main : undefined}
                   extraColumns={split().extra}
                   allColumns={columns()}
-                  hiddenChips={hiddenChips()}
                   beatenBy={beaten().get(result.id) ?? null}
                   onShowListing={showResultCard}
                   showEquiv={mixedCurrencies()}

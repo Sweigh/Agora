@@ -7,7 +7,8 @@
  */
 
 import { Show, createMemo, createSignal, onCleanup } from "solid-js";
-import type { TradeResultItem } from "../../types";
+import type { TradeResultItem, UniquePriceLookup } from "../../types";
+import { headline } from "../item/UniquePriceCard";
 import {
   FEW_LISTINGS,
   formatSearchAge,
@@ -34,6 +35,10 @@ interface PriceSummaryProps {
   onAdjustFilters?: () => void;
   /** Run the search again (fresh, no reuse) */
   onSearchAgain?: () => void;
+  /** poe.ninja's price of the price-checked unique: shown when the search is
+   *  for that unique (by name), so a quick check (straight to the results)
+   *  doesn't skip it (it's on the Filters tab too) */
+  ninjaPrice?: UniquePriceLookup | null;
 }
 
 /** A reused search older than this says how old it is. A minute: below it the
@@ -72,11 +77,30 @@ export function PriceSummary(props: PriceSummaryProps) {
 
   const fmt = (p: Price) => `${formatSummaryAmount(p.amount)} ${getCurrencyAbbrev(p.currency)}`;
 
+  /** poe.ninja's price, when this search is for the price-checked unique */
+  const ninja = createMemo(() => {
+    const n = props.ninjaPrice;
+    const best = n?.best;
+    if (!best || (n!.status !== "matched" && n!.status !== "ambiguous")) return null;
+    const q = props.query as { name?: unknown } | undefined;
+    const name = typeof q?.name === "string" ? q.name : (q?.name as { option?: string } | undefined)?.option;
+    if (!name || name.toLowerCase() !== best.name.toLowerCase()) return null;
+    const mins = Math.max(0, Math.round((Date.now() / 1000 - n!.fetched_at) / 60));
+    const when = mins < 1 ? "just now" : mins < 60 ? `${mins} min ago` : `${Math.round(mins / 60)} h ago`;
+    const change = best.change_7d != null ? `, ${best.change_7d > 0 ? "+" : ""}${best.change_7d.toFixed(1)}% in 7 days` : "";
+    return {
+      text: headline(best, props.isPoe2),
+      tip: `poe.ninja's price for ${best.name}${n!.status === "ambiguous" ? " (closest variant)" : ""}: ${best.listings} listed${change}. Updated ${when}. A market average over time, not these listings.`,
+    };
+  });
+
   return (
     <section class="price-summary" aria-label="Price summary">
-      <Show when={prices()}>
-        {(p) => (
+      <Show when={prices() || ninja()}>
           <div class="price-summary__prices">
+            <Show when={prices()}>
+        {(p) => (
+          <>
             <span class="price-summary__stat">
               <span class="price-summary__label">Cheapest</span>
               <strong class="price-summary__value">{fmt(p().cheapest)}</strong>
@@ -104,8 +128,18 @@ export function PriceSummary(props: PriceSummaryProps) {
                 Few listings: a rough guess
               </span>
             </Show>
-          </div>
+          </>
         )}
+            </Show>
+            <Show when={ninja()}>
+              {(n) => (
+                <span class="price-summary__stat price-summary__ninja" data-tip={n().tip}>
+                  <span class="price-summary__label">poe.ninja</span>
+                  <strong class="price-summary__value">{n().text}</strong>
+                </span>
+              )}
+            </Show>
+          </div>
       </Show>
       <div class="price-summary__query">
         <Show when={query()}>

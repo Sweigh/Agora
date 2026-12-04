@@ -17,7 +17,7 @@
  *   listing is never hidden or faded.
  */
 
-import type { ModDetail, ResultColumn, TradeResultItem } from "../types";
+import type { MatchedMod, ModDetail, ResultColumn, TradeResultItem } from "../types";
 import { getQuality, itemFrame, stripMarkup } from "./tradeResultUtils";
 
 // ---------------------------------------------------------------------------
@@ -143,20 +143,47 @@ export interface Cell {
   /** Comparable value (multi-value stats: the average, as the trade API compares) */
   value: number | null;
   display: string;
-  /** Full explanation (stat line(s), property) */
+  /** Full explanation (stat line(s), property). May hold source badges
+   *  ("⟦fractured⟧"), which the tooltip layer draws as tags */
   title: string;
   /** The value sums several lines (e.g. an augment and an explicit roll) */
   multi: boolean;
   /** The numbers as shown, one per "#" of the stat ("Adds # to #" → ["2", "63"]) */
   parts: string[];
+  /** Where the value comes from, when that's a mechanic: the value is coloured
+   *  and underlined, in every column (also one searched as that category: the
+   *  header tag says what was searched, the colour where this value came from;
+   *  Dec 3 2026). null: a plain roll or mixed sources. */
+  source: ModSource | null;
 }
+
+/** Mechanics a stat value can come from, shown on the value (Dec 3 2026: the
+ *  "Every listing shown: Fractured" line above the list was easy to miss) */
+export type ModSource = "fractured" | "desecrated" | "crafted" | "mutated";
+
+/** A matched line's source: its category (fractured / desecrated / crafted, PoE2
+ *  essences included), or a mutated (PoE1 Foulborn) mod. null: a plain roll. */
+export function lineSource(m: Pick<MatchedMod, "kind" | "mutated">): ModSource | null {
+  if (m.kind === "fractured" || m.kind === "desecrated" || m.kind === "crafted") return m.kind;
+  if (m.mutated) return "mutated";
+  return null;
+}
+
+/** A tooltip line with its source's badge in front ("⟦fractured⟧ +72 to …");
+ *  a mutated mod is "Foulborn" in PoE1 */
+export const withSourceBadge = (text: string, src: ModSource | null, isPoe2?: boolean) =>
+  src ? `⟦${src === "mutated" && isPoe2 === false ? "foulborn" : src}⟧ ${text}` : text;
+
+/** A value source's name, for screen readers ("fractured", PoE1 "Foulborn") */
+export const sourceLabel = (src: ModSource, isPoe2?: boolean) =>
+  src === "mutated" ? mutatedLabel(isPoe2).toLowerCase() : src;
 
 function fmtNum(v: number): string {
   if (Number.isInteger(v)) return String(v);
   return v.toFixed(2).replace(/\.?0+$/, "");
 }
 
-const EMPTY: Cell = { value: null, display: "—", title: "Not on this listing", multi: false, parts: [] };
+const EMPTY: Cell = { value: null, display: "—", title: "Not on this listing", multi: false, parts: [], source: null };
 
 /** This listing's value for a column. A stat column prefers lines of the
  *  filter's own category (an explicit filter → the explicit roll); when the stat
@@ -165,7 +192,7 @@ const EMPTY: Cell = { value: null, display: "—", title: "Not on this listing",
 export function cellFor(item: TradeResultItem, col: ResultColumn, nums?: Map<string, PropNumber>): Cell {
   if (col.kind === "prop") {
     const n = (nums ?? itemNumbers(item)).get(col.key);
-    return n ? { value: n.value, display: n.display, title: `${col.text}: ${n.display}`, multi: false, parts: [n.display] } : EMPTY;
+    return n ? { value: n.value, display: n.display, title: `${col.text}: ${n.display}`, multi: false, parts: [n.display], source: null } : EMPTY;
   }
   const lines = (item.matched_mods ?? []).filter((m) => m.stat === col.key && m.values.length > 0);
   if (lines.length === 0) return EMPTY;
@@ -179,10 +206,16 @@ export function cellFor(item: TradeResultItem, col: ResultColumn, nums?: Map<str
   const display = sums.map(fmtNum).join("–") + pct;
   const value = sums.reduce((s, v) => s + v, 0) / sums.length;
   const multi = same.length > 1;
+  // Coloured when every part shares a source, in any column. A column searched
+  // as Desecrated used to stay plain ("its header says so"), so the one column
+  // whose values were all desecrated looked like the only plain one (user,
+  // Dec 3 2026). One rule: the colour is always the value's source.
+  const sources = same.map(lineSource);
+  const source = sources.every((x) => x === sources[0]) ? sources[0] : null;
   const title = multi
-    ? `Sum of ${same.length} lines:\n${same.map((m) => m.text).join("\n")}`
-    : same[0].text + (same[0].tier ? ` (${same[0].tier})` : "");
-  return { value, display, title, multi, parts: sums.map(fmtNum) };
+    ? `Sum of ${same.length} lines:\n${same.map((m, i) => withSourceBadge(m.text, sources[i], item.is_poe2)).join("\n")}`
+    : withSourceBadge(same[0].text + (same[0].tier ? ` (${same[0].tier})` : ""), sources[0], item.is_poe2);
+  return { value, display, title, multi, parts: sums.map(fmtNum), source };
 }
 
 /** Columns that at least one listing has a value for (a searched stat no loaded
@@ -417,15 +450,42 @@ export interface StatusChip {
   /** Changes what can be done with the item (can't be modified / identified ...):
    *  always on the card, never folded into the line above the list */
   critical?: boolean;
+  /** Compact's one-line rows: a shorter label (the tooltip has the full one) */
+  short?: string;
 }
 
-/** Status chips: the critical states first (they decide whether the item can
+/** Short labels of the critical states (Compact view) */
+const SHORT_LABELS: Record<string, string> = {
+  corrupted: "Corr.",
+  mirrored: "Mirr.",
+  sanctified: "Sanct.",
+  unmodifiable: "Unmod.",
+  "unmodifiable-chaos": "Unmod.",
+  unidentified: "Unid.",
+  // Compact: letter tags in their own colours (Dec 3 2026: whole words ran
+  // off the one-line item column); influences two letters (S, E collide)
+  fractured: "F",
+  desecrated: "D",
+  synthesised: "S",
+  unrevealed: "U",
+  shaper: "Sh",
+  elder: "El",
+  crusader: "Cr",
+  hunter: "Hu",
+  redeemer: "Re",
+  warlord: "Wa",
+  searing: "Ex",
+  tangled: "Ea",
+};
+
+/** Status chips in priority order (Compact folds the tail into "+N" when the
+ *  line is full): the critical states (they decide whether the item can
  *  still be crafted), then the rest, rarest first. */
 export function statusChips(item: TradeResultItem): StatusChip[] {
   const chips: StatusChip[] = [];
   const has = (state: string) => item.states?.includes(state) ?? false;
   const add = (on: unknown, key: string, label: string, title?: string, critical = false) => {
-    if (on) chips.push({ key, label, cls: `influence-chip--${key}`, title, critical });
+    if (on) chips.push({ key, label, cls: `influence-chip--${key}`, title: title ?? label, critical, short: SHORT_LABELS[key] });
   };
   add(item.corrupted || has("corrupted"), "corrupted", "Corrupted", "Can't be modified further (except by corruption effects)", true);
   add(item.mirrored || has("duplicated"), "mirrored", "Mirrored", "Mirrored copy: can't be modified", true);
@@ -434,21 +494,24 @@ export function statusChips(item: TradeResultItem): StatusChip[] {
   add(has("unmodifiable"), "unmodifiable", "Unmodifiable", "Can't be modified", true);
   add(has("unmodifiableExceptChaos"), "unmodifiable-chaos", "Unmodifiable (except Chaos)", "Can only be modified with Chaos Orbs", true);
   add(item.identified === false, "unidentified", "Unidentified", "Mods unknown until identified", true);
+  // Then the mechanics, then the influences (folded first when the line is full)
   // GGG's "mutated": PoE2 = a unique whose mod was mutated by corruption; PoE1 = Foulborn
   add(has("mutated"), "foulborn", mutatedLabel(item.is_poe2),
     item.is_poe2 === false ? "Foulborn unique (mutated mods)" : "A mod was mutated by corruption");
-  add(item.synthesised || has("synthesised"), "synthesised", "Synthesised");
-  add((item.mod_details ?? []).some((l) => l.section === "veiled"), "unrevealed", "Unrevealed", "Has an unrevealed desecrated mod");
-  add((item.fractured_mods?.length ?? 0) > 0 || has("fractured"), "fractured", "Fractured");
-  for (const inf of ["shaper", "elder", "crusader", "hunter", "redeemer", "warlord"] as const) {
-    add(item.influences?.[inf], inf, inf.charAt(0).toUpperCase() + inf.slice(1));
-  }
-  add(has("searing"), "searing", "Searing Exarch");
-  add(has("tangled"), "tangled", "Eater of Worlds");
+  add((item.fractured_mods?.length ?? 0) > 0 || has("fractured"), "fractured", "Fractured", "Has a fractured mod (locked: can't be changed)");
   add(
     (item.desecrated_mods?.length ?? 0) > 0 || item.explicit_mod_domains?.includes("desecrated"),
     "desecrated", "Desecrated", "Has desecrated mods",
   );
+  add((item.mod_details ?? []).some((l) => l.section === "veiled"), "unrevealed", "Unrevealed", "Has an unrevealed desecrated mod");
+  add(item.synthesised || has("synthesised"), "synthesised", "Synthesised");
+  for (const inf of ["shaper", "elder", "crusader", "hunter", "redeemer", "warlord"] as const) {
+    add(item.influences?.[inf], inf, inf.charAt(0).toUpperCase() + inf.slice(1), `${inf.charAt(0).toUpperCase() + inf.slice(1)} influence`);
+  }
+  add(has("searing"), "searing", "Searing Exarch", "Searing Exarch influence");
+  add(has("tangled"), "tangled", "Eater of Worlds", "Eater of Worlds influence");
+  // Mutated: "M" (PoE2), "Fb" (PoE1 Foulborn; "F" is Fractured)
+  for (const c of chips) if (c.key === "foulborn") c.short = item.is_poe2 === false ? "Fb" : "M";
   return chips;
 }
 
@@ -479,11 +542,6 @@ export function isCorruptionEnchant(item: TradeResultItem, l: Pick<ModDetail, "s
 
 /** Non-critical chips every listing has (2+ listings): said once above the
  *  list instead of on every card. Critical states always stay on the card. */
-export function commonChips(items: TradeResultItem[]): StatusChip[] {
-  if (items.length < 2) return [];
-  const [first, ...rest] = items;
-  return statusChips(first).filter((c) => !c.critical && rest.every((i) => statusChips(i).some((x) => x.key === c.key)));
-}
 
 // ---------------------------------------------------------------------------
 // Sorting by a column (server side: every listing of the search, not just the

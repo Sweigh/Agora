@@ -25,6 +25,10 @@ interface ResultColumnsHeaderProps {
   sortingKey?: string | null;
   /** The value area, measured to decide how many columns fit (columnFit.ts) */
   cellsRef?: (el: HTMLElement) => void;
+  /** No stat columns (the search filtered on no stats): say so in the stats
+   *  column instead of leaving it blank, with a way to the filters */
+  emptyNote?: boolean;
+  onAdjustFilters?: () => void;
 }
 
 export function ResultColumnsHeader(props: ResultColumnsHeaderProps) {
@@ -74,6 +78,16 @@ export function ResultColumnsHeader(props: ResultColumnsHeaderProps) {
               </select>
             </Show>
           </div>
+          <Show when={props.emptyNote && props.columns.length === 0}>
+            <div class="rc-head__empty">
+              <span>No stats searched: the listings aren't compared on their rolls.</span>
+              <Show when={props.onAdjustFilters}>
+                <button type="button" class="rc-head__empty-btn" onClick={() => props.onAdjustFilters!()}>
+                  Adjust filters
+                </button>
+              </Show>
+            </div>
+          </Show>
           <div class="rc__cells" ref={(el) => props.cellsRef?.(el)} style={{ "--rc-ncols": String(props.columns.length) }}>
             <Index each={props.columns}>
               {(c, i) => (
@@ -98,13 +112,13 @@ export function ResultColumnsHeader(props: ResultColumnsHeaderProps) {
             </Index>
           </div>
         </div>
-        {/* The cards' button column (↻, Purchase): empty here, keeps the cells aligned */}
-        <div class="rc__actions rc-head__actions" />
+        {/* Above the cards' deal panel (price, ↻, Purchase): always shown, in
+            every layout, so the list can always be sorted by price */}
         <Show
           when={props.onSort}
-          fallback={<div class="rc__price-col rc-head__price">Price</div>}
+          fallback={<div class="rc__deal rc-head__price">Price</div>}
         >
-          <div class="rc__price-col rc-head__price">
+          <div class="rc__deal rc-head__price">
             <button
               class="rc-head__sort"
               classList={{ "rc-head__sort--active": props.sort?.key === "price" }}

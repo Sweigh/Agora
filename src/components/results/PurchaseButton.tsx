@@ -21,14 +21,26 @@ interface PurchaseButtonProps {
   isTradeAuthed?: boolean | null;
 }
 
+/** Short labels, so the button fits beside the price (Dec 3 2026: "Purchase
+ *  Now" → "Purchase"); the tooltip says the rest */
 function purchaseLabel(isAuthed: boolean | null | undefined, state: PurchaseState | undefined): string {
   const s = state ?? 'idle';
-  if (s === 'loading') return 'Navigating to H/O...';
+  if (s === 'loading') return 'Traveling…';
   if (s === 'success') return 'Success!';
-  if (s === 'error') return 'Failed - Retry';
-  if (isAuthed === null) return 'Checking...';
-  if (isAuthed === false) return 'Login to Purchase';
-  return 'Purchase Now';
+  if (s === 'error') return 'Retry';
+  if (isAuthed === null) return 'Checking…';
+  if (isAuthed === false) return 'Log in';
+  return 'Purchase';
+}
+
+function purchaseTip(isAuthed: boolean | null | undefined, state: PurchaseState | undefined): string {
+  const s = state ?? 'idle';
+  if (s === 'loading') return "Traveling to the seller's hideout";
+  if (s === 'success') return "Sent: you're traveling to the seller's hideout";
+  if (s === 'error') return "The purchase failed: click to try again";
+  if (isAuthed === null) return 'Checking the trade-site login';
+  if (isAuthed === false) return 'Log in on the Trade Site tab to buy';
+  return "Travel to the seller's hideout to buy it";
 }
 
 export function PurchaseButton(props: PurchaseButtonProps) {
@@ -50,7 +62,7 @@ export function PurchaseButton(props: PurchaseButtonProps) {
         if (!disabled()) props.onPurchase(props.result);
       }}
       disabled={disabled()}
-      title={gone() ? "No longer listed: sold or taken down" : undefined}
+      title={gone() ? "No longer listed: sold or taken down" : purchaseTip(props.isTradeAuthed, props.state)}
     >
       {gone() ? 'No longer listed' : purchaseLabel(props.isTradeAuthed, props.state)}
     </button>

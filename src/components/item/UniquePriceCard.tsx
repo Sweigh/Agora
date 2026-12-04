@@ -26,8 +26,9 @@ function baseValue(p: UniquePrice, isPoe2: boolean): string {
   return isPoe2 ? `${fmt(p.exalted ?? 0)} ex` : `${fmt(p.chaos)} c`;
 }
 
-/** Headline: divines once it's worth one, else the base unit */
-function headline(p: UniquePrice, isPoe2: boolean): string {
+/** Headline: divines once it's worth one, else the base unit (also the price
+ *  summary above the results) */
+export function headline(p: UniquePrice, isPoe2: boolean): string {
   return p.divine >= 1 ? `${fmt(p.divine)} div` : baseValue(p, isPoe2);
 }
 

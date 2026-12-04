@@ -1621,6 +1621,7 @@ async fn search_trade(
     fractured_as_explicit_indices: Option<Vec<usize>>,
     filter_selections: Option<trade_api::FilterSelections>,
     stat_groups: Option<Vec<trade_api::StatGroupInput>>,
+    compare_mod_indices: Option<Vec<usize>>,
     ticket: Option<u64>,
     reuse_recent: Option<bool>,
 ) -> Result<trade_api::SearchResult, String> {
@@ -1642,6 +1643,7 @@ async fn search_trade(
         fractured_as_explicit_indices.as_deref(),
         filter_selections.as_ref(),
         stat_groups.as_deref(),
+        compare_mod_indices.as_deref(),
         trade_api::SearchOptions {
             ticket,
             // Quick price check (Ctrl+Shift+D): an identical recent search is reused
@@ -1674,6 +1676,7 @@ async fn build_trade_query(
     fractured_as_explicit_indices: Option<Vec<usize>>,
     filter_selections: Option<trade_api::FilterSelections>,
     stat_groups: Option<Vec<trade_api::StatGroupInput>>,
+    compare_mod_indices: Option<Vec<usize>>,
 ) -> Result<serde_json::Value, String> {
     if filter_service::get_cached_filter_data(is_poe2).is_none() {
         filter_service::load_filter_data(is_poe2).await?;
@@ -1681,7 +1684,7 @@ async fn build_trade_query(
     let request = trade_api::build_full_request(
         item.as_ref(), is_poe2, &league, enabled_mod_indices.as_deref(), mod_adjustments.as_deref(),
         additional_filters.as_deref(), stat_filters.as_ref(), search_toggles.as_ref(),
-        fractured_as_explicit_indices.as_deref(), filter_selections.as_ref(), stat_groups.as_deref(),
+        fractured_as_explicit_indices.as_deref(), filter_selections.as_ref(), stat_groups.as_deref(), compare_mod_indices.as_deref(),
     );
     Ok(request["query"].clone())
 }
@@ -1873,6 +1876,13 @@ async fn fetch_results(
 #[tauri::command]
 fn check_mod_searchability(item: ItemData) -> Vec<bool> {
     trade_api::check_mod_searchability(&item)
+}
+
+/// Tauri command: per mod, false when its trade stat has no number (a yes/no
+/// stat: no Min / Max or Compare in the Filters tab)
+#[tauri::command]
+fn check_mod_value_kinds(item: ItemData) -> Vec<bool> {
+    trade_api::mod_value_kinds(&item)
 }
 
 /// Tauri command: Search the filter database for stat mods matching a query string.
@@ -4785,6 +4795,7 @@ pub fn run() {
             supersede_trade_searches,
             fetch_results,
             check_mod_searchability,
+            check_mod_value_kinds,
             search_filters,
             resolve_temple_rooms,
             search_bases,

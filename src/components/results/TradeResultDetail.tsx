@@ -13,6 +13,7 @@
 import { For, Show } from "solid-js";
 import type { ModDetail, ResultColumn, TradeResultItem } from "../../types";
 import { getQuality, getTierBadgeClass, stripMarkup } from "../../utils/tradeResultUtils";
+import { listingStatus } from "../../utils/listingStatus";
 import { AFFIX_SECTIONS, affixCount, affixLines, cardFacts, formatAge, isCorruptionEnchant, isFracturedLine, itemNumbers, maxAffixes, mutatedLabel } from "../../utils/resultColumns";
 
 /** Hover text of a line tag, where the word alone could mislead */
@@ -27,6 +28,9 @@ interface TradeResultDetailProps {
   item: TradeResultItem;
   /** The list's columns: values shown there aren't repeated here */
   columns?: ResultColumn[];
+  /** Re-check that the listing is still listed (and its current price) */
+  onRefresh?: (item: TradeResultItem) => void;
+  checking?: boolean;
 }
 
 interface ModGroup {
@@ -102,6 +106,16 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
     return tags;
   };
 
+  /** "✓ Still listed · 14:32" / "Couldn't check" after a check */
+  const checkResult = () => {
+    const st = listingStatus(props.item.id);
+    if (!st || (st.state !== "available" && st.state !== "error")) return null;
+    const time = new Date(st.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return st.state === "error"
+      ? { text: "Couldn't check", tip: `Couldn't check this listing: ${st.message ?? "unknown error"}`, error: true }
+      : { text: `✓ Still listed · ${time}`, tip: `Checked at ${new Date(st.at).toLocaleTimeString()}: still for sale`, error: false };
+  };
+
   // ---- Meta: only what the card doesn't show ----
   const meta = () => {
     const item = props.item;
@@ -142,6 +156,26 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
             </div>
           )}
         </For>
+        {/* Was ↻ on every card; "Re-check listings" above the list does the page */}
+        <Show when={props.onRefresh}>
+          <div class="rd__meta-item rd__meta-item--action">
+            <button
+              type="button"
+              class="rd__check"
+              disabled={props.checking}
+              title={props.checking ? "Checking…" : "Fetch the listing again: is it still for sale, and at what price? (1 trade request)"}
+              onClick={(e) => { e.stopPropagation(); if (!props.checking) props.onRefresh!(props.item); }}
+            >
+              <span class="rd__check-icon" classList={{ "rd__check-icon--busy": props.checking }} aria-hidden="true">↻</span>
+              {props.checking ? "Checking…" : "Check if still listed"}
+            </button>
+            {/* The last check's result (was on the card, where it took the
+                item column's room: user feedback, Dec 3 2026) */}
+            <Show when={checkResult()}>
+              {(r) => <span class="rd__check-status" classList={{ "rd__check-status--error": r().error }} data-tip={r().tip}>{r().text}</span>}
+            </Show>
+          </div>
+        </Show>
       </dl>
 
       <Show when={groups().length > 0} fallback={<div class="rd__none">No mods</div>}>

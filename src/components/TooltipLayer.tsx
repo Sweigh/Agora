@@ -7,7 +7,9 @@
  *   <span data-tip="What this badge means">…</span>
  *   <span data-tip={name} data-tip-overflow>…</span>   only when the text is cut off
  *
- * Line breaks in the text are kept. Use `title` instead (the browser's own,
+ * Line breaks in the text are kept. A source badge token ("⟦fractured⟧",
+ * "⟦desecrated⟧", "⟦crafted⟧", "⟦mutated⟧") is drawn as that tag, in its
+ * colours (a result value's tooltip: where the roll comes from). Use `title` instead (the browser's own,
  * slow tooltip) for:
  * - "click to …" hints on whole rows: an instant pop-up on every row the
  *   mouse crosses is noise;
@@ -17,10 +19,34 @@
  * Icon-only buttons still need an aria-label: data-tip is not an accessible name.
  */
 
-import { Show, createSignal, createEffect, onCleanup, onMount } from "solid-js";
+import { For, Show, createSignal, createEffect, onCleanup, onMount } from "solid-js";
 import { Portal } from "solid-js/web";
 
 const TIP_ID = "agora-tooltip";
+
+/** Badge tokens a tooltip's text may hold, and their labels */
+const BADGES: Record<string, string> = {
+  fractured: "Fractured",
+  desecrated: "Desecrated",
+  crafted: "Crafted",
+  mutated: "Mutated",
+  foulborn: "Foulborn",
+};
+
+/** Text split into plain pieces and known badge tokens */
+function tipPieces(text: string): { badge?: string; text: string }[] {
+  const out: { badge?: string; text: string }[] = [];
+  const re = /⟦([a-z-]+)⟧/g;
+  let last = 0;
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    if (!(m[1] in BADGES)) continue;
+    if (m.index > last) out.push({ text: text.slice(last, m.index) });
+    out.push({ badge: m[1], text: BADGES[m[1]] });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push({ text: text.slice(last) });
+  return out;
+}
 
 interface TipState {
   el: HTMLElement;
@@ -140,7 +166,9 @@ export function TooltipLayer() {
       {(t) => (
         <Portal>
           <div class="info-tip__pop info-tip__pop--plain" id={TIP_ID} role="tooltip" ref={popRef}>
-            {t().text}
+            <For each={tipPieces(t().text)}>
+              {(p) => (p.badge ? <span class={`tip-badge tip-badge--${p.badge}`}>{p.text}</span> : p.text)}
+            </For>
           </div>
         </Portal>
       )}

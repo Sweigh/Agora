@@ -16,6 +16,7 @@ const COMMANDS: &[&str] = &[
     "supersede_trade_searches",
     "fetch_results",
     "check_mod_searchability",
+    "check_mod_value_kinds",
     "search_filters",
     "resolve_temple_rooms",
     "search_bases",

@@ -14,6 +14,7 @@ permissions = [
   "allow-supersede-trade-searches",
   "allow-fetch-results",
   "allow-check-mod-searchability",
+  "allow-check-mod-value-kinds",
   "allow-search-filters",
   "allow-resolve-temple-rooms",
   "allow-search-bases",

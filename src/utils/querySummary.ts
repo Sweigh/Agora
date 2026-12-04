@@ -96,10 +96,17 @@ export function summarizeQuery(query: Json, isPoe2: boolean): QuerySummary {
   if (rarity) parts.push(RARITY[rarity] ?? pretty(rarity));
   if (!item && !category && !rarity) parts.push("Any item");
 
-  // Stat filters (enabled ones of enabled groups)
+  // Stat filters (enabled ones of enabled groups). A count group with min 0
+  // matches every item: a unique's rolls shown as result columns without
+  // narrowing the search, counted apart as "N rolls shown".
   const stats: QueryStat[] = [];
+  let compared = 0;
   for (const g of Array.isArray(q.stats) ? q.stats : []) {
     if (!g || g.disabled) continue;
+    if (g.type === "count" && (g.value?.min ?? 0) <= 0 && g.value?.max == null) {
+      compared += (Array.isArray(g.filters) ? g.filters : []).filter((f: Json) => f?.id && !f.disabled).length;
+      continue;
+    }
     let label = GROUP_LABEL[g.type] ?? "";
     const range = formatRange(g.value?.min, g.value?.max);
     if (label && range && (g.type === "count" || g.type?.startsWith("weight"))) label = `${label} ${range}`;
@@ -109,6 +116,7 @@ export function summarizeQuery(query: Json, isPoe2: boolean): QuerySummary {
     }
   }
   if (stats.length > 0) parts.push(`${stats.length} stat filter${stats.length === 1 ? "" : "s"}`);
+  if (compared > 0) parts.push(`${compared} roll${compared === 1 ? "" : "s"} shown`);
 
   // Other filters (category/rarity are already in the line)
   const others: string[] = [];

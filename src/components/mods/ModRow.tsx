@@ -31,6 +31,9 @@ interface ModRowProps {
   showTierHighlight: boolean;
   isFracturedAsExplicit?: boolean;
   isSearchable?: boolean;
+  /** false: the trade stat has no number (a yes/no stat: searched as present,
+   *  so no slider / Min / Max) */
+  valued?: boolean;
   isUniqueKind?: boolean;
   descriptiveAffixLabels?: boolean;
   /** Mutated mods: "Mutated" (PoE2 corruption) or "Foulborn" (PoE1) */
@@ -281,14 +284,45 @@ export function ModRow(props: ModRowProps) {
           </span>
         </Show>
 
-        {/* Crafted badge (before mod-kind for visual scanning consistency) */}
+        {/* Crafted badge (before mod-kind for visual scanning consistency).
+            PoE2: a switch like Fractured / Desecrated, searched as Crafted (only
+            items with it crafted, e.g. by an essence) or Explicit (any source; an
+            Explicit filter matches crafted rolls too, verified live Dec 3 2026).
+            PoE1 crafted mods stay Crafted (unverified there). */}
         <Show when={props.mod.affix_flag.crafted && props.mod.mod_kind !== 'crafted'}>
-          <span
-            class="tier-badge tier-badge--crafted"
-            data-tip={!props.descriptiveAffixLabels ? 'Crafted' : undefined}
+          <Show
+            when={props.isPoe2}
+            fallback={
+              <span
+                class="tier-badge tier-badge--crafted"
+                data-tip={!props.descriptiveAffixLabels ? 'Crafted' : undefined}
+              >
+                {props.descriptiveAffixLabels ? 'Crafted' : 'Craft'}
+              </span>
+            }
           >
-            {props.descriptiveAffixLabels ? 'Crafted' : 'Craft'}
-          </span>
+            <span
+              class={`tier-badge tier-badge--clickable ${props.isFracturedAsExplicit ? 'tier-badge--crafted-disabled' : 'tier-badge--crafted'}`}
+              role="switch"
+              aria-checked={!props.isFracturedAsExplicit}
+              tabIndex={0}
+              onClick={(e) => {
+                e.stopPropagation();
+                props.onToggleFracturedAsExplicit?.();
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" && e.key !== " ") return;
+                e.preventDefault();
+                e.stopPropagation();
+                props.onToggleFracturedAsExplicit?.();
+              }}
+              data-tip={props.isFracturedAsExplicit
+                ? "Searched as Explicit: this stat from any source, crafted or not. Click to search only items with it crafted."
+                : "Searched as Crafted: only items with this mod crafted (e.g. by an essence). Click to search it as Explicit (any source)."}
+            >
+              {props.descriptiveAffixLabels ? 'Crafted' : 'Craft'}
+            </span>
+          </Show>
         </Show>
 
         {/* Essence badge */}
@@ -298,6 +332,36 @@ export function ModRow(props: ModRowProps) {
             data-tip={!props.descriptiveAffixLabels ? 'Essence' : undefined}
           >
             {props.descriptiveAffixLabels ? 'Essence' : 'Ess'}
+          </span>
+        </Show>
+
+        {/* Revealed desecrated prefix / suffix: a switch like the Fractured badge,
+            searched as Desecrated (only items with it desecrated) or Explicit (from
+            any source; an Explicit filter matches desecrated rolls too). Shown next
+            to its Prefix/Suffix badge (TierBadge is skipped for mods with a kind
+            label; before Dec 3 2026 the row said only "Tier 2 Suffix" while the
+            search used desecrated.stat_…). Mods without a kind label keep TierBadge. */}
+        <Show when={props.mod.affix_flag.desecrated && !props.mod.affix_flag.veiled && props.mod.tier_label}>
+          <span
+            class={`tier-badge tier-badge--clickable ${props.isFracturedAsExplicit ? 'tier-badge--desecrated-disabled' : 'tier-badge--desecrated'}`}
+            role="switch"
+            aria-checked={!props.isFracturedAsExplicit}
+            tabIndex={0}
+            onClick={(e) => {
+              e.stopPropagation();
+              props.onToggleFracturedAsExplicit?.();
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" && e.key !== " ") return;
+              e.preventDefault();
+              e.stopPropagation();
+              props.onToggleFracturedAsExplicit?.();
+            }}
+            data-tip={props.isFracturedAsExplicit
+              ? "Searched as Explicit: this stat from any source, desecrated or not. Click to search only items with it desecrated."
+              : "Searched as Desecrated: only items with this mod desecrated. Click to search it as Explicit (any source)."}
+          >
+            {props.descriptiveAffixLabels ? 'Desecrated' : 'Desec'}
           </span>
         </Show>
 
@@ -397,7 +461,7 @@ export function ModRow(props: ModRowProps) {
         {/* Primary stat line */}
         <StatLine
           mod={props.mod}
-          enabled={props.enabled}
+          enabled={props.enabled && props.valued !== false}
           adjustment={props.adjustment}
           condensed={hasContinuations()}
           searchByTier={props.searchByTier}

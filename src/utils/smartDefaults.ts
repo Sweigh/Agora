@@ -38,6 +38,12 @@ export interface SmartDefaultResult {
   defaultAdjustments: Map<number, { min?: number; max?: number }>;
   /** Pseudo total rows to enable, with their starting minimum ("totals" mode) */
   pseudo: Partial<Record<PseudoKey, number>>;
+  /** Shown as result columns without narrowing the search (a count group with
+   *  min 0 in the backend): a unique's rolling mods, always (for a unique the
+   *  rolls are the price). A filtered one is a column anyway; switching it off
+   *  keeps its column. No UI of its own (a "Compare" button confused: user,
+   *  Dec 3 2026). */
+  compareIndices: Set<number>;
 }
 
 /**
@@ -55,7 +61,8 @@ export function computeSmartDefaults(
   const enabled = new Set<number>();
   const adjustments = new Map<number, { min?: number; max?: number }>();
   const pseudo: Partial<Record<PseudoKey, number>> = {};
-  const result = { enabledIndices: enabled, defaultAdjustments: adjustments, pseudo };
+  const compare = new Set<number>();
+  const result = { enabledIndices: enabled, defaultAdjustments: adjustments, pseudo, compareIndices: compare };
 
   if (!item || item.all_mods.length === 0) {
     return result;
@@ -79,7 +86,7 @@ export function computeSmartDefaults(
   if (item.flag.map || item.flag.waystones) {
     enableAllSearchable(item, searchability, enabled);
   } else if (item.flag.unique) {
-    applyUniqueStrategy(item, searchability, enabled);
+    applyUniqueStrategy(item, searchability, enabled, compare);
   } else if (item.flag.flask) {
     enableAllSearchable(item, searchability, enabled);
     applyMinimums(item, enabled, adjustments, opts);
@@ -241,12 +248,16 @@ function shouldAutoEnableRareMod(item: ItemData, mod: ItemModifier, maxTier: num
  *   (the seed is THE price driver; parser sets tier_min == tier_max == seed, so
  *   it would otherwise look like a constant roll and be disabled)
  * - Constant-roll mods (no range) → visible but disabled
- * - Variable-roll mods: if ≤3, all enabled; else all disabled
+ * - Variable-roll mods: if ≤3, all enabled (at least the item's own rolls),
+ *   else none; either way all of them are shown as result columns (`compare`),
+ *   so the list shows each listing's rolls beside its price (Dec 3 2026;
+ *   before, a unique with more than 3 rolls searched nothing and showed none)
  */
 function applyUniqueStrategy(
   item: ItemData,
   searchability: boolean[],
-  enabled: Set<number>
+  enabled: Set<number>,
+  compare: Set<number>,
 ): void {
   // Find variable-roll mods (those with a tier range)
   const variableIndices: number[] = [];
@@ -275,7 +286,11 @@ function applyUniqueStrategy(
       enableContinuations(item, idx, enabled);
     }
   }
-  // Otherwise, all remain disabled — user picks what matters
+  // Always shown as columns, filtered or not
+  for (const idx of variableIndices) {
+    compare.add(idx);
+    for (let j = idx + 1; j < item.all_mods.length && item.all_mods[j].is_continuation; j++) compare.add(j);
+  }
 }
 
 /** Check if a mod has a variable roll (not constant). */
@@ -293,11 +308,10 @@ function hasVariableRoll(mod: ItemModifier): boolean {
     }
   }
 
-  // Has multiple possible values (range)
-  if (mod.values.length >= 2 && mod.values[0] !== mod.values[1]) {
-    return true;
-  }
-
+  // (Two different numbers in one line are not a range: "within 1.5 metres
+  // for 1 second" counted as a roll, made a unique look like it had 3 rolling
+  // mods, and filtered on a yes/no stat: no results. The advanced copy marks
+  // every roll with its range: "95(80-120)%". Dec 3 2026.)
   return false;
 }
 

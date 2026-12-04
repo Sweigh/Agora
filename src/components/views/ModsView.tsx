@@ -478,10 +478,9 @@ interface ModsViewRowProps {
 function ModsViewRow(props: ModsViewRowProps) {
   return (
     <div
-      class={`mod-row mod-row--clickable ${getTierClass(props.tier)}`}
-      classList={{
-        'mod-row--negative': props.mod.is_negative,
-      }}
+      /* One class string: with `classList` beside a changing `class`, cycling
+         the tier rewrote `class` and dropped mod-row--negative */
+      class={`mod-row mod-row--clickable ${getTierClass(props.tier)}${props.mod.is_negative ? " mod-row--negative" : ""}`}
       onClick={props.onCycleTier}
       {...pressable(props.onCycleTier)}
       title="Click to cycle highlight tier"

@@ -9,6 +9,10 @@
  * across all trade endpoints (search + fetch share the same bucket).
  *
  * Updates in real-time via Tauri "rate-limit-status" events.
+ *
+ * Tooltips use the shared `data-tip` layer (TooltipLayer: a portal above
+ * everything, updated in place as the countdown ticks). Until Dec 3 2026 they
+ * were a CSS ::after on the header, drawn under the nav column (user report).
  */
 
 import { createSignal, onMount, onCleanup, Show } from "solid-js";
@@ -63,13 +67,21 @@ const formatWindow = (secs: number): string => {
   return `${secs}s`;
 };
 
+/** Readable names of the limiter's endpoints */
+const ENDPOINT_NAMES: Record<string, string> = {
+  trade_search: "Searches",
+  trade_fetch: "Result fetches",
+  stash_fetch: "Stash",
+  trade_history: "Sale history",
+};
+
 const buildRuleLines = (endpoints: EndpointDetail[]): string => {
   if (!endpoints || endpoints.length === 0) return "";
   return endpoints.map(ep => {
     const rules = ep.rules.map(r =>
-      `${r.current_usage}/${r.max_hits} (${formatWindow(r.window_seconds)})`
-    ).join("  ");
-    return `${ep.endpoint}: ${rules}`;
+      `${r.current_usage}/${r.max_hits} per ${formatWindow(r.window_seconds)}`
+    ).join(", ");
+    return `${ENDPOINT_NAMES[ep.endpoint] ?? ep.endpoint}: ${rules}`;
   }).join("\n");
 };
 
@@ -108,7 +120,7 @@ export function RateLimitIndicator() {
                 {/* "API" centred above the bar (saves header width) */}
                 <div
                   class="rate-limit-indicator__bar"
-                  data-tooltip={buildBarTooltip(s())}
+                  data-tip={buildBarTooltip(s())}
                 >
                   <span class="rate-limit-indicator__prefix">API</span>
                   <div class="rate-limit-indicator__track">
@@ -126,7 +138,7 @@ export function RateLimitIndicator() {
               {/* Waiting state - rate limiter is holding a request */}
               <div
                 class="rate-limit-indicator__waiting"
-                data-tooltip={`Rate limiter holding request - waiting ${Math.ceil(s().wait_secs)}s to avoid penalty${s().endpoints.length ? "\n" + buildRuleLines(s().endpoints) : ""}`}
+                data-tip={`Rate limiter holding request - waiting ${Math.ceil(s().wait_secs)}s to avoid penalty${s().endpoints.length ? "\n" + buildRuleLines(s().endpoints) : ""}`}
               >
                 <span class="rate-limit-indicator__waiting-label">API</span>
                 <span class="rate-limit-indicator__countdown">
@@ -138,7 +150,7 @@ export function RateLimitIndicator() {
             {/* Emergency stop - blocked badge with countdown */}
             <div
               class="rate-limit-indicator__blocked"
-              data-tooltip={`API rate limit exceeded - all requests blocked for ${Math.ceil(s().blocked_until_secs)}s\nSearches and result fetches will resume automatically.${s().endpoints.length ? "\n" + buildRuleLines(s().endpoints) : ""}`}
+              data-tip={`API rate limit exceeded - all requests blocked for ${Math.ceil(s().blocked_until_secs)}s\nSearches and result fetches will resume automatically.${s().endpoints.length ? "\n" + buildRuleLines(s().endpoints) : ""}`}
             >
               <span class="rate-limit-indicator__blocked-icon">!</span>
               <span class="rate-limit-indicator__blocked-label">API</span>

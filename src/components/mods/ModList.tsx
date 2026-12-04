@@ -15,6 +15,8 @@ interface ModListProps {
   showTierHighlight: boolean;
   fracturedAsExplicit?: Set<number>;
   modSearchability?: boolean[];
+  /** Per mod: false = its trade stat has no number (yes/no) */
+  modValued?: boolean[];
   uniqueKindMods?: boolean[];
   descriptiveAffixLabels?: boolean;
   /** Mutated mods: "Mutated" (PoE2 corruption) or "Foulborn" (PoE1) */
@@ -215,6 +217,7 @@ export function ModList(props: ModListProps) {
                 showTierHighlight={props.showTierHighlight}
                 isFracturedAsExplicit={props.fracturedAsExplicit?.has(group.primary)}
                 isSearchable={props.modSearchability?.[group.primary] ?? true}
+                valued={props.modValued?.[group.primary] ?? true}
                 isUniqueKind={props.uniqueKindMods?.[group.primary] ?? false}
                 descriptiveAffixLabels={props.descriptiveAffixLabels}
                 isPoe2={props.isPoe2}
