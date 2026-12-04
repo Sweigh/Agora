@@ -21,6 +21,7 @@
  */
 
 import { For, Show } from "solid-js";
+import type { JSX } from "solid-js";
 import type { ResultColumn, TradeResultItem } from "../../types";
 import { TradeResultDetail } from "./TradeResultDetail";
 import { PurchaseButton } from "./PurchaseButton";
@@ -78,6 +79,9 @@ interface TradeResultRowProps {
   onRefresh?: (result: TradeResultItem) => void;
   /** Detail level of the list (default relaxed); detailed = the mod list always open */
   density?: ResultDensity;
+  /** Shown first on the card's meta line (Live feed, Compact: the search's name,
+   *  age and deal badge, which otherwise sit on a line above the card) */
+  metaLead?: JSX.Element;
 }
 
 const clockTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -199,6 +203,7 @@ export function TradeResultRow(props: TradeResultRowProps) {
               <Show when={showBase()}><span class="rc__base" data-tip-overflow data-tip={props.result.type_line}>{props.result.type_line}</span></Show>
             </div>
             <div class="rc__meta">
+              {props.metaLead}
               <For each={facts()}>
                 {(f) => (
                   <span class="rc__fact" data-tip={f.title}>

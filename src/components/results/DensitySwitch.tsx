@@ -6,7 +6,7 @@
 
 import { For } from "solid-js";
 import type { JSX } from "solid-js";
-import { RESULT_DENSITIES, resultDensity, setResultDensity, type ResultDensity } from "../../utils/resultDensity";
+import { RESULT_DENSITIES, resultDensity, setResultDensity, type DensityList, type ResultDensity } from "../../utils/resultDensity";
 
 const LABELS: Record<ResultDensity, { name: string; tip: string }> = {
   detailed: { name: "Detailed", tip: "Detailed: every listing's mods, tiers and roll ranges, open for comparing" },
@@ -46,14 +46,18 @@ const ICONS: Record<ResultDensity, () => JSX.Element> = {
   ),
 };
 
-export function DensitySwitch() {
+/** `list`: whose choice it is (Trade results by default, or the Live feed) */
+export function DensitySwitch(props: { list?: DensityList }) {
+  const list = () => props.list ?? "trade";
+  const current = () => resultDensity(list());
+  const choose = (d: ResultDensity) => setResultDensity(d, list());
   const move = (e: KeyboardEvent, from: ResultDensity) => {
     const i = RESULT_DENSITIES.indexOf(from);
     const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
     if (!step) return;
     e.preventDefault();
     const next = RESULT_DENSITIES[(i + step + RESULT_DENSITIES.length) % RESULT_DENSITIES.length];
-    setResultDensity(next);
+    choose(next);
     (e.currentTarget as HTMLElement).parentElement?.querySelector<HTMLElement>(`[data-density="${next}"]`)?.focus();
   };
   return (
@@ -64,13 +68,13 @@ export function DensitySwitch() {
             type="button"
             role="radio"
             class="density-switch__btn"
-            classList={{ "density-switch__btn--on": resultDensity() === d }}
+            classList={{ "density-switch__btn--on": current() === d }}
             data-density={d}
-            aria-checked={resultDensity() === d}
+            aria-checked={current() === d}
             aria-label={LABELS[d].name}
             data-tip={LABELS[d].tip}
-            tabIndex={resultDensity() === d ? 0 : -1}
-            onClick={() => setResultDensity(d)}
+            tabIndex={current() === d ? 0 : -1}
+            onClick={() => choose(d)}
             onKeyDown={(e) => move(e, d)}
           >
             {ICONS[d]()}

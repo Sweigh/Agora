@@ -3240,6 +3240,17 @@
   color: var(--color-accent-text);
 }
 
+/* Compact: the label sits first on the card's meta line (TradeResultRow metaLead) */
+.live-feed__label--inline {
+  padding: 0;
+  white-space: nowrap;
+}
+
+/* The count already takes the free space before it */
+.live-feed__tools .density-switch {
+  margin-left: 0;
+}
+
 /* ==========================================================================
    Unique price card (poe.ninja price under the item header; UniquePriceCard.tsx)
    ========================================================================== */

@@ -9,6 +9,8 @@ import { formatRange, summarizeQuery } from "../../utils/querySummary";
 import type { LiveSearchInfo, TradeResultItem } from "../../types";
 import { TradeResultRow } from "../results/TradeResultRow";
 import { ResultColumnsHeader } from "../results/ResultColumnsHeader";
+import { DensitySwitch } from "../results/DensitySwitch";
+import { resultDensity } from "../../utils/resultDensity";
 import { commonChips, splitColumns, visibleColumns } from "../../utils/resultColumns";
 import { createColumnFit } from "../results/columnFit";
 import {
@@ -564,6 +566,7 @@ export function LiveView(props: LiveViewProps) {
           <span class="live-feed__count" aria-live="polite">
             {visible().length === shown().length ? `${shown().length} listings` : `Showing ${visible().length} of ${shown().length}`}
           </span>
+          <DensitySwitch list="live" />
         </div>
 
         <Show
@@ -579,7 +582,7 @@ export function LiveView(props: LiveViewProps) {
               <span>All {visible().length} shown: {feedCommon().map((c) => c.label).join(" · ")}</span>
             </p>
           </Show>
-          <div class="rc-list live-feed" aria-live="polite" aria-relevant="additions">
+          <div class={`rc-list live-feed rc-list--${resultDensity("live")}`} aria-live="polite" aria-relevant="additions">
             <Show when={feedColumns().length > 0}>
               <ResultColumnsHeader
                 columns={feedSplit().main}
@@ -591,23 +594,31 @@ export function LiveView(props: LiveViewProps) {
             <For each={visible()}>
               {(entry) => {
                 const search = () => byId().get(entry.searchId);
+                const compact = () => resultDensity("live") === "compact";
+                // Which search found it, when, and a deal badge: a line above the
+                // card, or (Compact, one line per listing) first on its meta line
+                const label = (inline: boolean) => (
+                  <span class="live-feed__label" classList={{ "live-feed__label--inline": inline }}>
+                    <span class="live-feed__source">{search()?.name ?? "Removed search"}</span>
+                    <span>· {ago(entry.receivedAt, now())}</span>
+                    <Show when={dealOf(entry)}>
+                      {(d) => (
+                        <span
+                          class="live-feed__deal"
+                          data-tip="Price compared with the median of this search's listings in the feed"
+                        >
+                          −{Math.round(d() * 100)}% vs. median
+                        </span>
+                      )}
+                    </Show>
+                  </span>
+                );
                 return (
                   <div class="live-feed__entry">
-                    <div class="live-feed__label">
-                      <span class="live-feed__source">{search()?.name ?? "Removed search"}</span>
-                      <span>· {ago(entry.receivedAt, now())}</span>
-                      <Show when={dealOf(entry)}>
-                        {(d) => (
-                          <span
-                            class="live-feed__deal"
-                            data-tip="Price compared with the median of this search's listings in the feed"
-                          >
-                            −{Math.round(d() * 100)}% vs. median
-                          </span>
-                        )}
-                      </Show>
-                    </div>
+                    <Show when={!compact()}>{label(false)}</Show>
                     <TradeResultRow
+                      density={resultDensity("live")}
+                      metaLead={compact() ? label(true) : undefined}
                       result={entry.item}
                       isExpanded={expandedKey() === entry.key}
                       onToggleExpand={() => setExpandedKey((k) => (k === entry.key ? null : entry.key))}
