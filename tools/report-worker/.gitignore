@@ -1,0 +1,5 @@
+# Never commit the GitHub App's private key
+*.pem
+node_modules/
+.wrangler/
+.dev.vars

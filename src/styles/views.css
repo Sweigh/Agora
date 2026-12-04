@@ -312,6 +312,88 @@
   overflow-wrap: anywhere;
 }
 
+/* The report form (inside the Report a Problem group's panel) */
+.help-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--spacing-md);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.help-form__kind {
+  display: inline-flex;
+  align-self: flex-start;
+  margin-bottom: 4px;
+  border: 1px solid #6f6352;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.help-form__kind-btn {
+  padding: 4px 12px;
+  border: none;
+  background: transparent;
+  color: rgba(203, 192, 162, var(--opacity-text));
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.help-form__kind-btn + .help-form__kind-btn {
+  border-left: 1px solid #6f6352;
+}
+
+.help-form__kind-btn--on {
+  background: rgba(175, 96, 37, 0.35);
+  color: rgba(222, 213, 190, var(--opacity-text));
+}
+
+.help-form__label {
+  margin-top: 4px;
+  color: rgba(203, 192, 162, var(--opacity-text));
+  font-size: var(--font-size-sm);
+}
+
+.help-form__text {
+  width: 100%;
+  min-height: calc(56px * var(--text-scale));
+  resize: vertical;
+  font-family: inherit;
+  font-size: var(--font-size-base);
+  line-height: 1.4;
+}
+
+.help-form__check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: rgba(222, 213, 190, var(--opacity-text));
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.help-form__muted {
+  color: var(--color-text-muted);
+}
+
+.help-form__privacy {
+  margin: 2px 0 0;
+  font-size: var(--font-size-sm);
+}
+
+.help-form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+  margin-top: 6px;
+}
+
+.help-form__thanks {
+  margin: 0;
+  color: rgba(222, 213, 190, var(--opacity-text));
+  font-size: var(--font-size-base);
+}
+
 /* A confirmation above the groups (the error case uses .settings-alert) */
 .help-view__notice {
   margin: 0 0 var(--spacing-md);

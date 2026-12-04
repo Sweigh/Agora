@@ -1,0 +1,20 @@
+name = "agora-reports"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# Not secret: where reports go and which GitHub App creates them.
+# Fill in the two ids after creating the App (see README.md).
+[vars]
+GITHUB_OWNER = "Sweigh"
+GITHUB_REPO = "Agora-releases"
+GITHUB_APP_ID = "6060618"
+GITHUB_INSTALLATION_ID = "189066300"
+
+# Rate limits (README step 3 creates it and prints the id)
+[[kv_namespaces]]
+binding = "REPORTS_KV"
+id = "7b2a991c809d48ac982b42529a46cc72"
+
+# Secrets (never in this file): set with
+#   npx wrangler secret put GITHUB_APP_PRIVATE_KEY   (the App's .pem)
+#   npx wrangler secret put RATE_SALT                (any random text)

@@ -76,6 +76,7 @@ const COMMANDS: &[&str] = &[
     "get_support_info",
     "open_issue_page",
     "open_logs_folder",
+    "send_report",
     "set_text_scale",
     "get_auto_close_on_blur",
     "set_auto_close_on_blur",

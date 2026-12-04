@@ -2931,6 +2931,13 @@ async fn open_issue_page(kind: String, fields: std::collections::BTreeMap<String
     open::that(&url).map_err(|e| format!("Couldn't open the browser: {}", e))
 }
 
+/// Tauri command: send a report from the Help page's form to Agora's report
+/// relay, which creates the GitHub issue (services/support_service.rs).
+#[tauri::command]
+async fn send_report(report: services::support_service::ReportInput) -> Result<services::support_service::ReportResult, String> {
+    services::support_service::send_report(report).await
+}
+
 /// Tauri command: open %APPDATA%\Agora (the log files) in Explorer
 #[tauri::command]
 async fn open_logs_folder() -> Result<(), String> {
@@ -4805,6 +4812,7 @@ pub fn run() {
             get_support_info,
             open_issue_page,
             open_logs_folder,
+            send_report,
             set_text_scale,
             get_auto_close_on_blur,
             set_auto_close_on_blur,

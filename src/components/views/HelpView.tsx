@@ -1,12 +1,14 @@
 /**
  * HelpView - Help → report a problem (Dec 4 2026).
  *
- * Reports go to GitHub issues on the PUBLIC releases repo, through the user's
- * browser: Agora opens the new-issue page with its version and setup filled
- * in (backend `open_issue_page`), and the user describes the problem and
- * submits it. Nothing is sent from Agora itself. Logs are attached by hand on
- * purpose: they can contain item text, sellers' account names and the league.
- * See services/support_service.rs.
+ * The short form here is sent from inside Agora (`send_report`) to Agora's
+ * report relay, a Cloudflare Worker that creates the GitHub issue on the
+ * public releases repo; no GitHub account needed. "Report on GitHub instead"
+ * opens GitHub's issue form in the browser with the same text filled in
+ * (`open_issue_page`): the fallback when the relay isn't set up or fails, and
+ * the way to attach files. Logs are never sent automatically: they can
+ * contain item text, sellers' account names and the league.
+ * See services/support_service.rs and tools/report-worker/.
  */
 
 import { createResource, createSignal, For, Show } from "solid-js";
@@ -18,12 +20,26 @@ interface SupportInfo {
   os: string;
   webview: string;
   debug_build: boolean;
+  /** the report relay is configured in this build */
+  reports_in_app: boolean;
 }
+
+interface ReportResult {
+  number: number;
+  url: string;
+}
+
+type Kind = "bug" | "feature";
 
 interface HelpViewProps {
   isPoe2: boolean;
   league: string;
+  /** The last price-checked item (its copied text), offered as an attachment */
+  itemText?: string;
+  itemName?: string;
 }
+
+const MIN_WORDS_CHARS = 5;
 
 export function HelpView(props: HelpViewProps) {
   const [info] = createResource(() => invoke<SupportInfo>("get_support_info").catch(() => null));
@@ -36,6 +52,19 @@ export function HelpView(props: HelpViewProps) {
     return { scale, transparency, pinned };
   });
   const [status, setStatus] = createSignal<{ text: string; error?: boolean } | null>(null);
+
+  // The form
+  const [kind, setKind] = createSignal<Kind>("bug");
+  const [what, setWhat] = createSignal("");
+  const [steps, setSteps] = createSignal("");
+  const [includeSetup, setIncludeSetup] = createSignal(true);
+  const [includeItem, setIncludeItem] = createSignal(false);
+  const [sending, setSending] = createSignal(false);
+  const [sent, setSent] = createSignal<ReportResult | null>(null);
+
+  const inApp = () => info()?.reports_in_app ?? false;
+  const canSend = () => !sending() && what().trim().length >= MIN_WORDS_CHARS;
+  const hasItem = () => !!props.itemText?.trim();
 
   const game = () => (props.isPoe2 ? "Path of Exile 2" : "Path of Exile 1");
   const version = () => {
@@ -62,15 +91,56 @@ export function HelpView(props: HelpViewProps) {
     return rows;
   };
 
-  /** Everything but version and game: the form's "Your setup" box */
+  /** Everything but version and game: the report's "Setup" lines */
   const environment = () => facts().filter(([k]) => k !== "Agora" && k !== "Game").map(([k, v]) => `${k}: ${v}`).join("\n");
+  const itemForReport = () => (kind() === "bug" && includeItem() && hasItem() ? props.itemText!.trim() : "");
 
-  const openPage = async (kind: "bug" | "feature" | "list") => {
+  const send = async () => {
+    if (!canSend()) return;
+    setStatus(null);
+    setSending(true);
+    try {
+      const result = await invoke<ReportResult>("send_report", {
+        report: {
+          kind: kind(),
+          what: what(),
+          steps: steps(),
+          item: itemForReport(),
+          environment: includeSetup() ? environment() : "",
+          version: includeSetup() ? version() : "",
+          game: includeSetup() ? game() : "",
+        },
+      });
+      setSent(result);
+      setWhat("");
+      setSteps("");
+      setIncludeItem(false);
+    } catch (e) {
+      setStatus({ text: `${e}`, error: true });
+    } finally {
+      setSending(false);
+    }
+  };
+
+  /** The same report on GitHub's form, in the browser (text carried over) */
+  const openOnGitHub = async () => {
+    setStatus(null);
+    const text = kind() === "bug"
+      ? { "what-happened": what(), steps: steps(), item: itemForReport() }
+      : { idea: what(), why: steps() };
+    const setupFields = includeSetup() ? { version: version(), game: game(), environment: environment() } : {};
+    try {
+      await invoke("open_issue_page", { kind: kind(), fields: { ...setupFields, ...text } });
+      setStatus({ text: "Opened in your browser. Check the form there and press Create." });
+    } catch (e) {
+      setStatus({ text: `Couldn't open GitHub: ${e}`, error: true });
+    }
+  };
+
+  const openPage = async (pageKind: "list" | "issue", number?: number) => {
     setStatus(null);
     try {
-      const fields = kind === "list" ? {} : { version: version(), game: game(), environment: environment() };
-      await invoke("open_issue_page", { kind, fields });
-      if (kind !== "list") setStatus({ text: "Opened in your browser. Describe the problem there and press Submit new issue." });
+      await invoke("open_issue_page", { kind: pageKind, fields: number != null ? { number: String(number) } : {} });
     } catch (e) {
       setStatus({ text: `Couldn't open GitHub: ${e}`, error: true });
     }
@@ -113,28 +183,110 @@ export function HelpView(props: HelpViewProps) {
           <SettingsGroup
             title="Report a Problem"
             tip={[
-              { text: "Opens GitHub in your browser with a report form. Agora fills in its version and your setup (listed below); you describe what happened and press Submit. Nothing is sent from Agora itself." },
+              { text: "Tell us what went wrong or what you'd like, and press Send. Agora posts it to its public list of reports on GitHub, without your name. No GitHub account needed." },
               { title: "Good to know", items: [
-                "You need a free GitHub account.",
                 "Reports are public. Never include your POESESSID.",
-                "For a problem with an item, paste its text (Ctrl+Alt+C in game) into the report.",
+                "For a problem with an item, tick \"Include the item\": its copied text helps most.",
+                "\"Report on GitHub instead\" opens the same report in your browser (GitHub account needed), where you can also attach screenshots or logs.",
               ] },
             ]}
           >
-            <SettingRow label="Report a Bug" tip="Something doesn't work, shows the wrong thing or finds the wrong listings.">
-              <button type="button" class="settings-btn settings-btn--primary" onClick={() => openPage("bug")}>Report a bug…</button>
-            </SettingRow>
-            <SettingRow label="Suggest a Feature" tip="An idea for something Agora could do, or do better.">
-              <button type="button" class="settings-btn" onClick={() => openPage("feature")}>Suggest a feature…</button>
-            </SettingRow>
-            <SettingRow label="Existing Reports" tip="See what has already been reported, and add to a report instead of opening a new one.">
+            <Show
+              when={!sent()}
+              fallback={
+                <div class="help-form help-form--sent" role="status">
+                  <p class="help-form__thanks">Thanks! Your report was sent as <strong>#{sent()!.number}</strong>.</p>
+                  <div class="help-form__actions">
+                    <button type="button" class="settings-btn" onClick={() => openPage("issue", sent()!.number)}>View it on GitHub</button>
+                    <button type="button" class="settings-btn" onClick={() => setSent(null)}>Send another</button>
+                  </div>
+                </div>
+              }
+            >
+              <div class="help-form">
+                <div class="help-form__kind" role="radiogroup" aria-label="Type of report">
+                  <For each={[["bug", "Something's wrong"], ["feature", "I have an idea"]] as [Kind, string][]}>
+                    {([k, label]) => (
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={kind() === k}
+                        class={`help-form__kind-btn${kind() === k ? " help-form__kind-btn--on" : ""}`}
+                        onClick={() => setKind(k)}
+                      >
+                        {label}
+                      </button>
+                    )}
+                  </For>
+                </div>
+
+                <label class="help-form__label" for="help-what">{kind() === "bug" ? "What happened?" : "Your idea"}</label>
+                <textarea
+                  id="help-what"
+                  class="tf-input help-form__text"
+                  rows={4}
+                  maxLength={4000}
+                  placeholder={kind() === "bug" ? "e.g. Ctrl+Shift+D on a unique shows no stat columns" : "e.g. Show the price trend of a unique"}
+                  value={what()}
+                  onInput={(e) => setWhat(e.currentTarget.value)}
+                />
+
+                <label class="help-form__label" for="help-steps">
+                  {kind() === "bug" ? "What were you doing? (optional)" : "What would it help with? (optional)"}
+                </label>
+                <textarea
+                  id="help-steps"
+                  class="tf-input help-form__text"
+                  rows={3}
+                  maxLength={4000}
+                  value={steps()}
+                  onInput={(e) => setSteps(e.currentTarget.value)}
+                />
+
+                <label class="help-form__check">
+                  <input type="checkbox" checked={includeSetup()} onChange={(e) => setIncludeSetup(e.currentTarget.checked)} />
+                  <span>Include my setup <span class="help-form__muted">(listed below)</span></span>
+                </label>
+                <Show when={kind() === "bug" && hasItem()}>
+                  <label class="help-form__check">
+                    <input type="checkbox" checked={includeItem()} onChange={(e) => setIncludeItem(e.currentTarget.checked)} />
+                    <span>Include the item I last checked <Show when={props.itemName}><span class="help-form__muted">({props.itemName})</span></Show></span>
+                  </label>
+                </Show>
+
+                <p class="help-form__muted help-form__privacy">
+                  Reports are public on GitHub, without your name. Don't include your POESESSID.
+                </p>
+
+                <div class="help-form__actions">
+                  <Show
+                    when={inApp()}
+                    fallback={
+                      <button type="button" class="settings-btn settings-btn--primary" onClick={openOnGitHub}>Report on GitHub…</button>
+                    }
+                  >
+                    <button
+                      type="button"
+                      class="settings-btn settings-btn--primary"
+                      onClick={send}
+                      disabled={!canSend()}
+                      title={what().trim().length < MIN_WORDS_CHARS ? "Describe it in a few words first" : undefined}
+                    >
+                      {sending() ? "Sending…" : "Send report"}
+                    </button>
+                    <button type="button" class="settings-btn" onClick={openOnGitHub}>Report on GitHub instead</button>
+                  </Show>
+                </div>
+              </div>
+            </Show>
+            <SettingRow label="Existing Reports" tip="See what has already been reported.">
               <button type="button" class="settings-btn" onClick={() => openPage("list")}>See open reports</button>
             </SettingRow>
           </SettingsGroup>
 
           <SettingsGroup
-            title="Included in a Report"
-            tip={[{ text: "Filled into the report form for you, so you can check it before submitting. No account names, items or searches." }]}
+            title="Your Setup"
+            tip={[{ text: "Sent with a report when \"Include my setup\" is ticked. No account names, items or searches." }]}
           >
             <For each={facts()}>
               {([label, value]) => (
@@ -151,7 +303,7 @@ export function HelpView(props: HelpViewProps) {
           <SettingsGroup
             title="Log Files"
             tip={[
-              { text: "If asked, attach a log by dragging the file into the report on GitHub." },
+              { text: "Logs are never sent automatically. If asked for one, use \"Report on GitHub instead\" and drag the file into the report." },
               { title: "Read before attaching", items: [
                 "Logs can contain item text, sellers' account names and your league.",
                 "Your POESESSID is never written to them.",

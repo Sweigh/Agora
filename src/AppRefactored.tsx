@@ -3434,7 +3434,12 @@ function AppRefactored() {
               {/* Mods View (Map Check) */}
               {/* Help: report a problem (GitHub issues), logs */}
               <Show when={currentView() === 'help' && !mapCheckMode()}>
-                <HelpView isPoe2={activeIsPoe2()} league={selectedLeague()} />
+                <HelpView
+                  isPoe2={activeIsPoe2()}
+                  league={selectedLeague()}
+                  itemText={parsedItem()?.raw_text}
+                  itemName={parsedItem()?.name || parsedItem()?.type_line}
+                />
               </Show>
 
               <Show when={currentView() === 'mods' || mapCheckMode()}>
