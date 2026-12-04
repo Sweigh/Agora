@@ -5,6 +5,7 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::DefaultHasher;
+use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::fs;
 use std::io::{self, Write};
@@ -246,6 +247,74 @@ impl SearchDefaults {
     }
 }
 
+/// One guide's progress (Help → Guides, `src/utils/guides.ts`).
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct GuideProgress {
+    /// Id of the step to resume at ("" = from the start)
+    #[serde(default)]
+    pub step: String,
+    /// Finished to the last step
+    #[serde(default)]
+    pub completed: bool,
+    /// Closed before the end ("Not now" / ✕): never started on its own again;
+    /// Help → Guides offers Resume
+    #[serde(default)]
+    pub dismissed: bool,
+    /// Last change, Unix seconds
+    #[serde(default)]
+    pub updated_at: i64,
+}
+
+/// Guided tours (Dec 4 2026). `None` in a config = a user from before the
+/// guides existed: offered once by toast, never started on their own.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct GuidesConfig {
+    /// This config was created by a fresh install (no AgoraTauri.json at the
+    /// launch that created it): Getting Started starts on its own
+    #[serde(default)]
+    pub new_install: bool,
+    /// The one-time "guided tours are here" toast was shown (existing users)
+    #[serde(default)]
+    pub offered: bool,
+    /// guide id -> progress
+    #[serde(default)]
+    pub progress: BTreeMap<String, GuideProgress>,
+}
+
+/// The guide that runs on first start
+pub const GETTING_STARTED: &str = "getting-started";
+/// Most guides kept (ids are a fixed set in the frontend; this only bounds the file)
+const MAX_GUIDES: usize = 32;
+/// Longest guide or step id
+const MAX_GUIDE_ID: usize = 40;
+
+/// Guide and step ids: lowercase letters, digits and "-", 1..=40 characters
+fn valid_guide_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_GUIDE_ID
+        && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// Should Getting Started open on its own at this launch? (pure, for tests)
+/// Only while it's neither finished nor put off, and only for a fresh install
+/// or when no game folder is known for either game (game data can't be read).
+pub fn autostart_getting_started(guides: Option<&GuidesConfig>, has_game_path: bool) -> bool {
+    let progress = guides.and_then(|g| g.progress.get(GETTING_STARTED));
+    if progress.is_some_and(|p| p.completed || p.dismissed) {
+        return false;
+    }
+    guides.is_some_and(|g| g.new_install) || !has_game_path
+}
+
+/// Should the one-time "guided tours are here" toast be shown? (pure)
+/// For users from before the guides only, and only once.
+pub fn offer_guides(guides: Option<&GuidesConfig>) -> bool {
+    match guides {
+        None => true,
+        Some(g) => !g.new_install && !g.offered,
+    }
+}
+
 /// Configuration for AgoraTauri
 /// Stored separately from C# Agora to avoid conflicts
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -392,6 +461,10 @@ pub struct AgoraTauriConfig {
     /// Stash item filter ("equipment" or "jewels")
     #[serde(default)]
     pub stash_item_filter: Option<String>,
+
+    /// Guided tours: progress, first-run state (see GuidesConfig)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guides: Option<GuidesConfig>,
 }
 
 impl Default for AgoraTauriConfig {
@@ -429,6 +502,7 @@ impl Default for AgoraTauriConfig {
             stash_view_mode: None,
             stash_auto_poll: None,
             stash_item_filter: None,
+            guides: None,
         }
     }
 }
@@ -554,7 +628,11 @@ fn load_state(path: Option<PathBuf>) -> ConfigState {
 
     match read_config_file(&path) {
         LoadOutcome::Loaded(config) => state.config = config,
-        LoadOutcome::Missing => {}
+        // No settings file: a fresh install. Recorded now, because the first
+        // setter (game folder auto-detection at startup) writes the file.
+        LoadOutcome::Missing => {
+            state.config.guides = Some(GuidesConfig { new_install: true, ..Default::default() });
+        }
         LoadOutcome::Unreadable(reason) => {
             eprintln!("[Config] Failed to load {} ({}); using defaults", path.display(), reason);
             state.needs_backup = true;
@@ -666,6 +744,51 @@ pub fn save_config(config: &AgoraTauriConfig) -> Result<(), String> {
 #[allow(dead_code)]
 pub fn get_config_load_warning() -> Option<String> {
     CONFIG.read().unwrap_or_else(PoisonError::into_inner).load_warning.clone()
+}
+
+// ============================================
+// Guided tours
+// ============================================
+
+/// Save one guide's progress
+pub fn set_guide_progress(id: &str, step: &str, completed: bool, dismissed: bool) -> Result<(), String> {
+    if !valid_guide_id(id) {
+        return Err(format!("Invalid guide id: {:?}", id));
+    }
+    if !step.is_empty() && !valid_guide_id(step) {
+        return Err(format!("Invalid guide step: {:?}", step));
+    }
+    let now = chrono::Utc::now().timestamp();
+    update_config(|c| {
+        let guides = c.guides.get_or_insert_with(GuidesConfig::default);
+        if !guides.progress.contains_key(id) && guides.progress.len() >= MAX_GUIDES {
+            return Err("Too many guides".to_string());
+        }
+        guides.progress.insert(
+            id.to_string(),
+            GuideProgress { step: step.to_string(), completed, dismissed, updated_at: now },
+        );
+        Ok(())
+    })?
+}
+
+/// The one-time "guided tours are here" toast was shown
+pub fn mark_guides_offered() -> Result<(), String> {
+    update_config(|c| {
+        c.guides.get_or_insert_with(GuidesConfig::default).offered = true;
+    })
+}
+
+/// Should Getting Started open on its own at this launch?
+pub fn should_autostart_getting_started() -> bool {
+    let c = get_config();
+    let has_path = c.poe1_install_path.is_some() || c.poe2_install_path.is_some();
+    autostart_getting_started(c.guides.as_ref(), has_path)
+}
+
+/// Should the one-time "guided tours are here" toast be shown?
+pub fn should_offer_guides() -> bool {
+    offer_guides(get_config().guides.as_ref())
 }
 
 /// Get selected league for a game version
@@ -1458,6 +1581,60 @@ mod tests {
         assert!(!path.exists());
         assert!(bak_files(&dir).is_empty());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_fresh_install_is_marked_new_and_an_existing_config_is_not() {
+        let dir = temp_dir("guides_new");
+        let path = dir.join("AgoraTauri.json");
+        let fresh = load_state(Some(path.clone()));
+        assert!(fresh.config.guides.as_ref().is_some_and(|g| g.new_install), "no file = a fresh install");
+
+        // A config from before the guides: no "guides" key = an existing user
+        fs::write(&path, "{\"selected_league_poe2\":\"Standard\"}").unwrap();
+        let existing = load_state(Some(path.clone()));
+        assert!(existing.config.guides.is_none());
+        // ... and it stays absent when saved (no surprise guide after an update)
+        let json = serde_json::to_string(&existing.config).unwrap();
+        assert!(!json.contains("\"guides\""), "{json}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn getting_started_starts_only_for_new_installs_or_missing_game_folders() {
+        let fresh = GuidesConfig { new_install: true, ..Default::default() };
+        assert!(autostart_getting_started(Some(&fresh), true), "fresh install");
+        assert!(!autostart_getting_started(None, true), "existing user with a game folder");
+        assert!(autostart_getting_started(None, false), "existing user without any game folder");
+
+        // Finished or put off: never on its own again
+        for (completed, dismissed) in [(true, false), (false, true)] {
+            let mut g = fresh.clone();
+            g.progress.insert(GETTING_STARTED.into(), GuideProgress { completed, dismissed, ..Default::default() });
+            assert!(!autostart_getting_started(Some(&g), false));
+        }
+        // Half done (the app closed mid-guide): resumes
+        let mut g = fresh.clone();
+        g.progress.insert(GETTING_STARTED.into(), GuideProgress { step: "league".into(), ..Default::default() });
+        assert!(autostart_getting_started(Some(&g), true));
+    }
+
+    #[test]
+    fn the_guides_toast_is_offered_once_to_existing_users_only() {
+        assert!(offer_guides(None), "user from before the guides");
+        assert!(!offer_guides(Some(&GuidesConfig { new_install: true, ..Default::default() })), "new users get the guide itself");
+        assert!(!offer_guides(Some(&GuidesConfig { offered: true, ..Default::default() })), "only once");
+        assert!(offer_guides(Some(&GuidesConfig::default())));
+    }
+
+    #[test]
+    fn guide_ids_are_checked() {
+        assert!(valid_guide_id("getting-started"));
+        assert!(valid_guide_id("step-2"));
+        let long = "x".repeat(41);
+        for bad in ["", "Getting", "a b", "../x", "a\u{0}", long.as_str()] {
+            assert!(!valid_guide_id(bad), "{bad:?}");
+        }
     }
 
     #[test]

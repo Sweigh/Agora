@@ -1,5 +1,8 @@
 /**
- * HelpView - Help → report a problem (Dec 4 2026).
+ * HelpView - Help: guided tours and report a problem (Dec 4 2026).
+ *
+ * Guides: every guide in src/guides with its progress, Start / Resume
+ * (utils/guides.ts).
  *
  * The short form here is sent from inside Agora (`send_report`) to Agora's
  * report relay, a Cloudflare Worker that creates the GitHub issue on the
@@ -14,6 +17,8 @@
 import { createResource, createSignal, For, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { SettingRow, SettingsGroup } from "../settings/SettingHelp";
+import { allGuides, guideProgress, loadGuideState, startGuide } from "../../utils/guides";
+import "../../guides";
 
 interface SupportInfo {
   app_version: string;
@@ -51,6 +56,8 @@ export function HelpView(props: HelpViewProps) {
     ]);
     return { scale, transparency, pinned };
   });
+  // Guide progress (Help → Guides): fresh each time the page opens
+  void loadGuideState();
   const [status, setStatus] = createSignal<{ text: string; error?: boolean } | null>(null);
 
   // The form
@@ -179,6 +186,72 @@ export function HelpView(props: HelpViewProps) {
               </p>
             )}
           </Show>
+
+          <SettingsGroup
+            title="Guides"
+            guide="help.guides"
+            tip={[
+              { text: "Step-by-step tours that point at each part of Agora and wait while you try it. Leave one any time: it picks up where you left off." },
+            ]}
+          >
+            <For each={allGuides().filter((g) => !g.poe2Only || props.isPoe2)}>
+              {(g) => {
+                const p = () => guideProgress()[g.id];
+                const state = () => {
+                  const pr = p();
+                  if (pr?.completed) return "done";
+                  if (pr && pr.step) return "started";
+                  return "new";
+                };
+                const stepNo = () => {
+                  const at = g.steps.findIndex((s) => s.id === p()?.step);
+                  return at < 0 ? 1 : at + 1;
+                };
+                return (
+                  <SettingRow
+                    label={g.title}
+                    tip={g.summary}
+                    status={
+                      <span class="guides-list__meta" classList={{ "guides-list__done": state() === "done" }}>
+                        {state() === "done"
+                          ? "✓ Done"
+                          : state() === "started"
+                            ? `Step ${stepNo()} of ${g.steps.length}`
+                            : g.length}
+                        <Show when={state() === "started"}>
+                          <span class="guides-list__bar" aria-hidden="true">
+                            <span style={{ width: `${Math.round(((stepNo() - 1) / g.steps.length) * 100)}%` }} />
+                          </span>
+                        </Show>
+                      </span>
+                    }
+                  >
+                    <Show
+                      when={state() === "started"}
+                      fallback={
+                        <button
+                          type="button"
+                          class="settings-btn"
+                          classList={{ "settings-btn--primary": state() === "new" }}
+                          onClick={() => void startGuide(g.id, { restart: true })}
+                        >
+                          {state() === "done" ? "Run again" : "Start"}
+                        </button>
+                      }
+                    >
+                      <button type="button" class="settings-btn settings-btn--primary" onClick={() => void startGuide(g.id)}>
+                        Resume
+                      </button>
+                      <button type="button" class="settings-btn" onClick={() => void startGuide(g.id, { restart: true })}>
+                        Start over
+                      </button>
+                    </Show>
+                  </SettingRow>
+                );
+              }}
+            </For>
+            <p class="guides-list__meta help-view__guides-more">More guides are on the way: trading, currency and maps.</p>
+          </SettingsGroup>
 
           <SettingsGroup
             title="Report a Problem"

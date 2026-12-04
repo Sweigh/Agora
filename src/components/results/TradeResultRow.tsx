@@ -245,6 +245,7 @@ export function TradeResultRow(props: TradeResultRowProps) {
         <div class="rc__lead">
           <Show when={props.onToggleStar}>
             <button
+              data-guide="trade.star"
               class="trade-result-row__star-btn"
               classList={{ 'trade-result-row__star-btn--starred': props.isStarred }}
               onClick={(e) => { e.stopPropagation(); props.onToggleStar!(props.result.id); }}
@@ -399,7 +400,7 @@ export function TradeResultRow(props: TradeResultRowProps) {
         </div>
 
         {/* The deal: price, re-check and buy, set apart from the stats */}
-        <div class="rc__deal">
+        <div class="rc__deal" data-guide="trade.deal">
         <div class="rc__price-col">
           <Show
             when={props.result.price_amount !== null}

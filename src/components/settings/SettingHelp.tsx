@@ -48,9 +48,15 @@ export function SettingLabel(props: { text: string; for?: string; tip?: string |
 }
 
 /** A heading over one panel of rows */
-export function SettingsGroup(props: { title: string; tip?: InfoSection[]; children: JSX.Element }) {
+export function SettingsGroup(props: {
+  title: string;
+  tip?: InfoSection[];
+  /** `data-guide` id: a guide step can point at the group (utils/guides.ts) */
+  guide?: string;
+  children: JSX.Element;
+}) {
   return (
-    <section class="settings-group">
+    <section class="settings-group" data-guide={props.guide}>
       <SectionTitle title={props.title} tip={props.tip} />
       <div class="settings-list">{props.children}</div>
     </section>

@@ -35,3 +35,4 @@ pub mod live_search_service;
 pub mod browser_bridge;
 pub mod alert_sound_service;
 pub mod support_service;
+pub mod example_items;

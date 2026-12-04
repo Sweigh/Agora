@@ -85,7 +85,7 @@ interface NavigationProps {
 
 export function Navigation(props: NavigationProps) {
   return (
-    <nav class="nav-rail" classList={{ 'nav-rail--collapsed': props.collapsed }}>
+    <nav class="nav-rail" data-guide="nav" classList={{ 'nav-rail--collapsed': props.collapsed }}>
       {/* Main nav items */}
       <For each={navItems.filter(item => !props.hiddenItems?.has(item.id))}>
         {(item) => {
@@ -93,6 +93,7 @@ export function Navigation(props: NavigationProps) {
           return (
           <button
             class="nav-item"
+            data-guide={`nav.${item.id}`}
             classList={{
               'nav-item--active': props.currentView === item.id,
               'nav-item--disabled': isDisabled(),
@@ -126,9 +127,10 @@ export function Navigation(props: NavigationProps) {
       {/* Help: report a bug / suggest a feature, logs */}
       <button
         class="nav-item"
+        data-guide="nav.help"
         classList={{ 'nav-item--active': props.currentView === helpItem.id }}
         onClick={() => props.onViewChange(helpItem.id)}
-        data-tip="Help: report a bug, suggest a feature"
+        data-tip="Help: guides, report a bug, suggest a feature"
       >
         <span class="nav-item__icon">{typeof helpItem.icon === 'string' ? helpItem.icon : helpItem.icon()}</span>
         <Show when={!props.collapsed}>
@@ -139,6 +141,7 @@ export function Navigation(props: NavigationProps) {
       {/* Settings button at bottom */}
       <button
         class="nav-item"
+        data-guide="nav.settings"
         classList={{
           'nav-item--active': props.currentView === settingsItem.id,
         }}

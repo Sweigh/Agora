@@ -104,6 +104,71 @@ fn take_window_reveal() -> u8 {
     WINDOW_REVEAL.swap(0, Ordering::SeqCst)
 }
 
+/// A guide the page should start (Help → Guides, `src/utils/guides.ts`), held
+/// until the page takes it, so one asked for before the page's listener
+/// existed isn't lost (like WINDOW_REVEAL). Set at startup for Getting Started.
+static PENDING_GUIDE: Mutex<Option<String>> = Mutex::new(None);
+
+/// Ask the page to start a guide (`start-guide` event + PENDING_GUIDE)
+fn request_guide(app: &tauri::AppHandle, id: &str) {
+    if let Ok(mut g) = PENDING_GUIDE.lock() {
+        *g = Some(id.to_string());
+    }
+    let _ = app.emit_to("main", "start-guide", ());
+}
+
+/// Tauri command: take the guide the page should start, if any
+#[tauri::command]
+fn take_pending_guide() -> Option<String> {
+    PENDING_GUIDE.lock().ok().and_then(|mut g| g.take())
+}
+
+/// Guide state for the page (Help → Guides)
+#[derive(serde::Serialize)]
+struct GuideStateInfo {
+    /// A fresh install (this config was created by the first launch)
+    new_install: bool,
+    /// guide id -> progress
+    progress: std::collections::BTreeMap<String, config_service::GuideProgress>,
+    /// A game folder is known (Settings → System)
+    poe1_path: bool,
+    poe2_path: bool,
+}
+
+/// Tauri command: guide progress and the setup facts the guides read
+#[tauri::command]
+fn get_guide_state() -> GuideStateInfo {
+    let c = config_service::get_config();
+    let guides = c.guides.unwrap_or_default();
+    GuideStateInfo {
+        new_install: guides.new_install,
+        progress: guides.progress,
+        poe1_path: c.poe1_install_path.is_some(),
+        poe2_path: c.poe2_install_path.is_some(),
+    }
+}
+
+/// Tauri command: save a guide's progress (`step` = the step to resume at)
+#[tauri::command]
+fn set_guide_progress(id: String, step: String, completed: bool, dismissed: bool) -> Result<(), String> {
+    config_service::set_guide_progress(&id, &step, completed, dismissed)
+}
+
+/// Tauri command: the guides' example item for a game, parsed like a real
+/// copy (Getting Started offers it to users without the game open)
+#[tauri::command]
+fn get_example_item(is_poe2: bool) -> ItemCopiedPayload {
+    let text = services::example_items::clipboard(is_poe2).to_string();
+    let mut item = ItemData::parse(&text, is_poe2);
+    augment_parsed_item(&mut item, is_poe2);
+    ItemCopiedPayload {
+        item: if item.is_valid() { Some(item) } else { None },
+        clipboard_text: text,
+        game_version: if is_poe2 { 1 } else { 0 },
+        hotkey: "run".to_string(),
+    }
+}
+
 /// Smallest window size in logical pixels (keep in step with minWidth /
 /// minHeight of the main window in tauri.conf.json)
 const WINDOW_MIN_LOGICAL: f64 = 400.0;
@@ -192,8 +257,11 @@ fn move_main_window_to_cursor_screen(app: &tauri::AppHandle) {
     let (x, y) = centered_position(&area, w, h);
     let _ = window.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(x, y)));
 }
-/// What clicking the current toast opens: (toast generation, action). Only
-/// "live" (the Live searches tab) exists.
+/// What clicking the current toast opens: (toast generation, action): "live"
+/// (the Live searches tab), "currency:<1|2>:<name>" (a price alert's currency)
+/// or GUIDES_TOAST_ACTION (Help → Guides).
+/// Toast action: open Help → Guides (the one-time "guided tours" offer)
+const GUIDES_TOAST_ACTION: &str = "help:guides";
 static TOAST_ACTION: once_cell::sync::Lazy<Mutex<Option<(u64, String)>>> =
     once_cell::sync::Lazy::new(|| Mutex::new(None));
 
@@ -765,6 +833,16 @@ async fn show_toast_window_with_action(
 
 /// Emit startup notification via system-level toast window (positioned at screen corner)
 fn emit_startup_notification(app: &tauri::AppHandle, notification: StartupNotification) {
+    emit_startup_notification_with_action(app, notification, None, 5000);
+}
+
+/// The startup toast, opening `action` when clicked (see TOAST_ACTION)
+fn emit_startup_notification_with_action(
+    app: &tauri::AppHandle,
+    notification: StartupNotification,
+    action: Option<String>,
+    duration_ms: u64,
+) {
     println!("[Startup] Emitting notification: {} - {}", notification.title, notification.message);
 
     // Emit to main webview so frontend can react (e.g., reload area mods)
@@ -774,12 +852,13 @@ fn emit_startup_notification(app: &tauri::AppHandle, notification: StartupNotifi
 
     let app_clone = app.clone();
     tauri::async_runtime::spawn(async move {
-        show_toast_window(
+        show_toast_window_with_action(
             &app_clone,
             notification.title,
             notification.message,
             notification.notification_type,
-            5000,
+            duration_ms,
+            action,
         ).await;
     });
 }
@@ -812,6 +891,9 @@ fn toast_clicked(app: tauri::AppHandle) {
         if generation == TOAST_GENERATION.load(Ordering::SeqCst) {
             if action == "live" {
                 open_live_view(&app, ShowMode::Focus);
+            } else if action == GUIDES_TOAST_ACTION {
+                show_main_window(&app, ShowMode::Focus);
+                let _ = app.emit_to("main", "open-guides", ());
             } else if let Some(rest) = action.strip_prefix("currency:") {
                 // "<1|2>:<name>": open the Currency view on that currency
                 if let Some((game, name)) = rest.split_once(':') {
@@ -4525,9 +4607,20 @@ pub fn run() {
                 // Close splash with fade animation (no-op if the watchdog already did)
                 close_splash_with_fade(app_handle.clone()).await;
 
-                // A pinned window is meant to stay on screen: show it again
-                // (not when started with Windows: that start is meant to be quiet)
-                if config_service::get_window_pinned() && !started_quietly() {
+                // Getting Started (Help → Guides): a fresh install, or no game
+                // folder known for either game. Never on a quiet start (with Windows).
+                let start_guide = !started_quietly() && config_service::should_autostart_getting_started();
+
+                if start_guide {
+                    // The window is otherwise hidden until a hotkey: a new user
+                    // would only see a toast. Shown with the focus (they have to
+                    // click and read), and the page starts the guide.
+                    request_guide(&app_handle, config_service::GETTING_STARTED);
+                    let app_for_show = app_handle.clone();
+                    let _ = app_handle.run_on_main_thread(move || show_main_window(&app_for_show, ShowMode::Focus));
+                } else if config_service::get_window_pinned() && !started_quietly() {
+                    // A pinned window is meant to stay on screen: show it again
+                    // (not when started with Windows: that start is meant to be quiet)
                     let app_for_show = app_handle.clone();
                     let _ = app_handle.run_on_main_thread(move || show_main_window(&app_for_show, ShowMode::NoActivate));
                 }
@@ -4538,8 +4631,27 @@ pub fn run() {
                 // Send startup notification via toast window (system-level popup at screen corner)
                 // Main window stays hidden until user triggers a hotkey
                 let notification = results.build_notification();
-                // A quiet start (with Windows) only speaks up when something went wrong
-                if !started_quietly() || notification.notification_type != "success" {
+                // Users from before the guides: offered once, in place of the
+                // "ready" toast (one toast, nothing replaced early); after a
+                // startup problem the problem is shown and the offer waits.
+                let offer_guides = !start_guide
+                    && !started_quietly()
+                    && notification.notification_type == "success"
+                    && config_service::should_offer_guides();
+                if offer_guides {
+                    let _ = config_service::mark_guides_offered();
+                    emit_startup_notification_with_action(
+                        &app_handle,
+                        StartupNotification {
+                            title: "New in Agora: guided tours".to_string(),
+                            message: "Help \u{2192} Guides walks you through setting up and pricing your first item. Click to open.".to_string(),
+                            notification_type: "success".to_string(),
+                        },
+                        Some(GUIDES_TOAST_ACTION.to_string()),
+                        12000,
+                    );
+                } else if !started_quietly() || notification.notification_type != "success" {
+                    // A quiet start (with Windows) only speaks up when something went wrong
                     emit_startup_notification(&app_handle, notification);
                 }
 
@@ -4747,6 +4859,10 @@ pub fn run() {
             hide_window,
             get_click_through_state,
             take_window_reveal,
+            take_pending_guide,
+            get_guide_state,
+            set_guide_progress,
+            get_example_item,
             start_window_resize,
             search_trade,
             supersede_trade_searches,

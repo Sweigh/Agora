@@ -47,11 +47,17 @@ const state = {
   solidOnShow: true,
   /** Agora just showed something: solid until a click outside (holdSolid) */
   holding: false,
+  /** A guide is open (Help → Guides): solid, so its text and highlights read */
+  guiding: false,
+  /** A guide's transparency choice is pointed at: show that value (percent),
+   *  over every "solid" reason but resizing, so the user sees it before picking */
+  guidePreview: null as number | null,
 };
 
 /** Opacity for a given state (pure, for tests) */
 export function effectiveOpacity(s: typeof state): number {
-  const solid = s.revealing || s.resizing || s.holding
+  if (s.guidePreview != null && !s.resizing) return 1 - clampTransparency(s.guidePreview) / 100;
+  const solid = s.revealing || s.resizing || s.holding || s.guiding
     || (s.solidOnHover && s.pointerInside && !s.previewing);
   return solid ? 1 : 1 - clampTransparency(s.percent) / 100;
 }
@@ -93,6 +99,19 @@ export function setTransparencyPreview(previewing: boolean): void {
  */
 export function setResizing(resizing: boolean): void {
   state.resizing = resizing;
+  update();
+}
+
+/** Solid while a guide is open (utils/guides.ts) */
+export function setGuiding(guiding: boolean): void {
+  state.guiding = guiding;
+  if (!guiding) state.guidePreview = null;
+  update();
+}
+
+/** Show a transparency (percent) while a guide's choice is pointed at; null ends it */
+export function setGuideTransparencyPreview(percent: number | null): void {
+  state.guidePreview = percent == null ? null : clampTransparency(percent);
   update();
 }
 

@@ -139,7 +139,7 @@ export function WindowChrome(props: WindowChromeProps) {
           </button>
         </Show>
         <Show when={props.leagues && props.leagues!.length > 0}>
-          <div class="window-chrome__league" style={{ "-webkit-app-region": "no-drag" }}>
+          <div class="window-chrome__league" style={{ "-webkit-app-region": "no-drag" }} data-guide="chrome.league">
             <select
               class="window-chrome__league-select"
               aria-label="League"
@@ -157,6 +157,7 @@ export function WindowChrome(props: WindowChromeProps) {
         <Show when={props.onPinClick}>
           <button
             class="window-chrome__btn window-chrome__btn--pin"
+            data-guide="chrome.pin"
             classList={{ 'window-chrome__btn--pinned': props.pinned }}
             onClick={() => props.onPinClick!()}
             aria-pressed={!!props.pinned}

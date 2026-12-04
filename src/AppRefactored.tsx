@@ -23,6 +23,7 @@ import "./styles/views.css";
 import "./styles/settings.css";
 import "./styles/toast.css";
 import "./styles/market.css";
+import "./styles/guides.css";
 // Font roles (game text / headings / UI / numbers): after the component sheets, before the theme
 import "./styles/typography.css";
 // Agora theme (texture, architecture, inscriptions): must stay LAST
@@ -61,10 +62,10 @@ import { computeSmartDefaults } from "./utils/smartDefaults";
 import { emptySelections, initialSelections, toApiSelections, typedStatFiltersForSend } from "./utils/tradeFilters";
 import type { FilterGroupDef, FilterSelectionState } from "./utils/tradeFilters";
 import { toApiStatGroups } from "./utils/statGroups";
-import { applyTransparency, holdSolid, releaseHold, revealWindow, setPointerInside, setResizing, setSolidOnHover, setSolidOnShow } from "./utils/transparency";
+import { applyTransparency, clampTransparency, holdSolid, releaseHold, revealWindow, setGuiding, setPointerInside, setResizing, setSolidOnHover, setSolidOnShow } from "./utils/transparency";
 import { DEFAULT_SEARCH_DEFAULTS, defaultBaseType, smartOptionsFrom, withCollapseDefault, type SearchDefaults } from "./utils/searchDefaults";
 import type { StatGroupState } from "./utils/statGroups";
-import { PRICE_SORT, nextSort, type ResultSort } from "./utils/resultColumns";
+import { PRICE_SORT, isCheapestFirst, nextSort, type ResultSort } from "./utils/resultColumns";
 import { showResultCard } from "./components/results/TradeResults";
 import type { ItemSearchResult, PseudoKey, PseudoFilterState } from "./types/trade";
 import { PSEUDO_ROWS } from "./components/mods/PseudoModList";
@@ -86,12 +87,19 @@ import { showToast } from "./components/Toast";
 import { markListingGone, refreshListings } from "./utils/listingStatus";
 import { evaluateAlerts, loadMarket, setMarketToast, unseenAlertCount } from "./utils/market";
 import { computeSignals } from "./utils/marketSignals";
-import { CURRENCY_NAMES } from "./utils/tradeResultUtils";
+import { CURRENCY_NAMES, getCurrencyAbbrev } from "./utils/tradeResultUtils";
+import { formatSummaryAmount, summarizePrices } from "./utils/priceSummary";
 import { queryStatIds, queryToEditorState } from "./utils/savedSearches";
 import type { DecodedTradeUrl, SavedSearch } from "./utils/savedSearches";
 import { SettingsPanel, type SettingsSection } from "./components/SettingsPanel";
 import { ToastContainer } from "./components/Toast";
 import { TooltipLayer } from "./components/TooltipLayer";
+import { GuideLayer } from "./components/guide/GuideLayer";
+import {
+  activeGuide, guideActive, guideCoversPage, guideDocked, guideKeepsWindowOpen, loadGuideState, registerGuideHost,
+  startGuide,
+} from "./utils/guides";
+import "./guides";
 import type { UpdateInfo, UpdateStatus } from "./types/update";
 
 /** Window resize handles (edge / corner names of the start_window_resize command) */
@@ -146,10 +154,16 @@ function AppRefactored() {
 
   // Display settings
   const [autoCloseOnBlur, setAutoCloseOnBlur] = createSignal(true);
+  // Text size and transparency in percent, as saved (Settings → Display owns
+  // them; kept here for the guides' choices, re-read when a guide step opens)
+  const [textScalePct, setTextScalePct] = createSignal(100);
+  const [transparencyPct, setTransparencyPct] = createSignal(0);
   const [descriptiveAffixLabels, setDescriptiveAffixLabels] = createSignal(false);
 
   // Item state
   const [parsedItem, setParsedItem] = createSignal<ItemData | null>(null);
+  /** The item on screen is the guides' example item (Getting Started), not a copy from the game */
+  const [exampleItem, setExampleItem] = createSignal(false);
   const [mapCheckMode, setMapCheckMode] = createSignal(false);
   // True once CTRL+D has been pressed (even on blank space) — keeps trade UI visible
   const [tradeViewActivated, setTradeViewActivated] = createSignal(false);
@@ -710,6 +724,8 @@ function AppRefactored() {
   let unlistenOpenSettings: UnlistenFn | null = null;
   let unlistenOpenLive: UnlistenFn | null = null;
   let unlistenReveal: UnlistenFn | null = null;
+  let unlistenStartGuide: UnlistenFn | null = null;
+  let unlistenOpenGuides: UnlistenFn | null = null;
   let unlistenResizeEnded: UnlistenFn | null = null;
   let unlistenOpenCurrency: UnlistenFn | null = null;
   let unlistenCloudflare: UnlistenFn | null = null;
@@ -1097,8 +1113,11 @@ function AppRefactored() {
   // The header's rate breakdown pops up over the content: the native webview
   // would hide it, so the webview steps aside while it's open (no reload).
   const [ratesPopupOpen, setRatesPopupOpen] = createSignal(false);
+  // A guide's box over the page hides it too (a docked guide bar doesn't: the
+  // page shrinks for it, so the Trade Site tab can be used, e.g. to log in).
   const webviewShouldBeVisible = () =>
-    !showSettings() && !ratesPopupOpen() && currentView() === 'trade' && activeTradeTab() === 'browser' && !!tradeUrl();
+    !showSettings() && !ratesPopupOpen() && !guideCoversPage()
+    && currentView() === 'trade' && activeTradeTab() === 'browser' && !!tradeUrl();
 
   const showTradeWebview = async (url: string) => {
     if (!browserContainerEl) return;
@@ -1401,7 +1420,9 @@ function AppRefactored() {
       try {
         setSolidOnHover(await invoke<boolean>("get_ui_solid_on_hover"));
         setSolidOnShow(await invoke<boolean>("get_ui_solid_on_show"));
-        applyTransparency(await invoke<number>("get_ui_transparency"));
+        const t = await invoke<number>("get_ui_transparency");
+        applyTransparency(t);
+        setTransparencyPct(clampTransparency(t));
       } catch (e) {
         applyTransparency(0);
       }
@@ -1410,6 +1431,7 @@ function AppRefactored() {
       try {
         const scale = await invoke<number>("get_text_scale");
         document.documentElement.style.setProperty('--text-scale', String(scale / 100));
+        setTextScalePct(scale);
       } catch (e) {
         console.error("Failed to load text size:", e);
       }
@@ -1492,6 +1514,7 @@ function AppRefactored() {
 
       unlistenItemCopied = await listen<ItemCopiedPayload>("item-copied", async (event) => {
         holdSolid(); // a price / map check shows its result: solid until a click elsewhere
+        setExampleItem(false);
         await handleItemCopied(event.payload);
       });
 
@@ -1529,6 +1552,23 @@ function AppRefactored() {
         setResizing(false);
       });
       void takeReveal();
+
+      // Guides (Help → Guides): the backend asks for Getting Started at a fresh
+      // install; held until taken, like the reveal request above
+      const takeGuide = () =>
+        invoke<string | null>("take_pending_guide")
+          .then((id) => { if (id) void startGuide(id); })
+          .catch(() => {});
+      unlistenStartGuide = await listen("start-guide", () => void takeGuide());
+      // The one-time "guided tours" toast was clicked
+      unlistenOpenGuides = await listen("open-guides", () => {
+        setShowSettings(false);
+        setMapCheckMode(false);
+        setCurrentView('help');
+        requestAnimationFrame(() =>
+          document.querySelector('[data-guide="help.guides"]')?.scrollIntoView({ block: "start" }));
+      });
+      void loadGuideState().then(takeGuide);
 
       // Cloudflare browser check (services/browser_bridge.rs)
       unlistenCloudflare = await listen<string>("cloudflare-check", (e) => applyCloudflareState(e.payload));
@@ -1696,7 +1736,9 @@ function AppRefactored() {
       // window losing focus can't hide the main window.
       unlistenFocusChanged = await appWindow.onFocusChanged(async ({ payload: focused }) => {
         if (!focused) {
-          if (!autoCloseOnBlur() || windowPinned()) return;
+          // A guide keeps Agora open (its steps ask the user to click around),
+          // except in steps that wait for something done in the game
+          if (!autoCloseOnBlur() || windowPinned() || guideKeepsWindowOpen()) return;
           if (blurTimeout) clearTimeout(blurTimeout);
           blurTimeout = setTimeout(async () => {
             try {
@@ -1755,6 +1797,8 @@ function AppRefactored() {
     unlistenOpenSettings?.();
     unlistenOpenLive?.();
     unlistenReveal?.();
+    unlistenStartGuide?.();
+    unlistenOpenGuides?.();
     unlistenResizeEnded?.();
     unlistenOpenCurrency?.();
     unlistenCloudflare?.();
@@ -3226,6 +3270,114 @@ function AppRefactored() {
     setExpandedResultId(prev => prev === id ? null : id);
   };
 
+  // ---- Guided tours (Help → Guides; utils/guides.ts, src/guides) ----------
+  // What the guides may ask of the app. Registered before onMount, which can
+  // start Getting Started.
+  registerGuideHost({
+    isPoe2: () => currentGameIsPoe2(),
+    setGame: (isPoe2) => loadLeagues(isPoe2, true),
+    openView: (view) => {
+      setShowSettings(false);
+      setMapCheckMode(false);
+      setCurrentView(view);
+    },
+    openSettings: (section) => {
+      // Cleared first: SettingsPanel only follows a change, and the user may
+      // have moved to another section since the guide last opened this one
+      setSettingsSection(undefined);
+      setSettingsSection(section);
+      setShowSettings(true);
+    },
+    openTradeFilters: () => {
+      setShowSettings(false);
+      setMapCheckMode(false);
+      setCurrentView('trade');
+      setActiveTradeTab('filters');
+    },
+    itemKind: () => {
+      const item = parsedItem();
+      if (!item) return "none";
+      if (mapCheckMode()) return "map";
+      if ((item.flag.currency || item.flag.divination_card) && !item.flag.temple) return "currency";
+      return "trade";
+    },
+    isExampleItem: () => exampleItem(),
+    loadExampleItem: async () => {
+      try {
+        const payload = await invoke<ItemCopiedPayload>("get_example_item", { isPoe2: currentGameIsPoe2() });
+        setExampleItem(true);
+        await handleItemCopied(payload);
+      } catch (e) {
+        showToast({ title: "Couldn't load the example item", message: String(e), type: "error" });
+      }
+    },
+    searchDone: () => hasSearched() && !isSearching(),
+    resultCount: () => totalResults(),
+    tradeAuthed: () => isTradeAuthed() === true,
+    openTradeLogin: () => {
+      // The trade site's home page (no search): its Log in link is at the top
+      setShowSettings(false);
+      setMapCheckMode(false);
+      setCurrentView('trade');
+      setTradeViewActivated(true);
+      webviewNavigatedUrl = null;
+      setTradeUrl(activeIsPoe2() ? "https://www.pathofexile.com/trade2" : "https://www.pathofexile.com/trade");
+      setActiveTradeTab('browser');
+    },
+    checkTradeAuth: () => void triggerAuthCheck(false),
+    leagueName: () => leagues().find((l) => l.id === selectedLeague())?.text ?? selectedLeague(),
+    leagues: () => leagues().map((l) => ({ id: l.id, text: l.text })),
+    selectedLeague: () => selectedLeague(),
+    setLeague: (id) => void handleLeagueChange(id),
+    pinned: () => windowPinned(),
+    setPinned: (pinned) => {
+      if (pinned !== windowPinned()) void toggleWindowPinned();
+    },
+    textScale: () => textScalePct(),
+    setTextScale: (percent) => {
+      setTextScalePct(percent);
+      document.documentElement.style.setProperty('--text-scale', String(percent / 100));
+      invoke("set_text_scale", { scale: percent }).catch((e) => console.error("Failed to save text size:", e));
+    },
+    transparency: () => transparencyPct(),
+    setTransparency: (percent) => {
+      const v = clampTransparency(percent);
+      setTransparencyPct(v);
+      applyTransparency(v);
+      invoke("set_ui_transparency", { transparency: v }).catch((e) => console.error("Failed to save transparency:", e));
+    },
+    itemName: () => {
+      const item = parsedItem();
+      if (!item) return "";
+      const name = item.name?.trim() ?? "";
+      const base = item.type_line?.trim() ?? "";
+      return name && base && name !== base ? `${name}, ${base}` : name || base;
+    },
+    priceSummary: () => {
+      if (!isCheapestFirst(resultSort())) return null;
+      const base = activeIsPoe2() ? "exalted" : "chaos";
+      const p = summarizePrices(tradeResults(), (amount, currency) =>
+        currency === base ? amount : priceInBase(amount, currency)?.value ?? null);
+      if (!p) return null;
+      const fmt = (x: { amount: number; currency: string }) =>
+        `${formatSummaryAmount(x.amount)} ${getCurrencyAbbrev(x.currency)}`;
+      return { cheapest: fmt(p.cheapest), typical: p.typical ? fmt(p.typical) : null };
+    },
+  });
+  // Text size / transparency may have changed in Settings since startup: the
+  // guides' choices show the saved values
+  createEffect(on(() => activeGuide()?.index, (i) => {
+    if (i == null) return;
+    invoke<number>("get_text_scale").then(setTextScalePct).catch(() => {});
+    invoke<number>("get_ui_transparency").then((t) => setTransparencyPct(clampTransparency(t))).catch(() => {});
+  }));
+  // Solid while a guide is open: its text and highlights must read over the game
+  createEffect(() => setGuiding(guideActive()));
+  // A docked guide bar changes the content height: keep the native webview aligned
+  createEffect(on(guideDocked, () => {
+    requestAnimationFrame(() => void resizeTradeWebview());
+  }, { defer: true }));
+
   // Render
   return (
     <div class="app-shell">
@@ -3428,6 +3580,7 @@ function AppRefactored() {
                   onRefreshListing={handleRefreshListing}
                   purchaseStates={purchaseStates()}
                   isTradeAuthed={isTradeAuthed()}
+                  isExampleItem={exampleItem()}
                 />
               </Show>
 
@@ -3530,6 +3683,10 @@ function AppRefactored() {
             </div>
           </div>
         </div>
+
+      {/* Guided tours: a box over the page, or a bar docked here (in the
+          page's flow, so the content above shrinks for it) */}
+      <GuideLayer />
 
       {/* Toast Container */}
       <ToastContainer />

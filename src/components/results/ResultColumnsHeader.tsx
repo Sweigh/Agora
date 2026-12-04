@@ -50,7 +50,7 @@ export function ResultColumnsHeader(props: ResultColumnsHeaderProps) {
   );
 
   return (
-    <div class="rc-head" aria-hidden={props.onSort ? undefined : "true"}>
+    <div class="rc-head" data-guide="trade.columns" aria-hidden={props.onSort ? undefined : "true"}>
       <div class="rc rc--head">
         <div class="rc__lead" />
         <div class="rc__body rc__body--cols">

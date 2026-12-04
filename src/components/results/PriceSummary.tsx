@@ -95,7 +95,7 @@ export function PriceSummary(props: PriceSummaryProps) {
   });
 
   return (
-    <section class="price-summary" aria-label="Price summary">
+    <section class="price-summary" aria-label="Price summary" data-guide="trade.price-summary">
       <Show when={prices() || ninja()}>
           <div class="price-summary__prices">
             <Show when={prices()}>

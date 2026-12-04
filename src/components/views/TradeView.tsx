@@ -19,6 +19,7 @@ import { SaveSearchButton } from "../trade/SaveSearchButton";
 import type { StatGroupState } from "../../utils/statGroups";
 import type { FilterGroupDef, FilterSelectionState } from "../../utils/tradeFilters";
 import type { ResultSort } from "../../utils/resultColumns";
+import { hotkeyText } from "../../utils/guides";
 
 type TradeTab = 'filters' | 'results' | 'browser' | 'compare';
 
@@ -192,6 +193,8 @@ interface TradeViewProps {
   onRefreshListing?: (result: TradeResultItem) => void;
   purchaseStates?: Map<string, 'idle' | 'loading' | 'success' | 'error'>;
   isTradeAuthed?: boolean | null;
+  /** The item is the guides' example item (Getting Started), not one copied in game */
+  isExampleItem?: boolean;
 }
 
 /** Category selector with dropdown autocomplete */
@@ -517,6 +520,7 @@ export function TradeView(props: TradeViewProps) {
                 'trade-tabs__tab--disabled': props.isSearching || props.isRateLimited || props.isRateWaiting,
               }}
               onClick={() => props.onTabChange('results')}
+              data-guide="trade.tab.search"
               disabled={props.isSearching || props.isRateLimited || props.isRateWaiting}
               title={props.activeTab === 'results' && !props.isSearching ? 'Click to refresh' : undefined}
             >
@@ -547,6 +551,7 @@ export function TradeView(props: TradeViewProps) {
                 'trade-tabs__tab--disabled': props.isSearching || props.isRateLimited || props.isRateWaiting,
               }}
               onClick={() => props.onTabChange('browser')}
+              data-guide="trade.tab.site"
               disabled={props.isSearching || props.isRateLimited || props.isRateWaiting}
               title={props.activeTab === 'browser' && !props.isSearching ? 'Click to refresh' : undefined}
             >
@@ -620,6 +625,11 @@ export function TradeView(props: TradeViewProps) {
           {/* Filters Tab Content - always rendered, hidden via CSS for scroll preservation */}
           <div class="trade-tab-content" classList={{ 'trade-tab-content--hidden': props.activeTab !== 'filters' }}>
             {/* Item Header (name, rarity, influences, class/base, display-only stats) */}
+            <Show when={props.item && props.isExampleItem}>
+              <p class="trade-view__example" role="note">
+                Example item from the guide. Press {hotkeyText("run", "Ctrl+D")} on an item in the game to check your own.
+              </p>
+            </Show>
             <Show when={props.item}>
               <ItemHeader item={props.item!} />
             </Show>

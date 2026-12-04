@@ -102,7 +102,7 @@ export function ModList(props: ModListProps) {
   };
 
   return (
-    <div class="mod-list">
+    <div class="mod-list" data-guide="trade.mods">
       <div class="mod-list__header">
         <div class="mod-list__header-top">
           {/* LEFT: Modifiers count */}

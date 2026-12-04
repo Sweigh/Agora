@@ -1,0 +1,891 @@
+/* ==========================================================================
+   Guided tours (components/guide/GuideLayer.tsx, utils/guides.ts)
+   The first thing most users see of Agora, so it's made to feel special
+   (Dec 4 2026, user: "like finding a brand new car"): a gold-framed box with
+   warm light from above, gold lettering, a highlight that drifts around the
+   frame at random moments with an occasional glint (not on every step: a
+   per-step sweep was too predictable), and a gold frame that glides from one
+   element to the next and pings where it lands. No motion with reduced motion
+   (base.css). Text colours follow the "calm reading
+   surface" rules: parchment hue, nothing below 4.5:1. Above the page, below
+   the tooltip layer (10000), so InfoTips inside a highlighted group still show.
+   ========================================================================== */
+
+/* Where the light sits on the box's gold frame (GuideLayer FrameLight drifts
+   it); registered so it can be transitioned */
+@property --guide-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 135deg;
+}
+
+:root {
+  /* The glide between steps (GuideLayer GLIDE_MS) */
+  --guide-glide: 0.42s cubic-bezier(0.22, 0.8, 0.24, 1);
+  --guide-gold: linear-gradient(135deg, #f7dd92 0%, #b07a2e 28%, #f0cd77 50%, #8a5a22 74%, #e9c46a 100%);
+}
+
+.guide-backdrop {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 8990;
+  pointer-events: none; /* the user does what the step asks */
+  transition: opacity 0.3s ease;
+}
+
+.guide-backdrop--off {
+  opacity: 0;
+}
+
+.guide-backdrop__dim {
+  fill: rgba(0, 0, 0, 0.55);
+}
+
+/* The cut-out glides with the frame (SVG geometry as CSS properties) */
+.guide-backdrop__hole {
+  transition: x var(--guide-glide), y var(--guide-glide), width var(--guide-glide), height var(--guide-glide),
+    fill-opacity 0.25s ease;
+}
+
+.guide-backdrop__hole--off {
+  fill-opacity: 0;
+}
+
+/* The element the step is about: a gold frame that glides between elements */
+.guide-ring {
+  position: fixed;
+  z-index: 8995;
+  pointer-events: none;
+  border-radius: 7px;
+  padding: 2px;
+  background: var(--guide-gold);
+  /* only the 2px frame shows: the inside is cut away */
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  filter: drop-shadow(0 0 6px rgba(240, 190, 90, 0.55));
+  transition: left var(--guide-glide), top var(--guide-glide), width var(--guide-glide), height var(--guide-glide),
+    opacity 0.25s ease;
+  animation: guide-ring-in 0.35s ease-out;
+}
+
+.guide-ring--off {
+  opacity: 0;
+}
+
+@keyframes guide-ring-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Where the frame lands: one ring of light spreading out */
+.guide-ring__ping {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--guide-gold);
+  animation: guide-ping 0.7s ease-out forwards;
+}
+
+@keyframes guide-ping {
+  from { opacity: 0.9; transform: scale(1); }
+  to { opacity: 0; transform: scale(1.12); }
+}
+
+/* The step box (floating). The gold frame is the box's 1px padding over a
+   gold gradient; the content scrolls inside (.guide-pop__scroll), so the
+   frame, corners and light sweep stay put */
+.guide-pop {
+  position: fixed;
+  z-index: 9000;
+  visibility: hidden; /* until placed next to its element */
+  width: min(calc(380px * var(--text-scale)), calc(100vw - 16px));
+  padding: 1px;
+  border-radius: 8px;
+  /* the drifting highlight over the gold */
+  background:
+    conic-gradient(from calc(var(--guide-angle) - 55deg),
+      rgba(255, 246, 220, 0) 0deg, rgba(255, 246, 220, 0.95) 55deg, rgba(255, 246, 220, 0) 110deg,
+      rgba(255, 246, 220, 0) 360deg),
+    var(--guide-gold);
+  transition: --guide-angle var(--guide-drift, 2.4s) ease-in-out;
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.8),
+    0 0 0 1px rgba(0, 0, 0, 0.7),
+    0 0 28px rgba(230, 175, 80, 0.2);
+  color: rgb(222, 213, 190);
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-normal);
+  animation: guide-pop-in 0.35s ease-out;
+}
+
+/* From the second placement on: glide to the next step's place */
+.guide-pop--placed {
+  transition: left var(--guide-glide), top var(--guide-glide), --guide-angle var(--guide-drift, 2.4s) ease-in-out;
+}
+
+@keyframes guide-pop-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Gold corner brackets, inside the frame */
+.guide-pop::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  z-index: 2;
+  pointer-events: none;
+  --c: rgba(240, 205, 120, 0.75);
+  background:
+    linear-gradient(var(--c), var(--c)) top left / 12px 1px,
+    linear-gradient(var(--c), var(--c)) top left / 1px 12px,
+    linear-gradient(var(--c), var(--c)) top right / 12px 1px,
+    linear-gradient(var(--c), var(--c)) top right / 1px 12px,
+    linear-gradient(var(--c), var(--c)) bottom left / 12px 1px,
+    linear-gradient(var(--c), var(--c)) bottom left / 1px 12px,
+    linear-gradient(var(--c), var(--c)) bottom right / 12px 1px,
+    linear-gradient(var(--c), var(--c)) bottom right / 1px 12px;
+  background-repeat: no-repeat;
+}
+
+.guide-pop__scroll {
+  position: relative;
+  max-height: calc(100vh - 18px);
+  overflow-y: auto;
+  padding: 10px 14px 12px;
+  border-radius: 7px;
+  /* warm light from above, like the brazier in the nav */
+  background:
+    radial-gradient(120% 70% at 50% -10%, rgba(214, 160, 72, 0.17), transparent 62%),
+    linear-gradient(180deg, rgb(24, 18, 12) 0%, rgb(10, 8, 6) 55%, rgb(8, 7, 6) 100%);
+}
+
+/* The step's own content: fades in as the box glides */
+.guide-pop__content {
+  animation: guide-content-in 0.32s ease-out 0.08s both;
+}
+
+@keyframes guide-content-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* The frame's light (GuideLayer FrameLight): a glint where the drifting
+   highlight arrives, now and then */
+.guide-light {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.guide-glint {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  filter: drop-shadow(0 0 3px rgba(255, 226, 150, 0.95)) drop-shadow(0 0 8px rgba(240, 190, 90, 0.6));
+  animation: guide-glint 1.3s ease-out forwards;
+}
+
+.guide-glint svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: #fff8e4;
+}
+
+@keyframes guide-glint {
+  0% { opacity: 0; transform: scale(0.1) rotate(0deg); }
+  30% { opacity: 1; transform: scale(1) rotate(35deg); }
+  55% { opacity: 0.9; transform: scale(0.8) rotate(60deg); }
+  100% { opacity: 0; transform: scale(0.2) rotate(90deg); }
+}
+
+/* The step bar (docked: the Trade Site tab, see GuideLayer) */
+.guide-dock {
+  flex-shrink: 0;
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: 10px 16px 12px;
+  background:
+    radial-gradient(80% 120% at 50% -20%, rgba(214, 160, 72, 0.14), transparent 60%),
+    rgb(10, 8, 6);
+  border-top: 2px solid transparent;
+  border-image: var(--guide-gold) 1;
+  color: rgb(222, 213, 190);
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-normal);
+}
+
+.guide-pop__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.guide-pop__progress {
+  flex: 1;
+  font-size: var(--font-size-sm);
+  color: rgb(185, 173, 134); /* 8.4:1 */
+  font-variant-numeric: tabular-nums;
+}
+
+.guide-pop__count {
+  color: rgb(185, 173, 134);
+}
+
+/* Progress: one segment per step, grouped by chapter, passed steps filled */
+.guide-track {
+  display: flex;
+  gap: 6px;
+  margin: 6px 0 2px;
+}
+
+.guide-track__chapter {
+  display: flex;
+  flex-basis: 0;
+  gap: 2px;
+}
+
+.guide-track__seg {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(111, 99, 82, 0.55);
+  transition: background-color 0.3s;
+}
+
+.guide-track__seg--done {
+  background: linear-gradient(180deg, #e9c46a, #a8742c);
+}
+
+.guide-track__seg--current {
+  background: linear-gradient(180deg, #fff0c2, #f0c060);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 0 8px rgba(245, 195, 95, 0.7);
+}
+
+/* The Agora medallion (first step; with a glow on the last) */
+.guide-pop__medallion {
+  display: flex;
+  justify-content: center;
+  margin: 2px 0 4px;
+}
+
+.guide-pop__medallion img {
+  width: calc(56px * var(--text-scale));
+  height: auto;
+  border-radius: 50%;
+}
+
+.guide-pop__medallion--glow img {
+  animation: guide-medallion-in 0.9s ease-out both;
+  box-shadow: 0 0 18px rgba(220, 184, 108, 0.45);
+}
+
+@keyframes guide-medallion-in {
+  0% { opacity: 0; transform: scale(0.7) rotate(-12deg); box-shadow: 0 0 0 rgba(220, 184, 108, 0); }
+  60% { opacity: 1; transform: scale(1.08) rotate(2deg); box-shadow: 0 0 34px rgba(220, 184, 108, 0.8); }
+  100% { opacity: 1; transform: none; box-shadow: 0 0 18px rgba(220, 184, 108, 0.45); }
+}
+
+.guide-pop--celebrate {
+  width: min(calc(460px * var(--text-scale)), calc(100vw - 16px));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(0, 0, 0, 0.7), 0 0 48px rgba(240, 190, 90, 0.32);
+}
+
+.guide-pop--celebrate .guide-pop__title {
+  text-align: center;
+  font-size: calc(20px * var(--text-scale));
+}
+
+.guide-pop__close {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(22px * var(--text-scale));
+  height: calc(22px * var(--text-scale));
+  padding: 3px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: rgb(185, 173, 134);
+  cursor: pointer;
+}
+
+.guide-pop__close:hover {
+  border-color: #6f6352;
+  color: rgb(222, 213, 190);
+}
+
+.guide-pop__close svg {
+  width: 100%;
+  height: 100%;
+}
+
+.guide-pop__title {
+  margin: 4px 0 6px;
+  font-family: 'Fontin SmallCaps', var(--font-family-poe);
+  font-weight: 400;
+  font-size: calc(18px * var(--text-scale));
+  letter-spacing: 0.03em;
+  color: var(--agora-gold-leaf, #dcb86c); /* without background-clip: text */
+  background: linear-gradient(180deg, #fff0c2 0%, #f0cd77 45%, #c8923e 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent; /* darkest stop #c8923e: 7.2:1 on the box */
+}
+
+.guide-pop__title:focus {
+  outline: none; /* focused for screen readers on each step; not a control */
+}
+
+.guide-pop__body p {
+  margin: 0 0 6px;
+}
+
+.guide-pop__body p:last-child {
+  margin-bottom: 0;
+}
+
+.guide-pop__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* A long step scrolls; its buttons stay in view at the bottom of the box */
+.guide-pop .guide-pop__foot {
+  position: sticky;
+  z-index: 3;
+  bottom: -12px; /* the scroll area's bottom padding */
+  margin: 10px -14px -12px;
+  padding: 8px 14px 12px;
+  background: rgb(8, 7, 6); /* opaque: the scrolled text passes under it */
+  border-top: 1px solid rgba(176, 138, 74, 0.35);
+}
+
+/* Next / Finish: a polished gold plate (dark text: ≥ 5.4:1 on every stop) */
+.guide-btn-next.settings-btn--primary {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid #f3d486;
+  background: linear-gradient(180deg, #f2cd78 0%, #cf973f 52%, #b47b2e 100%);
+  color: #140d04;
+  font-weight: 600;
+  text-shadow: 0 1px 0 rgba(255, 235, 180, 0.4);
+  box-shadow: inset 0 1px 0 rgba(255, 245, 215, 0.7), 0 2px 8px rgba(0, 0, 0, 0.55), 0 0 14px rgba(230, 170, 70, 0.3);
+  transition: background 0.15s, box-shadow 0.15s, border-color 0.15s;
+}
+
+/* Hover lights it up (Settings' own primary hover darkens it: :not(:disabled)
+   outranks it, so the dark bronze never shows here) */
+.guide-btn-next.settings-btn--primary:hover:not(:disabled) {
+  border-color: #fff0c2;
+  background: linear-gradient(180deg, #ffe39c 0%, #e6b257 52%, #c98f38 100%);
+  color: #140d04;
+  box-shadow: inset 0 1px 0 rgba(255, 250, 230, 0.9), 0 2px 10px rgba(0, 0, 0, 0.55), 0 0 22px rgba(250, 200, 95, 0.55);
+}
+
+.guide-btn-next.settings-btn--primary:active:not(:disabled) {
+  background: linear-gradient(180deg, #e9c16c 0%, #c88d36 55%, #ad752a 100%);
+  box-shadow: inset 0 1px 3px rgba(60, 35, 5, 0.45), 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+
+@media (max-height: 720px) {
+  .guide-pop__medallion img {
+    width: calc(40px * var(--text-scale));
+  }
+}
+
+.guide-pop__spacer {
+  flex: 1;
+}
+
+.guide-pop__waiting {
+  font-size: var(--font-size-sm);
+  font-style: italic;
+  color: rgb(185, 173, 134);
+}
+
+.guide-muted {
+  font-size: var(--font-size-sm);
+  color: rgb(185, 173, 134);
+}
+
+.guide-note {
+  margin: 6px 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-accent-text);
+}
+
+.guide-link {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--color-accent-bright);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.guide-list {
+  margin: 0 0 6px;
+  padding-left: 0;
+  list-style: none;
+}
+
+.guide-list li {
+  margin: 4px 0;
+}
+
+.guide-kbd {
+  display: inline-block;
+  padding: 0 5px;
+  border: 1px solid #6f6352;
+  border-bottom-width: 2px;
+  border-radius: 3px;
+  background: rgba(40, 34, 26, 0.9);
+  font-family: Consolas, 'Cascadia Mono', monospace;
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: rgb(222, 213, 190);
+  white-space: nowrap;
+}
+
+/* Choices (GuideParts Choice): game, league, text size, one or two screens */
+.guide-label {
+  margin: 8px 0 4px;
+  font-family: 'Fontin SmallCaps', var(--font-family-poe);
+  font-size: calc(14px * var(--text-scale));
+  color: rgb(185, 173, 134); /* 8.4:1 */
+}
+
+.guide-label:first-child {
+  margin-top: 0;
+}
+
+.guide-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+
+.guide-choice--stacked {
+  flex-direction: column;
+}
+
+.guide-choice--grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(calc(140px * var(--text-scale)), 1fr));
+}
+
+.guide-choice__btn {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: calc(88px * var(--text-scale));
+  padding: 8px 10px;
+  border: 1px solid #6f6352;
+  border-radius: 4px;
+  background: rgba(30, 26, 20, 0.9);
+  color: rgb(203, 192, 162); /* 10.7:1 */
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.guide-choice--stacked .guide-choice__btn {
+  align-items: flex-start;
+  text-align: left;
+}
+
+.guide-choice__btn:hover {
+  border-color: #8a6a3a;
+  background: rgba(46, 38, 28, 0.95);
+}
+
+.guide-choice__btn--on {
+  border-color: var(--color-accent-bright);
+  background: rgba(138, 106, 58, 0.32);
+  color: rgb(255, 243, 220);
+}
+
+.guide-choice__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: 'Fontin SmallCaps', var(--font-family-poe);
+  font-size: calc(15px * var(--text-scale));
+}
+
+.guide-choice__check {
+  width: calc(13px * var(--text-scale));
+  height: calc(13px * var(--text-scale));
+  color: var(--color-accent-bright);
+}
+
+.guide-choice__detail {
+  font-size: var(--font-size-sm);
+  line-height: 1.35;
+  color: rgb(185, 173, 134);
+}
+
+.guide-choice__btn--on .guide-choice__detail {
+  color: rgb(222, 213, 190);
+}
+
+/* The welcome step's outline of the guide's chapters */
+.guide-outline {
+  margin: 8px 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-outline__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 6px 0;
+}
+
+.guide-outline__num {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(22px * var(--text-scale));
+  height: calc(22px * var(--text-scale));
+  border: 1px solid #8a6a3a;
+  border-radius: 50%;
+  background: rgba(138, 106, 58, 0.25);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--agora-gold-leaf, #dcb86c);
+}
+
+.guide-outline__title {
+  display: block;
+  font-family: 'Fontin SmallCaps', var(--font-family-poe);
+  font-size: calc(15px * var(--text-scale));
+  color: var(--agora-gold-leaf, #dcb86c);
+}
+
+.guide-outline__summary {
+  display: block;
+  font-size: var(--font-size-sm);
+  color: rgb(185, 173, 134);
+}
+
+/* What the user achieved (a step's `success`, the folder step) */
+.guide-success {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  border-left: 2px solid #6fdc8c;
+  border-radius: 2px;
+  background: rgba(111, 220, 140, 0.09);
+  color: rgb(222, 213, 190);
+  animation: guide-success-in 0.3s ease-out;
+}
+
+/* The previous step's success, at the top of this one */
+.guide-success--carried {
+  margin: 2px 0 8px;
+}
+
+.guide-success--inline {
+  margin: 0 0 6px;
+  animation: none;
+}
+
+.guide-success__icon {
+  flex-shrink: 0;
+  width: calc(16px * var(--text-scale));
+  height: calc(16px * var(--text-scale));
+  margin-top: 1px;
+  color: #6fdc8c; /* ≥ 9:1 on the box */
+  stroke-dasharray: 16;
+  stroke-dashoffset: 0;
+  animation: guide-check-draw 0.45s ease-out;
+}
+
+@keyframes guide-success-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes guide-check-draw {
+  from { stroke-dashoffset: 16; }
+  to { stroke-dashoffset: 0; }
+}
+
+/* A step's tip */
+.guide-tip {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 6px 8px;
+  border: 1px solid rgba(111, 99, 82, 0.7);
+  border-radius: 3px;
+  background: rgba(40, 34, 26, 0.6);
+  font-size: var(--font-size-sm);
+  color: rgb(203, 192, 162);
+}
+
+.guide-tip__label {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border-radius: 2px;
+  background: rgba(138, 106, 58, 0.5);
+  font-size: calc(10px * var(--text-scale));
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgb(255, 243, 220);
+}
+
+/* A figure the step is about (the results' typical price) */
+.guide-figure {
+  font-size: calc(20px * var(--text-scale));
+  font-variant-numeric: tabular-nums;
+  color: var(--agora-gold-leaf, #dcb86c);
+}
+
+.guide-figure b {
+  font-weight: 600;
+}
+
+.guide-figure__aside {
+  font-size: var(--font-size-sm);
+  color: rgb(185, 173, 134);
+}
+
+/* Around Agora: pointing at a line lights up its nav item */
+.guide-around {
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-around__item {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 8px;
+  border-radius: 3px;
+  cursor: default;
+}
+
+.guide-around__item:hover,
+.guide-around__item:focus-visible {
+  background: rgba(138, 106, 58, 0.2);
+}
+
+.guide-around__title {
+  font-family: 'Fontin SmallCaps', var(--font-family-poe);
+  font-size: calc(15px * var(--text-scale));
+  color: var(--agora-gold-leaf, #dcb86c);
+}
+
+.guide-around__text {
+  font-size: var(--font-size-sm);
+  color: rgb(203, 192, 162);
+}
+
+/* The last step: what the user did */
+.guide-checklist {
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-checklist__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 5px 0;
+  animation: guide-success-in 0.35s ease-out both;
+  animation-delay: calc(var(--i, 0) * 90ms + 150ms);
+}
+
+.guide-checklist__mark {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(18px * var(--text-scale));
+  height: calc(18px * var(--text-scale));
+  margin-top: 1px;
+  border: 1px solid #6fdc8c;
+  border-radius: 50%;
+  background: rgba(111, 220, 140, 0.12);
+  color: #6fdc8c;
+}
+
+.guide-checklist__mark svg {
+  width: 70%;
+  height: 70%;
+}
+
+.guide-checklist__item--open .guide-checklist__mark {
+  border: none;
+  background: none;
+}
+
+.guide-checklist__ring {
+  width: 70%;
+  height: 70%;
+  border: 1px dashed #8f8f8f;
+  border-radius: 50%;
+}
+
+.guide-checklist__item--open .guide-checklist__text {
+  color: rgb(185, 173, 134);
+}
+
+.guide-checklist__detail {
+  display: block;
+  font-size: var(--font-size-sm);
+  color: rgb(185, 173, 134);
+}
+
+/* The last step: where to go next (a later guide, or the view) */
+.guide-next {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+  margin: 0 0 8px;
+}
+
+.guide-next__card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid #6f6352;
+  border-radius: 4px;
+  background: rgba(30, 26, 20, 0.9);
+  text-align: left;
+  color: rgb(203, 192, 162);
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.guide-next__card:hover {
+  border-color: var(--color-accent-bright);
+  background: rgba(46, 38, 28, 0.95);
+}
+
+.guide-next__icon {
+  font-size: calc(18px * var(--text-scale));
+  line-height: 1.2;
+}
+
+.guide-next__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.guide-next__title {
+  font-family: 'Fontin SmallCaps', var(--font-family-poe);
+  font-size: calc(15px * var(--text-scale));
+  color: var(--agora-gold-leaf, #dcb86c);
+}
+
+.guide-next__text {
+  font-size: var(--font-size-sm);
+  line-height: 1.35;
+}
+
+.guide-next__go {
+  font-size: var(--font-size-sm);
+  color: var(--color-accent-text);
+}
+
+/* "Endgame": a feature a new player won't need yet */
+.guide-next__tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid #8a6a3a;
+  border-radius: 2px;
+  font-family: var(--font-family);
+  font-size: calc(10px * var(--text-scale));
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  vertical-align: middle;
+  color: rgb(203, 192, 162); /* 10.7:1 */
+}
+
+.guide-next__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 10px;
+}
+
+/* Help → Guides */
+.guides-list__meta {
+  font-size: var(--font-size-sm);
+  color: rgb(185, 173, 134);
+}
+
+.guides-list__bar {
+  display: inline-block;
+  vertical-align: middle;
+  width: calc(56px * var(--text-scale));
+  height: 4px;
+  margin-left: 8px;
+  border-radius: 2px;
+  background: rgba(111, 99, 82, 0.55);
+  overflow: hidden;
+}
+
+.guides-list__bar > span {
+  display: block;
+  height: 100%;
+  background: #b08a4a;
+}
+
+.guides-list__done {
+  color: #6fdc8c; /* as .settings-success */
+}
+
+/* Trade view: the example item (Getting Started) is marked as such */
+.trade-view__example {
+  margin: 0 0 var(--spacing-sm);
+  padding: 6px 10px;
+  border: 1px dashed #8a6a3a;
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+  color: var(--color-accent-text);
+}
+
+.help-view__guides-more {
+  margin: 0;
+  padding: 8px 12px;
+}

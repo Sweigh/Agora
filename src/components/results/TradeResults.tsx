@@ -150,7 +150,7 @@ export function TradeResults(props: TradeResultsProps) {
 
       {/* Results List */}
       <Show when={!props.isLoading && props.results.length > 0}>
-        <div class="rc-list-wrap">
+        <div class="rc-list-wrap" data-guide="trade.results">
           <div class="rc-toolbar">
           <Show when={beaten().size > 0 || sortNote()}>
             <p class="rc-summary">
