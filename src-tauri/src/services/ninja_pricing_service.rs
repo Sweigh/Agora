@@ -55,17 +55,90 @@ fn normalize_category_for_merge(category: &str, item_name: &str, existing_catego
         // PoE2 scout fallback mappings
         "Ritual" if existing_categories.contains("Omens") => "Omens".to_string(),
         "Ultimatum" if existing_categories.contains("Soul Cores") => "Soul Cores".to_string(),
+        // PoE2 "Vaal" (Temple of Atziri currency): poe.ninja prices it under
+        // Currency and Soul Cores; one with neither in its name joins Currency
+        // (Quipolatl's Thesis would otherwise be alone in a "Vaal" category)
+        "Vaal" if existing_categories.contains("Currency") => "Currency".to_string(),
         // No match — keep original (genuinely new category like "Djinn Coins")
         _ => category.to_string(),
     }
 }
 
+/// Trade-site currency categories left out of the Currency view: never priced as
+/// currency. PoE2 waystones are valued by tier and mods (the trade search), and
+/// poe.ninja has no exchange prices for them, so the category was always empty.
+fn skip_trade_category(category: &str, is_poe2: bool) -> bool {
+    is_poe2 && category == "Waystones"
+}
+
+/// Where the priced items of each trade-site category ended up on poe.ninja:
+/// trade category → poe.ninja categories with their counts, most first.
+fn sibling_categories(
+    items: &[PricingItem],
+    entries: &[currency_service::CurrencyEntry],
+) -> std::collections::HashMap<String, Vec<(String, usize)>> {
+    use std::collections::HashMap;
+    let trade_cat: HashMap<String, &str> = entries.iter()
+        .map(|e| (e.text.to_lowercase(), e.category.as_str()))
+        .collect();
+    let mut counts: HashMap<&str, HashMap<&str, usize>> = HashMap::new();
+    for item in items {
+        if let Some(tc) = trade_cat.get(&item.name.to_lowercase()) {
+            *counts.entry(tc).or_default().entry(item.category.as_str()).or_default() += 1;
+        }
+    }
+    counts.into_iter()
+        .map(|(tc, by_cat)| {
+            let mut v: Vec<(String, usize)> = by_cat.into_iter().map(|(c, n)| (c.to_string(), n)).collect();
+            v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+            (tc.to_string(), v)
+        })
+        .collect()
+}
+
+/// The category an unpriced item joins, from where its trade-site siblings were
+/// priced (Dec 3 2026: before, each unpriced item kept the trade site's label,
+/// which made categories holding only unpriced items: PoE2 "Abyssal Bones" with
+/// just Preserved Vertebrae beside poe.ninja's "Abyss", "Vaal", "Lineage Support
+/// Gems").
+/// 1. At least 90% of the siblings share a category: that one ("Abyssal Bones" →
+///    "Abyss", "Lineage Support Gems" → "Lineage Gems").
+/// 2. Split (PoE2 "Vaal" = Soul Cores + Currency, "Ritual" = Omens + Idols, PoE1
+///    "Fragments & Scarabs"): the sibling category named in the item's name,
+///    singular ("Tacati's Soul Core of Affliction" → "Soul Cores", "Omen of
+///    Corruption" → "Omens", "Ambush Scarab" → "Scarabs").
+/// 3. None: `normalize_category_for_merge` decides (not the majority, which
+///    would put a PoE1 fragment among the more numerous scarabs).
+fn sibling_category(
+    trade_category: &str,
+    name: &str,
+    siblings: &std::collections::HashMap<String, Vec<(String, usize)>>,
+) -> Option<String> {
+    let cands = siblings.get(trade_category)?;
+    let total: usize = cands.iter().map(|c| c.1).sum();
+    let (best, n) = cands.first()?;
+    if n * 10 >= total * 9 {
+        return Some(best.clone());
+    }
+    let name = name.to_lowercase();
+    cands.iter()
+        .map(|(c, _)| c)
+        .find(|c| {
+            let singular = c.to_lowercase();
+            let singular = singular.strip_suffix('s').unwrap_or(&singular).to_string();
+            singular.len() >= 3 && name.contains(&singular)
+        })
+        .cloned()
+}
+
 /// Merge all currencies from CurrencyTwo/Currency.json into the pricing items list.
 /// Currencies already present (by name) are skipped; new ones get chaos_value=0.0.
-/// Category names are normalized to match poe.ninja display names to avoid duplicates.
+/// An unpriced item joins the category its trade-site siblings were priced in
+/// (`sibling_categories`), else its label is normalized to poe.ninja's names.
 fn merge_unpriced_currencies(items: &mut Vec<PricingItem>, is_poe2: bool) {
     let all_entries = currency_service::get_all_currency_entries(is_poe2);
     if all_entries.is_empty() { return; }
+    let siblings = sibling_categories(items, &all_entries);
 
     let existing_names: std::collections::HashSet<String> = items.iter()
         .map(|i| i.name.to_lowercase())
@@ -78,6 +151,7 @@ fn merge_unpriced_currencies(items: &mut Vec<PricingItem>, is_poe2: bool) {
     let mut added = 0usize;
     for entry in &all_entries {
         if existing_names.contains(&entry.text.to_lowercase()) { continue; }
+        if skip_trade_category(&entry.category, is_poe2) { continue; }
 
         let icon = if !entry.image.is_empty() {
             Some(format!("https://web.poecdn.com{}", entry.image))
@@ -89,7 +163,8 @@ fn merge_unpriced_currencies(items: &mut Vec<PricingItem>, is_poe2: bool) {
             id: entry.id.clone(),
             name: entry.text.clone(),
             icon,
-            category: normalize_category_for_merge(&entry.category, &entry.text, &existing_categories),
+            category: sibling_category(&entry.category, &entry.text, &siblings)
+                .unwrap_or_else(|| normalize_category_for_merge(&entry.category, &entry.text, &existing_categories)),
             chaos_value: 0.0,
             high_tier_value: 0.0,
             change_7d: None,
@@ -106,6 +181,26 @@ fn merge_unpriced_currencies(items: &mut Vec<PricingItem>, is_poe2: bool) {
     if added > 0 {
         println!("[NinjaPricing] Merged {} unpriced currencies from trade API static data", added);
     }
+}
+
+/// Re-run the unpriced merge on a snapshot loaded from disk. The cache file
+/// stores the merged (unpriced) items with the categories they were given when
+/// it was written, and the merge skips names it already has, so a change to the
+/// rules or to the trade site's list didn't apply until the cache expired (Dec 3
+/// 2026: Abyssal Bones / Vaal / Waystones were still shown after the fix, from a
+/// 10-minute-old cache). Merged items are the unpriced ones not from poe.ninja.
+fn remerge_unpriced(snapshot: &mut PricingSnapshot, is_poe2: bool) {
+    snapshot.items.retain(|i| i.chaos_value > 0.0 || i.ninja_api_type.is_some());
+    merge_unpriced_currencies(&mut snapshot.items, is_poe2);
+    let mut seen = std::collections::HashSet::new();
+    let mut categories = vec!["All".to_string()];
+    for item in &snapshot.items {
+        if seen.insert(item.category.clone()) {
+            categories.push(item.category.clone());
+        }
+    }
+    snapshot.categories = categories;
+    sort_pricing_items(&mut snapshot.items);
 }
 
 /// Sort pricing items: priced items first (by chaos_value desc), unpriced items last (alphabetical)
@@ -546,6 +641,7 @@ pub async fn fetch_pricing_with_progress(league: &str, is_poe2: bool, progress: 
         // Older disk caches predate these fields
         disk_cached.league = league.to_string();
         disk_cached.is_poe2 = is_poe2;
+        remerge_unpriced(&mut disk_cached, is_poe2);
         PRICING_CACHE.insert(cache_key.clone(), disk_cached.clone()).await;
         return Ok(disk_cached);
     }
@@ -986,6 +1082,12 @@ const POE2_EXCHANGE_TYPES: &[(&str, &str)] = &[
     ("Abyss", "Abyss"),
     ("UncutGems", "Uncut Gems"),
     ("LineageSupportGems", "Lineage Gems"),
+    // Verisium Anvil currency (alloys, starlit ores, crests). Missing until Dec 3
+    // 2026: the trade site listed its 28 items, all unpriced, while poe.ninja
+    // priced 21 of them. The display name matches the trade site's label, so the
+    // unpriced rest stay in the same category. When a league adds a currency
+    // category on the trade site (CurrencyTwo.json), check poe.ninja for its type.
+    ("Verisium", "Verisium"),
 ];
 
 /// Fetch PoE2 pricing from poe.ninja's Exchange API (same API family as PoE1).
@@ -1711,6 +1813,44 @@ async fn fetch_poe2_scout_category(league: &str, api_name: &str, display_name: &
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn unpriced_items_join_their_siblings_category() {
+        use crate::services::currency_service::CurrencyEntry;
+        let entry = |text: &str, cat: &str| CurrencyEntry {
+            id: text.to_lowercase(), text: text.into(), image: String::new(), category: cat.into(),
+        };
+        let priced = |name: &str, cat: &str| super::PricingItem {
+            id: name.to_lowercase(), name: name.into(), icon: None, category: cat.into(),
+            chaos_value: 1.0, high_tier_value: 0.0, change_7d: None, ninja_api_type: None,
+            details_id: None, volume: None, max_volume_currency: None, max_volume_rate: None,
+            sparkline_data: None,
+        };
+        let entries = vec![
+            entry("Gnawed Jawbone", "Abyssal Bones"),
+            entry("Preserved Vertebrae", "Abyssal Bones"),
+            entry("Architect's Orb", "Vaal"),
+            entry("Quipolatl's Thesis", "Vaal"),
+            entry("Gold Key", "Fragments & Scarabs"),
+            entry("Ambush Scarab", "Fragments & Scarabs"),
+        ];
+        let items = vec![
+            priced("Gnawed Jawbone", "Abyss"),
+            priced("Architect's Orb", "Currency"),
+            priced("Gold Key", "Fragments"),
+            priced("Ambush Scarab", "Scarabs"),
+        ];
+        let map = super::sibling_categories(&items, &entries);
+        let cat = |tc: &str, name: &str| super::sibling_category(tc, name, &map);
+        assert_eq!(cat("Abyssal Bones", "Preserved Vertebrae").as_deref(), Some("Abyss"));
+        assert_eq!(cat("Vaal", "Quipolatl's Thesis").as_deref(), Some("Currency"));
+        // Split: the category named in the item's name, else none (name-based
+        // mapping decides: a fragment must not join the scarabs)
+        assert_eq!(cat("Fragments & Scarabs", "Lordly Scarab").as_deref(), Some("Scarabs"));
+        assert_eq!(cat("Fragments & Scarabs", "Sacrifice at Dusk"), None);
+        assert!(super::skip_trade_category("Waystones", true));
+        assert!(!super::skip_trade_category("Waystones", false));
+    }
+
     use super::*;
 
     fn item(name: &str, chaos: f64) -> PricingItem {

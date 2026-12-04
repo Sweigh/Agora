@@ -1221,6 +1221,18 @@
   }
 }
 
+/* No poe.ninja price: one muted note across the value columns (Dec 3 2026) */
+.currency-view__pcol--no-data {
+  grid-column: 4 / -1;
+  align-self: center;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-style: italic;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Signal (deviation) column */
 .currency-view__pcol--signal {
   text-align: right;

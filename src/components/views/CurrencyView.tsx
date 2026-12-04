@@ -25,6 +25,9 @@ import { PairRates } from "../currency/PairRates";
 import { CompareChart } from "../currency/CompareChart";
 import { MarketSummary, type LastVisit } from "../currency/MarketSummary";
 
+/** Why an item has no price (row note and detail panel) */
+const NO_NINJA_DATA_TIP = "poe.ninja has no prices for this item: it isn't traded on the in-game Currency Exchange, or not yet this league. Agora lists it because the trade site does, and doesn't take prices from other sources.";
+
 /** Prices at the start of the previous session, per game + league (read once per
  *  session, then replaced by this session's first prices) */
 const visitBaselines = new Map<string, LastVisit | null>();
@@ -1558,7 +1561,7 @@ export function CurrencyView(props: CurrencyViewProps) {
             </span>
             <Show when={selectedPricing()}>
               <Show when={selectedPricing()!.chaos_value > 0} fallback={
-                <span class="currency-view__detail-value-label" style={{ color: "var(--color-text-muted)" }}>No pricing data available</span>
+                <span class="currency-view__detail-value-label" style={{ color: "var(--color-text-muted)" }} data-tip={NO_NINJA_DATA_TIP}>No poe.ninja data</span>
               }>
                 <div class="currency-view__detail-values">
                   {/* PoE2: worth a Divine or more → its Divine price first (PoE1's
@@ -2077,7 +2080,13 @@ export function CurrencyView(props: CurrencyViewProps) {
                         <span class="currency-view__bell" data-tip={alertsFor(props.isPoe2, item.name).filter(a => a.enabled).map(a => describeAlert(a)).join('\n')} aria-label="Has a price alert"> 🔔</span>
                       </Show>
                     </span>
-                    <span class="currency-view__pcol--value">{item.chaos_value > 0 ? formatValue(item.chaos_value) : '\u2014'}</span>
+                    {/* No poe.ninja price: one note across the value columns instead
+                        of a row of dashes that looked like missing data (user,
+                        Dec 3 2026). Prices come from poe.ninja only, on purpose. */}
+                    <Show when={item.chaos_value > 0} fallback={
+                      <span class="currency-view__pcol--no-data" data-tip={NO_NINJA_DATA_TIP}>No poe.ninja data</span>
+                    }>
+                    <span class="currency-view__pcol--value">{formatValue(item.chaos_value)}</span>
                     <span class="currency-view__pcol--value">{item.high_tier_value > 0 ? formatValue(item.high_tier_value) : '\u2014'}</span>
                     <Show when={props.isPoe2}>
                       <span class="currency-view__pcol--value currency-view__pcol--divine">{formatDivine(divineValue(item))}</span>
@@ -2134,6 +2143,7 @@ export function CurrencyView(props: CurrencyViewProps) {
                         ? `${formatDeviation(signal()!.pctDeviation)}${signal()!.trend ? ` ${TREND_ARROW[signal()!.trend!]}` : ''}`
                         : '\u2014'}
                     </span>
+                    </Show>
                   </div>
                 );
               }}
