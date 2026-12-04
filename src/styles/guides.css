@@ -910,33 +910,6 @@
   column-gap: 10px;
 }
 
-/* Help → Guides */
-.guides-list__meta {
-  font-size: var(--font-size-sm);
-  color: rgb(185, 173, 134);
-}
-
-.guides-list__bar {
-  display: inline-block;
-  vertical-align: middle;
-  width: calc(56px * var(--text-scale));
-  height: 4px;
-  margin-left: 8px;
-  border-radius: 2px;
-  background: rgba(111, 99, 82, 0.55);
-  overflow: hidden;
-}
-
-.guides-list__bar > span {
-  display: block;
-  height: 100%;
-  background: #b08a4a;
-}
-
-.guides-list__done {
-  color: #6fdc8c; /* as .settings-success */
-}
-
 /* Trade view: the example item (Getting Started) is marked as such */
 .trade-view__example {
   margin: 0 0 var(--spacing-sm);

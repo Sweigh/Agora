@@ -302,55 +302,404 @@
 }
 
 /* =========================================
-   HELP VIEW (report a problem, logs; Dec 4 2026)
+   HELP VIEW (Dec 4 2026; polish pass the same day)
+   Main column: Guides (cards), Quick answers, Report a problem. Side column
+   (wide windows): Your setup, Log files. Stacked when narrow.
    ========================================= */
-.help-view__value {
-  color: rgba(222, 213, 190, var(--opacity-text));
-  font-size: var(--font-size-sm);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  overflow-wrap: anywhere;
+.help-view__header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
 }
 
-/* The report form (inside the Report a Problem group's panel) */
+.help-view__intro {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: rgb(185, 173, 134); /* 8.4:1 */
+}
+
+.help-page {
+  container-type: inline-size;
+  container-name: help;
+  max-width: calc(1120px * var(--text-scale));
+}
+
+.help-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+}
+
+@container help (min-width: 820px) {
+  .help-layout {
+    grid-template-columns: minmax(0, 1fr) calc(300px * var(--text-scale));
+    align-items: start;
+  }
+
+  .help-layout__side {
+    position: sticky;
+    top: 0;
+  }
+}
+
+.help-layout__main,
+.help-layout__side {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+}
+
+.help-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.help-section__head .settings-section-title {
+  margin-bottom: var(--spacing-sm);
+}
+
+.help-section__btn {
+  margin-bottom: var(--spacing-sm);
+}
+
+.help-section__text {
+  margin: 0 0 6px;
+  font-size: var(--font-size-sm);
+  color: rgb(222, 213, 190);
+}
+
+.help-section__note {
+  margin: 6px 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.help-card {
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(120, 88, 46, 0.45);
+  border-radius: var(--radius-md);
+}
+
+.help-card--padded {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 10px 12px;
+}
+
+.help-card__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px var(--spacing-md);
+  border-top: 1px solid rgba(120, 88, 46, 0.35);
+  font-size: var(--font-size-sm);
+}
+
+/* A text button (secondary actions) */
+.help-link {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  color: var(--color-accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.help-link:hover {
+  color: var(--color-accent-bright);
+}
+
+.help-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid #8a6a3a;
+  border-radius: 2px;
+  font-family: var(--font-family);
+  font-size: calc(10px * var(--text-scale));
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  vertical-align: middle;
+  color: rgb(203, 192, 162);
+}
+
+/* A message next to what it's about (errors use .settings-alert) */
+.help-note {
+  margin: 8px 0 0;
+  font-size: var(--font-size-sm);
+}
+
+.help-note--ok {
+  padding: 6px 10px;
+  border: 1px solid rgba(201, 154, 78, 0.5);
+  border-radius: var(--radius-sm);
+  background: rgba(120, 88, 46, 0.18);
+  color: rgb(222, 213, 190);
+}
+
+/* --- Guides: one card each --- */
+.help-guides {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(250px * var(--text-scale))), 1fr));
+  gap: 10px;
+}
+
+.help-guide {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  background:
+    radial-gradient(120% 80% at 0% 0%, rgba(214, 160, 72, 0.08), transparent 60%),
+    rgba(0, 0, 0, 0.32);
+  border: 1px solid rgba(120, 88, 46, 0.55);
+  border-radius: var(--radius-md);
+  transition: border-color 0.15s;
+}
+
+.help-guide:hover {
+  border-color: #8a6a3a;
+}
+
+/* Getting Started until it's done */
+.help-guide--featured {
+  border-color: #b08a4a;
+  box-shadow: 0 0 0 1px rgba(220, 184, 108, 0.2), 0 0 18px rgba(220, 170, 80, 0.12);
+}
+
+.help-guide__ribbon {
+  position: absolute;
+  top: -1px;
+  right: 12px;
+  padding: 1px 8px 2px;
+  border-radius: 0 0 4px 4px;
+  background: linear-gradient(180deg, #f2cd78, #cf973f);
+  font-size: calc(10px * var(--text-scale));
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #140d04;
+}
+
+.help-guide__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.help-guide__icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(32px * var(--text-scale));
+  height: calc(32px * var(--text-scale));
+  border: 1px solid rgba(176, 138, 74, 0.6);
+  border-radius: 50%;
+  background: rgba(138, 106, 58, 0.18);
+  font-size: calc(16px * var(--text-scale));
+}
+
+.help-guide__title {
+  flex: 1;
+  min-width: 0;
+  font-family: 'Fontin SmallCaps', var(--font-family-poe);
+  font-size: calc(17px * var(--text-scale));
+  color: var(--agora-gold-leaf, #dcb86c);
+}
+
+.help-guide__done {
+  flex-shrink: 0;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: #6fdc8c;
+}
+
+.help-guide__summary {
+  flex: 1;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+  color: rgb(222, 213, 190);
+}
+
+.help-guide__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.help-guide__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  color: rgb(185, 173, 134);
+}
+
+.help-guide__bar {
+  display: inline-block;
+  width: calc(64px * var(--text-scale));
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(111, 99, 82, 0.55);
+  overflow: hidden;
+}
+
+.help-guide__bar > span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #a8742c, #e9c46a);
+}
+
+.help-guide__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+/* --- Quick answers --- */
+.help-faq {
+  display: flex;
+  flex-direction: column;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(120, 88, 46, 0.45);
+  border-radius: var(--radius-md);
+}
+
+.help-faq__item + .help-faq__item {
+  border-top: 1px solid rgba(120, 88, 46, 0.3);
+}
+
+.help-faq__q {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  list-style: none;
+  font-size: var(--font-size-base);
+  color: rgb(222, 213, 190);
+  cursor: pointer;
+}
+
+.help-faq__q::-webkit-details-marker {
+  display: none;
+}
+
+.help-faq__q:hover {
+  background: rgba(138, 106, 58, 0.12);
+}
+
+.help-faq__chevron {
+  flex-shrink: 0;
+  width: calc(14px * var(--text-scale));
+  height: calc(14px * var(--text-scale));
+  color: var(--color-accent-text);
+  transition: transform 0.15s;
+}
+
+.help-faq__item[open] > .help-faq__q .help-faq__chevron {
+  transform: rotate(90deg);
+}
+
+.help-faq__item[open] > .help-faq__q {
+  color: var(--agora-gold-leaf, #dcb86c);
+}
+
+.help-faq__a {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 12px 12px 34px;
+}
+
+.help-faq__a p {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+  color: rgb(203, 192, 162);
+}
+
+/* --- Report form --- */
 .help-form {
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: var(--spacing-md);
-  border-bottom: 1px solid var(--color-border);
+}
+
+.help-form__kinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(190px * var(--text-scale))), 1fr));
+  gap: 8px;
+  margin-bottom: 6px;
 }
 
 .help-form__kind {
-  display: inline-flex;
-  align-self: flex-start;
-  margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
   border: 1px solid #6f6352;
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-}
-
-.help-form__kind-btn {
-  padding: 4px 12px;
-  border: none;
-  background: transparent;
-  color: rgba(203, 192, 162, var(--opacity-text));
-  font-size: var(--font-size-sm);
+  border-radius: var(--radius-md);
+  background: rgba(30, 26, 20, 0.7);
+  font: inherit;
+  text-align: left;
+  color: rgb(203, 192, 162);
   cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s;
 }
 
-.help-form__kind-btn + .help-form__kind-btn {
-  border-left: 1px solid #6f6352;
+.help-form__kind:hover {
+  border-color: #8a6a3a;
 }
 
-.help-form__kind-btn--on {
-  background: rgba(175, 96, 37, 0.35);
-  color: rgba(222, 213, 190, var(--opacity-text));
+.help-form__kind--on {
+  border-color: var(--color-accent-bright);
+  background: rgba(138, 106, 58, 0.3);
+  color: rgb(255, 243, 220);
+}
+
+.help-form__kind-icon {
+  font-size: calc(18px * var(--text-scale));
+}
+
+.help-form__kind-label {
+  display: block;
+  font-family: 'Fontin SmallCaps', var(--font-family-poe);
+  font-size: calc(15px * var(--text-scale));
+}
+
+.help-form__kind-sub {
+  display: block;
+  font-size: var(--font-size-sm);
+  color: rgb(185, 173, 134);
+}
+
+.help-form__kind--on .help-form__kind-sub {
+  color: rgb(222, 213, 190);
 }
 
 .help-form__label {
   margin-top: 4px;
-  color: rgba(203, 192, 162, var(--opacity-text));
+  color: rgb(203, 192, 162);
   font-size: var(--font-size-sm);
 }
 
@@ -363,11 +712,18 @@
   line-height: 1.4;
 }
 
+.help-form__checks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
 .help-form__check {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: rgba(222, 213, 190, var(--opacity-text));
+  color: rgb(222, 213, 190);
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
@@ -377,32 +733,92 @@
 }
 
 .help-form__privacy {
-  margin: 2px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
   font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.help-form__lock {
+  flex-shrink: 0;
+  width: calc(13px * var(--text-scale));
+  height: calc(13px * var(--text-scale));
 }
 
 .help-form__actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--spacing-sm);
-  margin-top: 6px;
+  margin-top: 8px;
+}
+
+.help-form__spacer {
+  flex: 1;
+}
+
+.help-form__hint {
+  font-size: var(--font-size-sm);
+  font-style: italic;
+  color: rgb(185, 173, 134);
 }
 
 .help-form__thanks {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
-  color: rgba(222, 213, 190, var(--opacity-text));
+  color: rgb(222, 213, 190);
   font-size: var(--font-size-base);
 }
 
-/* A confirmation above the groups (the error case uses .settings-alert) */
-.help-view__notice {
-  margin: 0 0 var(--spacing-md);
-  padding: 6px 10px;
-  border: 1px solid rgba(201, 154, 78, 0.5);
-  border-radius: var(--radius-sm);
-  background: rgba(120, 88, 46, 0.18);
-  color: rgba(222, 213, 190, var(--opacity-text));
+.help-form__thanks-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(22px * var(--text-scale));
+  height: calc(22px * var(--text-scale));
+  border: 1px solid #6fdc8c;
+  border-radius: 50%;
+  background: rgba(111, 220, 140, 0.12);
+  color: #6fdc8c;
   font-size: var(--font-size-sm);
+}
+
+/* --- Your setup: a compact list --- */
+.help-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 12px;
+  row-gap: 0;
+  margin: 0;
+  padding: 6px 12px;
+}
+
+.help-facts dt,
+.help-facts dd {
+  margin: 0;
+  padding: 5px 0;
+  font-size: var(--font-size-sm);
+  border-bottom: 1px solid rgba(120, 88, 46, 0.2);
+}
+
+.help-facts dt:nth-last-of-type(1),
+.help-facts dd:nth-last-of-type(1) {
+  border-bottom: none;
+}
+
+.help-facts dt {
+  color: rgb(185, 173, 134);
+}
+
+.help-facts dd {
+  color: rgb(222, 213, 190);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 
 /* =========================================

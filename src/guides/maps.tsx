@@ -79,6 +79,8 @@ export const mapsGuide = defineGuide({
   title: "Maps",
   summary: "Endgame: mark the map mods you don't want, and copy a stash search that hides those maps.",
   length: "3 min",
+  icon: "🗺️",
+  tag: "Endgame",
   chapters: [
     { id: "mark", title: "Mark your mods", summary: "The mods you never want to run, and the ones you like." },
     { id: "search", title: "Your stash search", summary: "One search that hides the dangerous ones in your stash." },

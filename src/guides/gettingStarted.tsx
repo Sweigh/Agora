@@ -175,6 +175,7 @@ export const gettingStarted = defineGuide({
   title: "Getting Started",
   summary: "Set Agora up for your game, price check your first item, and find your way around.",
   length: "4 min",
+  icon: "🏛️",
   chapters: [
     { id: "setup", title: "Set up", summary: "Your game and league, and how Agora sits over the game." },
     { id: "first", title: "Your first price check", summary: "Check an item, search, and see what it's worth." },

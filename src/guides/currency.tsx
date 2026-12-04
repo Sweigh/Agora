@@ -62,6 +62,7 @@ export const currencyGuide = defineGuide({
   title: "Currency & market",
   summary: "Read currency prices and signals, set price alerts, and track your trades.",
   length: "4 min",
+  icon: "💰",
   chapters: [
     { id: "read", title: "Read the market", summary: "Prices, what's cheap right now, and a currency's chart." },
     { id: "track", title: "Keep track", summary: "Alerts, watchlists and what changed since last time." },

@@ -178,6 +178,10 @@ export interface Guide {
   summary: string;
   /** About how long it takes, e.g. "3 min" */
   length: string;
+  /** Shown on its card in Help → Guides (an emoji) */
+  icon?: string;
+  /** A short tag on its card, e.g. "Endgame" for a feature a new player won't need yet */
+  tag?: string;
   /** Only for one game (undefined = both) */
   poe2Only?: boolean;
   /** Parts of the guide, in order (optional: one unnamed chapter) */
@@ -325,6 +329,11 @@ const notHere = (s: GuideStep) => !!(host && s.only && !s.only(host));
 function stepChapters(guide: Guide): string[] {
   let current = guide.chapters?.[0]?.id ?? "";
   return guide.steps.map((s) => (current = s.chapter ?? current));
+}
+
+/** Steps of the guide that apply here (PoE2-only steps not counted in PoE1) */
+export function stepCount(guide: Guide): number {
+  return guide.steps.filter((s) => !notHere(s)).length;
 }
 
 /** The guide's chapters that have a step that applies here (a PoE2-only

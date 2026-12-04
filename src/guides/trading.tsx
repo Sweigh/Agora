@@ -62,6 +62,7 @@ export const tradingGuide = defineGuide({
   title: "Trading",
   summary: "Every filter, comparing listings, the trade site, saving searches and live searches.",
   length: "5 min",
+  icon: "⚡",
   chapters: [
     { id: "search", title: "Search like the trade site", summary: "Every filter it has, and stats of your choosing." },
     { id: "decide", title: "Decide what to buy", summary: "Compare listings side by side." },
