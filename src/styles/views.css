@@ -208,6 +208,41 @@
   background: var(--accent-soft);
 }
 
+/* Compare with starred listings waiting (TradeView compareWaiting, Dec 5
+   2026): a soft steady glow around the tab's edge (never behind the text:
+   the eye-strain rule) and its count as a gold pill; one ping each time a
+   listing is starred. No always-on motion. Each theme's own accent. */
+.trade-tabs__tab.trade-tabs__tab--waiting {
+  color: var(--text-1);
+  border-color: var(--accent-line);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  box-shadow: 0 0 calc(10px * var(--text-scale)) color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.trade-tabs__tab.trade-tabs__tab--waiting:hover {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.trade-tabs__tab--waiting .trade-tabs__badge {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.trade-tabs__tab--ping {
+  animation: trade-tab-ping calc(0.9s * var(--motion-scale)) ease-out;
+}
+
+@keyframes trade-tab-ping {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent),
+                0 0 calc(10px * var(--text-scale)) color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 calc(8px * var(--text-scale)) transparent,
+                0 0 calc(10px * var(--text-scale)) color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+}
+
 /* Refresh icon on active tab (click-to-refresh hint) */
 .trade-tabs__refresh-icon {
   font-size: calc(12px * var(--text-scale));

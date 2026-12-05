@@ -64,7 +64,14 @@ export function PurchaseButton(props: PurchaseButtonProps) {
       disabled={disabled()}
       title={gone() ? "No longer listed: sold or taken down" : purchaseTip(props.isTradeAuthed, props.state)}
     >
-      {gone() ? 'No longer listed' : purchaseLabel(props.isTradeAuthed, props.state)}
+      {/* Compact lists short of room show only the icon (rc-list--buy-icon);
+          the label stays for screen readers */}
+      <svg class="trade-result-row__purchase-icon" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M1.5 2.5h2l1.7 7.3a1 1 0 0 0 1 .7h5.6a1 1 0 0 0 1-.7L14.5 5H4.3" />
+        <circle cx="6.8" cy="13.3" r="1" />
+        <circle cx="12" cy="13.3" r="1" />
+      </svg>
+      <span class="trade-result-row__purchase-label">{gone() ? 'No longer listed' : purchaseLabel(props.isTradeAuthed, props.state)}</span>
     </button>
   );
 }

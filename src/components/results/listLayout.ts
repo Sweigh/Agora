@@ -24,6 +24,29 @@ export function fitsWide(width: number, scale = 1, compact = false): boolean {
   return width >= min;
 }
 
+/** Compact only: whether Purchase shrinks to its icon (`rc-list--buy-icon`).
+ *  The stats come first, then the price, then the name (user, Dec 5 2026:
+ *  "the name almost never matters, the mods always do"): the item column gives
+ *  way down to its minimum first (CSS `--rc-item-min`), and only when the
+ *  searched stats still don't get the width they want does Purchase become an
+ *  icon. Stacked (narrow) lists always use the icon. Pure; keep the numbers in
+ *  step with components.css (Compact: .rc padding 8 + 8, lead 28 × scale, grid
+ *  gaps 2 × 10, deal 140 × scale + 12, body gap 14, item minimum 170 × scale,
+ *  each stat 120 × scale + 12 gap, "+N" room 30 × scale). */
+export function compactBuyIcon(width: number, scale: number, totalCols: number, wide: boolean): boolean {
+  if (width <= 0) return false;
+  if (!wide) return true;
+  const body = width - 2 - 16 - 28 * scale - 20 - (140 * scale + 12);
+  const stats = body - 170 * scale - 14;
+  return stats < statsWant(scale, totalCols);
+}
+
+/** The width the searched stats want in Compact (CSS `--rc-stats-want`): at
+ *  least two columns' worth, so a one-stat search doesn't hand it all to the name */
+export function statsWant(scale: number, totalCols: number): number {
+  return Math.max(totalCols, 2) * (120 * scale + 12) + 30 * scale - 12;
+}
+
 /** Watches a list element's width; `compact`: the list is in Compact */
 export function createListLayout(compact: () => boolean = () => false) {
   const [width, setWidth] = createSignal(0);
@@ -37,9 +60,9 @@ export function createListLayout(compact: () => boolean = () => false) {
   };
   onCleanup(() => observer?.disconnect());
 
-  const wide = () => {
-    const scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--text-scale")) || 1;
-    return fitsWide(width(), scale, compact());
-  };
-  return { ref, wide };
+  const scale = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--text-scale")) || 1;
+  const wide = () => fitsWide(width(), scale(), compact());
+  /** Compact: Purchase as an icon (compactBuyIcon); `totalCols`: every searched column */
+  const buyIcon = (totalCols: number) => compact() && compactBuyIcon(width(), scale(), totalCols, wide());
+  return { ref, wide, buyIcon };
 }

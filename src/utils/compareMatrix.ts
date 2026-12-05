@@ -27,6 +27,7 @@ import {
   mutatedLabel,
   isFracturedLine,
   statusChips,
+  LOCK_STATES,
 } from "./resultColumns";
 import { formatAmount, formatPrice, getCurrencyAbbrev } from "./tradeResultUtils";
 
@@ -58,6 +59,8 @@ export interface MatrixRow {
   best: number[];
   /** Not every listing shows the same thing */
   differs: boolean;
+  /** A state that locks the item (Corrupted, Mirrored ...): shown as a warning */
+  lock?: boolean;
 }
 
 export interface MatrixGroup {
@@ -224,9 +227,15 @@ export function buildMatrix(
   const chipSets = items.map((i) => statusChips(i));
   const chipOrder: { key: string; label: string; title?: string }[] = [];
   for (const chips of chipSets) for (const c of chips) if (!chipOrder.some((x) => x.key === c.key)) chipOrder.push(c);
-  add("status", "Status", chipOrder.map((c) => row(`status:${c.key}`, c.label, chipSets.map((chips) => (
-    chips.some((x) => x.key === c.key) ? { text: "Yes", value: null } : NONE
-  )), null, { title: c.title })));
+  // A state that locks the item reads "Locked", not "Yes" (user, Dec 5 2026:
+  // it must stand out that such an item can't be modified)
+  add("status", "Status", chipOrder.map((c) => {
+    const lock = LOCK_STATES.has(c.key);
+    const r = row(`status:${c.key}`, c.label, chipSets.map((chips) => (
+      chips.some((x) => x.key === c.key) ? { text: lock ? "Locked" : "Yes", value: null } : NONE
+    )), null, { title: lock ? `${c.title}: the item can't be modified` : c.title });
+    return lock ? { ...r, lock: true } : r;
+  }));
 
   // ---- Other mods: every unsearched mod, aligned by stat (ranked by modDirection) ----
   const searchedStats = new Set(columns.filter((c) => c.kind === "stat").map((c) => c.key));

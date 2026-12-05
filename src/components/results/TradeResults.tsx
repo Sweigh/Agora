@@ -14,6 +14,7 @@ import { ResultColumnsHeader } from "./ResultColumnsHeader";
 import { comparablePrice, findBeaten, isCheapestFirst, labelsWithin, sortKeyFor, splitColumns, visibleColumns, type ResultSort } from "../../utils/resultColumns";
 import { createColumnFit, CELL_MIN_PX, COMPACT_CELL_MIN_PX } from "./columnFit";
 import { createListLayout } from "./listLayout";
+import { dealFitRef } from "./dealFit";
 import { PriceSummary } from "./PriceSummary";
 import { DensitySwitch } from "./DensitySwitch";
 import { resultDensity } from "../../utils/resultDensity";
@@ -167,10 +168,12 @@ export function TradeResults(props: TradeResultsProps) {
           <DensitySwitch guide="trade.density" />
           </div>
           <div
-            ref={layout.ref}
+            ref={(el) => { layout.ref(el); dealFitRef(el); }}
             /* One class string: with `class` AND `classList`, a density change
                rewrote `class` and dropped the classList's rc-list--wide */
-            class={`trade-results__list rc-list rc-list--${resultDensity()}${layout.wide() ? " rc-list--wide" : ""}`}
+            class={`trade-results__list rc-list rc-list--${resultDensity()}${layout.wide() ? " rc-list--wide" : ""}${layout.buyIcon(columns().length) ? " rc-list--buy-icon" : ""}`}
+            /* Compact: the item column gives way to this many columns (--rc-stats-want) */
+            style={{ "--rc-total-cols": String(columns().length) }}
           >
             {/* Always: with no stat columns it says so (and keeps the Price sort) */}
             <ResultColumnsHeader

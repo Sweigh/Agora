@@ -9,7 +9,8 @@
  *   (e.g. a live feed mixing searches) the searched lines are listed as text.
  * - Status tags are on every card (critical ones first). A stat value that
  *   comes from a mechanic (fractured, desecrated, crafted, mutated) is coloured
- *   like its tag and underlined, with the tag in its tooltip (Cell.source).
+ *   like its tag with the tag's letter beside it ("24–37 D", SourceBadges) and
+ *   the tag in its tooltip; that tag then leaves the name column (Cell.sources).
  *   "≈ value" only when the list mixes currencies.
  * - Tiers, roll ranges, item level and the full mod list are in the expanded view
  *   (always open in the Detailed density; see utils/resultDensity.ts).
@@ -48,6 +49,9 @@ import {
   labelsWithin,
   statusChips,
   sourceLabel,
+  sourceShort,
+  SOURCE_CHIP,
+  type ModSource,
   withSourceBadge,
 } from "../../utils/resultColumns";
 
@@ -128,8 +132,28 @@ export function TradeResultRow(props: TradeResultRowProps) {
       .filter((x) => x.cell.value != null)
       .map((x) => ({ ...x, pieces: filledLabel(x.label, x.cell) }));
   };
-  const facts = () => cardFacts(props.result, props.columns);
-  const chips = () => statusChips(props.result);
+  // Item stats (ES, AR, DPS ...) the search didn't filter on (those are
+  // columns, first) aren't on the card any more: in the name's tooltip and the
+  // expanded item panel (user, Dec 5 2026: in Compact they folded into a "+1"
+  // that hid them). Gems keep level / quality on the card: they identify the gem.
+  const allFacts = () => cardFacts(props.result, props.columns);
+  const isGem = () => props.result.frame_type === 4;
+  const facts = () => (isGem() ? allFacts() : []);
+  const tipFacts = () => (isGem() ? [] : allFacts());
+  // A mechanic chip (Fractured, Desecrated, Mutated) leaves the name column when
+  // a value on the card already carries its badge (user, Dec 5 2026); the
+  // states that lock the item (Corrupted, Mirrored, Sanctified ...) and the
+  // rest stay. Compact's overflow stats are behind "+N", so they don't count.
+  const shownSources = () => {
+    const set = new Set<ModSource>();
+    for (const { cell } of cells()) cell.sources.forEach((x) => set.add(x));
+    if (!compact()) for (const x of extras()) x.cell.sources.forEach((y) => set.add(y));
+    return set;
+  };
+  const chips = () => {
+    const shown = new Set(Array.from(shownSources(), (x) => SOURCE_CHIP[x]).filter(Boolean));
+    return statusChips(props.result).filter((c) => c.critical || !shown.has(c.key));
+  };
 
   // Compact (one line): what fits beside the name's minimum width. In priority
   // order: critical tags (never folded), the mechanics, influences, then the
@@ -212,7 +236,12 @@ export function TradeResultRow(props: TradeResultRowProps) {
       ? props.priceInBase?.(props.result.price_amount, props.result.price_currency) ?? null
       : null;
   const showBase = () => !!props.result.name && props.result.type_line !== props.result.name;
-  const status = () => listingStatus(props.result.id);
+  const nameTip = () => [
+    displayName(),
+    ...(compact() && showBase() ? [props.result.type_line] : []),
+    ...tipFacts().map((f) => `${f.title}: ${f.display}`),
+  ];
+  const status =() => listingStatus(props.result.id);
   const gone = () => status()?.state === "gone";
   const checking = () => status()?.state === "checking";
   /** "was 5 ex" when a re-check found another price */
@@ -267,12 +296,18 @@ export function TradeResultRow(props: TradeResultRowProps) {
         <div class="rc__body" classList={{ 'rc__body--cols': hasColumns() }}>
           <div class="rc__id" ref={observeId}>
             <div class="rc__title" ref={(el) => (titleEl = el)}>
-              {/* Compact hides the base type: the name's tooltip has it */}
-              <Show
-                when={compact() && showBase()}
-                fallback={<span class={`rc__name ${getFrameTypeClass(itemFrame(props.result))}`} data-tip-overflow data-tip={displayName()}>{displayName()}</span>}
+              {/* The name's tooltip: the name, the base (Compact hides it) and
+                  the item stats that aren't columns. With only the name, it
+                  shows when the name is cut off */}
+              <span
+                class={`rc__name ${getFrameTypeClass(itemFrame(props.result))}`}
+                data-tip-overflow={nameTip().length === 1 ? "" : undefined}
+                data-tip={nameTip().join("\n")}
               >
-                <span class={`rc__name ${getFrameTypeClass(itemFrame(props.result))}`} data-tip={`${displayName()}\n${props.result.type_line}`}>{displayName()}</span>
+                {displayName()}
+              </span>
+              <Show when={tipFacts().length > 0}>
+                <span class="rc-sr">, {tipFacts().map((f) => `${f.title} ${f.display}`).join(", ")}</span>
               </Show>
               <Show when={showBase()}><span class="rc__base" data-tip-overflow data-tip={props.result.type_line}>{props.result.type_line}</span></Show>
             </div>
@@ -360,8 +395,10 @@ export function TradeResultRow(props: TradeResultRowProps) {
                     <span class="rc-sr">{tag ? `${tag} ` : ""}{label}: </span>
                     {/* A value from a mechanic: coloured like its tag + underlined.
                         One class string (no classList beside a changing class) */}
+                    {/* The badge before the value: the numbers stay right-aligned
+                        down the column */}
+                    <SourceBadges sources={cell.sources} isPoe2={props.result.is_poe2} before />
                     <span class={cell.source ? `rc__val rc__val--src rc__val--${cell.source}` : "rc__val"}>{cell.display}</span>
-                    <Show when={cell.source}>{(src) => <span class="rc-sr"> ({sourceLabel(src(), props.result.is_poe2)})</span>}</Show>
                     <Show when={cell.multi}><span class="rc__cell-mark" aria-hidden="true">Σ</span></Show>
                   </div>
                 )}
@@ -391,8 +428,8 @@ export function TradeResultRow(props: TradeResultRowProps) {
                             ? <strong class={x.cell.source ? `rc__val--src rc__val--${x.cell.source}` : undefined}>{piece}</strong>
                             : piece)}
                         </For>
-                        <Show when={x.cell.source}>{(src) => <span class="rc-sr"> ({sourceLabel(src(), props.result.is_poe2)})</span>}</Show>
                       </span>
+                      <SourceBadges sources={x.cell.sources} isPoe2={props.result.is_poe2} />
                       <Show when={x.tag}>{(t) => <span class="rc-tag">{t()}</span>}</Show>
                     </span>
                   )}
@@ -464,5 +501,18 @@ export function TradeResultRow(props: TradeResultRowProps) {
         />
       </Show>
     </div>
+  );
+}
+
+/** The mechanics a value comes from, as letter badges beside it ("24–37 D"),
+ *  their names for screen readers. The cell's tooltip explains each line. */
+function SourceBadges(props: { sources: ModSource[]; isPoe2?: boolean; before?: boolean }) {
+  return (
+    <Show when={props.sources.length > 0}>
+      <span class="rc-sr"> ({props.sources.map((x) => sourceLabel(x, props.isPoe2)).join(", ")}) </span>
+      <For each={props.sources}>
+        {(src) => <span class={`rc__src rc__src--${src}${props.before ? " rc__src--before" : ""}`} aria-hidden="true">{sourceShort(src, props.isPoe2)}</span>}
+      </For>
+    </Show>
   );
 }

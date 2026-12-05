@@ -2337,6 +2337,127 @@ input:checked + .toggle-slider::before {
   gap: 6px;
 }
 
+/* The mods and the item panel (Dec 5 2026). Beside each other when both fit
+   (the mods at least 300 px × text scale), else the item panel wraps under
+   the mods: a flex wrap, not a breakpoint, so a large text size wraps it too
+   (a 640 px container query squeezed the mods at 150%). The panel has its
+   own ground, so it reads as one block in either place. */
+.rd__body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px 20px;
+}
+
+.rd__body > .rd__groups,
+.rd__body > .rd__none {
+  flex: 1 1 calc(300px * var(--text-scale));
+  min-width: 0;
+}
+
+.rd__item {
+  order: 2;
+  flex: 0 1 calc(250px * var(--text-scale));
+  max-width: calc(320px * var(--text-scale));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface-1);
+  font-size: var(--font-size-sm);
+}
+
+.rd__item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
+.rd__item-base {
+  font-family: var(--font-family-poe);
+  font-size: var(--font-size-base);
+  color: var(--text-1);
+}
+
+.rd__item-class {
+  color: var(--text-3);
+}
+
+/* "Label  value" rows, values right after their label like the game's
+   tooltip; numbers line up */
+.rd__props {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1px 10px;
+  margin: 0;
+}
+
+.rd__prop {
+  display: contents;
+}
+
+.rd__prop dt {
+  color: var(--text-3);
+}
+
+.rd__prop dd {
+  margin: 0;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* A property written as a sentence ("Stack Size: 3/10" with placeholders)
+   takes the whole row */
+.rd__prop dt:only-child {
+  grid-column: 1 / -1;
+  color: var(--text-2);
+}
+
+.rd__prop--calc dt {
+  font-style: italic;
+}
+
+.rd__pv {
+  font-weight: 600;
+}
+
+/* GGG's value types: augmented (changed by the item's mods) in the game's
+   blue; damage in its element's colour */
+.rd__pv--aug { color: var(--poe-rarity-magic); }
+.rd__pv--fire { color: var(--hue-orange); }
+.rd__pv--cold { color: var(--hue-sky); }
+.rd__pv--lightning { color: var(--hue-yellow); }
+.rd__pv--chaos { color: var(--hue-pink); }
+
+.rd__sockets {
+  letter-spacing: 0.04em;
+}
+
+.rd__props--more:empty {
+  display: none;
+}
+
+.rd__states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.rd__note {
+  margin: 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.rd__note-label {
+  color: var(--text-3);
+}
+
 .rd__group-title {
   margin: 0 0 2px;
   font-size: var(--font-size-xs);
@@ -2392,6 +2513,55 @@ input:checked + .toggle-slider::before {
 
 .rd__line--searched .rd__text {
   color: var(--text-1);
+}
+
+/* A hybrid affix's lines (TradeResultDetail withRuns, Dec 5 2026): the tier
+   badge once on the first line, a connector down the tier column to the
+   others (└ on the last), so the run reads as one affix */
+.rd__line--run .rd__tier {
+  position: relative;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+}
+
+.rd__line--run .rd__tier .tier-badge {
+  position: relative;
+  z-index: 1;
+}
+
+.rd__line--run .rd__tier::before {
+  content: "";
+  position: absolute;
+  left: calc(15px * var(--text-scale));
+  width: 0;
+  border-left: 1px solid var(--line-strong);
+  pointer-events: none;
+}
+
+.rd__line--run-first .rd__tier::before {
+  top: 50%;
+  bottom: -2px;
+}
+
+.rd__line--run-mid .rd__tier::before {
+  top: -2px;
+  bottom: -2px;
+}
+
+.rd__line--run-last .rd__tier::before {
+  top: -2px;
+  bottom: 50%;
+  width: calc(10px * var(--text-scale));
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.rd__tag--hybrid {
+  padding: 0 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: calc(3px * var(--radius-scale));
+  color: var(--text-2);
+  font-weight: 600;
 }
 
 .rd__line--implicit .rd__text { color: var(--hue-rose); }
@@ -2640,15 +2810,80 @@ input:checked + .toggle-slider::before {
   color: var(--text-3);
 }
 
-.cmp__group th {
-  padding-top: 8px;
+/* A locked item (Corrupted, Mirrored, Sanctified, Unmodifiable): a warning
+   block in its column's head, so it can't be missed when choosing (Dec 5
+   2026). Red edge + tint + icon + words: never colour alone. */
+.cmp__lock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 4px 0 2px;
+  padding: 3px 6px;
+  border: 1px solid color-mix(in srgb, var(--status-bad) 70%, transparent);
+  border-radius: var(--radius-control);
+  background: var(--status-bad-soft);
+  color: var(--status-bad);
+  font-weight: 600;
   text-align: left;
+  cursor: help;
+}
+
+.cmp__lock-icon {
+  flex-shrink: 0;
+  width: calc(14px * var(--text-scale));
+  height: calc(14px * var(--text-scale));
+}
+
+.cmp__lock-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.cmp__lock-states {
+  font-size: var(--font-size-sm);
+}
+
+.cmp__lock-note {
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+/* The Status row of a lock: "Locked" in the warning colour on its tint */
+.cmp__row--lock .cmp__label {
+  color: var(--status-bad);
+  font-weight: 600;
+}
+
+/* (two classes: beats .cmp__cell's own colour) */
+.cmp__cell.cmp__cell--locked {
+  background: var(--status-bad-soft);
+  color: var(--status-bad);
+  font-weight: 600;
+}
+
+/* Section rows (Listing, Searched stats …): coloured like the column header,
+   a band across the table with its own edges and a hover, so they read as
+   collapsible headers, not data rows (user, Dec 5 2026). The whole row is
+   the button. */
+.cmp__group th {
+  padding: 0;
+  text-align: left;
+  /* A light tint of the theme's accent over the header's ground: no neutral
+     surface token stands apart from the rows in every theme (dark themes want
+     a lighter band, light ones a darker one) */
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-solid));
+  border-top: 1px solid var(--line-strong);
+  border-bottom: 1px solid var(--line-strong);
 }
 
 .cmp__group-btn {
-  position: sticky;
-  left: 10px;
-  padding: 0;
+  display: block;
+  width: 100%;
+  padding: 5px 10px;
   border: none;
   background: none;
   font: inherit;
@@ -2656,8 +2891,33 @@ input:checked + .toggle-slider::before {
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--color-accent-text);
+  text-align: left;
+  color: var(--accent-text);
   cursor: pointer;
+}
+
+.cmp__group-btn:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+/* The label stays in view when the table scrolls sideways */
+.cmp__group-label {
+  position: sticky;
+  left: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cmp__group-chevron {
+  width: calc(12px * var(--text-scale));
+  height: calc(12px * var(--text-scale));
+  flex-shrink: 0;
+  transition: transform calc(0.15s * var(--motion-scale)) ease;
+}
+
+.cmp__group-btn[aria-expanded="false"] .cmp__group-chevron {
+  transform: rotate(-90deg);
 }
 
 .cmp__group-count {
@@ -3268,7 +3528,9 @@ input:checked + .toggle-slider::before {
   --rc-deal-w: calc(92px * var(--text-scale) + 12px);
   --rc-cell-w: calc(70px * var(--text-scale));
   display: grid;
-  grid-template-columns: var(--rc-lead-w) minmax(0, 1fr) var(--rc-deal-w);
+  /* --rc-deal-fit: fitted to the list's widest price + button (dealFit.ts);
+     --rc-deal-w until measured */
+  grid-template-columns: var(--rc-lead-w) minmax(0, 1fr) var(--rc-deal-fit, var(--rc-deal-w));
   grid-template-areas:
     "lead id deal"
     "lead cells deal";
@@ -3378,11 +3640,51 @@ input:checked + .toggle-slider::before {
    project's rule). Fractured uses a brighter tone of the game's #a29162, which
    read as "dimmed" next to the other values. All >= 4.8:1 on every row
    surface (zebra stripes included). */
-.rc__val--src {
-  text-decoration-line: underline;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 3px;
-  text-decoration-color: currentColor;
+/* The badge beside the value (Dec 5 2026) is the cue besides colour now:
+   the underline was dropped with it */
+
+/* The mechanic's letter beside the value ("24–37 D"; SourceBadges in
+   TradeResultRow): it replaced the card's Fractured / Desecrated / Mutated
+   tag in the name column when a shown value carries it. Its colour and a
+   tint of it, like the tags. */
+.rc__src {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1.35;
+  vertical-align: 1px;
+}
+
+.rc__src + .rc__src {
+  margin-left: 2px;
+}
+
+/* In a column the badge comes first, so the numbers stay right-aligned */
+.rc__src--before {
+  margin: 0 4px 0 0;
+}
+
+.rc__src--fractured {
+  color: var(--hue-gold);
+  background: color-mix(in srgb, var(--poe-fractured) 20%, transparent);
+}
+
+.rc__src--desecrated {
+  color: var(--poe-tier-desecrated);
+  background: color-mix(in srgb, var(--poe-tier-desecrated) 18%, transparent);
+}
+
+.rc__src--crafted {
+  color: var(--poe-crafted);
+  background: color-mix(in srgb, var(--poe-crafted) 15%, transparent);
+}
+
+.rc__src--mutated {
+  color: var(--poe-foulborn);
+  background: color-mix(in srgb, var(--poe-foulborn) 15%, transparent);
 }
 
 /* Two classes: beats `.rc__extra strong` (the numbers in the overflow lines) */
@@ -3899,6 +4201,13 @@ input:checked + .toggle-slider::before {
   white-space: nowrap;
 }
 
+/* Sized by their content, never by the panel: dealFit.ts measures them to
+   size the panel (no feedback) */
+.rc__price-col > * {
+  width: max-content;
+  max-width: none;
+}
+
 .rc__price-amount {
   font-size: var(--font-size-lg);
   font-weight: 600;
@@ -3981,10 +4290,12 @@ input:checked + .toggle-slider::before {
   color: var(--status-bad);
 }
 
-/* Buy stays quiet until its card is hovered or focused (ten identical bright
-   buttons competed with the prices); always visible and keyboard-reachable */
+/* Buy stays quiet until its card is hovered or keyboard-focused (ten
+   identical bright buttons competed with the prices); always visible and
+   keyboard-reachable. :focus-visible, not :focus-within: a clicked star kept
+   the focus, so Purchase stayed lit after the mouse left (Dec 5 2026). */
 .rc:hover .trade-result-row__purchase-btn:not(:disabled):not([class*="purchase-btn--"]),
-.rc:focus-within .trade-result-row__purchase-btn:not(:disabled):not([class*="purchase-btn--"]) {
+.rc:has(:focus-visible) .trade-result-row__purchase-btn:not(:disabled):not([class*="purchase-btn--"]) {
   background: var(--accent);
   border-color: var(--accent-deep);
   color: var(--on-accent);
@@ -4102,6 +4413,12 @@ input:checked + .toggle-slider::before {
   -webkit-box-orient: vertical;
   overflow: hidden;
   min-width: 0;
+}
+
+/* "Price" keeps its own width: dealFit.ts measures it to size the panel */
+.rc-head__price .rc-head__label {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .rc-head__arrow {
@@ -4354,10 +4671,20 @@ input:checked + .toggle-slider::before {
   overflow: hidden;
 }
 
-/* Room for name (shrinks to ~3.5em) + ES + two short tags ("Corr." "Sanct."),
-   at any text size (the text in it scales, so its minimum does too) */
+/* The stats first (user, Dec 5 2026: rare names are random, the mods always
+   matter): the item column gets what the searched stats leave, between its
+   minimum (name ~6em + two short tags, "Corr." "D") and 340 px. The stats want
+   120 px per searched column (header labels on two lines, "#% LIGHTNING RES"
+   whole), at least two, + the "+N" room. Depends only on the number of
+   searched columns (--rc-total-cols on the list), not on how many are shown,
+   so columnFit.ts's measure can't feed back into it. Before: a fixed 34%
+   (220-340 px), which cut the header labels with two stats at ~680 px.
+   Keep in step with listLayout.ts compactBuyIcon / statsWant. 14px = the
+   body's column gap. */
 .rc-list--wide.rc-list--compact .rc__body--cols {
-  grid-template-columns: clamp(calc(220px * var(--text-scale)), 34%, calc(340px * var(--text-scale))) minmax(0, 1fr);
+  --rc-item-min: calc(170px * var(--text-scale));
+  --rc-stats-want: calc(max(var(--rc-total-cols, 2), 2) * (120px * var(--text-scale) + 12px) + 30px * var(--text-scale) - 12px);
+  grid-template-columns: clamp(var(--rc-item-min), calc(100% - var(--rc-stats-want) - 14px), calc(340px * var(--text-scale))) minmax(0, 1fr);
 }
 
 
@@ -4557,8 +4884,9 @@ input:checked + .toggle-slider::before {
 
 /* Wide lists: Prefixes and Suffixes side by side (every card the same way, so
    the eye finds a listing's suffixes in the same place on each), the other
-   groups (implicit, enchant, augments ...) across the full width */
-@container rclist (min-width: 680px) {
+   groups (implicit, enchant, augments ...) across the full width. From
+   1000 px: the item panel sits beside them (Dec 5 2026; was 680 px). */
+@container rclist (min-width: 1000px) {
   .rc-list--detailed .rd__groups {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4644,6 +4972,38 @@ input:checked + .toggle-slider::before {
 .rc-list--compact .rc__deal:not(.rc-head__price) > .rc__price-col {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+/* Short of room (listLayout.ts compactBuyIcon: the name is already at its
+   minimum and the stats still want more, or a stacked list), Purchase is just
+   its icon: the price matters most, the button keeps its tooltip and states */
+.trade-result-row__purchase-icon {
+  display: none;
+  width: calc(14px * var(--text-scale));
+  height: calc(14px * var(--text-scale));
+  flex-shrink: 0;
+}
+
+.rc-list--compact.rc-list--buy-icon .rc {
+  --rc-deal-w: calc(108px * var(--text-scale) + 12px);
+}
+
+.rc-list--buy-icon .trade-result-row__purchase-btn {
+  position: relative;
+  padding: 2px 6px;
+}
+
+.rc-list--buy-icon .trade-result-row__purchase-icon {
+  display: block;
+}
+
+.rc-list--buy-icon .trade-result-row__purchase-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 /* A little room between the "Sort by" menu and the column labels under it

@@ -1552,6 +1552,17 @@ pub struct TradeResultItem {
     pub fractured_mod_tiers: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub implicit_mod_tiers: Option<Vec<String>>,
+    /// Requirements as GGG lists them (Level, Str, Dex, Int ...), same shape as
+    /// properties. The expanded view shows every item detail (user, Dec 5 2026).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub requirements: Option<Vec<ItemProperty>>,
+    /// Sockets, written like the game: PoE1 "R-G-B B" (links "-"), PoE2 the
+    /// count ("3"). See `format_sockets`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sockets: Option<String>,
+    /// The listing's note ("~b/o 1 divine")
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     /// See FetchListing::hideout_token
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hideout_token: Option<String>,
@@ -4194,6 +4205,11 @@ async fn post_search_inner(
     session: Option<&str>,
     cancel: rate_limit_service::CancelCheck<'_>,
 ) -> Result<SearchResult, String> {
+    // A real search wants current listings: forget the fetched pages. GGG's
+    // search id is the query itself (gzip + base64), so the same search gets
+    // the same id and, with the same listings on top, would otherwise be
+    // answered with the old details (see FETCH_REUSE).
+    forget_recent_fetches();
     // Serialize for debugging
     let json = serde_json::to_string_pretty(&request_json)
         .map_err(|e| format!("Failed to serialize request: {}", e))?;
@@ -4479,6 +4495,29 @@ fn checked_ranges(text: &str, ranges: &[[f64; 2]]) -> Vec<[f64; 2]> {
 ///   "hash": "stat.desecrated.stat_1", "mods": [{"name": "Dazzling", "tier": "P4", ...}, ...]}`
 /// GGG markup is stripped; a multi-line description gives one line per row,
 /// each with the entry's tier label.
+/// An item's sockets written like the game. PoE1: colours by link group
+/// ("R-G-B B", "A" abyss, "DV" delve, "W" white); PoE2 sockets have no colour
+/// or links (augment sockets), so the count ("3"). None without sockets.
+pub(crate) fn format_sockets(item: &serde_json::Value) -> Option<String> {
+    let sockets = item.get("sockets")?.as_array()?;
+    if sockets.is_empty() {
+        return None;
+    }
+    let colour = |s: &serde_json::Value| s.get("sColour").and_then(|c| c.as_str()).filter(|c| !c.is_empty()).map(str::to_string);
+    if sockets.iter().any(|s| colour(s).is_none()) {
+        return Some(sockets.len().to_string());
+    }
+    let mut groups: Vec<(i64, Vec<String>)> = Vec::new();
+    for s in sockets {
+        let g = s.get("group").and_then(|g| g.as_i64()).unwrap_or(0);
+        match groups.last_mut() {
+            Some((last, list)) if *last == g => list.push(colour(s).unwrap_or_default()),
+            _ => groups.push((g, vec![colour(s).unwrap_or_default()])),
+        }
+    }
+    Some(groups.into_iter().map(|(_, l)| l.join("-")).collect::<Vec<_>>().join(" "))
+}
+
 fn parse_mod_array(item: &serde_json::Value, key: &str) -> Vec<ModLine> {
     use crate::services::poe2_listings_service::strip_markup;
     let Some(arr) = item.get(key).and_then(|v| v.as_array()) else { return Vec::new() };
@@ -4872,7 +4911,11 @@ pub fn result_columns(request: &serde_json::Value, is_poe2: bool) -> Vec<ResultC
             .map(|(_, (_, fam))| fam.clone())
             .collect();
     }
-    // Filter groups are an object (GGG's compact queries use [] for none)
+    // Searched item properties (ES, armour, DPS ...) come FIRST, before the
+    // mods (user, Dec 5 2026: the item's own numbers are read first, as in
+    // the game's tooltip). Filter groups are an object (GGG's compact queries
+    // use [] for none).
+    let mut props: Vec<ResultColumn> = Vec::new();
     if let Some(groups) = query["filters"].as_object() {
         for (pid, label) in PROP_COLUMNS {
             let found = groups.values().find_map(|g| {
@@ -4884,11 +4927,12 @@ pub fn result_columns(request: &serde_json::Value, is_poe2: bool) -> Vec<ResultC
                 (min.is_some() || max.is_some()).then_some((min, max))
             });
             if let Some((min, max)) = found {
-                cols.push(ResultColumn { kind: "prop".into(), key: pid.to_string(), id: pid.to_string(), text: label.to_string(), min, max, others: Vec::new() });
+                props.push(ResultColumn { kind: "prop".into(), key: pid.to_string(), id: pid.to_string(), text: label.to_string(), min, max, others: Vec::new() });
             }
         }
     }
-    cols
+    props.extend(cols);
+    props
 }
 
 /// Tier number of a label like "P2" / "S10"
@@ -5013,7 +5057,54 @@ pub async fn fetch_trade_results(
         .ok()
         .and_then(|c| c.as_ref().filter(|(_, p2)| *p2 == is_poe2).map(|(r, _)| searched_stat_keys(r)))
         .unwrap_or_default();
-    fetch_items(query_id, result_ids, is_poe2, &searched_keys).await
+    let key = fetch_key(query_id, result_ids, is_poe2, &searched_keys);
+    let now = Instant::now();
+    if let Some(items) = RECENT_FETCHES.lock().ok().and_then(|f| recent_fetch(&f, &key, now, FETCH_REUSE)) {
+        log_to_file(&format!("Reusing the same {} listings fetched under {}s ago (no request)", items.len(), FETCH_REUSE.as_secs()));
+        return Ok(items);
+    }
+    let items = fetch_items(query_id, result_ids, is_poe2, &searched_keys).await?;
+    if let Ok(mut f) = RECENT_FETCHES.lock() {
+        f.retain(|(k, at, _)| *k != key && now.duration_since(*at) < FETCH_REUSE);
+        f.push((key, now, items.clone()));
+        let excess = f.len().saturating_sub(RECENT_FETCH_LIMIT);
+        f.drain(..excess);
+    }
+    Ok(items)
+}
+
+/// How long a fetched page is answered from memory when the very same page
+/// (same search id, same listings) is asked for again. A repeated quick check
+/// of one item reuses its search (QUICK_CHECK_REUSE) and so asked for the same
+/// 10 listings each time: 13 fetches in ~14 s, then GGG's unpublished fetch
+/// limit (429, 600 s; Dec 5 2026). **Every real search clears it**
+/// (`post_search_inner`): GGG's search id is the query itself, so a fresh
+/// search of the same filters has the SAME id; only a reused search (no
+/// request) is answered from memory.
+const FETCH_REUSE: std::time::Duration = std::time::Duration::from_secs(60);
+const RECENT_FETCH_LIMIT: usize = 10;
+
+static RECENT_FETCHES: Lazy<Mutex<Vec<(String, Instant, Vec<TradeResultItem>)>>> = Lazy::new(|| Mutex::new(Vec::new()));
+
+/// What makes two fetches the same: the search id, the listings in order, the
+/// game, and the searched stats (they decide each listing's matched lines)
+fn fetch_key(query_id: &str, result_ids: &[String], is_poe2: bool, searched_keys: &std::collections::HashSet<String>) -> String {
+    let mut keys: Vec<&String> = searched_keys.iter().collect();
+    keys.sort();
+    format!("{}|{}|{}|{}", is_poe2, query_id, result_ids.join(","), keys.iter().map(|k| k.as_str()).collect::<Vec<_>>().join(","))
+}
+
+/// Forget every remembered page (a real search was sent)
+fn forget_recent_fetches() {
+    if let Ok(mut f) = RECENT_FETCHES.lock() {
+        f.clear();
+    }
+}
+
+fn recent_fetch(entries: &[(String, Instant, Vec<TradeResultItem>)], key: &str, now: Instant, within: std::time::Duration) -> Option<Vec<TradeResultItem>> {
+    entries.iter().rev()
+        .find(|(k, at, _)| k == key && now.duration_since(*at) < within)
+        .map(|(_, _, items)| items.clone())
 }
 
 /// Item states that are `?bool, always true if present` on GGG's Item object
@@ -5160,8 +5251,8 @@ pub async fn fetch_items_checked(
             item.get(key).map(|_| parse_mod_array(item, key).into_iter().map(|l| l.text).collect())
         };
 
-        // Extract properties array
-        let properties: Option<Vec<ItemProperty>> = item.get("properties")
+        // Extract properties / requirements arrays (one shape)
+        let property_list = |key: &str| -> Option<Vec<ItemProperty>> { item.get(key)
             .and_then(|v| v.as_array())
             .map(|arr| {
                 arr.iter().filter_map(|p| {
@@ -5181,7 +5272,8 @@ pub async fn fetch_items_checked(
                     let property_type = p.get("type").and_then(|v| v.as_i64()).map(|n| n as i32);
                     Some(ItemProperty { name, values, display_mode, property_type })
                 }).collect()
-            });
+            }) };
+        let properties = property_list("properties");
 
         // Extract influences
         let influences: Option<ItemInfluences> = item.get("influences")
@@ -5256,6 +5348,9 @@ pub async fn fetch_items_checked(
             explicit_mod_tiers: if tier_data.explicit_tiers.is_empty() { None } else { Some(tier_data.explicit_tiers) },
             fractured_mod_tiers: if tier_data.fractured_tiers.is_empty() { None } else { Some(tier_data.fractured_tiers) },
             implicit_mod_tiers: if tier_data.implicit_tiers.is_empty() { None } else { Some(tier_data.implicit_tiers) },
+            requirements: property_list("requirements").filter(|r| !r.is_empty()),
+            sockets: format_sockets(item),
+            note: get_str("note").filter(|n| !n.trim().is_empty()),
         }
     }).collect();
 
@@ -5491,6 +5586,49 @@ pub fn check_mod_searchability(item: &ItemData) -> Vec<bool> {
 
     log_to_file(&format!("  [Searchability] Result: {:?}", result));
     result
+}
+
+#[cfg(test)]
+mod fetch_reuse_tests {
+    use super::{fetch_key, recent_fetch};
+    use std::collections::HashSet;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn only_the_very_same_page_is_reused_and_only_briefly() {
+        let ids: Vec<String> = vec!["a".into(), "b".into()];
+        let keys: HashSet<String> = ["stat_1".to_string()].into_iter().collect();
+        let k = fetch_key("Q1", &ids, true, &keys);
+        let now = Instant::now();
+        let entries = vec![(k.clone(), now - Duration::from_secs(20), Vec::new())];
+        let minute = Duration::from_secs(60);
+        assert!(recent_fetch(&entries, &k, now, minute).is_some(), "same page within a minute: reused");
+        assert!(recent_fetch(&entries, &k, now + Duration::from_secs(50), minute).is_none(), "older than a minute: fetched again");
+        // A new search (new id), other listings, the other game or other searched stats: fetched
+        assert_ne!(fetch_key("Q2", &ids, true, &keys), k);
+        assert_ne!(fetch_key("Q1", &ids[..1], true, &keys), k);
+        assert_ne!(fetch_key("Q1", &ids, false, &keys), k);
+        assert_ne!(fetch_key("Q1", &ids, true, &HashSet::new()), k);
+    }
+}
+
+#[cfg(test)]
+mod socket_tests {
+    use super::format_sockets;
+    use serde_json::json;
+
+    #[test]
+    fn sockets_are_written_like_the_game() {
+        let poe1 = json!({"sockets": [
+            {"group": 0, "sColour": "R"}, {"group": 0, "sColour": "G"}, {"group": 0, "sColour": "B"},
+            {"group": 1, "sColour": "B"}, {"group": 2, "sColour": "A"}
+        ]});
+        assert_eq!(format_sockets(&poe1).as_deref(), Some("R-G-B B A"));
+        let poe2 = json!({"sockets": [{"group": 0, "type": "rune"}, {"group": 1, "type": "rune"}]});
+        assert_eq!(format_sockets(&poe2).as_deref(), Some("2"));
+        assert_eq!(format_sockets(&json!({"sockets": []})), None);
+        assert_eq!(format_sockets(&json!({})), None);
+    }
 }
 
 #[cfg(test)]
@@ -6557,11 +6695,12 @@ Item Level: 82
         }});
         let cols = result_columns(&request, true);
         let keys: Vec<&str> = cols.iter().map(|c| c.key.as_str()).collect();
-        // Each stat once (the count group repeats one), no disabled / not stats;
-        // props with a bound in display order, none from a disabled group
-        assert_eq!(keys, vec!["stat_587431675", "pseudo_total_life", "stat_3", "es", "ilvl"]);
-        assert_eq!(cols[0].min, Some(17.0));
-        assert_eq!((cols[3].kind.as_str(), cols[3].min, cols[3].max), ("prop", Some(100.0), Some(300.0)));
+        // Props with a bound first, in display order, none from a disabled
+        // group; then each stat once (the count group repeats one), no
+        // disabled / not stats
+        assert_eq!(keys, vec!["es", "ilvl", "stat_587431675", "pseudo_total_life", "stat_3"]);
+        assert_eq!(cols[2].min, Some(17.0));
+        assert_eq!((cols[0].kind.as_str(), cols[0].min, cols[0].max), ("prop", Some(100.0), Some(300.0)));
         // GGG's compact form: "filters": []
         let compact = serde_json::json!({"query": {"filters": [], "stats": []}});
         assert!(result_columns(&compact, false).is_empty());

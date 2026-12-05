@@ -492,6 +492,24 @@ export function TradeView(props: TradeViewProps) {
   // Tier highlighting is only shown in mapcheck view and Mods tab, not on Trade tab
   const showTierHighlight = () => false;
 
+  // Starred listings waiting in Compare: the tab glows softly while there are
+  // any (and you're elsewhere), and pings once each time one is added (user,
+  // Dec 5 2026: the count alone was easy to miss in some themes)
+  const compareWaiting = () => props.starredItems.size > 0 && props.activeTab !== 'compare';
+  const [comparePing, setComparePing] = createSignal(false);
+  let pingTimer: number | undefined;
+  createEffect(on(() => props.starredItems.size, (size, prev) => {
+    if (prev === undefined || size <= prev) return;
+    setComparePing(false);
+    window.clearTimeout(pingTimer);
+    // Off for a frame, so a second star restarts the animation
+    requestAnimationFrame(() => {
+      setComparePing(true);
+      pingTimer = window.setTimeout(() => setComparePing(false), 1000);
+    });
+  }));
+  onCleanup(() => window.clearTimeout(pingTimer));
+
   // Show content once an item is loaded OR the lookup hotkey has been pressed
   const showContent = () => Boolean(props.item) || Boolean(props.tradeViewActivated);
 
@@ -610,9 +628,15 @@ export function TradeView(props: TradeViewProps) {
             <button
               class="trade-tabs__tab"
               data-guide="trade.tab.compare"
-              classList={{ 'trade-tabs__tab--active': props.activeTab === 'compare' }}
+              classList={{
+                'trade-tabs__tab--active': props.activeTab === 'compare',
+                'trade-tabs__tab--waiting': compareWaiting(),
+                'trade-tabs__tab--ping': compareWaiting() && comparePing(),
+              }}
               onClick={() => props.onTabChange('compare')}
-              data-tip="Compare the listings you starred (☆) in Search"
+              data-tip={props.starredItems.size > 0
+                ? `${props.starredItems.size} starred listing${props.starredItems.size === 1 ? "" : "s"} waiting: compare them side by side`
+                : "Compare the listings you starred (☆) in Search"}
             >
               <span class="trade-tabs__label">
                 Compare

@@ -226,6 +226,12 @@ export interface TradeResultItem {
   explicit_mod_tiers?: string[];
   fractured_mod_tiers?: string[];
   implicit_mod_tiers?: string[];
+  /** Requirements as GGG lists them (Level, Str ...), same shape as properties */
+  requirements?: ItemProperty[];
+  /** Sockets like the game: PoE1 "R-G-B B", PoE2 the count */
+  sockets?: string;
+  /** The listing's note ("~b/o 1 divine") */
+  note?: string;
 }
 
 /** Mod with tier information for display */

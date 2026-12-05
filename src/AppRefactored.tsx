@@ -1862,6 +1862,10 @@ function AppRefactored() {
   };
 
   // Handle item copied event
+  /** The copied text of the last item looked up (any hotkey): a quick check of
+   *  the same item again searches afresh (runQuickCheck) */
+  let lastLookupText = "";
+
   const handleItemCopied = async (payload: ItemCopiedPayload) => {
     const { clipboard_text: _clipboard_text, game_version, hotkey, item } = payload;
     const isPoe2 = game_version === 1;
@@ -1885,6 +1889,11 @@ function AppRefactored() {
     const gen = ++itemGen;
     const stale = () => gen !== itemGen;
     invalidateTradeRequests();
+    // A quick check of the item that was just checked (the same copied text)
+    // means "refresh": it searches again instead of reusing the recent search
+    // (user, Dec 5 2026: fast-selling items need new results on demand)
+    const checkedAgain = !!item?.raw_text && item.raw_text === lastLookupText;
+    lastLookupText = item?.raw_text ?? "";
 
     // Reload leagues if game changed (also refetches the new game's pricing + map-mod pool)
     if (isPoe2 !== currentGameIsPoe2()) {
@@ -2134,7 +2143,7 @@ function AppRefactored() {
         showToast({ title: "Choose the filters for this search", message: blocker, type: "warning" });
       } else {
         setActiveTradeTab('results');
-        void runQuickCheck();
+        void runQuickCheck(checkedAgain);
       }
     }
 
@@ -2166,9 +2175,11 @@ function AppRefactored() {
 
   /** The quick price check's search. Nothing listed: back to the Filters tab
    *  to loosen them, rather than an empty list. */
-  const runQuickCheck = async () => {
+  /** `fresh`: the same item was checked again, which asks for new results
+   *  (a real search) instead of reusing an identical recent one */
+  const runQuickCheck = async (fresh = false) => {
     const gen = tradeGen;
-    const total = await handleSearch({ quick: true });
+    const total = await handleSearch({ quick: !fresh });
     if (total === 0 && gen === tradeGen && activeTradeTab() === 'results') {
       setActiveTradeTab('filters');
       showToast({

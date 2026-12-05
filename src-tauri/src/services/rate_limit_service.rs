@@ -75,6 +75,20 @@ const HIT_LOG_MAX: usize = 2000;
 /// for other traffic on the same IP (browser, webview) the limiter can't see.
 pub const BACKGROUND_RESERVE_FRACTION: f64 = 0.4;
 
+/// Share of every TRADE FETCH rule that even foreground requests leave unused.
+/// GGG enforces a fetch limit it doesn't publish: three times so far a fetch
+/// got 429 + Retry-After 600 (code 3) with NO X-Rate-Limit headers while every
+/// published rule had room (Nov 30 2026 twice, scans; Dec 5 2026: a repeated
+/// quick check, 13 fetches in ~14 s, GGG's own state 11/16 per 12 s and 4/12
+/// per 4 s). Staying ~40% under the published fetch rules (16/12 s -> 9,
+/// 12/4 s -> 7, 50/300 s -> 30) keeps far from it; a price check needs one
+/// fetch, so normal use never waits. Searches keep the published limits.
+pub const FOREGROUND_FETCH_RESERVE_FRACTION: f64 = 0.4;
+
+/// Background fetches leave more still, so a scan or a live search's
+/// re-checks can't use the room price checks need.
+const BACKGROUND_FETCH_RESERVE_FRACTION: f64 = 0.55;
+
 /// Minimum interval between throttled state-file writes.
 const PERSIST_MIN_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -150,10 +164,15 @@ pub enum Priority {
 }
 
 impl Priority {
-    fn reserve_fraction(self) -> f64 {
-        match self {
-            Priority::Foreground => 0.0,
-            Priority::Background => BACKGROUND_RESERVE_FRACTION,
+    /// Share of each rule this priority leaves free on `endpoint` (trade
+    /// fetches keep a margin even in the foreground: see
+    /// FOREGROUND_FETCH_RESERVE_FRACTION)
+    fn reserve_fraction(self, endpoint: EndpointType) -> f64 {
+        match (self, endpoint) {
+            (Priority::Foreground, EndpointType::TradeFetch) => FOREGROUND_FETCH_RESERVE_FRACTION,
+            (Priority::Background, EndpointType::TradeFetch) => BACKGROUND_FETCH_RESERVE_FRACTION,
+            (Priority::Foreground, _) => 0.0,
+            (Priority::Background, _) => BACKGROUND_RESERVE_FRACTION,
         }
     }
 }
@@ -858,7 +877,7 @@ impl RateLimiter {
         let now = Instant::now();
         let empty = VecDeque::new();
         let (hits, rules) = self.hits_and_rules(endpoint);
-        compute_next_allowed(now, hits.unwrap_or(&empty), rules, WAIT_HEADROOM, priority.reserve_fraction())
+        compute_next_allowed(now, hits.unwrap_or(&empty), rules, WAIT_HEADROOM, priority.reserve_fraction(endpoint))
             .map(|until| until.saturating_duration_since(now).as_millis() as u64)
             .unwrap_or(0)
     }
@@ -1765,6 +1784,30 @@ mod tests {
         let wait = rl.get_wait_ms(EndpointType::TradeSearch, Priority::Foreground);
         assert!(wait > 9_000 && wait <= 11_000, "got {}ms", wait);
         assert_eq!(rl.get_wait_ms(EndpointType::TradeFetch, Priority::Foreground), 0);
+    }
+
+    #[test]
+    fn foreground_fetches_stay_well_under_the_published_rules() {
+        // Dec 5 2026: a repeated quick check sent ~1 fetch a second; GGG
+        // reported 11/16 per 12 s and then blocked for 600 s with no rule
+        // headers. Fetches now keep ~40% of each rule free, also in the
+        // foreground: 16/12 s -> at most 9, 12/4 s -> at most 7.
+        let mut rl = RateLimiter::new();
+        let now = Instant::now();
+        rl.endpoint_rules.insert(EndpointType::TradeFetch, vec![rule(12, 4, 0, now), rule(16, 12, 0, now)]);
+        rl.endpoint_rules.insert(EndpointType::TradeSearch, vec![rule(16, 12, 0, now)]);
+        for i in 1..=8u64 {
+            rl.record_hit(EndpointType::TradeFetch, now - Duration::from_millis(1400 * i));
+            rl.record_hit(EndpointType::TradeSearch, now - Duration::from_millis(1400 * i));
+        }
+        assert_eq!(rl.get_wait_ms(EndpointType::TradeFetch, Priority::Foreground), 0, "the 9th fetch in 12 s may go");
+        rl.record_hit(EndpointType::TradeFetch, now);
+        rl.record_hit(EndpointType::TradeSearch, now);
+        assert!(rl.get_wait_ms(EndpointType::TradeFetch, Priority::Foreground) > 0, "the 10th fetch in 12 s waits");
+        // Searches keep the published limit (one slot of headroom)
+        assert_eq!(rl.get_wait_ms(EndpointType::TradeSearch, Priority::Foreground), 0);
+        // Background fetches leave more room than foreground ones
+        assert!(Priority::Background.reserve_fraction(EndpointType::TradeFetch) > Priority::Foreground.reserve_fraction(EndpointType::TradeFetch));
     }
 
     #[test]

@@ -10,6 +10,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type { ResultColumn, TradeResultItem } from "../../types";
 import { buildMatrix } from "../../utils/compareMatrix";
+import { lockChips } from "../../utils/resultColumns";
 import { getFrameTypeClass, itemFrame } from "../../utils/tradeResultUtils";
 import { PurchaseButton, purchasePending, type PurchaseState } from "./PurchaseButton";
 
@@ -35,7 +36,8 @@ export function ComparisonPanel(props: ComparisonPanelProps) {
   const items = () => Array.from(props.starredItems.values());
   const groups = createMemo(() => buildMatrix(items(), props.columns ?? [], props.priceInBase));
   const visibleRows = (rows: ReturnType<typeof groups>[number]["rows"]) =>
-    onlyDiff() && items().length > 1 ? rows.filter((r) => r.differs) : rows;
+    // A lock (Corrupted ...) stays listed even when every listing has it
+    onlyDiff() && items().length > 1 ? rows.filter((r) => r.differs || r.lock) : rows;
   const toggleGroup = (key: string) =>
     setClosedGroups((s) => {
       const n = new Set(s);
@@ -94,6 +96,24 @@ export function ComparisonPanel(props: ComparisonPanelProps) {
                         <Show when={item.name && item.type_line !== item.name}>
                           <div class="cmp__item-base">{item.type_line}</div>
                         </Show>
+                        {/* A locked item can't be modified: said in the column's
+                            head, where it can't be missed (user, Dec 5 2026) */}
+                        <Show when={lockChips(item).length > 0}>
+                          <div
+                            class="cmp__lock"
+                            role="note"
+                            data-tip={[...lockChips(item).map((c) => `${c.label}: ${c.title}`), "Crafting or other currency can't change this item."].join("\n")}
+                          >
+                            <svg class="cmp__lock-icon" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                              <rect x="3" y="7" width="10" height="7" rx="1.5" />
+                              <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+                            </svg>
+                            <span class="cmp__lock-text">
+                              <span class="cmp__lock-states">{lockChips(item).map((c) => c.label).join(" · ")}</span>
+                              <span class="cmp__lock-note">Can't be modified</span>
+                            </span>
+                          </div>
+                        </Show>
                         <Show when={props.onPurchaseClick}>
                           <div class="cmp__item-buy">
                             <PurchaseButton
@@ -115,16 +135,23 @@ export function ComparisonPanel(props: ComparisonPanelProps) {
                   <tbody>
                     <tr class="cmp__group">
                       <th colSpan={items().length + 1} scope="colgroup">
+                        {/* The whole row is the button: a section header, set apart
+                            from the data rows (user, Dec 5 2026) */}
                         <button class="cmp__group-btn" onClick={() => toggleGroup(group.key)} aria-expanded={!closedGroups().has(group.key)}>
-                          {closedGroups().has(group.key) ? '▸' : '▾'} {group.title}
-                          <span class="cmp__group-count"> ({visibleRows(group.rows).length})</span>
+                          <span class="cmp__group-label">
+                            <svg class="cmp__group-chevron" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                              <path d="M4 6l4 4 4-4" />
+                            </svg>
+                            {group.title}
+                            <span class="cmp__group-count"> ({visibleRows(group.rows).length})</span>
+                          </span>
                         </button>
                       </th>
                     </tr>
                     <Show when={!closedGroups().has(group.key)}>
                       <For each={visibleRows(group.rows)}>
                         {(r) => (
-                          <tr classList={{ 'cmp__row--same': !r.differs && items().length > 1 }}>
+                          <tr classList={{ 'cmp__row--same': !r.differs && items().length > 1, 'cmp__row--lock': !!r.lock }}>
                             <th class="cmp__label" scope="row" data-tip={r.title}>
                               <Show when={r.tag}>{(t) => <span class="rc-tag cmp__tag">{t()}</span>}</Show>
                               {r.label}
@@ -133,7 +160,7 @@ export function ComparisonPanel(props: ComparisonPanelProps) {
                               {(c, i) => (
                                 <td
                                   class="cmp__cell"
-                                  classList={{ 'cmp__cell--best': r.best.includes(i()), 'cmp__cell--none': c.text === '—' }}
+                                  classList={{ 'cmp__cell--best': r.best.includes(i()), 'cmp__cell--none': c.text === '—', 'cmp__cell--locked': !!r.lock && c.text !== '—' }}
                                   data-tip={c.title}
                                 >
                                   {c.text}

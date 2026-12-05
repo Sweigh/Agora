@@ -155,6 +155,9 @@ export interface Cell {
    *  header tag says what was searched, the colour where this value came from;
    *  Dec 3 2026). null: a plain roll or mixed sources. */
   source: ModSource | null;
+  /** Every mechanic the value's lines come from (distinct, in line order),
+   *  shown as letter badges beside the value (sourceShort); also when mixed */
+  sources: ModSource[];
 }
 
 /** Mechanics a stat value can come from, shown on the value (Dec 3 2026: the
@@ -174,6 +177,26 @@ export function lineSource(m: Pick<MatchedMod, "kind" | "mutated">): ModSource |
 export const withSourceBadge = (text: string, src: ModSource | null, isPoe2?: boolean) =>
   src ? `⟦${src === "mutated" && isPoe2 === false ? "foulborn" : src}⟧ ${text}` : text;
 
+/** A value source's badge beside the value (Dec 5 2026, user's request: the
+ *  mod's mechanic sits next to its value, not in the name column): F
+ *  fractured, D desecrated, C crafted (PoE2 essences too), M mutated (PoE1 Fb
+ *  Foulborn; F is Fractured) */
+export function sourceShort(src: ModSource, isPoe2?: boolean): string {
+  if (src === "fractured") return "F";
+  if (src === "desecrated") return "D";
+  if (src === "crafted") return "C";
+  return isPoe2 === false ? "Fb" : "M";
+}
+
+/** The status chip a value source stands for (statusChips keys): a card drops
+ *  that chip when a shown value already carries the source's badge */
+export const SOURCE_CHIP: Record<ModSource, string | null> = {
+  fractured: "fractured",
+  desecrated: "desecrated",
+  mutated: "foulborn",
+  crafted: null,
+};
+
 /** A value source's name, for screen readers ("fractured", PoE1 "Foulborn") */
 export const sourceLabel = (src: ModSource, isPoe2?: boolean) =>
   src === "mutated" ? mutatedLabel(isPoe2).toLowerCase() : src;
@@ -183,7 +206,7 @@ function fmtNum(v: number): string {
   return v.toFixed(2).replace(/\.?0+$/, "");
 }
 
-const EMPTY: Cell = { value: null, display: "—", title: "Not on this listing", multi: false, parts: [], source: null };
+const EMPTY: Cell = { value: null, display: "—", title: "Not on this listing", multi: false, parts: [], source: null, sources: [] };
 
 /** Which mod slot a stat category's lines sit in (same rule as the backend's
  *  `line_family`): explicit, desecrated, fractured and crafted are sources of
@@ -214,7 +237,7 @@ export function columnLines(item: TradeResultItem, col: ResultColumn): MatchedMo
 export function cellFor(item: TradeResultItem, col: ResultColumn, nums?: Map<string, PropNumber>): Cell {
   if (col.kind === "prop") {
     const n = (nums ?? itemNumbers(item)).get(col.key);
-    return n ? { value: n.value, display: n.display, title: `${col.text}: ${n.display}`, multi: false, parts: [n.display], source: null } : EMPTY;
+    return n ? { value: n.value, display: n.display, title: `${col.text}: ${n.display}`, multi: false, parts: [n.display], source: null, sources: [] } : EMPTY;
   }
   const use = columnLines(item, col);
   if (use.length === 0) return EMPTY;
@@ -234,7 +257,8 @@ export function cellFor(item: TradeResultItem, col: ResultColumn, nums?: Map<str
   const title = multi
     ? `Sum of ${same.length} lines:\n${same.map((m, i) => withSourceBadge(m.text, sources[i], item.is_poe2)).join("\n")}`
     : withSourceBadge(same[0].text + (same[0].tier ? ` (${same[0].tier})` : ""), sources[0], item.is_poe2);
-  return { value, display, title, multi, parts: sums.map(fmtNum), source };
+  const distinct = sources.filter((x, i): x is ModSource => x != null && sources.indexOf(x) === i);
+  return { value, display, title, multi, parts: sums.map(fmtNum), source, sources: distinct };
 }
 
 /** Columns that at least one listing has a value for (a searched stat no loaded
@@ -532,6 +556,15 @@ export function statusChips(item: TradeResultItem): StatusChip[] {
   // Mutated: "M" (PoE2), "Fb" (PoE1 Foulborn; "F" is Fractured)
   for (const c of chips) if (c.key === "foulborn") c.short = item.is_poe2 === false ? "Fb" : "M";
   return chips;
+}
+
+/** States that lock an item: it can't be modified (any more). Split and
+ *  Unidentified are critical tags too, but such items can still be changed. */
+export const LOCK_STATES = new Set(["corrupted", "mirrored", "sanctified", "unmodifiable", "unmodifiable-chaos"]);
+
+/** The tags of the states that lock this item (Compare shows them prominently) */
+export function lockChips(item: TradeResultItem): StatusChip[] {
+  return statusChips(item).filter((c) => LOCK_STATES.has(c.key));
 }
 
 /** What GGG's "mutated" is called in each game */

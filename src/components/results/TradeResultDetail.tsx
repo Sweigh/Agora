@@ -1,8 +1,12 @@
 /**
  * TradeResultDetail - the expanded result: "does it fit my build?".
- * Nothing the card already shows is repeated:
- * - one meta line: seller, listing date, item level / quality (unless on the
- *   card), the properties that aren't card facts or columns;
+ * - one meta line: seller, listing date, the re-check;
+ * - the item panel (Dec 5 2026, user: "include ALL item details so no
+ *   questions are left unanswered"): class and base, every property as the
+ *   game shows it (augmented values blue), weapon DPS, item level,
+ *   requirements, sockets, every status tag, the listing's note. Beside the
+ *   mods in wide lists (the half that was empty), above them in narrow ones;
+ *   values the card shows are repeated here on purpose (Compact folds them);
  * - mods grouped the way players read them: enchant / implicit / augment, then
  *   Prefixes and Suffixes (with "2 of 3" so open affixes show), then mods
  *   without an affix side (uniques, crafted ...);
@@ -12,9 +16,31 @@
 
 import { For, Show } from "solid-js";
 import type { ModDetail, ResultColumn, TradeResultItem } from "../../types";
-import { getQuality, getTierBadgeClass, stripMarkup } from "../../utils/tradeResultUtils";
+import { getTierBadgeClass, stripMarkup } from "../../utils/tradeResultUtils";
 import { listingStatus } from "../../utils/listingStatus";
-import { AFFIX_SECTIONS, affixCount, affixLines, cardFacts, formatAge, isCorruptionEnchant, isFracturedLine, itemNumbers, maxAffixes, mutatedLabel } from "../../utils/resultColumns";
+import { AFFIX_SECTIONS, affixCount, affixLines, formatAge, isCorruptionEnchant, isFracturedLine, itemNumbers, maxAffixes, mutatedLabel, statusChips } from "../../utils/resultColumns";
+import type { ItemProperty } from "../../types";
+
+/** A property value's colour, from GGG's value type: 1 augmented (changed by
+ *  the item's mods: the game's blue), 4-7 fire / cold / lightning / chaos damage */
+const VALUE_TYPES: Record<number, string> = { 1: "aug", 4: "fire", 5: "cold", 6: "lightning", 7: "chaos" };
+
+interface PropRow {
+  label: string;
+  values: { text: string; kind?: string }[];
+}
+
+/** A property as the game writes it: "{0}" placeholders filled in (display
+ *  mode 3), else "Name: values" */
+function propRow(p: ItemProperty): PropRow | null {
+  const name = stripMarkup(p.name);
+  const vals = p.values.map(([text, type]) => ({ text: stripMarkup(text), kind: VALUE_TYPES[type] }));
+  if (vals.length === 0) return null;
+  if (/\{\d+\}/.test(name)) {
+    return { label: name.replace(/\{(\d+)\}/g, (_, i) => vals[Number(i)]?.text ?? ""), values: [] };
+  }
+  return { label: name, values: vals };
+}
 
 /** Hover text of a line tag, where the word alone could mislead */
 const TAG_TITLES: Record<string, string> = {
@@ -39,6 +65,47 @@ interface ModGroup {
   /** "2 of 3" for prefixes / suffixes */
   count?: string;
   lines: ModDetail[];
+  /** Per line: its place in a run of lines from the same affix (a hybrid
+   *  affix: one prefix, two lines), null when it stands alone */
+  runs: (Run | null)[];
+}
+
+interface Run {
+  pos: "first" | "mid" | "last";
+  /** The affix name(s) and tier(s), for the tooltip */
+  names: string;
+}
+
+/** The affixes feeding a line, as a key ("" = none named) */
+const affixKey = (l: ModDetail) => (l.affix_names ?? []).filter((n) => n).slice().sort().join("|");
+
+/**
+ * Hybrid affixes (Dec 5 2026, user: "Heavenly" = 35% increased ES + 32 max
+ * Mana showed as two P2 rows, which read as two mods; the count "3 of 3" was
+ * right): lines fed by the same named affix(es) are put next to each other
+ * (in the order the first appears) and marked as a run, so the row shows the
+ * tier once and a connector joins its lines.
+ */
+function withRuns(lines: ModDetail[]): { lines: ModDetail[]; runs: (Run | null)[] } {
+  const order: string[] = [];
+  const byKey = new Map<string, ModDetail[]>();
+  lines.forEach((l, i) => {
+    const k = affixKey(l) || `#${i}`;
+    if (!byKey.has(k)) { byKey.set(k, []); order.push(k); }
+    byKey.get(k)!.push(l);
+  });
+  const out: ModDetail[] = [];
+  const runs: (Run | null)[] = [];
+  for (const k of order) {
+    const group = byKey.get(k)!;
+    group.forEach((l, i) => {
+      out.push(l);
+      if (group.length < 2) { runs.push(null); return; }
+      const names = (l.affix_names ?? []).map((n, j) => `"${n}"${l.affix_tiers?.[j] ? ` (${l.affix_tiers[j]})` : ""}`).join(" + ");
+      runs.push({ pos: i === 0 ? "first" : i === group.length - 1 ? "last" : "mid", names });
+    });
+  }
+  return { lines: out, runs };
 }
 
 const SECTION_TITLES: Record<string, string> = {
@@ -69,7 +136,10 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
     const all = details();
     const out: ModGroup[] = [];
     const push = (key: string, title: string, lines: ModDetail[], count?: string) => {
-      if (lines.length > 0) out.push({ key, title, lines, count });
+      if (lines.length === 0) return;
+      // Prefixes / suffixes: a hybrid affix's lines together (withRuns)
+      if (key === "prefix" || key === "suffix") out.push({ key, title, count, ...withRuns(lines) });
+      else out.push({ key, title, lines, count, runs: lines.map(() => null) });
     };
     push("enchant", "Enchant", all.filter((l) => l.section === "enchant"));
     push("implicit", "Implicit", all.filter((l) => l.section === "implicit"));
@@ -116,16 +186,9 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
       : { text: `✓ Still listed · ${time}`, tip: `Checked at ${new Date(st.at).toLocaleTimeString()}: still for sale`, error: false };
   };
 
-  // ---- Meta: only what the card doesn't show ----
+  // ---- Meta: the listing ----
   const meta = () => {
     const item = props.item;
-    const cols = props.columns ?? [];
-    const propCols = new Set(cols.filter((c) => c.kind === "prop").map((c) => c.key));
-    const facts = cardFacts(item, props.columns);
-    const nums = itemNumbers(item);
-    const shown = new Set<string>();
-    for (const key of [...facts.map((f) => f.key), ...propCols]) for (const p of nums.get(key)?.props ?? []) shown.add(p);
-
     const rows: { label: string; value: string; title?: string }[] = [];
     rows.push({ label: "Seller", value: item.seller });
     const d = new Date(item.listed_time);
@@ -133,17 +196,30 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
       const age = formatAge(item.listed_time);
       rows.push({ label: "Listed", value: `${d.toLocaleDateString()} (${age === "now" ? "just now" : `${age} ago`})`, title: d.toLocaleString() });
     }
-    if (item.ilvl && !propCols.has("ilvl")) rows.push({ label: "iLvl", value: String(item.ilvl) });
-    const q = getQuality(item);
-    if (q && !propCols.has("quality") && !facts.some((f) => f.key === "quality")) rows.push({ label: "Quality", value: `${q}%` });
-    for (const p of item.properties ?? []) {
-      const name = stripMarkup(p.name);
-      const lower = name.toLowerCase();
-      if (p.values.length === 0 || lower === "quality" || shown.has(lower) || name.includes("{")) continue;
-      rows.push({ label: name, value: p.values.map((v) => stripMarkup(v[0])).join(", ") });
-    }
     return rows;
   };
+
+  // ---- The item panel: every detail of the item ----
+  /** The item class: GGG's first property without values ("Body Armour", "Bow") */
+  const itemClass = () => {
+    const p = (props.item.properties ?? []).find((x) => x.values.length === 0 && !/\{\d+\}/.test(x.name));
+    return p ? stripMarkup(p.name) : null;
+  };
+  const baseType = () => props.item.base_type || props.item.type_line;
+  const properties = () => (props.item.properties ?? []).map(propRow).filter((r): r is PropRow => r != null);
+  /** Weapon damage per second (computed like the card's DPS facts) */
+  const damage = () => {
+    const nums = itemNumbers(props.item);
+    return (["dps", "pdps", "edps"] as const)
+      .map((k) => ({ label: k === "dps" ? "DPS" : k === "pdps" ? "Physical DPS" : "Elemental DPS", n: nums.get(k) }))
+      .filter((d) => d.n)
+      .map((d) => ({ label: d.label, value: d.n!.display }));
+  };
+  const requirements = () => (props.item.requirements ?? [])
+    .map(propRow)
+    .filter((r): r is PropRow => r != null)
+    .map((r) => (r.values.length === 0 ? r.label : `${r.label} ${r.values.map((v) => v.text).join(", ")}`));
+  const states = () => statusChips(props.item);
 
   return (
     <div class="rd">
@@ -178,6 +254,61 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
         </Show>
       </dl>
 
+      <div class="rd__body">
+      <section class="rd__item" aria-label="Item details">
+        <div class="rd__item-head">
+          <span class="rd__item-base">{baseType()}</span>
+          <Show when={itemClass()}>{(c) => <span class="rd__item-class">{c()}</span>}</Show>
+        </div>
+        <Show when={properties().length > 0 || damage().length > 0}>
+          <dl class="rd__props">
+            <For each={properties()}>
+              {(r) => (
+                <div class="rd__prop">
+                  <dt>{r.label}</dt>
+                  <Show when={r.values.length > 0}>
+                    <dd>
+                      <For each={r.values}>
+                        {(v, i) => <><Show when={i() > 0}>, </Show><span class={v.kind ? `rd__pv rd__pv--${v.kind}` : "rd__pv"}>{v.text}</span></>}
+                      </For>
+                    </dd>
+                  </Show>
+                </div>
+              )}
+            </For>
+            <For each={damage()}>
+              {(d) => (
+                <div class="rd__prop rd__prop--calc" data-tip="Calculated from the damage and attack speed above">
+                  <dt>{d.label}</dt>
+                  <dd><span class="rd__pv">{d.value}</span></dd>
+                </div>
+              )}
+            </For>
+          </dl>
+        </Show>
+        <dl class="rd__props rd__props--more">
+          <Show when={props.item.ilvl}>
+            <div class="rd__prop"><dt>Item Level</dt><dd><span class="rd__pv">{props.item.ilvl}</span></dd></div>
+          </Show>
+          <Show when={props.item.sockets}>
+            {(sk) => <div class="rd__prop"><dt>Sockets</dt><dd><span class="rd__pv rd__sockets">{sk()}</span></dd></div>}
+          </Show>
+          <Show when={requirements().length > 0}>
+            <div class="rd__prop"><dt>Requires</dt><dd><span class="rd__pv">{requirements().join(", ")}</span></dd></div>
+          </Show>
+        </dl>
+        <Show when={states().length > 0}>
+          <div class="rd__states" aria-label="Item state">
+            <For each={states()}>
+              {(c) => <span class={`influence-chip ${c.cls}`} data-tip={c.title}>{c.label}</span>}
+            </For>
+          </div>
+        </Show>
+        <Show when={props.item.note}>
+          {(n) => <p class="rd__note" data-tip="The seller's note on the listing"><span class="rd__note-label">Note</span> {n()}</p>}
+        </Show>
+      </section>
+
       <Show when={groups().length > 0} fallback={<div class="rd__none">No mods</div>}>
         <div class="rd__groups">
           <For each={groups()}>
@@ -189,18 +320,26 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
                 </h4>
                 <ul class="rd__lines">
                   <For each={g.lines}>
-                    {(l) => (
+                    {(l, i) => {
+                      const run = () => g.runs[i()];
+                      const runTip = () => {
+                        const r = run();
+                        return r ? `One affix, ${r.names}, gives several lines: it counts once` : undefined;
+                      };
+                      return (
                       <li
-                        class={`rd__line rd__line--${l.section}`}
-                        classList={{ 'rd__line--searched': l.searched }}
-                        data-tip={l.searched ? "A stat your search filtered on" : undefined}
+                        class={`rd__line rd__line--${l.section}${run() ? ` rd__line--run rd__line--run-${run()!.pos}` : ""}${l.searched ? " rd__line--searched" : ""}`}
+                        data-tip={[l.searched ? "A stat your search filtered on" : null, runTip()].filter(Boolean).join("\n") || undefined}
                       >
+                        {/* A hybrid's tier shows once, on its first line; a
+                            connector in this column joins the rest */}
                         <span class="rd__tier">
-                          <Show when={l.tier}>
+                          <Show when={l.tier && (!run() || run()!.pos === "first")}>
                             <span class={`tier-badge ${getTierBadgeClass(l.tier)}`}>{l.tier}</span>
                           </Show>
                         </span>
                         <span class="rd__text">
+                          <Show when={run() && run()!.pos !== "first"}><span class="rc-sr">(same affix) </span></Show>
                           {l.text}
                           <Show when={rangeText(l.ranges)}>
                             {(r) => <span class="rd__range" data-tip="Roll range of this tier"> [{r()}]</span>}
@@ -208,10 +347,14 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
                           <For each={lineTags(l, g.key)}>
                             {(t) => <span class={`rd__tag rd__tag--${t.toLowerCase()}`} data-tip={TAG_TITLES[t]}>{t}</span>}
                           </For>
+                          <Show when={run()?.pos === "first"}>
+                            <span class="rd__tag rd__tag--hybrid">Hybrid</span>
+                          </Show>
                           <Show when={l.searched}><span class="rc-sr"> (searched)</span></Show>
                         </span>
                       </li>
-                    )}
+                      );
+                    }}
                   </For>
                 </ul>
               </section>
@@ -219,6 +362,7 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
           </For>
         </div>
       </Show>
+      </div>
     </div>
   );
 }
