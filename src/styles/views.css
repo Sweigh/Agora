@@ -1349,11 +1349,27 @@
   flex-shrink: 0;
 }
 
+/* The name + its "i": the free width of the header row (the prices at the
+   right), the "i" right after the name, which gives way ("…") first */
+.currency-view__detail-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* A little smaller than the standard "i" beside the large name */
+.currency-view__detail-title .info-tip {
+  width: calc(13px * var(--text-scale));
+  height: calc(13px * var(--text-scale));
+}
+
 .currency-view__detail-name {
   font-size: var(--font-size-xl);
   font-weight: 600;
   color: var(--poe-rarity-currency);
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1465,10 +1481,6 @@
   font-size: var(--font-size-sm);
 }
 
-.currency-view__description {
-  margin-bottom: var(--spacing-sm);
-  padding: var(--spacing-xs) 0;
-}
 
 .currency-view__desc-line {
   font-size: var(--font-size-base);
@@ -4573,6 +4585,7 @@
 
 .info-tip__text {
   margin-top: 2px;
+  white-space: pre-line;
   font-size: var(--font-size-sm);
   line-height: var(--line-height-normal);
   color: var(--text-2);

@@ -169,6 +169,7 @@ fn classify_description_line(line: &str, section: &str) -> &'static str {
         || line_lower.starts_with("can only hold charges")
         || line_lower.starts_with("refill at")
         || line_lower.starts_with("can be used with")
+        || line_lower.starts_with("can be used at")
         || line_lower.starts_with("shift click to unstack")
     {
         return "usage";

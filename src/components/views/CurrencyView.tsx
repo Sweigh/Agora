@@ -24,6 +24,7 @@ import { TradeForm } from "../currency/TradeForm";
 import { FlipCalculator } from "../currency/FlipCalculator";
 import { PairRates } from "../currency/PairRates";
 import { CompareChart } from "../currency/CompareChart";
+import { InfoTip, type InfoSection } from "../InfoTip";
 import { MarketSummary, type LastVisit } from "../currency/MarketSummary";
 import { chartColors } from "../../utils/chartTheme";
 import { activeThemeId } from "../../themes";
@@ -1416,6 +1417,19 @@ export function CurrencyView(props: CurrencyViewProps) {
   onCleanup(() => { disposed = true; unlistenDescriptions?.(); });
 
   /** What the tooltip shows for a currency: RePoE's text, else the copied item's */
+  /** The Ctrl+D-copied item's description lines, when it's the currency shown */
+  const copiedDescription = () => {
+    const item = props.currencyItem;
+    return item && item.type_line === props.highlightedCurrency ? item.description ?? [] : [];
+  };
+  /** Its info tip: the text, then how to use it */
+  const descriptionSections = (): InfoSection[] => {
+    const lines = copiedDescription();
+    const text = lines.filter((l) => l.category !== "usage").map((l) => l.text).join("\n");
+    const use = lines.filter((l) => l.category === "usage").map((l) => l.text).join("\n");
+    return [...(text ? [{ text }] : []), ...(use ? [{ title: "Use", text: use }] : [])];
+  };
+
   const tooltipFor = (name: string): { desc: ItemDescription | null; copied: ItemData['description'] | null } | null => {
     const desc = descriptions().get(name) ?? null;
     const item = props.currencyItem;
@@ -1605,8 +1619,18 @@ export function CurrencyView(props: CurrencyViewProps) {
                 <img src={selectedPricing()!.icon!} alt="" class="currency-view__detail-icon" />
               </span>
             </Show>
-            <span class="currency-view__detail-name">
-              {props.highlightedCurrency}
+            {/* The name and, right after it, the copied item's description
+                (lore, what it does, how to use it) behind an "i" (user,
+                Dec 5 2026: lore took far more room than it's worth). The copy
+                doesn't mark lore apart from effect text, so all of it. The
+                pair takes the free width, so the "i" stays by the name. */}
+            <span class="currency-view__detail-title">
+              <span class="currency-view__detail-name">
+                {props.highlightedCurrency}
+              </span>
+              <Show when={copiedDescription().length > 0}>
+                <InfoTip label={`${props.highlightedCurrency}: description`} sections={descriptionSections()} />
+              </Show>
             </span>
             <Show when={selectedPricing()}>
               <Show when={selectedPricing()!.chaos_value > 0} fallback={
@@ -1769,20 +1793,6 @@ export function CurrencyView(props: CurrencyViewProps) {
                   );
                 }}
               </Show>
-            </div>
-          </Show>
-
-          {/* Description lines (only from CTRL+D lookups) */}
-          <Show when={props.currencyItem && props.currencyItem.type_line === props.highlightedCurrency &&
-            props.currencyItem.description && props.currencyItem.description!.length > 0}>
-            <div class="currency-view__description">
-              <For each={props.currencyItem!.description}>
-                {(line) => (
-                  <div class={`currency-view__desc-line currency-view__desc-line--${line.category}`}>
-                    {line.text}
-                  </div>
-                )}
-              </For>
             </div>
           </Show>
 
