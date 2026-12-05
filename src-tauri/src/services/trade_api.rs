@@ -723,6 +723,17 @@ fn is_filter_id(s: &str) -> bool {
     !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
+/// A filter number as JSON: a whole number as an integer ("min": 6, not 6.0).
+/// GGG refuses a decimal for some filters: a 6-link quick check failed with
+/// 400 "Link min must be an integer" (user report, Dec 5 2026).
+fn filter_number(v: f64) -> serde_json::Value {
+    if v.fract() == 0.0 && v.abs() < 9.0e15 {
+        serde_json::Value::from(v as i64)
+    } else {
+        serde_json::Value::from(v)
+    }
+}
+
 impl FilterValue {
     /// JSON for one filter, or None when nothing is set (the filter is not sent).
     fn to_json(&self) -> Option<serde_json::Value> {
@@ -731,17 +742,17 @@ impl FilterValue {
             o.insert("input".into(), input.into());
         }
         if let Some(v) = self.min.filter(|v| v.is_finite()) {
-            o.insert("min".into(), v.into());
+            o.insert("min".into(), filter_number(v));
         }
         if let Some(v) = self.max.filter(|v| v.is_finite()) {
-            o.insert("max".into(), v.into());
+            o.insert("max".into(), filter_number(v));
         }
         if let Some(opt) = self.option.as_deref().filter(|s| !s.is_empty()) {
             o.insert("option".into(), opt.into());
         }
         for (k, v) in [("r", self.r), ("g", self.g), ("b", self.b), ("w", self.w)] {
             if let Some(v) = v.filter(|v| v.is_finite()) {
-                o.insert(k.into(), v.into());
+                o.insert(k.into(), filter_number(v));
             }
         }
         (!o.is_empty()).then(|| serde_json::Value::Object(o))
@@ -5956,9 +5967,9 @@ mod search_correctness_tests {
         ], Some("available")));
         let q = req.to_json()["query"].clone();
         assert_eq!(q["status"]["option"], "available");
-        assert_eq!(q["filters"]["equipment_filters"]["filters"]["es"], serde_json::json!({"min": 600.0, "max": 900.0}));
+        assert_eq!(q["filters"]["equipment_filters"]["filters"]["es"], serde_json::json!({"min": 600, "max": 900}));
         assert_eq!(q["filters"]["equipment_filters"]["filters"]["reload_time"], serde_json::json!({"max": 1.5}));
-        assert_eq!(q["filters"]["trade_filters"]["filters"]["price"], serde_json::json!({"min": 1.0, "max": 5.0, "option": "divine"}));
+        assert_eq!(q["filters"]["trade_filters"]["filters"]["price"], serde_json::json!({"min": 1, "max": 5, "option": "divine"}));
         assert_eq!(q["filters"]["trade_filters"]["filters"]["account"], serde_json::json!({"input": "Seller#1234"}));
         assert_eq!(q["filters"]["trade_filters"]["filters"]["collapse"], serde_json::json!({"option": "true"}));
         assert_eq!(q["filters"]["req_filters"]["disabled"], true);
@@ -6173,7 +6184,7 @@ Item Level: 82
             ("links", FilterValue { min: Some(5.0), r: Some(2.0), w: Some(1.0), ..Default::default() }),
         ])], None));
         let q = req.to_json()["query"].clone();
-        assert_eq!(q["filters"]["socket_filters"]["filters"]["links"], serde_json::json!({"min": 5.0, "r": 2.0, "w": 1.0}));
+        assert_eq!(q["filters"]["socket_filters"]["filters"]["links"], serde_json::json!({"min": 5, "r": 2, "w": 1}));
     }
 
     #[test]
@@ -6186,7 +6197,17 @@ Item Level: 82
         filter_service::clear_cache(true);
         req.selections = Some(sel(&[("equipment_filters", false, &[("es", range(None, Some(900.0)))])], None));
         let q = req.to_json()["query"].clone();
-        assert_eq!(q["filters"]["equipment_filters"]["filters"]["es"], serde_json::json!({"min": 500.0, "max": 900.0}));
+        assert_eq!(q["filters"]["equipment_filters"]["filters"]["es"], serde_json::json!({"min": 500.0, "max": 900}), "typed 500.0 kept, the selection's 900 an integer");
+    }
+
+    #[test]
+    fn whole_filter_numbers_are_sent_as_integers() {
+        // GGG: 400 "Link min must be an integer" for {"min": 6.0} (6-link quick check)
+        let links = FilterValue { min: Some(6.0), b: Some(2.0), ..Default::default() };
+        let j = links.to_json().unwrap();
+        assert_eq!(j.to_string(), r#"{"b":2,"min":6}"#);
+        let quality = FilterValue { min: Some(20.5), ..Default::default() };
+        assert_eq!(quality.to_json().unwrap().to_string(), r#"{"min":20.5}"#);
     }
 
     #[test]
