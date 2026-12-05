@@ -4113,11 +4113,19 @@ input:checked + .toggle-slider::before {
   font-variant-numeric: tabular-nums;
 }
 
+/* The valuation (cheapest / typical / listed / poe.ninja): the first thing to
+   read on the page, so it's filled with the theme's accent like the filters in
+   use and stands out from the listings below (user, Dec 5 2026) */
 .price-summary__prices {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 20px;
+  margin: -2px -6px 2px;
+  padding: 8px 12px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-card);
+  background: var(--accent-soft);
 }
 
 .price-summary__stat {
@@ -4136,10 +4144,15 @@ input:checked + .toggle-slider::before {
   font-variant: var(--label-variant);
 }
 
+/* On the fill the dimmest text tone falls under 4.5:1 (Agora Dark 4.49) */
+.price-summary__prices .price-summary__label {
+  color: var(--text-2);
+}
+
 .price-summary__value {
-  font-size: calc(20px * var(--text-scale));
-  font-weight: 600;
-  color: var(--text-1); /* 9.6:1 */
+  font-size: calc(22px * var(--text-scale));
+  font-weight: 700;
+  color: var(--accent-text);
   font-family: var(--font-display);
 }
 
@@ -4152,7 +4165,7 @@ input:checked + .toggle-slider::before {
 /* poe.ninja's average for a unique: set apart from this search's own figures */
 .price-summary__ninja {
   padding-left: 14px;
-  border-left: 1px solid var(--line-strong);
+  border-left: 1px solid var(--accent-line);
 }
 
 /* Alone (the search found nothing): no divider in front of it */
