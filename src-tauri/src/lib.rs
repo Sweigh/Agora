@@ -12,6 +12,7 @@ use once_cell::sync::OnceCell;
 // Global hotkey crate - provides proper key suppression (keys don't pass through to game)
 use global_hotkey::{GlobalHotKeyManager, GlobalHotKeyEvent, HotKeyState, hotkey::{HotKey, Modifiers, Code}};
 
+mod map_popup;
 mod overlay;
 mod parser;
 mod services;
@@ -346,7 +347,7 @@ mod win32 {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
         GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos,
-        GWL_EXSTYLE, WS_EX_TRANSPARENT, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
+        GWL_EXSTYLE, WS_EX_TRANSPARENT, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE,
         HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
         GetForegroundWindow, GetWindowThreadProcessId,
         SetForegroundWindow, BringWindowToTop, ShowWindow, SW_SHOWNA, FindWindowW,
@@ -518,6 +519,26 @@ mod win32 {
         Ok(())
     }
 
+    /// A window that never takes the focus, even when clicked (the quick map
+    /// check popup): clicks still reach its page, the game keeps the keyboard.
+    pub fn set_no_activate(hwnd: isize) {
+        unsafe {
+            let handle = HWND(hwnd as *mut core::ffi::c_void);
+            let style = GetWindowLongPtrW(handle, GWL_EXSTYLE);
+            SetWindowLongPtrW(
+                handle,
+                GWL_EXSTYLE,
+                style | WS_EX_NOACTIVATE.0 as isize | WS_EX_TOOLWINDOW.0 as isize,
+            );
+            let _ = SetWindowPos(
+                handle,
+                HWND::default(),
+                0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+    }
+
     /// Set up window for overlay mode (tool window style)
     pub fn setup_overlay_window(hwnd: isize) -> Result<(), String> {
         unsafe {
@@ -573,6 +594,8 @@ enum ShowMode {
 /// Shared show path. EVERY show of the overlay must go through here (or
 /// `show_main_window`) so the close hotkey is registered while the window is visible.
 fn show_window_internal(app: &tauri::AppHandle, window: &Window, mode: ShowMode) -> Result<(), String> {
+    // Agora's window takes over from the quick map check's popup
+    map_popup::hide(app);
     #[cfg(windows)]
     {
         let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
@@ -625,10 +648,13 @@ fn show_window_internal(app: &tauri::AppHandle, window: &Window, mode: ShowMode)
 
 /// Shared hide path: unregisters the close hotkey (so Escape reaches PoE again) and hides.
 fn hide_window_internal(app: &tauri::AppHandle, window: &Window) -> Result<(), String> {
-    let app_for_unregister = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        unregister_close_hotkey_internal(&app_for_unregister);
-    });
+    // The quick map check's popup still needs the close hotkey while it's shown
+    if !map_popup::is_visible() {
+        let app_for_unregister = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            unregister_close_hotkey_internal(&app_for_unregister);
+        });
+    }
 
     window.hide().map_err(|e| e.to_string())
 }
@@ -649,6 +675,24 @@ fn hide_main_window(app: &tauri::AppHandle) {
             eprintln!("Failed to hide main window: {}", e);
         }
     }
+}
+
+/// Whether the main window needs the close hotkey (shown and not pinned): the
+/// quick map check's popup keeps it registered only while this is false.
+fn close_hotkey_needed_by_main(app: &tauri::AppHandle) -> bool {
+    is_main_window_visible(app) && !config_service::get_window_pinned()
+}
+
+/// Send a checked item to the main window (what Ctrl+D / Ctrl+X do; the page
+/// shows the window). Used by the quick map check's "Open in Agora".
+fn emit_item_copied(app: &tauri::AppHandle, item: ItemData, game_version: u8, hotkey: &str) {
+    let payload = ItemCopiedPayload {
+        clipboard_text: String::new(),
+        game_version,
+        hotkey: hotkey.to_string(),
+        item: Some(item),
+    };
+    let _ = app.emit_to("main", "item-copied", payload);
 }
 
 /// Whether the main overlay window is currently visible.
@@ -2872,7 +2916,9 @@ fn set_mod_tier(stat_id: String, mod_text: String, tier: u8, is_poe1_map: bool) 
         3 => config_service::ModHighlightTier::Dangerous,
         _ => config_service::ModHighlightTier::None,
     };
-    config_service::set_mod_tier(&stat_id, &mod_text, tier_enum, is_poe1_map)
+    let result = config_service::set_mod_tier(&stat_id, &mod_text, tier_enum, is_poe1_map);
+    map_popup::marks_changed();
+    result
 }
 
 /// Tauri command: remember a checked map/waystone's mod lines that the mod
@@ -2909,7 +2955,9 @@ fn set_tablet_mod_marked(id: String, text: String, marked: bool) -> Result<(), S
     if !id.starts_with("tablet.") || id.len() > 200 || text.len() > 500 {
         return Err("Invalid tablet mod".into());
     }
-    config_service::set_tablet_mod_marked(&id, &text, marked)
+    let result = config_service::set_tablet_mod_marked(&id, &text, marked);
+    map_popup::marks_changed();
+    result
 }
 
 /// Tauri command: Get all hotkey configurations
@@ -3744,7 +3792,7 @@ fn setup_hotkeys(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 /// run_on_main_thread by the helpers.
 fn dispatch_hotkey(app_handle: &tauri::AppHandle, fonction: &str) {
     match fonction {
-        "run" | "mapcheck" | "quickcheck" => {
+        "run" | "mapcheck" | "quickcheck" | "mapquickcheck" => {
             if !DATA_READY.load(Ordering::Acquire) {
                 println!("[Hotkey] '{}' pressed before startup data was loaded", fonction);
                 let app_for_toast = app_handle.clone();
@@ -3762,6 +3810,7 @@ fn dispatch_hotkey(app_handle: &tauri::AppHandle, fonction: &str) {
             let hotkey: &'static str = match fonction {
                 "run" => "run",
                 "quickcheck" => "quickcheck",
+                "mapquickcheck" => "mapquickcheck",
                 _ => "mapcheck",
             };
             let app = app_handle.clone();
@@ -3797,6 +3846,12 @@ fn dispatch_hotkey(app_handle: &tauri::AppHandle, fonction: &str) {
             open_live_view(app_handle, ShowMode::ForceForeground);
         }
         "close" => {
+            // The quick map check's popup closes first (Agora's window, if
+            // shown too, at the next press)
+            if map_popup::is_visible() {
+                map_popup::hide(app_handle);
+                return;
+            }
             // Hide via the shared path; it defers the close-hotkey
             // unregistration to run_on_main_thread (never inside this callback).
             hide_main_window(app_handle);
@@ -3924,16 +3979,26 @@ fn handle_item_lookup(app: tauri::AppHandle, hotkey: &'static str) {
         .and_then(|h| u16::try_from(h.keycode).ok())
         .unwrap_or(match hotkey {
             "run" | "quickcheck" => 0x44, // D key
-            "mapcheck" => 0x58,           // X key
+            "mapcheck" | "mapquickcheck" => 0x58, // X key
             _ => 0,
         });
+    let quick_map = hotkey == "mapquickcheck";
+    // The popup goes beside the cursor as it was when the key was pressed
+    let anchor = if quick_map { map_popup::cursor_now() } else { None };
+    if quick_map {
+        // If a click gave the popup the focus after all, the copy must still reach PoE
+        map_popup::give_focus_back(&app);
+    } else {
+        map_popup::hide(&app);
+    }
 
     // If Agora window is visible (e.g., user clicked on it, giving it focus),
     // hide it first so PoE regains focus for the copy command.
     // Runs on a worker thread (see spawn_copy_worker): hide() is dispatched to the
     // event loop, and the sleep gives it time to apply before we check focus.
     if is_main_window_visible(&app) {
-        if config_service::get_window_pinned() {
+        // The quick map check leaves Agora's window as it is (like pinned)
+        if config_service::get_window_pinned() || quick_map {
             // Pinned: the window stays where it is (e.g. maximized on a second
             // monitor). Only if Agora has the focus (the user clicked into it),
             // hand the focus back to PoE so the copy reaches the game.
@@ -3957,6 +4022,22 @@ fn handle_item_lookup(app: tauri::AppHandle, hotkey: &'static str) {
         Some(r) => (r.game_version, r.copied),
         None => return,
     };
+
+    // Quick map check: the popup at the cursor instead of Agora's window.
+    // Parsed right here on the copy worker (no async hop: speed matters when
+    // going through a stash tab item after item).
+    if quick_map {
+        let text = if copied { app.clipboard().read_text().ok() } else { None };
+        let item = text.map(|text| {
+            let is_poe2 = game_version == 1;
+            let mut item = ItemData::parse(&text, is_poe2);
+            augment_parsed_item(&mut item, is_poe2);
+            item
+        });
+        let item = item.filter(|i| i.is_valid());
+        map_popup::present(&app, anchor, game_version, item, copied);
+        return;
+    }
 
     // Spawn async task to read clipboard and emit event
     let app_clone = app.clone();
@@ -4625,6 +4706,7 @@ pub fn run() {
                             // the background (a 10-20 MB download must not hold the splash)
                             tauri::async_runtime::spawn(async move {
                                 if area_mod_service::refresh_map_mod_data_if_stale(is_poe2).await {
+                                    map_popup::marks_changed();
                                     let _ = app_for_area.emit("area-mods-updated", is_poe2);
                                 }
                             });
@@ -4645,6 +4727,7 @@ pub fn run() {
                         tokio::time::sleep(Duration::from_secs(area_mod_service::MAX_CACHE_AGE_SECS)).await;
                         for is_poe2 in [true, false] {
                             if area_mod_service::refresh_map_mod_data_if_stale(is_poe2).await {
+                                map_popup::marks_changed();
                                 let _ = app_for_area_loop.emit("area-mods-updated", is_poe2);
                             }
                         }
@@ -4877,6 +4960,7 @@ pub fn run() {
                     if let Ok(hwnd) = window.hwnd() {
                         let hwnd_value = hwnd.0 as isize;
                         let _ = win32::setup_overlay_window(hwnd_value);
+                        map_popup::setup(app.handle());
                         // Its edges don't resize this window; the page's handles do
                         let removed = win32::remove_tauri_resize_strip(hwnd_value);
                         println!("[Startup] Tauri resize strip removed: {}", removed);
@@ -4912,6 +4996,10 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            map_popup::map_check_show,
+            map_popup::map_check_set_tier,
+            map_popup::map_check_set_tablet_mark,
+            map_popup::map_check_open_full,
             show_without_focus,
             hide_window,
             get_click_through_state,

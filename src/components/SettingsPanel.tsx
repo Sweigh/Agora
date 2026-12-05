@@ -49,7 +49,7 @@ const BASE_TYPE_OPTIONS: { id: BaseTypeMode; label: string }[] = [
 
 /** Settings order: the price checks first, then the rest as configured (a
  *  hotkey added in a later version is appended to older configs). */
-const HOTKEY_ORDER = ['run', 'quickcheck', 'mapcheck'];
+const HOTKEY_ORDER = ['quickcheck', 'run', 'mapquickcheck', 'mapcheck'];
 function sortHotkeys(hks: HotkeyConfig[]): HotkeyConfig[] {
   const rank = (f: string) => {
     const i = HOTKEY_ORDER.indexOf(f);
@@ -67,7 +67,7 @@ const HOTKEY_GROUPS: { title: string; tip: string; fonctions: string[] }[] = [
   {
     title: 'Price Checks',
     tip: 'Hover over an item in the game and press the keys. Agora copies the item (it sends Ctrl+Alt+C) and reads it.',
-    fonctions: ['run', 'quickcheck', 'mapcheck'],
+    fonctions: ['quickcheck', 'run', 'mapquickcheck', 'mapcheck'],
   },
   {
     title: "Agora's Window",
@@ -103,6 +103,7 @@ function getHotkeyLabel(fonction: string): string {
     'run': 'Price Check',
     'quickcheck': 'Quick Price Check',
     'mapcheck': 'Map & Waystone Check',
+    'mapquickcheck': 'Quick Map Check',
     'config': 'Open Settings',
     'close': 'Hide Agora',
     'wiki': 'Look Up on the Wiki',
@@ -127,6 +128,7 @@ function getHotkeyDescription(fonction: string): string {
     'run': 'Price checks the item under the cursor: opens its search filters, Search runs it',
     'quickcheck': 'Price checks the item under the cursor and searches right away with the default filters. The Filters tab still shows what was searched, to adjust and search again.',
     'mapcheck': "Shows a map or waystone's mods in the colours of your marks (Mods view). Also works on PoE2 tablets.",
+    'mapquickcheck': "Shows only the mods of the map, waystone or tablet under the cursor, in a small popup beside it, in the colours of your marks. Click a mod there to mark it. Closes when you click elsewhere or press the Hide Agora key.",
     'config': 'Opens Settings',
     'close': 'Hides Agora. Only while Agora is open, so the game keeps the key the rest of the time.',
     'wiki': 'Opens the PoE wiki page for the item under cursor',
@@ -1185,7 +1187,7 @@ export function SettingsPanel(props: Props) {
             </SettingsGroup>
 
             <SettingsGroup title="Mods" tip={[
-              { text: "Which of an item's mods a price check starts with, and their minimums. Applies from the next price check (Ctrl+D and the quick check Ctrl+Shift+D); each search can still change them in the Filters tab." },
+              { text: "Which of an item's mods a price check starts with, and their minimums. Applies from the next price check (both the quick check and the one that opens the filters); each search can still change them in the Filters tab." },
               {
                 title: "Always, whatever is set here",
                 items: [
@@ -1223,7 +1225,7 @@ export function SettingsPanel(props: Props) {
               <SettingRow
                 label="Use the 3 Best Mods When None Qualify"
                 for="settings-rare-fallback"
-                tip="A rare with no mod of those tiers starts with its 3 best-tier mods instead. Off: it starts with no mods selected, and the quick check (Ctrl+Shift+D) asks you to pick them."
+                tip="A rare with no mod of those tiers starts with its 3 best-tier mods instead. Off: it starts with no mods selected, and the quick price check asks you to pick them."
               >
                 <Toggle
                   id="settings-rare-fallback"

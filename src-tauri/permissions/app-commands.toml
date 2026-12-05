@@ -139,3 +139,16 @@ permissions = [
   "allow-fetch-poe2-sold-history",
   "allow-get-cached-poe2-sold-history",
 ]
+
+# The quick map check popup (mapcheck.html, capabilities/mapcheck.json): only
+# what it needs to show itself, read the tablet list and save marks.
+[[set]]
+identifier = "map-check-commands"
+description = "Commands of the quick map check popup (local app origin only)."
+permissions = [
+  "allow-map-check-show",
+  "allow-map-check-set-tier",
+  "allow-map-check-set-tablet-mark",
+  "allow-map-check-open-full",
+  "allow-get-tablet-mods",
+]

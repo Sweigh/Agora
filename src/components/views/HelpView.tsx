@@ -289,7 +289,7 @@ export function HelpView(props: HelpViewProps) {
   const host = () => getGuideHost();
   const answers = (): Answer[] => [
     {
-      q: `${hotkeyText("run", "Ctrl+D")} does nothing`,
+      q: `${hotkeyText("run", "Ctrl+Shift+D")} does nothing`,
       a: () => (
         <>
           Hover over the item in the game first: Agora copies the item under the cursor. If another program uses the

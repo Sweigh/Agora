@@ -4,7 +4,8 @@
       "ClaudeInChromeDomain(localhost:1437)",
       "ClaudeInChromeDomain(localhost:1431)",
       "ClaudeInChromeDomain(127.0.0.1:1433)",
-      "mcp__claude-in-chrome__browser_batch"
+      "mcp__claude-in-chrome__browser_batch",
+      "ClaudeInChromeDomain(localhost:1430)"
     ]
   }
 }

@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "mapcheck",
+  "description": "Quick map check popup (mapcheck.html, Ctrl+Shift+X). Least privilege: show / size itself, read the tablet mod list, save Good / Warning / Dangerous and wanted marks, open the item in Agora, and listen to its own events. Local app origin only, no 'remote' entry.",
+  "windows": [
+    "mapcheck"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "map-check-commands"
+  ]
+}

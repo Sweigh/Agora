@@ -60,7 +60,7 @@ function Recap(props: { host: GuideHost }) {
           label: <>Checked a {map(h)}{h.isPoe2() ? " or tablet" : ""}</>,
           detail: h.checkedMapKind() !== null
             ? h.itemName()
-            : <>Press <Key>{hotkeyText("mapcheck", "Ctrl+X")}</Key> on one in the game</>,
+            : <>Press <Key>{hotkeyText("mapcheck", "Ctrl+Shift+X")}</Key> on one in the game</>,
         },
         ...(noTablets(h)
           ? []
@@ -236,7 +236,7 @@ export const mapsGuide = defineGuide({
       body: () => (
         <p>
           <b>Copy</b> and paste it into your stash's search: tablets with at least one wanted mod light up. A
-          tablet checked with {hotkeyText("mapcheck", "Ctrl+X")} shows its wanted mods with a ★.
+          tablet checked with {hotkeyText("mapcheck", "Ctrl+Shift+X")} shows its wanted mods with a ★.
         </p>
       ),
       done: () => guideEventSince("tablets.copied") > 0,
@@ -252,9 +252,15 @@ export const mapsGuide = defineGuide({
         <>
           <p>
             In the game, hover over a {map(h)}{h.isPoe2() ? " (or a tablet)" : ""} and press{" "}
-            <Key>{hotkeyText("mapcheck", "Ctrl+X")}</Key>. Agora shows its mods, each in the colour of your mark.
+            <Key>{hotkeyText("mapcheck", "Ctrl+Shift+X")}</Key>. Agora shows its mods, each in the colour of your mark.
           </p>
           <p class="guide-muted">Agora may hide when you click into the game. The check brings it back.</p>
+        </>
+      ),
+      tip: () => (
+        <>
+          Going through a stash tab? <Key>{hotkeyText("mapquickcheck", "Ctrl+X")}</Key> shows just the mods in a
+          small popup beside the cursor, in the colours of your marks. Click a mod there to mark it.
         </>
       ),
       done: (h) => h.itemKind() === "map" && h.checkedMapKind() !== null,

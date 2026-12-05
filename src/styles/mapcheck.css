@@ -1,0 +1,285 @@
+/**
+ * Quick map check popup (mapcheck.html, Ctrl+Shift+X): a map / waystone /
+ * tablet's mods beside the cursor, in the in-game tooltip style (as the
+ * InfoTip / currency tooltip: solid panel, --tip-line edge). Theme tokens only
+ * (tokens.css), so it follows the active theme; sizes × --text-scale.
+ *
+ * The window is transparent and sized to `.mc-frame` (the page measures it),
+ * whose padding leaves room for the panel's shadow.
+ */
+
+@font-face {
+  font-family: 'Fontin';
+  src: url('/fonts/Fontin-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: 'Fontin SmallCaps';
+  src: url('/fonts/Fontin-SmallCaps.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+:root {
+  --text-scale: 1;
+  --mc-font-poe: 'Fontin', Georgia, 'Times New Roman', serif;
+  --mc-base: calc(13px * var(--text-scale));
+  --mc-sm: calc(11px * var(--text-scale));
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  /* Fontin maps "ffi" to an empty ligature glyph (see base.css) */
+  font-variant-ligatures: no-common-ligatures;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  overflow: hidden;
+  font-family: var(--font-ui);
+  color: var(--text-1);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* What the window is sized to: content width, capped, wraps long lines */
+.mc-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  padding: 8px;
+}
+
+.mc {
+  min-width: calc(260px * var(--text-scale));
+  max-width: calc(440px * var(--text-scale));
+  background: var(--surface-solid);
+  border: 1px solid var(--tip-line);
+  border-radius: calc(4px * var(--radius-scale));
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--shadow-ink) 70%, transparent);
+  overflow: hidden;
+}
+
+/* ---- Header: name, tier, verdict ---- */
+
+.mc-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 7px 10px 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--tip-line) 60%, transparent);
+}
+
+.mc-name {
+  font-family: var(--mc-font-poe);
+  font-size: calc(14px * var(--text-scale));
+  color: var(--text-1);
+}
+
+.mc-name--normal { color: var(--poe-rarity-normal); }
+.mc-name--magic { color: var(--poe-rarity-magic); }
+.mc-name--rare { color: var(--poe-rarity-rare); }
+.mc-name--unique { color: var(--poe-rarity-unique); }
+
+.mc-maptier {
+  font-size: var(--mc-sm);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-verdict {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.mc-pill {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  font-size: var(--mc-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* The marks' pills: a lighter wash than the rows' (-bg), so the coloured text
+   stays >= 4.5:1 on it in every theme (Dangerous on its row wash: 4.4:1 dark) */
+.mc-pill--none {
+  color: var(--text-3);
+  border-color: var(--line);
+  font-weight: 400;
+}
+
+.mc-pill--1 {
+  color: var(--poe-tier-good);
+  background: color-mix(in srgb, var(--poe-tier-good) 12%, transparent);
+  border-color: color-mix(in srgb, var(--poe-tier-good) 45%, transparent);
+}
+
+.mc-pill--2 {
+  color: var(--poe-tier-warning);
+  background: color-mix(in srgb, var(--poe-tier-warning) 12%, transparent);
+  border-color: color-mix(in srgb, var(--poe-tier-warning) 45%, transparent);
+}
+
+.mc-pill--3 {
+  color: var(--poe-tier-dangerous);
+  background: color-mix(in srgb, var(--poe-tier-dangerous) 12%, transparent);
+  border-color: color-mix(in srgb, var(--poe-tier-dangerous) 45%, transparent);
+}
+
+/* ---- Mod lines ---- */
+
+.mc-rows {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0;
+}
+
+.mc-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+  padding: 3px 10px 3px 7px;
+  border: 0;
+  border-left: 3px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mc-row:hover {
+  background: var(--hover);
+}
+
+.mc-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* The marks: the same fills and edges as the Mods view's rows */
+.mc-row--t1 {
+  background: var(--poe-tier-good-bg);
+  border-left-color: var(--poe-tier-good);
+}
+
+.mc-row--t2 {
+  background: var(--poe-tier-warning-bg);
+  border-left-color: var(--poe-tier-warning);
+}
+
+.mc-row--t3 {
+  background: var(--poe-tier-dangerous-bg);
+  border-left-color: var(--poe-tier-dangerous);
+}
+
+.mc-row--t1:hover,
+.mc-row--t2:hover,
+.mc-row--t3:hover {
+  background-image: linear-gradient(var(--hover), var(--hover));
+}
+
+/* A tablet line Agora doesn't know: readable, not clickable */
+.mc-row--unknown {
+  cursor: default;
+}
+
+.mc-row--unknown .mc-text {
+  color: var(--text-3);
+  font-style: italic;
+}
+
+.mc-icon {
+  flex: 0 0 auto;
+  width: calc(14px * var(--text-scale));
+  text-align: center;
+  font-weight: 700;
+  font-size: calc(14px * var(--text-scale));
+}
+
+.mc-icon--1 { color: var(--poe-tier-good); }
+.mc-icon--2 { color: var(--poe-tier-warning); }
+.mc-icon--3 { color: var(--poe-tier-dangerous); }
+
+.mc-text {
+  flex: 1;
+  font-family: var(--mc-font-poe);
+  font-size: var(--mc-base);
+  line-height: 1.35;
+  color: var(--text-1);
+}
+
+.mc-text--negative {
+  color: var(--poe-corrupted);
+}
+
+.mc-empty {
+  padding: 4px 10px;
+  font-size: var(--mc-sm);
+  color: var(--text-3);
+}
+
+/* ---- Footer: how to mark, Open in Agora ---- */
+
+.mc-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px 6px;
+  border-top: 1px solid color-mix(in srgb, var(--tip-line) 60%, transparent);
+}
+
+.mc-hint {
+  flex: 1;
+  font-size: var(--mc-sm);
+  color: var(--text-3);
+}
+
+.mc-open {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--mc-sm);
+  cursor: pointer;
+}
+
+.mc-open:hover {
+  color: var(--text-1);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.mc-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* "No item under the cursor" / "Not a map, waystone or tablet" */
+.mc-note {
+  padding: 7px 12px;
+  font-size: var(--mc-sm);
+  color: var(--text-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}

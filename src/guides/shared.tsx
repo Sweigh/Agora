@@ -17,7 +17,7 @@ export function FirstCheck(props: { host: GuideHost; lead?: string }) {
   return (
     <>
       <p>
-        {props.lead ?? "In the game, hover over a piece of gear and press"} <Key>{hotkeyText("run", "Ctrl+D")}</Key>.
+        {props.lead ?? "In the game, hover over a piece of gear and press"} <Key>{hotkeyText("run", "Ctrl+Shift+D")}</Key>.
         Agora reads the item and opens here with its search filters.
       </p>
       <Show when={h.itemKind() === "currency"}>
@@ -28,7 +28,7 @@ export function FirstCheck(props: { host: GuideHost; lead?: string }) {
       </Show>
       <Show when={h.itemKind() === "map"}>
         <p class="guide-note">
-          That was a map check. For this guide, check a piece of gear with {hotkeyText("run", "Ctrl+D")}, or use the
+          That was a map check. For this guide, check a piece of gear with {hotkeyText("run", "Ctrl+Shift+D")}, or use the
           example item.
         </p>
       </Show>

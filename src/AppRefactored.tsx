@@ -747,6 +747,7 @@ function AppRefactored() {
   let unlistenWindowResize: UnlistenFn | null = null;
   let unlistenStartupNotification: UnlistenFn | null = null;
   let unlistenAreaModsUpdated: UnlistenFn | null = null;
+  let unlistenMapMarksChanged: UnlistenFn | null = null;
   let unlistenFocusChanged: UnlistenFn | null = null;
   let unlistenRateLimit: UnlistenFn | null = null;
   let unlistenPricingUpdate: UnlistenFn | null = null;
@@ -1637,6 +1638,14 @@ function AppRefactored() {
       unlistenAreaModsUpdated = await listen<boolean>("area-mods-updated", (event) => {
         if (event.payload === currentGameIsPoe2()) loadAreaMods();
       });
+      // A mark changed in the quick map check's popup (Ctrl+X): show it
+      // here too (the pool list, and the checked item's lines)
+      unlistenMapMarksChanged = await listen<boolean>("map-marks-changed", (event) => {
+        if (event.payload !== currentGameIsPoe2()) return;
+        loadAreaMods();
+        const item = parsedItem();
+        if (item && (item.flag.map || item.flag.waystones)) void loadModTiers(item);
+      });
 
       // Rate limit status updates (push-based from Rust backend)
       unlistenRateLimit = await listen<{
@@ -1827,6 +1836,7 @@ function AppRefactored() {
     unlistenWindowResize?.();
     unlistenStartupNotification?.();
     unlistenAreaModsUpdated?.();
+    unlistenMapMarksChanged?.();
     unlistenFocusChanged?.();
     unlistenRateLimit?.();
     unlistenPurchaseResult?.();

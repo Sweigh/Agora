@@ -38,7 +38,7 @@ pub struct HotkeyConfig {
     pub enabled: bool,
     pub modifier: u8,      // Ctrl=0x2, Alt=0x1, Shift=0x4
     pub keycode: u32,      // Virtual key code
-    pub fonction: String,  // Identifier: "run", "quickcheck", "mapcheck", "config", "close", ...
+    pub fonction: String,  // Identifier: "run", "quickcheck", "mapcheck", "mapquickcheck", "config", "close", ...
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,  // Optional custom URL for link hotkeys
 }
@@ -58,9 +58,14 @@ impl Default for HotkeyConfig {
 /// Default hotkeys for new installations
 fn default_hotkeys() -> Vec<HotkeyConfig> {
     vec![
-        HotkeyConfig { enabled: true, modifier: 0x2, keycode: 68, fonction: "run".into(), value: None },      // Ctrl+D
-        HotkeyConfig { enabled: true, modifier: 0x6, keycode: 68, fonction: "quickcheck".into(), value: None }, // Ctrl+Shift+D: price check that searches right away
-        HotkeyConfig { enabled: true, modifier: 0x2, keycode: 88, fonction: "mapcheck".into(), value: None }, // Ctrl+X
+        // The quick checks are the plain keys, the full views Shift (user's
+        // choice, Dec 5 2026; until then Ctrl+D / Ctrl+X opened Agora and the
+        // quick checks were Ctrl+Shift+D / X). Older configs keep their keys:
+        // see `fallback_combo`.
+        HotkeyConfig { enabled: true, modifier: 0x2, keycode: 68, fonction: "quickcheck".into(), value: None }, // Ctrl+D: price check that searches right away
+        HotkeyConfig { enabled: true, modifier: 0x6, keycode: 68, fonction: "run".into(), value: None },      // Ctrl+Shift+D: price check → the Filters tab
+        HotkeyConfig { enabled: true, modifier: 0x2, keycode: 88, fonction: "mapquickcheck".into(), value: None }, // Ctrl+X: the map / waystone / tablet's mods in a popup at the cursor
+        HotkeyConfig { enabled: true, modifier: 0x6, keycode: 88, fonction: "mapcheck".into(), value: None }, // Ctrl+Shift+X: map check → the Mods view
         HotkeyConfig { enabled: true, modifier: 0x2, keycode: 79, fonction: "config".into(), value: None },   // Ctrl+O
         HotkeyConfig { enabled: true, modifier: 0, keycode: 27, fonction: "close".into(), value: None },       // Escape
         HotkeyConfig { enabled: false, modifier: 0x3, keycode: 68, fonction: "wiki".into(), value: None },    // Ctrl+Alt+D (disabled)
@@ -892,7 +897,23 @@ pub fn get_mod_tier(stat_id: &str, mod_text: &str, is_poe1_map: bool) -> ModHigh
     } else {
         &config.poe2_waystone_mods
     };
+    tier_in(mods, stat_id, mod_text)
+}
 
+/// `get_mod_tier` for several lines at once (the quick map check), reading the
+/// config once instead of once per line.
+pub fn get_mod_tiers(mod_texts: &[String], is_poe1_map: bool) -> Vec<ModHighlightTier> {
+    let config = get_config();
+    let mods = if is_poe1_map {
+        &config.dangerous_map_mods
+    } else {
+        &config.poe2_waystone_mods
+    };
+    mod_texts.iter().map(|t| tier_in(mods, "", t)).collect()
+}
+
+/// The saved tier for a mod in one game's list (see `get_mod_tier`)
+fn tier_in(mods: &[TieredModConfig], stat_id: &str, mod_text: &str) -> ModHighlightTier {
     // Try stat ID first. Exact match: `contains` let "explicit.stat_123" pick up
     // the tier saved for "explicit.stat_1234567".
     if !stat_id.is_empty() {
@@ -1004,11 +1025,32 @@ fn merge_default_hotkeys(mut hotkeys: Vec<HotkeyConfig>, defaults: &[HotkeyConfi
         }
         let mut hk = default_hk.clone();
         if find_hotkey_conflict(&hotkeys, &hk.fonction, hk.enabled, hk.modifier, hk.keycode).is_some() {
-            hk.enabled = false;
+            match fallback_combo(&hk.fonction) {
+                Some((modifier, keycode))
+                    if find_hotkey_conflict(&hotkeys, &hk.fonction, true, modifier, keycode).is_none() =>
+                {
+                    hk.modifier = modifier;
+                    hk.keycode = keycode;
+                }
+                _ => hk.enabled = false,
+            }
         }
         hotkeys.push(hk);
     }
     hotkeys
+}
+
+/// Where a default hotkey goes when its own keys are taken. A config from
+/// before Dec 5 2026 has Price Check on Ctrl+D and Map Check on Ctrl+X (the
+/// old defaults), and the quick checks aren't saved in it (they were always
+/// merged in): they keep the keys those users had, Ctrl+Shift+D and
+/// Ctrl+Shift+X (the quick map check is new; it gets the same pattern).
+fn fallback_combo(fonction: &str) -> Option<(u8, u32)> {
+    match fonction {
+        "quickcheck" => Some((0x6, 68)),    // Ctrl+Shift+D
+        "mapquickcheck" => Some((0x6, 88)), // Ctrl+Shift+X
+        _ => None,
+    }
 }
 
 /// Find another ENABLED hotkey already bound to the same (modifier, keycode) combo.
@@ -1479,12 +1521,12 @@ mod tests {
     #[test]
     fn test_find_hotkey_conflict() {
         let hks = default_hotkeys();
-        // Ctrl+D is "run"
-        assert_eq!(find_hotkey_conflict(&hks, "config", true, 0x2, 68), Some("run".to_string()));
-        // Re-saving run's own combo is not a conflict
-        assert_eq!(find_hotkey_conflict(&hks, "run", true, 0x2, 68), None);
-        // Different modifier = different combo (Ctrl+Shift+D is the quick price check)
-        assert_eq!(find_hotkey_conflict(&hks, "config", true, 0x6, 68), Some("quickcheck".to_string()));
+        // Ctrl+D is the quick price check
+        assert_eq!(find_hotkey_conflict(&hks, "config", true, 0x2, 68), Some("quickcheck".to_string()));
+        // Re-saving its own combo is not a conflict
+        assert_eq!(find_hotkey_conflict(&hks, "quickcheck", true, 0x2, 68), None);
+        // Different modifier = different combo (Ctrl+Shift+D is the price check → Filters)
+        assert_eq!(find_hotkey_conflict(&hks, "config", true, 0x6, 68), Some("run".to_string()));
         assert_eq!(find_hotkey_conflict(&hks, "config", true, 0x4, 68), None);
         // Disabled or unbound candidates never conflict
         assert_eq!(find_hotkey_conflict(&hks, "config", false, 0x2, 68), None);
@@ -1495,15 +1537,44 @@ mod tests {
         assert_eq!(find_hotkey_conflict(&hks, "hideout", true, 0, 27), Some("close".to_string()));
     }
 
+    /// A config saved before the Dec 5 2026 defaults: Price Check on Ctrl+D,
+    /// Map Check on Ctrl+X, no quick checks stored
+    fn old_saved_hotkeys() -> Vec<HotkeyConfig> {
+        default_hotkeys()
+            .into_iter()
+            .filter(|h| h.fonction != "quickcheck" && h.fonction != "mapquickcheck")
+            .map(|mut h| {
+                if h.fonction == "run" || h.fonction == "mapcheck" {
+                    h.modifier = 0x2;
+                }
+                h
+            })
+            .collect()
+    }
+
+    fn combo(hks: &[HotkeyConfig], fonction: &str) -> (bool, u8, u32) {
+        let h = hks.iter().find(|h| h.fonction == fonction).expect("hotkey present");
+        (h.enabled, h.modifier, h.keycode)
+    }
+
+    #[test]
+    fn older_configs_keep_their_keys_and_get_the_quick_checks_on_shift() {
+        let merged = merge_default_hotkeys(old_saved_hotkeys(), &default_hotkeys());
+        assert_eq!(combo(&merged, "run"), (true, 0x2, 68));
+        assert_eq!(combo(&merged, "mapcheck"), (true, 0x2, 88));
+        assert_eq!(combo(&merged, "quickcheck"), (true, 0x6, 68));
+        assert_eq!(combo(&merged, "mapquickcheck"), (true, 0x6, 88));
+        // An existing entry is never touched
+        assert_eq!(merge_default_hotkeys(merged.clone(), &default_hotkeys()).len(), merged.len());
+    }
+
     #[test]
     fn new_default_hotkey_never_takes_a_users_combination() {
-        let defaults = default_hotkeys();
-        // An older config: the user enabled poe.ninja on Ctrl+Shift+D, no quick check yet
-        let saved: Vec<HotkeyConfig> = defaults
-            .iter()
-            .filter(|h| h.fonction != "quickcheck")
-            .map(|h| {
-                let mut h = h.clone();
+        // An older config where the user enabled poe.ninja on Ctrl+Shift+D: the
+        // quick check's default (Ctrl+D) and fallback are both taken
+        let saved: Vec<HotkeyConfig> = old_saved_hotkeys()
+            .into_iter()
+            .map(|mut h| {
                 if h.fonction == "ninja" {
                     h.enabled = true;
                     h.modifier = 0x6;
@@ -1512,18 +1583,17 @@ mod tests {
                 h
             })
             .collect();
-        let merged = merge_default_hotkeys(saved, &defaults);
-        let quick = merged.iter().find(|h| h.fonction == "quickcheck").expect("quick check added");
-        assert!(!quick.enabled, "the user's poe.ninja binding must win");
-        assert!(merged.iter().find(|h| h.fonction == "ninja").unwrap().enabled);
+        let merged = merge_default_hotkeys(saved, &default_hotkeys());
+        assert!(!combo(&merged, "quickcheck").0, "the user's bindings must win");
+        assert!(combo(&merged, "ninja").0);
+        assert_eq!(combo(&merged, "run"), (true, 0x2, 68));
 
-        // Without a clash it's added as the default (on)
-        let saved: Vec<HotkeyConfig> = defaults.iter().filter(|h| h.fonction != "quickcheck").cloned().collect();
-        let merged = merge_default_hotkeys(saved, &defaults);
-        let quick = merged.iter().find(|h| h.fonction == "quickcheck").unwrap();
-        assert!(quick.enabled && quick.modifier == 0x6 && quick.keycode == 68);
-        // An existing entry is never touched
-        assert_eq!(merge_default_hotkeys(merged.clone(), &defaults).len(), merged.len());
+        // A fresh install: the defaults as they are
+        let merged = merge_default_hotkeys(Vec::new(), &default_hotkeys());
+        assert_eq!(combo(&merged, "quickcheck"), (true, 0x2, 68));
+        assert_eq!(combo(&merged, "run"), (true, 0x6, 68));
+        assert_eq!(combo(&merged, "mapquickcheck"), (true, 0x2, 88));
+        assert_eq!(combo(&merged, "mapcheck"), (true, 0x6, 88));
     }
 
     #[test]
@@ -1570,7 +1640,7 @@ mod tests {
         assert_eq!(parsed.selected_league_poe1, Some("Standard".to_string()));
         assert_eq!(parsed.selected_league_poe2, Some("Hardcore".to_string()));
         assert_eq!(parsed.hotkeys.len(), default_hotkeys().len());
-        assert_eq!(parsed.hotkeys.len(), 11);
+        assert_eq!(parsed.hotkeys.len(), 12);
         assert_eq!(parsed.currency_favorites_poe1, vec!["Divine Orb".to_string()]);
         assert_eq!(parsed.stash_monitored_tabs, vec!["tab1".to_string()]);
         assert_eq!(parsed.stash_min_score, Some(5));

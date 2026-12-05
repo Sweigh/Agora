@@ -665,7 +665,7 @@ export function TradeView(props: TradeViewProps) {
             {/* Item Header (name, rarity, influences, class/base, display-only stats) */}
             <Show when={props.item && props.isExampleItem}>
               <p class="trade-view__example" role="note">
-                Example item from the guide. Press {hotkeyText("run", "Ctrl+D")} on an item in the game to check your own.
+                Example item from the guide. Press {hotkeyText("run", "Ctrl+Shift+D")} on an item in the game to check your own.
               </p>
             </Show>
             <Show when={props.item}>
@@ -805,8 +805,8 @@ export function TradeView(props: TradeViewProps) {
             {/* Manual search with no item: say how to get one instead of a blank void */}
             <Show when={!props.item}>
               <div class="trade-view__manual-hint">
-                <p>No item loaded. Hover an item in PoE and press <kbd>Ctrl+D</kbd> to price check it,
-                  or <kbd>Ctrl+X</kbd> on a map/waystone.</p>
+                <p>No item loaded. Hover an item in PoE and press <kbd>{hotkeyText("run", "Ctrl+Shift+D")}</kbd> to price
+                  check it, or <kbd>{hotkeyText("mapcheck", "Ctrl+Shift+X")}</kbd> on a map/waystone.</p>
                 <p>You can also build a search by hand with the filters above.</p>
               </div>
             </Show>

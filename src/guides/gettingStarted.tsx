@@ -146,7 +146,7 @@ function Recap(props: { host: GuideHost }) {
         {
           done: checked(),
           label: checked() ? <>Price checked {h.itemName()}{h.isExampleItem() ? " (example)" : ""}</> : "Your first price check",
-          detail: checked() ? undefined : <>Press <Key>{hotkeyText("run", "Ctrl+D")}</Key> on an item in the game</>,
+          detail: checked() ? undefined : <>Press <Key>{hotkeyText("run", "Ctrl+Shift+D")}</Key> on an item in the game</>,
         },
         {
           done: searched(),
@@ -298,9 +298,10 @@ export const gettingStarted = defineGuide({
         <>
           <p>These work while you play:</p>
           <ul class="guide-list">
-            <li><Key>{hotkeyText("run", "Ctrl+D")}</Key> price check the item under the cursor</li>
-            <li><Key>{hotkeyText("quickcheck", "Ctrl+Shift+D")}</Key> price check and search at once</li>
-            <li><Key>{hotkeyText("mapcheck", "Ctrl+X")}</Key> check a map or waystone's mods</li>
+            <li><Key>{hotkeyText("quickcheck", "Ctrl+D")}</Key> price check the item under the cursor and search at once</li>
+            <li><Key>{hotkeyText("run", "Ctrl+Shift+D")}</Key> price check, choosing the filters before searching</li>
+            <li><Key>{hotkeyText("mapquickcheck", "Ctrl+X")}</Key> a map, waystone or tablet's mods, beside the cursor</li>
+            <li><Key>{hotkeyText("mapcheck", "Ctrl+Shift+X")}</Key> the same in Agora's Mods view</li>
             <li><Key>{hotkeyText("close", "Escape")}</Key> hide Agora</li>
           </ul>
           <p class="guide-muted">To change one, click its box and press the new keys.</p>
@@ -364,7 +365,7 @@ export const gettingStarted = defineGuide({
       success: (h) => (h.resultCount() > 0 ? `Found ${plural(h.resultCount(), "listing")}` : "Search done"),
       tip: () => (
         <>
-          Next time, <Key>{hotkeyText("quickcheck", "Ctrl+Shift+D")}</Key> checks and searches in one go, straight to
+          Next time, <Key>{hotkeyText("quickcheck", "Ctrl+D")}</Key> checks and searches in one go, straight to
           the results.
         </>
       ),

@@ -111,7 +111,7 @@ export const currencyGuide = defineGuide({
       ),
       tip: () => (
         <>
-          <Key>{hotkeyText("run", "Ctrl+D")}</Key> on a currency in the game opens it here, among its category.
+          <Key>{hotkeyText("run", "Ctrl+Shift+D")}</Key> on a currency in the game opens it here, among its category.
         </>
       ),
     },
