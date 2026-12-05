@@ -1325,11 +1325,36 @@
   white-space: nowrap;
 }
 
+/* One unit, then (a checked stack) the stack's worth, same size, right-aligned */
+.currency-view__detail-prices {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
 .currency-view__detail-values {
   display: flex;
   align-items: baseline;
+  justify-content: flex-end;
   gap: var(--spacing-lg);
   flex-shrink: 0;
+}
+
+.currency-view__detail-values--stack {
+  padding-top: 2px;
+  border-top: 1px solid var(--line);
+}
+
+.currency-view__detail-row-label {
+  font-family: var(--font-label);
+  font-size: var(--font-size-sm);
+  text-transform: var(--label-case);
+  font-variant: var(--label-variant);
+  letter-spacing: 0.06em;
+  color: var(--text-3);
+  white-space: nowrap;
 }
 
 .currency-view__detail-value {
@@ -1353,10 +1378,6 @@
   margin-bottom: var(--spacing-xs);
   font-size: var(--font-size-base);
   color: var(--text-2);
-}
-
-.currency-view__detail-stack {
-  color: var(--text-1);
 }
 
 .currency-view__detail-subheader {

@@ -1359,6 +1359,27 @@ export function CurrencyView(props: CurrencyViewProps) {
   });
 
   // Value of the checked stack ("Stack Size: 15/20")
+  /** Chaos and the second unit (PoE2: Divine first when worth a Divine or more;
+      PoE1's second value already is Divines) */
+  const PriceValues = (v: { chaos: number; high: number; divine: number }) => (
+    <>
+      <Show when={props.isPoe2 && v.divine >= 1}>
+        <span class="currency-view__detail-value" data-tip={`At ${formatValue(divineChaos())} Chaos per Divine`}>
+          {formatDivine(v.divine)}
+          <span class="currency-view__detail-value-label"> Divine</span>
+        </span>
+      </Show>
+      <span class="currency-view__detail-value">
+        {formatValue(v.chaos)}
+        <span class="currency-view__detail-value-label"> Chaos</span>
+      </span>
+      <span class="currency-view__detail-value">
+        {formatValue(v.high)}
+        <span class="currency-view__detail-value-label"> {props.highTierName.split(' ')[0]}</span>
+      </span>
+    </>
+  );
+
   const stackValue = createMemo(() => {
     const item = props.currencyItem;
     const p = selectedPricing();
@@ -1591,40 +1612,30 @@ export function CurrencyView(props: CurrencyViewProps) {
               <Show when={selectedPricing()!.chaos_value > 0} fallback={
                 <span class="currency-view__detail-value-label" style={{ color: "var(--color-text-muted)" }} data-tip={NO_NINJA_DATA_TIP}>No poe.ninja data</span>
               }>
-                <div class="currency-view__detail-values">
-                  {/* PoE2: worth a Divine or more → its Divine price first (PoE1's
-                      second value already is Divines) */}
-                  <Show when={props.isPoe2 && divineValue(selectedPricing()!) >= 1}>
-                    <span class="currency-view__detail-value" data-tip={`At ${formatValue(divineChaos())} Chaos per Divine`}>
-                      {formatDivine(divineValue(selectedPricing()!))}
-                      <span class="currency-view__detail-value-label"> Divine</span>
-                    </span>
+                {/* One unit, and (a checked stack: lifeforce, cards …) the
+                    stack's worth right under it, as prominent (user, Dec 5 2026:
+                    it was easy to miss in the line under the title) */}
+                <div class="currency-view__detail-prices">
+                  <div class="currency-view__detail-values">
+                    <Show when={stackValue()}>
+                      <span class="currency-view__detail-row-label">Each</span>
+                    </Show>
+                    <PriceValues chaos={selectedPricing()!.chaos_value} high={selectedPricing()!.high_tier_value} divine={divineValue(selectedPricing()!)} />
+                  </div>
+                  <Show when={stackValue()}>
+                    <div class="currency-view__detail-values currency-view__detail-values--stack" data-tip="What the stack you checked is worth">
+                      <span class="currency-view__detail-row-label">Stack of {stackValue()!.n.toLocaleString()}</span>
+                      <PriceValues chaos={stackValue()!.chaos} high={stackValue()!.high} divine={stackValue()!.divine} />
+                    </div>
                   </Show>
-                  <span class="currency-view__detail-value">
-                    {formatValue(selectedPricing()!.chaos_value)}
-                    <span class="currency-view__detail-value-label"> Chaos</span>
-                  </span>
-                  <span class="currency-view__detail-value">
-                    {formatValue(selectedPricing()!.high_tier_value)}
-                    <span class="currency-view__detail-value-label"> {props.highTierName.split(' ')[0]}</span>
-                  </span>
                 </div>
               </Show>
             </Show>
           </div>
 
-          {/* The checked stack's value, and where this currency stands in its category */}
-          <Show when={stackValue() || categoryRank()}>
+          {/* Where this currency stands in its category */}
+          <Show when={categoryRank()}>
             <div class="currency-view__detail-context">
-              <Show when={stackValue()}>
-                <span class="currency-view__detail-stack" data-tip="Value of the stack you checked">
-                  Stack of {stackValue()!.n}: {formatValue(stackValue()!.chaos)} Chaos
-                  {' · '}{formatValue(stackValue()!.high)} {props.highTierName.split(' ')[0]}
-                  <Show when={props.isPoe2 && stackValue()!.divine >= 1}>
-                    {' · '}{formatDivine(stackValue()!.divine)} Divine
-                  </Show>
-                </span>
-              </Show>
               <Show when={categoryRank()}>
                 <span
                   class="currency-view__detail-rank"

@@ -480,7 +480,7 @@ Ctrl+D on currency / a divination card opens the Currency view. It felt slow bec
 - **A check narrows the table to the item's category** (`focusCurrency`: Essences, Runes, Idols, Abyssal Bones…), so it's compared with its peers and only that category's rows render. The user can pick "All" again. Before prices have loaded, the category is applied when they arrive (`pendingCurrencyFocus`). `focusSeq` makes the view clear its search box and scroll the row into view.
 - **The window is shown right after routing** for currency checks, not after the trade-filter setup (searchability / defaults IPC), which only matters if the user switches to Trade.
 - **The checked row has a gold frame** (`--color-accent-bright`, inset box-shadow, `.currency-view__pricing-row--highlighted`). It used to be a faint blue tint + left bar, which was hard to see and looked like the buy/sell signal shading (also a tint + left bar). Keep the selection a different shape from the signals.
-- **Detail panel:** the stack's value ("Stack of 15: …"; `ItemData.stack_size`, declared but never parsed until now) and its rank in the category ("#3 of 82 in Essences · 2.1× the category median").
+- **Detail panel:** the stack's value and its rank in the category ("#3 of 82 in Essences · 2.1× the category median"). **The stack's value sits on the right under the unit price, as large** (Dec 5 2026, user's request: "Stack of 1043: …" in the line under the title was easy to miss): rows "Each" and "Stack of 1,043" (`currency-view__detail-prices`, `PriceValues`; `ItemData.stack_size`).
 
 ### Price History (Redesigned Dec 1 2026)
 
