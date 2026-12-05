@@ -179,6 +179,8 @@
   align-items: center;
   gap: 8px;
   margin-left: auto;
+  max-width: 100%; /* never wider than the row (narrow windows) */
+  min-width: 0;
 }
 
 /* Row direction: 100% here is the row's width, so the note gets its own line */
@@ -318,8 +320,11 @@
 /* Sliders: value, then a bronze fill up to the thumb (--pct set inline) */
 .settings-range {
   display: flex;
+  flex-wrap: wrap; /* a narrow window: the slider goes under its readout */
+  justify-content: flex-end;
   align-items: center;
-  gap: 10px;
+  gap: 6px 10px;
+  max-width: 100%;
 }
 
 .settings-range__readout {
@@ -327,7 +332,7 @@
   align-items: baseline;
   justify-content: flex-end;
   gap: 8px;
-  min-width: calc(150px * var(--text-scale));
+  min-width: min(calc(150px * var(--text-scale)), 100%);
 }
 
 .settings-range__value {
@@ -341,7 +346,7 @@
 .settings-range__input {
   -webkit-appearance: none;
   appearance: none;
-  width: calc(200px * var(--text-scale));
+  width: min(calc(200px * var(--text-scale)), 100%);
   height: 18px;
   margin: 0;
   background: transparent;
@@ -428,12 +433,13 @@
 /* Game install paths: the field takes the row's width */
 .settings-path {
   display: flex;
+  flex-wrap: wrap; /* a narrow window: the buttons go under the folder */
   align-items: center;
   gap: 8px;
 }
 
 .settings-path__input {
-  flex: 1 1 auto;
+  flex: 1 1 calc(200px * var(--text-scale));
   min-width: 0;
   width: auto;
 }
@@ -553,4 +559,230 @@
   font-family: var(--font-family-poe);
   line-height: 1.3;
   color: rgb(222, 213, 190);
+}
+
+/* =========================================
+   Polish pass of the other tabs (Dec 4 2026)
+   ========================================= */
+
+/* A setting that belongs to the one above it (Transparency's two "Solid …",
+   Starting Minimum's "Below the Roll By"): indented under a thin rule */
+.settings-row--sub {
+  padding-left: calc(var(--spacing-md) + 18px);
+  position: relative;
+}
+
+.settings-row--sub::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--spacing-md) + 4px);
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 1px;
+  background: rgba(176, 138, 74, 0.35);
+}
+
+/* It doesn't apply right now (e.g. Transparency is Solid, or the window is
+   pinned): the name is muted, still readable (no opacity), still settable */
+.settings-row--idle .settings-label__text {
+  color: var(--color-text-muted);
+}
+
+/* An example of what a setting shows (Descriptive Affix Labels) */
+.settings-example {
+  padding: 1px 6px;
+  border: 1px solid #6f6352;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.35);
+  font-size: var(--font-size-sm);
+  color: rgb(203, 192, 162);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A small tag after a name (PoE2) */
+.settings-tag {
+  padding: 0 5px;
+  border: 1px solid #8a6a3a;
+  border-radius: 2px;
+  font-size: calc(10px * var(--text-scale));
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: rgb(203, 192, 162);
+}
+
+.settings-status--none { color: var(--color-text-muted); }
+
+/* Two choices side by side, one chosen (Fractured / Desecrated Mods) */
+.settings-seg {
+  display: inline-flex;
+  border: 1px solid #6f6352;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.settings-seg__btn {
+  padding: 4px 12px;
+  border: none;
+  background: rgba(0, 0, 0, 0.35);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  color: rgb(203, 192, 162);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.settings-seg__btn + .settings-seg__btn {
+  border-left: 1px solid #6f6352;
+}
+
+.settings-seg__btn:hover {
+  background: rgba(138, 106, 58, 0.18);
+}
+
+.settings-seg__btn--on {
+  background: linear-gradient(180deg, #8a5a28 0%, #6a4420 100%);
+  color: #fff3dc; /* ≥ 7:1 on the bronze */
+}
+
+/* Search: restore the defaults (two steps) */
+.settings-restore {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+/* Theme cards */
+.settings-themes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(220px * var(--text-scale))), 1fr));
+  gap: 8px;
+  padding: 10px;
+}
+
+.settings-theme {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #6f6352;
+  border-radius: var(--radius-md);
+  background: rgba(0, 0, 0, 0.3);
+  font: inherit;
+  text-align: left;
+  color: rgb(203, 192, 162);
+  cursor: pointer;
+}
+
+.settings-theme:hover {
+  border-color: #8a6a3a;
+}
+
+.settings-theme--on {
+  border-color: var(--color-accent-bright);
+  background: rgba(138, 106, 58, 0.22);
+}
+
+.settings-theme__swatch {
+  flex-shrink: 0;
+  display: inline-flex;
+  overflow: hidden;
+  width: calc(42px * var(--text-scale));
+  height: calc(28px * var(--text-scale));
+  border: 1px solid rgba(176, 138, 74, 0.6);
+  border-radius: 4px;
+}
+
+.settings-theme__swatch > span {
+  flex: 1;
+}
+
+/* Agora Dark: stone, bronze, parchment */
+.settings-theme__swatch--agora-dark > span:nth-child(1) { background: #14110d; }
+.settings-theme__swatch--agora-dark > span:nth-child(2) { background: #b8873f; }
+.settings-theme__swatch--agora-dark > span:nth-child(3) { background: #ded5be; }
+
+.settings-theme__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.settings-theme__name {
+  font-family: 'Fontin SmallCaps', var(--font-family-poe);
+  font-size: calc(15px * var(--text-scale));
+  color: var(--agora-gold-leaf, #dcb86c);
+}
+
+.settings-theme__check {
+  color: #6fdc8c;
+  font-family: var(--font-family);
+  font-size: var(--font-size-sm);
+}
+
+.settings-theme__desc {
+  font-size: var(--font-size-sm);
+  color: rgb(185, 173, 134);
+}
+
+/* Updates: one panel saying where things stand */
+.updates-card {
+  padding: 12px 14px;
+}
+
+.updates-card__main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.updates-card__icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(34px * var(--text-scale));
+  height: calc(34px * var(--text-scale));
+  border: 1px solid rgba(176, 138, 74, 0.6);
+  border-radius: 50%;
+  background: rgba(138, 106, 58, 0.18);
+  font-size: calc(16px * var(--text-scale));
+  color: var(--agora-gold-leaf, #dcb86c);
+}
+
+.updates-card--available .updates-card__icon {
+  border-color: #f0cd77;
+  background: linear-gradient(180deg, #f2cd78, #cf973f);
+  color: #140d04;
+}
+
+.updates-card__text {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.updates-card__title {
+  font-family: 'Fontin SmallCaps', var(--font-family-poe);
+  font-size: calc(17px * var(--text-scale));
+  color: var(--agora-gold-leaf, #dcb86c);
+}
+
+.updates-card__sub {
+  font-size: var(--font-size-sm);
+  color: rgb(185, 173, 134);
+}
+
+.updates-card__actions {
+  margin-left: auto;
+}
+
+.updates-card__progress {
+  margin-top: 10px;
+}
+
+.updates-card__msg {
+  margin-top: 8px;
 }

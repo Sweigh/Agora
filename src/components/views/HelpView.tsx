@@ -303,7 +303,7 @@ export function HelpView(props: HelpViewProps) {
       a: () => (
         <>
           That's on purpose, so it stays out of your way; your next price check brings it back. To keep it open, click
-          the pin in the title bar, or switch off Close on Focus Loss in Settings → System.
+          the pin in the title bar, or switch off Hide When You Click the Game in Settings → System.
         </>
       ),
       action: { label: "Open System settings", run: () => host()?.openSettings("system") },

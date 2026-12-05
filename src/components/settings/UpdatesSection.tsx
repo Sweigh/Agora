@@ -10,7 +10,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { UpdateInfo, UpdateProgress, UpdateStatus } from "../../types/update";
 import { parseReleaseNotes, type InlinePart } from "../../utils/releaseNotes";
-import { SettingRow, SettingsGroup } from "./SettingHelp";
+import { SettingsGroup } from "./SettingHelp";
 
 /** One line of notes text with its **bold** / `code` parts */
 function Inline(p: { parts: InlinePart[] }) {
@@ -60,6 +60,8 @@ export function UpdatesSection(props: Props) {
   const [error, setError] = createSignal<string | null>(null);
   const [installing, setInstalling] = createSignal(false);
   const [progress, setProgress] = createSignal<UpdateProgress | null>(null);
+  /** When "Check for updates" last answered (this session) */
+  const [checkedAt, setCheckedAt] = createSignal<Date | null>(null);
 
   let unlisten: UnlistenFn | null = null;
   let disposed = false;
@@ -95,7 +97,7 @@ export function UpdatesSection(props: Props) {
     try {
       const info = await invoke<UpdateInfo | null>("check_for_update");
       apply(info);
-      if (!info) setMessage("Agora is up to date.");
+      setCheckedAt(new Date());
     } catch (e) {
       setError(String(e));
     } finally {
@@ -127,71 +129,85 @@ export function UpdatesSection(props: Props) {
     return Math.min(100, Math.round((p.downloaded / p.total) * 100));
   };
 
+  const current = () => status()?.current_version ?? "…";
+  const notConfigured = () => status()?.configured === false;
+  /** The panel's headline: what's known, never "up to date" before a check said so */
+  const title = () => {
+    const a = available();
+    if (a) return `Agora ${a.version} is available`;
+    if (notConfigured()) return `Agora ${current()}`;
+    if (checkedAt()) return "Agora is up to date";
+    return `Agora ${current()}`;
+  };
+  const subtitle = () => {
+    const a = available();
+    if (a) return `You have ${current()}${a.date ? ` · released ${new Date(a.date).toLocaleDateString()}` : ""}`;
+    if (notConfigured()) return "In-app updates aren't set up in this build.";
+    const at = checkedAt();
+    if (at) return `Version ${current()} · checked at ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+    return "Agora checks for a new version each time it starts.";
+  };
+
   return (
     <div>
       <SettingsGroup title="Updates" tip={[{
-        text: "Agora checks for a new version once at startup. Updates are downloaded from Agora's public releases page, verified with Agora's signing key, and installed in place. Your settings and data are kept.",
+        text: "Updates come from Agora's public releases page, are checked against Agora's signing key, and install in place. Your settings and data are kept.",
       }]}>
-        <SettingRow
-          label="Installed Version"
-          status={<span class="settings-status">{status()?.current_version ?? "…"}</span>}
-          note={status()?.configured === false
-            ? <p class="settings-hint">In-app updates are not configured in this build.</p>
-            : undefined}
-        >
-          <button
-            type="button"
-            class="settings-btn"
-            onClick={check}
-            disabled={checking() || installing() || status()?.configured === false}
-          >
-            {checking() ? "Checking…" : "Check for updates"}
-          </button>
-        </SettingRow>
-
-        <Show when={available()}>
-          {(info) => (
-            <SettingRow
-              label={`Agora ${info().version} is available`}
-              status={
-                <Show when={info().date}>
-                  {(d) => <span class="settings-hint">{new Date(d()).toLocaleDateString()}</span>}
-                </Show>
-              }
-              note={installing() ? (
-                <>
-                  <div class="updates-section__progress">
-                    <div class="updates-section__bar" style={{ width: `${percent() ?? 0}%` }} />
-                  </div>
-                  <p class="settings-hint" role="status">
-                    {progress()?.done
-                      ? "Starting the installer — Agora will close and reopen when the update is done."
-                      : progress()?.downloaded
-                        ? `Downloading… ${formatBytes(progress()!.downloaded!)}${progress()?.total ? ` of ${formatBytes(progress()!.total!)}` : ""}`
-                        : "Downloading…"}
-                  </p>
-                </>
-              ) : undefined}
-            >
-              <button
-                type="button"
-                class="settings-btn settings-btn--primary"
-                onClick={install}
-                disabled={installing()}
+        <div class="updates-card" classList={{ "updates-card--available": !!available() }}>
+          <div class="updates-card__main">
+            <span class="updates-card__icon" aria-hidden="true">{available() ? "⬆" : checkedAt() ? "✓" : "↻"}</span>
+            <div class="updates-card__text">
+              <div class="updates-card__title">{title()}</div>
+              <div class="updates-card__sub">{subtitle()}</div>
+            </div>
+            <div class="updates-card__actions">
+              <Show
+                when={available()}
+                fallback={
+                  <button
+                    type="button"
+                    class="settings-btn"
+                    onClick={check}
+                    disabled={checking() || installing() || notConfigured()}
+                  >
+                    {checking() ? "Checking…" : "Check for updates"}
+                  </button>
+                }
               >
-                {installing() ? "Updating…" : "Update now"}
-              </button>
-            </SettingRow>
-          )}
-        </Show>
-      </SettingsGroup>
+                <button
+                  type="button"
+                  class="settings-btn settings-btn--primary"
+                  onClick={install}
+                  disabled={installing()}
+                >
+                  {installing() ? "Updating…" : "Update now"}
+                </button>
+              </Show>
+            </div>
+          </div>
 
-      <Show when={message()}>
-        <p class="settings-success" role="status">{message()}</p>
-      </Show>
-      <Show when={error()}>
-        <p class="settings-alert" role="alert">{error()}</p>
-      </Show>
+          <Show when={installing()}>
+            <div class="updates-card__progress">
+              <div class="updates-section__progress">
+                <div class="updates-section__bar" style={{ width: `${percent() ?? 0}%` }} />
+              </div>
+              <p class="settings-hint" role="status">
+                {progress()?.done
+                  ? "Starting the installer: Agora closes and opens again when the update is done."
+                  : progress()?.downloaded
+                    ? `Downloading… ${formatBytes(progress()!.downloaded!)}${progress()?.total ? ` of ${formatBytes(progress()!.total!)}` : ""}`
+                    : "Downloading…"}
+              </p>
+            </div>
+          </Show>
+          <Show when={message()}>
+            <p class="settings-success updates-card__msg" role="status">{message()}</p>
+          </Show>
+          <Show when={error()}>
+            <p class="settings-alert updates-card__msg" role="alert">{error()}</p>
+          </Show>
+        </div>
+      </SettingsGroup>
 
       {/* "What's new": below the group, on its own panel (the notes can be long) */}
       <Show when={available()?.notes}>

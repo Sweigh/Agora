@@ -95,6 +95,7 @@ permissions = [
   "allow-get-currency-favorites",
   "allow-toggle-currency-favorite",
   "allow-validate-install-path",
+  "allow-detect-install-path",
   "allow-detect-active-game",
   "allow-get-last-game-is-poe2",
   "allow-set-last-game-is-poe2",

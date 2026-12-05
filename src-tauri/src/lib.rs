@@ -3181,6 +3181,19 @@ fn toggle_currency_favorite(name: String, is_poe2: bool) -> Result<Vec<String>, 
     config_service::toggle_currency_favorite(&name, is_poe2)
 }
 
+/// Tauri command: look for the game in the usual places (Steam libraries,
+/// standalone / Epic), as the startup does; None when it isn't found. For
+/// Settings → System's "Find" button. Doesn't save anything.
+#[tauri::command]
+async fn detect_install_path(is_poe2: bool) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        services::game_data_service::auto_detect_poe_install_path(is_poe2)
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 /// Tauri command: Validate an install path (checks for game exe)
 #[tauri::command]
 fn validate_install_path(path: String, is_poe2: bool) -> Result<bool, String> {
@@ -4945,6 +4958,7 @@ pub fn run() {
             get_currency_favorites,
             toggle_currency_favorite,
             validate_install_path,
+            detect_install_path,
             detect_active_game,
             get_last_game_is_poe2,
             set_last_game_is_poe2,

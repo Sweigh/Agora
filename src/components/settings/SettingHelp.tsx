@@ -77,9 +77,12 @@ export function SettingRow(props: {
   note?: JSX.Element;
   /** the control(s) */
   children?: JSX.Element;
+  /** extra classes, e.g. "settings-row--sub" (a setting that belongs to the
+   *  one above), "settings-row--idle" (it doesn't apply right now) */
+  class?: string;
 }) {
   return (
-    <div class="settings-row">
+    <div class={props.class ? `settings-row ${props.class}` : "settings-row"}>
       <div class="settings-row__main">
         {props.lead}
         <SettingLabel text={props.label} for={props.for} tip={props.tip} />

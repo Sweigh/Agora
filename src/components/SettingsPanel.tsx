@@ -562,6 +562,27 @@ export function SettingsPanel(props: Props) {
     }
   };
 
+  /** Two (or a few) choices side by side, one chosen */
+  const Segmented = <T,>(p: { label: string; options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) => (
+    <div class="settings-seg" role="radiogroup" aria-label={p.label}>
+      <For each={p.options}>
+        {(o) => (
+          <button
+            type="button"
+            role="radio"
+            aria-checked={p.value === o.value}
+            class="settings-seg__btn"
+            classList={{ 'settings-seg__btn--on': p.value === o.value }}
+            onClick={() => p.onChange(o.value)}
+          >
+            {o.label}
+          </button>
+        )}
+      </For>
+    </div>
+  );
+  const [confirmRestore, setConfirmRestore] = createSignal(false);
+
   // One on/off switch, the same everywhere
   // (`refuse`: the change isn't allowed right now; the switch goes straight
   // back, since the browser has already flipped it)
@@ -594,6 +615,26 @@ export function SettingsPanel(props: Props) {
   ];
 
   /** One game's install path: name + status, then the path field */
+  /** Settings → System → Find: the game folder in the usual places */
+  const findInstallPath = async (isPoe2: boolean): Promise<boolean> => {
+    try {
+      const found = await invoke<string | null>('detect_install_path', { isPoe2 });
+      if (!found) return false;
+      if (isPoe2) await updatePoe2Path(found);
+      else await updatePoe1Path(found);
+      return true;
+    } catch (e) {
+      console.error('Failed to look for the game folder:', e);
+      return false;
+    }
+  };
+  // Pinned: "Hide When You Click the Game" doesn't apply (System tab)
+  const [pinnedNow, setPinnedNow] = createSignal(false);
+  invoke<boolean>('get_window_pinned').then(setPinnedNow).catch(() => {});
+
+  /** A game folder: found / not a game folder / not set, Browse, Find (the
+   *  usual places, as at startup), and a reminder that the game files are read
+   *  at the next start */
   const PathRow = (p: {
     game: string;
     id: string;
@@ -603,44 +644,78 @@ export function SettingsPanel(props: Props) {
     onInput: (v: string) => void;
     onBrowse: () => void;
     onClear: () => void;
-  }) => (
-    <SettingRow
-      label={p.game}
-      for={p.id}
-      status={
-        <Show when={p.valid !== null}>
-          <span class={`settings-status ${p.valid ? 'settings-status--ok' : 'settings-status--bad'}`}>
-            {p.valid ? '✓ Valid' : '✗ Invalid'}
-          </span>
-        </Show>
+    /** Looks in the usual places; true when it found and set the folder */
+    onFind: () => Promise<boolean>;
+  }) => {
+    const [finding, setFinding] = createSignal(false);
+    const [notFound, setNotFound] = createSignal(false);
+    const [changed, setChanged] = createSignal(false);
+    const touched = <A extends unknown[]>(f: (...a: A) => unknown) => (...a: A) => {
+      setChanged(true);
+      setNotFound(false);
+      f(...a);
+    };
+    const find = async () => {
+      setFinding(true);
+      setNotFound(false);
+      try {
+        const found = await p.onFind();
+        if (found) setChanged(true);
+        else setNotFound(true);
+      } finally {
+        setFinding(false);
       }
-      note={
-        <>
-          <div class="settings-path">
-            <input
-              id={p.id}
-              type="text"
-              class="tf-input tf-input--text settings-path__input"
-              placeholder={p.placeholder}
-              value={p.path}
-              onInput={(e) => p.onInput(e.currentTarget.value)}
-            />
-            <button type="button" class="settings-btn" onClick={p.onBrowse}>Browse</button>
-            <span class="settings-icon-slot">
-              <Show when={p.path}>
-                <button type="button" class="settings-icon-btn" onClick={p.onClear} aria-label={`Clear the ${p.game} path`} data-tip="Clear path">
-                  ✕
+    };
+    return (
+      <SettingRow
+        label={p.game}
+        for={p.id}
+        status={
+          <span
+            class={`settings-status ${p.valid === true ? 'settings-status--ok' : p.valid === false && p.path ? 'settings-status--bad' : 'settings-status--none'}`}
+          >
+            {p.valid === true ? '✓ Found' : p.valid === false && p.path ? '✗ Not a game folder' : p.path ? 'Checking…' : 'Not set'}
+          </span>
+        }
+        note={
+          <>
+            <div class="settings-path">
+              <input
+                id={p.id}
+                type="text"
+                class="tf-input tf-input--text settings-path__input"
+                placeholder={p.placeholder}
+                value={p.path}
+                onInput={(e) => touched(p.onInput)(e.currentTarget.value)}
+              />
+              <Show when={p.valid !== true}>
+                <button type="button" class="settings-btn" onClick={find} disabled={finding()} data-tip="Look in the usual places (Steam, the standalone and Epic installs)">
+                  {finding() ? 'Looking…' : 'Find'}
                 </button>
               </Show>
-            </span>
-          </div>
-          <Show when={p.valid === false && p.path}>
-            <p class="settings-error">No game executable or Content.ggpk found in this folder</p>
-          </Show>
-        </>
-      }
-    />
-  );
+              <button type="button" class="settings-btn" onClick={touched(p.onBrowse)}>Browse</button>
+              <span class="settings-icon-slot">
+                <Show when={p.path}>
+                  <button type="button" class="settings-icon-btn" onClick={touched(p.onClear)} aria-label={`Clear the ${p.game} folder`} data-tip="Clear">
+                    ✕
+                  </button>
+                </Show>
+              </span>
+            </div>
+            <Show when={notFound()}>
+              <p class="settings-hint">Not found in the usual places. Use Browse to pick the folder the game is installed in.</p>
+            </Show>
+            <Show when={p.valid === false && p.path}>
+              <p class="settings-error">No Path of Exile game files here (Content.ggpk, or a Bundles2 folder for Steam and Epic).</p>
+            </Show>
+            <Show when={changed() && p.valid === true}>
+              <p class="settings-hint">Agora reads the game files the next time it starts.</p>
+            </Show>
+          </>
+        }
+      />
+    );
+  };
 
   return (
     <div class="settings-panel flex flex-col flex-1 h-full overflow-hidden">
@@ -841,6 +916,8 @@ export function SettingsPanel(props: Props) {
               <SettingRow
                 label="Solid While the Mouse Is Over Agora"
                 for="settings-solid-on-hover"
+                class={transparency() === 0 ? "settings-row--sub settings-row--idle" : "settings-row--sub"}
+                status={transparency() === 0 ? <span class="settings-hint">When Agora is see-through</span> : undefined}
                 tip="Agora turns solid when you point at it to read or click, and fades back when the mouse returns to the game. Only matters when Transparency is above Solid. While you point at the Transparency slider, Agora shows its value so you can judge it."
               >
                 <Toggle id="settings-solid-on-hover" checked={solidOnHover()} onChange={updateSolidOnHover} />
@@ -848,6 +925,8 @@ export function SettingsPanel(props: Props) {
               <SettingRow
                 label="Solid Until You Click Elsewhere"
                 for="settings-solid-on-show"
+                class={transparency() === 0 ? "settings-row--sub settings-row--idle" : "settings-row--sub"}
+                status={transparency() === 0 ? <span class="settings-hint">When Agora is see-through</span> : undefined}
                 tip="When a price check, map check or another shortcut shows something in Agora, it turns solid and stays solid, wherever the mouse is, until you click outside it (back in the game, for example). Then Agora hides or fades as usual. Only matters when Transparency is above Solid."
               >
                 <Toggle id="settings-solid-on-show" checked={solidOnShow()} onChange={updateSolidOnShow} />
@@ -888,31 +967,41 @@ export function SettingsPanel(props: Props) {
                 label="Descriptive Affix Labels"
                 for="settings-affix-labels"
                 tip="Shows full affix names (T5 Prefix, Implicit) instead of abbreviations (P5, Imp)."
+                status={<span class="settings-example" aria-label={`Labels now read like ${descriptiveAffixLabels() ? "T5 Prefix" : "P5"}`}>{descriptiveAffixLabels() ? "T5 Prefix" : "P5"}</span>}
               >
                 <Toggle id="settings-affix-labels" checked={descriptiveAffixLabels()} onChange={updateDescriptiveAffixLabels} />
               </SettingRow>
             </SettingsGroup>
 
-            <SettingsGroup title="Theme">
-              <SettingRow
-                label="Theme"
-                for="settings-theme"
-                tip="Theme changes apply immediately. More themes are coming."
-              >
-                <select
-                  id="settings-theme"
-                  class="tf-input tf-input--select settings-select"
-                  onChange={(e) => props.onThemeChange?.(e.currentTarget.value as ThemeId)}
-                >
-                  <For each={availableThemes}>
-                    {(theme) => (
-                      <option value={theme.id} selected={props.currentTheme === theme.id} title={theme.description}>
-                        {theme.name}
-                      </option>
-                    )}
-                  </For>
-                </select>
-              </SettingRow>
+            <SettingsGroup title="Theme" tip={[{ text: "Applies at once. More themes are coming." }]}>
+              <div class="settings-themes" role="radiogroup" aria-label="Theme">
+                <For each={availableThemes}>
+                  {(theme) => {
+                    const on = () => (props.currentTheme ?? 'agora-dark') === theme.id;
+                    return (
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={on()}
+                        class="settings-theme"
+                        classList={{ 'settings-theme--on': on() }}
+                        onClick={() => props.onThemeChange?.(theme.id as ThemeId)}
+                      >
+                        <span class={`settings-theme__swatch settings-theme__swatch--${theme.id}`} aria-hidden="true">
+                          <span /><span /><span />
+                        </span>
+                        <span class="settings-theme__text">
+                          <span class="settings-theme__name">
+                            {theme.name}
+                            <Show when={on()}><span class="settings-theme__check"> ✓</span></Show>
+                          </span>
+                          <span class="settings-theme__desc">{theme.description}</span>
+                        </span>
+                      </button>
+                    );
+                  }}
+                </For>
+              </div>
             </SettingsGroup>
           </Show>
 
@@ -928,15 +1017,17 @@ export function SettingsPanel(props: Props) {
                 <Toggle id="settings-autostart" checked={autostart()} onChange={updateAutostart} />
               </SettingRow>
               <SettingRow
-                label="Close on Focus Loss"
+                label="Hide When You Click the Game"
                 for="settings-close-on-blur"
-                tip="Closes Agora automatically when you click back into the game (not while the window is pinned)."
+                tip="Agora hides when you click back into the game, and comes back with your next price check. Not while it's pinned (the pin in the title bar keeps it open)."
+                class={pinnedNow() ? "settings-row--idle" : undefined}
+                status={pinnedNow() ? <span class="settings-hint">Pinned: Agora stays open</span> : undefined}
               >
                 <Toggle id="settings-close-on-blur" checked={autoCloseOnBlur()} onChange={updateAutoCloseOnBlur} />
               </SettingRow>
             </SettingsGroup>
 
-            <SettingsGroup title="Game Installation Paths" guide="settings.game-paths" tip={[
+            <SettingsGroup title="Game Folders" guide="settings.game-paths" tip={[
               {
                 title: "Why set these",
                 text: "Agora reads item bases, mods and words from your game files, so its data stays current after every patch.",
@@ -959,6 +1050,7 @@ export function SettingsPanel(props: Props) {
                 onInput={updatePoe1Path}
                 onBrowse={browsePoe1Path}
                 onClear={clearPoe1Path}
+                onFind={() => findInstallPath(false)}
               />
               <PathRow
                 game="Path of Exile 2"
@@ -969,6 +1061,7 @@ export function SettingsPanel(props: Props) {
                 onInput={updatePoe2Path}
                 onBrowse={browsePoe2Path}
                 onClear={clearPoe2Path}
+                onFind={() => findInstallPath(true)}
               />
             </SettingsGroup>
           </Show>
@@ -1061,24 +1154,31 @@ export function SettingsPanel(props: Props) {
                 />
               </SettingRow>
               <SettingRow
-                label="Search Fractured as Fractured"
-                for="settings-search-fractured-as-fractured"
-                tip="On: fractured mods default to the Fractured trade category. Off: they default to Explicit (wider results). Override per mod by clicking its Frac/Exp badge."
+                label="Fractured Mods"
+                tip="How a fractured mod is searched at first. Fractured only: items with that mod fractured. Any source: the stat from any mod (wider results). Switch it per mod by clicking its Frac / Exp badge."
               >
-                <Toggle
-                  id="settings-search-fractured-as-fractured"
-                  checked={searchDefaults().search_fractured_as_fractured}
+                <Segmented
+                  label="Fractured Mods"
+                  options={[
+                    { value: true, label: "Fractured only" },
+                    { value: false, label: "Any source" },
+                  ]}
+                  value={searchDefaults().search_fractured_as_fractured}
                   onChange={(v) => updateSearchDefaults({ search_fractured_as_fractured: v })}
                 />
               </SettingRow>
               <SettingRow
-                label="Search Desecrated as Desecrated"
-                for="settings-search-desecrated-as-desecrated"
-                tip="Path of Exile 2. On: desecrated mods default to the Desecrated trade category, so only items with that mod desecrated match. Off: they default to Explicit, the stat from any source (wider results). Override per mod by clicking its Desecrated badge."
+                label="Desecrated Mods"
+                tip="Path of Exile 2. How a revealed desecrated mod is searched at first. Desecrated only: items with that mod desecrated. Any source: the stat from any mod (wider results). Switch it per mod by clicking its Desecrated badge."
+                status={<span class="settings-tag">PoE2</span>}
               >
-                <Toggle
-                  id="settings-search-desecrated-as-desecrated"
-                  checked={searchDefaults().search_desecrated_as_desecrated}
+                <Segmented
+                  label="Desecrated Mods"
+                  options={[
+                    { value: true, label: "Desecrated only" },
+                    { value: false, label: "Any source" },
+                  ]}
+                  value={searchDefaults().search_desecrated_as_desecrated}
                   onChange={(v) => updateSearchDefaults({ search_desecrated_as_desecrated: v })}
                 />
               </SettingRow>
@@ -1121,7 +1221,7 @@ export function SettingsPanel(props: Props) {
                 </select>
               </SettingRow>
               <SettingRow
-                label="Best Mods When None Qualify"
+                label="Use the 3 Best Mods When None Qualify"
                 for="settings-rare-fallback"
                 tip="A rare with no mod of those tiers starts with its 3 best-tier mods instead. Off: it starts with no mods selected, and the quick check (Ctrl+Shift+D) asks you to pick them."
               >
@@ -1157,6 +1257,7 @@ export function SettingsPanel(props: Props) {
               </SettingRow>
               <Show when={searchDefaults().min_mode === 'below_own'}>
                 <SettingRow
+                  class="settings-row--sub"
                   label="Below the Roll By"
                   for="settings-min-below-pct"
                   tip="How far below the item's own roll the minimum starts. Rounded down, so whole numbers stay whole. Mods with two numbers (Adds 10 to 20) use their average, as the trade site does."
@@ -1199,6 +1300,28 @@ export function SettingsPanel(props: Props) {
                 </select>
               </SettingRow>
             </SettingsGroup>
+
+            {/* Two steps: the first click asks, the second restores */}
+            <div class="settings-restore">
+              <Show
+                when={confirmRestore()}
+                fallback={
+                  <button type="button" class="settings-btn" onClick={() => setConfirmRestore(true)}>
+                    Restore the default search settings
+                  </button>
+                }
+              >
+                <span class="settings-hint">Every setting on this tab goes back to its default.</span>
+                <button
+                  type="button"
+                  class="settings-btn settings-btn--primary"
+                  onClick={() => { setConfirmRestore(false); void updateSearchDefaults({ ...DEFAULT_SEARCH_DEFAULTS }); }}
+                >
+                  Restore
+                </button>
+                <button type="button" class="settings-btn" onClick={() => setConfirmRestore(false)}>Cancel</button>
+              </Show>
+            </div>
           </Show>
         </div>
       </div>

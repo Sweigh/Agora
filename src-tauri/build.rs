@@ -97,6 +97,7 @@ const COMMANDS: &[&str] = &[
     "get_currency_favorites",
     "toggle_currency_favorite",
     "validate_install_path",
+    "detect_install_path",
     "detect_active_game",
     "get_last_game_is_poe2",
     "set_last_game_is_poe2",
