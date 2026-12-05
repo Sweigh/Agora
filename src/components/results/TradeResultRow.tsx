@@ -183,7 +183,9 @@ export function TradeResultRow(props: TradeResultRowProps) {
   const fitLine = () => {
     const items = foldables();
     const none = new Set<string>();
-    if (!compact() || !idEl || !titleEl || !metaEl || items.length === 0) { setFolded(none); setTight(false); return; }
+    // (Also with nothing to fold: "Beaten" never folds, and with a narrow item
+    // column only a shorter name leaves it room; it was clipped, Dec 5 2026)
+    if (!compact() || !idEl || !titleEl || !metaEl) { setFolded(none); setTight(false); return; }
     const idCs = getComputedStyle(idEl);
     if (idCs.flexWrap === "wrap") { setFolded(none); setTight(false); return; } // stacked Compact wraps instead
     const gap = parseFloat(getComputedStyle(metaEl).columnGap) || 0;
@@ -196,7 +198,7 @@ export function TradeResultRow(props: TradeResultRowProps) {
       if (w > 0) fixed += w + gap;
     }
     const content = idEl.clientWidth - (parseFloat(idCs.paddingLeft) || 0) - (parseFloat(idCs.paddingRight) || 0);
-    // The name's minimum: 6em (CSS .rc__title), 3em when tight; from the font
+    // The name's minimum: 6em (CSS .rc__title), 2.5em when tight; from the font
     // size, not the live min-width (which the tight class itself changes)
     const em = parseFloat(getComputedStyle(titleEl).fontSize) || 13;
     const room = (nameMin: number) => content - nameMin - (parseFloat(idCs.columnGap) || 0) - fixed;
@@ -206,10 +208,12 @@ export function TradeResultRow(props: TradeResultRowProps) {
     const marker = 30 * scale + gap;
     const out = new Set<string>();
     let used = items.reduce((a, it, i) => a + (it.critical ? w[i] : 0), 0);
-    // Last resort: the critical tags + "+N" only fit with a shorter name
-    const isTight = used + marker > room(6 * em);
+    // "+N" only when something will fold
+    const foldsSome = items.some((it) => !it.critical);
+    // Last resort: what can't fold (+ "+N") only fits with a shorter name
+    const isTight = used + (foldsSome ? marker : 0) > room(6 * em);
     setTight(isTight);
-    const avail = room((isTight ? 3 : 6) * em);
+    const avail = room((isTight ? 2.5 : 6) * em);
     items.forEach((it, i) => {
       if (it.critical) return;
       if (out.size === 0 && used + w[i] + marker <= avail) used += w[i];

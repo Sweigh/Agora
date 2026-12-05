@@ -4673,7 +4673,9 @@ input:checked + .toggle-slider::before {
 
 /* The stats first (user, Dec 5 2026: rare names are random, the mods always
    matter): the item column gets what the searched stats leave, between its
-   minimum (name ~6em + two short tags, "Corr." "D") and 340 px. The stats want
+   minimum (100 px: a few letters of the name + one short tag, "Corr." or
+   "Beaten"; the name ends in "…" with the tooltip; was 170, then 140 px:
+   still too wide, the stats were squeezed first; user, Dec 5 2026) and 340 px. The stats want
    120 px per searched column (header labels on two lines, "#% LIGHTNING RES"
    whole), at least two, + the "+N" room. Depends only on the number of
    searched columns (--rc-total-cols on the list), not on how many are shown,
@@ -4682,7 +4684,7 @@ input:checked + .toggle-slider::before {
    Keep in step with listLayout.ts compactBuyIcon / statsWant. 14px = the
    body's column gap. */
 .rc-list--wide.rc-list--compact .rc__body--cols {
-  --rc-item-min: calc(170px * var(--text-scale));
+  --rc-item-min: calc(100px * var(--text-scale));
   --rc-stats-want: calc(max(var(--rc-total-cols, 2), 2) * (120px * var(--text-scale) + 12px) + 30px * var(--text-scale) - 12px);
   grid-template-columns: clamp(var(--rc-item-min), calc(100% - var(--rc-stats-want) - 14px), calc(340px * var(--text-scale))) minmax(0, 1fr);
 }
@@ -4783,7 +4785,7 @@ input:checked + .toggle-slider::before {
 /* Last resort (fitLine): even the critical tags + "+N" don't fit beside the
    name's minimum, so the name gets shorter */
 .rc-list--compact .rc--tight .rc__title {
-  min-width: 3em;
+  min-width: 2.5em;
 }
 
 /* Letter tags ("F", "D", "Sh") are narrow: a little less padding */
