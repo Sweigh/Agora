@@ -232,7 +232,7 @@ function CategorySelector(chipProps: {
   };
 
   return (
-    <div class="item-search-chip item-search-chip--category">
+    <div class={`item-search-chip item-search-chip--category${hasValue() ? " item-search-chip--active" : ""}`}>
       <span class="search-toggle__label">Item Category</span>
       <div class="item-search-chip__input-wrap">
         <input
@@ -325,7 +325,10 @@ function ItemSearch(chipProps: {
   };
 
   return (
-    <div class="item-search-chip item-search-chip--base" data-guide="trade.item-search">
+    <div
+      class={`item-search-chip item-search-chip--base${chipProps.name || chipProps.baseType ? " item-search-chip--active" : ""}`}
+      data-guide="trade.item-search"
+    >
       <span class="search-toggle__label">Search Items</span>
       <div class="item-search-chip__input-wrap">
         <input

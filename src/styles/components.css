@@ -1930,6 +1930,12 @@ input:checked + .toggle-slider::before {
   min-width: 130px;
 }
 
+/* Set (a category, an item): filled like an active filter row (.tf-row--active) */
+.item-search-chip--active {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
 .item-search-chip--base {
   min-width: 150px;
 }
@@ -3006,12 +3012,17 @@ input:checked + .toggle-slider::before {
   background: transparent;
 }
 
+/* A filter in use: filled with the theme's accent tint, not only outlined
+   (user, Dec 5 2026: so used filters stand out from the rest; every theme
+   sets --accent-soft / --accent-line) */
 .tf-row--active {
   border-color: var(--accent-line);
+  background: var(--accent-soft);
 }
 
 .tf-row--active .tf-row__label {
-  color: var(--text-2);
+  color: var(--text-1);
+  font-weight: 600;
 }
 
 .tf-row__check {
