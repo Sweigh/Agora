@@ -2945,6 +2945,14 @@ input:checked + .toggle-slider::before {
 }
 
 /* Section switched off: its filters are ignored by the search */
+/* Not used (nothing set): muted, unticked; readable (no opacity fade) */
+.tf-section--idle {
+  background: transparent;
+}
+.tf-section--idle .tf-section__title {
+  color: var(--text-3);
+}
+
 .tf-section--off .tf-section__title {
   text-decoration: line-through;
   text-decoration-color: color-mix(in srgb, var(--hue-amber) 50%, transparent);

@@ -361,8 +361,20 @@ export function TradeFilterSections(props: Props) {
           {(g) => {
             const count = () => groupActiveCount(g);
             const off = () => groupDisabled(g.id);
+            // Nothing set in it: shown unticked and muted, so the eye goes to the
+            // sections in use (user, Dec 5 2026). Not a stored state: setting one
+            // of its filters makes it a used section again by itself.
+            const idle = () => !off() && count() === 0;
+            const onToggle = (checked: boolean) => {
+              if (idle()) {
+                // Nothing to switch on yet: open it to pick a filter
+                if (checked) setOpenOverride((o) => ({ ...o, [g.id]: true }));
+                return;
+              }
+              setGroupDisabled(g.id, !checked);
+            };
             return (
-              <section class="tf-section" classList={{ "tf-section--open": isOpen(g), "tf-section--off": off() }}>
+              <section class="tf-section" classList={{ "tf-section--open": isOpen(g), "tf-section--off": off(), "tf-section--idle": idle() }}>
                 <div
                   class="tf-section__header"
                   role="button"
@@ -378,12 +390,24 @@ export function TradeFilterSections(props: Props) {
                   <Show when={count() > 0}>
                     <span class="tf-section__badge" data-tip={`${count()} active`}>{count()}</span>
                   </Show>
-                  <label class="tf-section__enable" data-tip={off() ? "Section off: its filters are ignored" : "Section on"} onClick={(e) => e.stopPropagation()}>
+                  <label
+                    class="tf-section__enable"
+                    data-tip={
+                      off() ? "Section off: its filters are kept but not searched"
+                        : idle() ? "Not used: no filter is set in this section. Set one to use it."
+                        : "Section on"
+                    }
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <input
                       type="checkbox"
-                      checked={!off()}
+                      checked={!off() && !idle()}
                       aria-label={`Use ${g.title ?? g.id}`}
-                      onChange={(e) => setGroupDisabled(g.id, !e.currentTarget.checked)}
+                      onChange={(e) => {
+                        onToggle(e.currentTarget.checked);
+                        // An idle section stays unticked until a filter is set
+                        e.currentTarget.checked = !off() && !idle();
+                      }}
                     />
                   </label>
                   <span class="tf-section__chevron" aria-hidden="true">›</span>
