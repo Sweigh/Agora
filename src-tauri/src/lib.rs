@@ -4194,11 +4194,24 @@ fn load_tier_data_for(is_poe2: bool) {
         Ok(count) => println!("[Startup] Loaded {} {} mod tier entries", count, label),
         Err(e) => println!("[Startup] {} mod tier data not available: {}", label, e),
     }
+    // Exact trade stat -> game stat links (RePoE), before the bridge is built
+    services::repoe_stats_service::load_from_disk(is_poe2);
     // Stat tier service for stash analyzer piggybacks on mod_tier_service
     match stat_tier_service::init(is_poe2) {
         Ok(count) => println!("[Startup] Loaded {} {} stat tier patterns", count, label),
         Err(e) => println!("[Startup] {} stat tier data not available: {}", label, e),
     }
+    // Re-check RePoE in the background (at most daily); a changed map rebuilds the bridge
+    tauri::async_runtime::spawn(async move {
+        match services::repoe_stats_service::refresh(is_poe2).await {
+            Ok(true) => {
+                let rebuilt = tauri::async_runtime::spawn_blocking(move || stat_tier_service::rebuild_bridge(is_poe2)).await;
+                println!("[Startup] {} exact stat links updated, bridge rebuilt: {:?}", label, rebuilt.map(|r| r.map_err(|e| e)));
+            }
+            Ok(false) => {}
+            Err(e) => println!("[Startup] {} RePoE stat links not refreshed: {}", label, e),
+        }
+    });
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

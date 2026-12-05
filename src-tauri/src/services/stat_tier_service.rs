@@ -40,6 +40,10 @@ struct StatTierData {
 struct StatTierFamily {
     mod_group: String,
     stat_position: usize,
+    /// "prefix" / "suffix" (mods.dat GenerationType, written by Agora.Json since
+    /// Dec 5 2026); None in older files and for other generation types
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    affix: Option<String>,
     tiers: Vec<StatTierEntry>,
 }
 
@@ -73,6 +77,8 @@ pub struct TierMatch {
     pub min: i32,
     pub max: i32,
     pub total_tiers: i32,
+    /// "prefix" / "suffix" of the matched family (None: unknown)
+    pub affix: Option<String>,
 }
 
 // ============================================================
@@ -84,6 +90,26 @@ static BRIDGE_POE1: Lazy<RwLock<HashMap<u64, Vec<StatTierFamily>>>> =
     Lazy::new(|| RwLock::new(HashMap::new()));
 static BRIDGE_POE2: Lazy<RwLock<HashMap<u64, Vec<StatTierFamily>>>> =
     Lazy::new(|| RwLock::new(HashMap::new()));
+
+/// Stat numbers whose bridge entry is an exact link (RePoE), per game
+static EXACT_POE1: Lazy<RwLock<HashSet<u64>>> = Lazy::new(|| RwLock::new(HashSet::new()));
+static EXACT_POE2: Lazy<RwLock<HashSet<u64>>> = Lazy::new(|| RwLock::new(HashSet::new()));
+
+fn exact_set(is_poe2: bool) -> &'static RwLock<HashSet<u64>> {
+    if is_poe2 { &EXACT_POE2 } else { &EXACT_POE1 }
+}
+
+/// Is this trade stat linked to its tier families exactly (not by shared words)?
+pub fn is_exact(stat_id: &str, is_poe2: bool) -> bool {
+    extract_stat_number(stat_id)
+        .and_then(|n| exact_set(is_poe2).read().ok().map(|s| s.contains(&n)))
+        .unwrap_or(false)
+}
+
+/// Rebuilds the bridge (after the RePoE links changed)
+pub fn rebuild_bridge(is_poe2: bool) -> Result<usize, String> {
+    build_bridge(is_poe2)
+}
 
 /// Fuzzy index: internal stat ID tokens for fallback matching
 struct StatTierIndex {
@@ -102,12 +128,15 @@ static STAT_TIER_INDEX_POE2: Lazy<RwLock<Option<StatTierIndex>>> =
 // ============================================================
 
 /// Bump this whenever the bridge-building algorithm changes (synonyms, thresholds, etc.)
-const BRIDGE_VERSION: u32 = 2;
+const BRIDGE_VERSION: u32 = 4; // 3: families carry their affix side; 4: exact links (repoe_stats_service)
 
 #[derive(Serialize, Deserialize)]
 struct BridgeCache {
     fingerprint: String,
     bridge: HashMap<u64, Vec<StatTierFamily>>,
+    /// Stat numbers linked exactly (RePoE), not by shared words
+    #[serde(default)]
+    exact: HashSet<u64>,
 }
 
 fn bridge_cache_filename(is_poe2: bool) -> &'static str {
@@ -120,7 +149,7 @@ fn compute_bridge_fingerprint(is_poe2: bool) -> Option<String> {
     let stat_file = appdata.join(if is_poe2 { "StatTiersTwo.json" } else { "StatTiers.json" });
 
     // Use file sizes only — not mtime, since Filters.json is re-downloaded on every startup
-    let mut parts = format!("v{}", BRIDGE_VERSION);
+    let mut parts = format!("v{};{}", BRIDGE_VERSION, super::repoe_stats_service::fingerprint(is_poe2));
     for path in &[filter_file, stat_file] {
         if let Ok(meta) = std::fs::metadata(path) {
             parts.push_str(&format!(";{}", meta.len()));
@@ -129,24 +158,25 @@ fn compute_bridge_fingerprint(is_poe2: bool) -> Option<String> {
     Some(parts)
 }
 
-fn load_bridge_cache(is_poe2: bool, expected_fingerprint: &str) -> Option<HashMap<u64, Vec<StatTierFamily>>> {
+fn load_bridge_cache(is_poe2: bool, expected_fingerprint: &str) -> Option<(HashMap<u64, Vec<StatTierFamily>>, HashSet<u64>)> {
     let appdata = get_appdata_path()?;
     let cache_path = appdata.join(bridge_cache_filename(is_poe2));
     let contents = std::fs::read_to_string(&cache_path).ok()?;
     let cached: BridgeCache = serde_json::from_str(&contents).ok()?;
     if cached.fingerprint == expected_fingerprint {
-        Some(cached.bridge)
+        Some((cached.bridge, cached.exact))
     } else {
         None
     }
 }
 
-fn save_bridge_cache(is_poe2: bool, fingerprint: &str, bridge: &HashMap<u64, Vec<StatTierFamily>>) {
+fn save_bridge_cache(is_poe2: bool, fingerprint: &str, bridge: &HashMap<u64, Vec<StatTierFamily>>, exact: &HashSet<u64>) {
     let Some(appdata) = get_appdata_path() else { return };
     let cache_path = appdata.join(bridge_cache_filename(is_poe2));
     let cache = BridgeCache {
         fingerprint: fingerprint.to_string(),
         bridge: bridge.clone(),
+        exact: exact.clone(),
     };
     match serde_json::to_string(&cache) {
         Ok(json) => {
@@ -254,8 +284,11 @@ fn build_bridge(is_poe2: bool) -> Result<usize, String> {
     let fingerprint = compute_bridge_fingerprint(is_poe2);
     println!("[StatTierService] {} bridge fingerprint: {:?}", game_label, fingerprint);
     if let Some(ref fp) = fingerprint {
-        if let Some(cached) = load_bridge_cache(is_poe2, fp) {
+        if let Some((cached, exact)) = load_bridge_cache(is_poe2, fp) {
             let count = cached.len();
+            if let Ok(mut g) = exact_set(is_poe2).write() {
+                *g = exact;
+            }
             let bridge_cache = if is_poe2 { &BRIDGE_POE2 } else { &BRIDGE_POE1 };
             let mut guard = bridge_cache.write().map_err(|e| format!("Lock error: {}", e))?;
             *guard = cached;
@@ -281,6 +314,7 @@ fn build_bridge(is_poe2: bool) -> Result<usize, String> {
         .ok_or_else(|| format!("[StatTierService] {} filter data not loaded", game_label))?;
 
     let mut bridge: HashMap<u64, Vec<StatTierFamily>> = HashMap::new();
+    let mut exact: HashSet<u64> = HashSet::new();
     let mut total_filter_stats = 0u32;
     let mut bridged = 0u32;
 
@@ -295,6 +329,23 @@ fn build_bridge(is_poe2: bool) -> Result<usize, String> {
             // Skip if already bridged (same stat number across categories)
             if bridge.contains_key(&stat_number) {
                 continue;
+            }
+
+            // Exact link first: RePoE names the game stats behind this trade stat,
+            // and StatTiers.json is keyed by those game stat ids
+            if let Some(link) = super::repoe_stats_service::exact(&entry.id, is_poe2) {
+                let families: Vec<StatTierFamily> = link
+                    .ids
+                    .iter()
+                    .filter_map(|id| index.families.get(id))
+                    .flat_map(|f| f.iter().cloned())
+                    .collect();
+                if !families.is_empty() {
+                    bridge.insert(stat_number, families);
+                    exact.insert(stat_number);
+                    bridged += 1;
+                    continue;
+                }
             }
 
             // Tokenize the filter display text (strip #, +, %, numbers, lowercase)
@@ -406,7 +457,7 @@ fn build_bridge(is_poe2: bool) -> Result<usize, String> {
 
     // Save to disk cache for next launch
     if let Some(ref fp) = fingerprint {
-        save_bridge_cache(is_poe2, fp, &bridge);
+        save_bridge_cache(is_poe2, fp, &bridge, &exact);
         println!("[StatTierService] {} bridge cache saved", game_label);
     }
 
@@ -415,6 +466,12 @@ fn build_bridge(is_poe2: bool) -> Result<usize, String> {
     let mut guard = bridge_cache.write().map_err(|e| format!("Lock error: {}", e))?;
     let count = bridge.len();
     *guard = bridge;
+    drop(guard);
+    let exact_count = exact.len();
+    if let Ok(mut g) = exact_set(is_poe2).write() {
+        *g = exact;
+    }
+    println!("[StatTierService] {} bridge: {} exact links (RePoE), the rest by shared words", game_label, exact_count);
 
     println!(
         "[StatTierService] {} bridge built: {}/{} filter stats mapped ({:.1}%)",
@@ -640,6 +697,7 @@ fn find_best_tier_in_families(
         min: i32,
         max: i32,
         has_class_data: bool,
+        affix: Option<&'a str>,
     }
 
     let mut all_tiers: Vec<TierInfo> = Vec::new();
@@ -669,6 +727,7 @@ fn find_best_tier_in_families(
                 min: tier.min,
                 max: tier.max,
                 has_class_data,
+                affix: family.affix.as_deref(),
             });
         }
     }
@@ -688,6 +747,7 @@ fn find_best_tier_in_families(
         min: i32,
         max: i32,
         has_class_data: bool,
+        affix: Option<String>,
     }
 
     let mut matches: Vec<MatchCandidate> = Vec::new();
@@ -720,7 +780,10 @@ fn find_best_tier_in_families(
         // Check ALL stat_positions: each must have its value in range
         let all_match = entries.iter().all(|e| {
             let vi = e.stat_position.min(values.len().saturating_sub(1));
-            let check = values[vi].abs() as i32;
+            // The text shows a magnitude ("32% reduced"); a negative range is the
+            // game's own sign for it (local_attribute_requirements_+% -32)
+            let magnitude = values[vi].abs().round() as i32;
+            let check = if e.max < 0 { -magnitude } else { magnitude };
             check >= e.min && check <= e.max
         });
 
@@ -736,6 +799,7 @@ fn find_best_tier_in_families(
                 min: report_entry.min,
                 max: report_entry.max,
                 has_class_data: report_entry.has_class_data,
+                affix: report_entry.affix.map(|a| a.to_string()),
             });
         }
     }
@@ -782,7 +846,55 @@ fn find_best_tier_in_families(
         min: best.min,
         max: best.max,
         total_tiers,
+        affix: best.affix.clone(),
     })
+}
+
+/// The side ("prefix" / "suffix") of a trade stat on an item (e.g.
+/// "crafted.stat_3299347043"), from the tier families it's bridged to: only
+/// player-mod families available on the item's class, and only when they all
+/// agree (a stat that is a prefix in one family and a suffix in another, like
+/// some hybrids, is unknown). For lines no tier matches: crafted, fractured.
+/// Families with no item class at all (grafts, abyss-jewel stats) never roll
+/// on gear and are left out; Jun's veiled crafts (`JunMaster…`) only count for
+/// a crafted line (`crafted`), since an explicit line can't come from them.
+pub fn affix_for_stat_id(stat_id: &str, is_poe2: bool, base_type: &str, crafted: bool) -> Option<String> {
+    // Only exact links: a word-matched stat can point at another stat's families
+    if !is_exact(stat_id, is_poe2) {
+        return None;
+    }
+    let bridge_cache = if is_poe2 { &BRIDGE_POE2 } else { &BRIDGE_POE1 };
+    let guard = bridge_cache.read().ok()?;
+    let families = guard.get(&extract_stat_number(stat_id)?)?;
+    let item_tag = base_type_to_item_tag(base_type);
+    let candidates: Vec<&StatTierFamily> = families
+        .iter()
+        .filter(|f| is_player_mod_family(&f.mod_group) && !f.mod_group.starts_with("Graft"))
+        .filter(|f| crafted || !f.mod_group.starts_with("JunMaster"))
+        .collect();
+    let on_class: Vec<&StatTierFamily> = match item_tag {
+        Some(tag) => candidates
+            .iter()
+            .copied()
+            .filter(|f| f.tiers.iter().any(|t| t.available_on.iter().any(|a| a == tag)))
+            .collect(),
+        None => candidates.clone(),
+    };
+    // StatTiers' "available on" misses classes it doesn't recognise (spell
+    // suppression: body armour only, though shields and helmets roll it; checked
+    // against advanced copies, Dec 5 2026): with no family listed for the item's
+    // class, every family of the stat must agree instead
+    let pool = if on_class.is_empty() { &candidates } else { &on_class };
+    let mut side: Option<&str> = None;
+    for family in pool {
+        let Some(a) = family.affix.as_deref() else { continue };
+        match side {
+            None => side = Some(a),
+            Some(s) if s != a => return None,
+            _ => {}
+        }
+    }
+    side.map(|s| s.to_string())
 }
 
 // ============================================================
@@ -1025,6 +1137,7 @@ fn determine_tier_from_values_only(
                         min: tier_min,
                         max: tier_max,
                         total_tiers,
+                        affix: None,
                     });
                 }
             }
@@ -1093,6 +1206,20 @@ pub fn determine_tier_from_stat_id(
     let item_tag = base_type_to_item_tag(base_type);
     let stat_number = extract_stat_number(stat_id)?;
     let families = guard.get(&stat_number)?;
+    // An exact link knows how the game stores each value (per minute shown per
+    // second …): compare in the game's unit
+    let converted: Vec<f64>;
+    let values = match super::repoe_stats_service::exact(stat_id, is_poe2) {
+        Some(link) if !link.handlers.is_empty() && is_exact(stat_id, is_poe2) => {
+            converted = values
+                .iter()
+                .enumerate()
+                .map(|(i, v)| super::repoe_stats_service::display_to_game(*v, link.handlers.get(i).map(|h| h.as_slice()).unwrap_or(&[])))
+                .collect();
+            &converted[..]
+        }
+        _ => values,
+    };
     find_best_tier_in_families(families, values, item_level, item_tag)
 }
 
@@ -1124,4 +1251,27 @@ pub fn determine_tier(
     // Strategy 3: Value-only fallback via ModTiers.json (no item class filtering available)
     println!("[StatTierService] Strategy 3 fallback for: '{}' (base_type={})", mod_text, base_type);
     determine_tier_from_values_only(values, item_level, is_poe2, base_type)
+}
+
+/// For the ground-truth check: the families `affix_for_stat_id` looks at for a
+/// stat on an item, with their side and whether they're available on its class
+#[cfg(test)]
+pub fn debug_affix_families(stat_id: &str, is_poe2: bool, base_type: &str) -> (bool, Option<&'static str>, Vec<(String, Option<String>, bool)>) {
+    let exact = is_exact(stat_id, is_poe2);
+    let item_tag = base_type_to_item_tag(base_type);
+    let bridge_cache = if is_poe2 { &BRIDGE_POE2 } else { &BRIDGE_POE1 };
+    let guard = bridge_cache.read().unwrap();
+    let fams = extract_stat_number(stat_id).and_then(|n| guard.get(&n)).cloned().unwrap_or_default();
+    let out = fams
+        .iter()
+        .filter(|f| is_player_mod_family(&f.mod_group) && !f.mod_group.starts_with("JunMaster"))
+        .map(|f| {
+            let avail = match item_tag {
+                Some(tag) => f.tiers.iter().any(|t| t.available_on.iter().any(|a| a == tag)),
+                None => true,
+            };
+            (f.mod_group.clone(), f.affix.clone(), avail)
+        })
+        .collect();
+    (exact, item_tag, out)
 }
