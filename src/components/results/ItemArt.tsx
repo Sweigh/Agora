@@ -10,7 +10,7 @@
  * - PoE2: a centred row of rune / gem / jewel sockets with the rune, soul
  *   core or talisman art in a filled one.
  * Each socket's tooltip names what's in it and its effect. Sizes follow the
- * game (47 px a cell) unless the item is tall (capped at 150 px).
+ * game (47 px a cell) unless the item is tall (capped at 88 px).
  */
 
 import { For, Show } from "solid-js";
@@ -33,11 +33,14 @@ function socketTip(s: SocketSlot, isPoe2: boolean | undefined): string {
   return `Empty ${COLOUR_NAMES[s.colour ?? ""] ?? ""} socket`.replace("  ", " ");
 }
 
-export function ItemArt(props: { item: TradeResultItem }) {
+export function ItemArt(props: { item: TradeResultItem; maxHeight?: number }) {
   const w = () => Math.max(1, props.item.w ?? 1);
   const h = () => Math.max(1, props.item.h ?? 1);
-  /** px per cell at 100% text (the game's 47, smaller for tall items) */
-  const cell = () => Math.min(47, Math.floor(150 / h()));
+  /** px per cell at 100% text (the game's 47, smaller for tall items: the
+   *  picture is never taller than `maxHeight`, 88 px by default, about the
+   *  item panel's stats; a 1x4 staff at 150 px left empty space beside it,
+   *  user, Dec 5 2026) */
+  const cell = () => Math.min(47, Math.floor((props.maxHeight ?? 88) / h()));
   const slots = () => props.item.socket_slots ?? [];
   const poe1 = () => props.item.is_poe2 === false && slots().some((s) => s.colour);
   /** What's socketed, for screen readers (the sockets' tooltips are hover-only) */

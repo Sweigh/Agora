@@ -15,7 +15,7 @@
  *   listing date and the last check's result in its tooltip.
  */
 
-import { For, Show } from "solid-js";
+import { For, Show, type JSX } from "solid-js";
 import type { ModDetail, ResultColumn, TradeResultItem } from "../../types";
 import { getTierBadgeClass, stripMarkup } from "../../utils/tradeResultUtils";
 import { listingStatus } from "../../utils/listingStatus";
@@ -59,6 +59,14 @@ interface TradeResultDetailProps {
   /** Re-check that the listing is still listed (and its current price) */
   onRefresh?: (item: TradeResultItem) => void;
   checking?: boolean;
+  /** Detailed density: this panel is the listing's card (user, Dec 5 2026:
+   *  the summary row above it repeated what the panel shows). `title` leads
+   *  the panel's first line (the name, beaten mark, "No longer listed"),
+   *  `deal` sits at its right (price, Purchase), `lead` (the compare star)
+   *  above ↻ in the gutter. */
+  title?: JSX.Element;
+  deal?: JSX.Element;
+  lead?: JSX.Element;
 }
 
 interface ModGroup {
@@ -278,6 +286,9 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
           `disabled` (a disabled button gets no hover, so no tooltip): a second
           click while checking is ignored. Without a re-check (no onRefresh),
           an "i" carries the same tooltip. */}
+      <Show when={props.lead}>
+        <div class="rd__lead">{props.lead}</div>
+      </Show>
       <Show
         when={props.onRefresh}
         fallback={<span class="rd__check rd__check--info" tabindex="0" role="note" aria-label={meta().map((m) => `${m.label} ${m.value}`).join(", ")} data-tip={listingTip()}>i</span>}
@@ -294,16 +305,20 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
         </button>
       </Show>
 
-      <section class="rd__item" classList={{ "rd__item--art": !!props.item.icon }} aria-label="Item details">
+      <section class="rd__item" classList={{ "rd__item--art": !!props.item.icon, "rd__item--deal": !!props.deal }} aria-label="Item details">
         {/* The item's art with its sockets (and what's in them), left of its stats */}
         <Show when={props.item.icon}>
           <ItemArt item={props.item} />
         </Show>
         <div class="rd__item-main">
+        <Show when={props.title}>
+          <div class="rd__item-title">{props.title}</div>
+        </Show>
         <div class="rd__item-head">
           <span class="rd__item-base">{baseType()}</span>
           <Show when={itemClass()}>{(c) => <span class="rd__item-class">{c()}</span>}</Show>
-          <Show when={locks().length > 0}>
+          {/* (Detailed: on the name's line instead, from the title) */}
+          <Show when={locks().length > 0 && !props.title}>
             <span class="rd__states" aria-label="Item state">
               <For each={locks()}>
                 {(c) => <span class={`influence-chip ${c.cls}`} data-tip={c.title}>{c.label}</span>}
@@ -347,6 +362,10 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
           </dl>
         </Show>
         </div>
+        {/* Detailed: the price and Purchase at the panel's right */}
+        <Show when={props.deal}>
+          <div class="rd__deal" data-guide="trade.deal">{props.deal}</div>
+        </Show>
       </section>
 
       <Show when={groups().length > 0} fallback={<div class="rd__none">No mods</div>}>

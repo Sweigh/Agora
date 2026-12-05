@@ -48,6 +48,7 @@ import {
   filledLabel,
   labelsWithin,
   statusChips,
+  lockChips,
   sourceLabel,
   sourceShort,
   SOURCE_CHIP,
@@ -258,6 +259,61 @@ export function TradeResultRow(props: TradeResultRowProps) {
       ? props.priceInBase?.(props.result.price_amount, props.result.price_currency) ?? null
       : null;
   const showBase = () => !!props.result.name && props.result.type_line !== props.result.name;
+  /** The compare star (the card's lead; Detailed: above ↻ in the panel's gutter) */
+  const starButton = () => (
+    <Show when={props.onToggleStar}>
+      <button
+        data-guide="trade.star"
+        class="trade-result-row__star-btn"
+        classList={{ 'trade-result-row__star-btn--starred': props.isStarred }}
+        onClick={(e) => { e.stopPropagation(); props.onToggleStar!(props.result.id); }}
+        aria-pressed={!!props.isStarred}
+        aria-label={props.isStarred ? 'Remove from comparison' : 'Add to comparison'}
+        data-tip={props.isStarred ? 'Remove from comparison' : 'Add to comparison (Compare tab)'}
+      >
+        <svg class="rc__star" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 2.8l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 16.8l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" stroke-linejoin="round" />
+        </svg>
+      </button>
+    </Show>
+  );
+  /** Price over / beside Purchase (the card's deal panel; Detailed: the right
+   *  of the detail panel) */
+  const dealContent = () => (
+    <>
+    <div class="rc__price-col">
+      <Show
+        when={props.result.price_amount !== null}
+        fallback={<span class="trade-result-row__price--none">No price</span>}
+      >
+        <div class="rc__price" data-tip={priceTip()}>
+          <span class="rc__price-amount">{formatPrice(props.result.price_amount!)}</span>
+          <span class="rc__price-currency">{getCurrencyAbbrev(props.result.price_currency!)}</span>
+        </div>
+        <Show when={wasPrice()}>
+          {(w) => <div class="rc__was" data-tip="The seller changed the price since the listing was loaded">was {w()}</div>}
+        </Show>
+        <Show when={equiv()}>
+          {(e) => <div class="rc__equiv" data-tip="Value in one currency, from Agora's live rates">≈ {formatAmount(e().value)} {e().unit}</div>}
+        </Show>
+      </Show>
+    </div>
+
+    <Show when={props.onPurchaseClick}>
+      <div class="rc__actions">
+      <Show when={props.onPurchaseClick}>
+        <PurchaseButton
+          result={props.result}
+          onPurchase={props.onPurchaseClick!}
+          state={props.purchaseState}
+          blocked={props.purchaseBlocked}
+          isTradeAuthed={props.isTradeAuthed}
+        />
+      </Show>
+      </div>
+    </Show>
+    </>
+  );
   /** The beaten mark (BeatenIcon): on the name's row in Relaxed / Detailed,
    *  on the one line in Compact; right-aligned in both (user, Dec 5 2026: on
    *  the line under the name it pushed the name off-centre beside the art) */
@@ -308,28 +364,16 @@ export function TradeResultRow(props: TradeResultRowProps) {
   };
 
   return (
-    <div class="rc-wrap" id={resultCardId(props.result.id)}>
+    <div class="rc-wrap" classList={{ "rc-wrap--detailed": detailed(), "rc-wrap--gone": gone(), "rc-wrap--starred": detailed() && !!props.isStarred }} id={resultCardId(props.result.id)}>
+      {/* Detailed: no summary row; the detail panel is the card (below) */}
+      <Show when={!detailed()}>
       <div
         class="rc"
         classList={{ 'rc--expanded': props.isExpanded && !detailed(), 'rc--gone': gone(), 'rc--static': detailed(), 'rc--starred': !!props.isStarred, 'rc--tight': tight(), 'rc--facts': hasFacts() }}
         onClick={handleRowClick}
       >
         <div class="rc__lead">
-          <Show when={props.onToggleStar}>
-            <button
-              data-guide="trade.star"
-              class="trade-result-row__star-btn"
-              classList={{ 'trade-result-row__star-btn--starred': props.isStarred }}
-              onClick={(e) => { e.stopPropagation(); props.onToggleStar!(props.result.id); }}
-              aria-pressed={!!props.isStarred}
-              aria-label={props.isStarred ? 'Remove from comparison' : 'Add to comparison'}
-              data-tip={props.isStarred ? 'Remove from comparison' : 'Add to comparison (Compare tab)'}
-            >
-              <svg class="rc__star" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 2.8l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 16.8l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" stroke-linejoin="round" />
-              </svg>
-            </button>
-          </Show>
+          {starButton()}
           {/* The item's art (not in Compact: one-line rows) */}
           <Show when={props.result.icon && !compact()}>
             <img class="rc__art" src={props.result.icon!} alt="" loading="lazy" decoding="async" />
@@ -507,37 +551,7 @@ ${active() ? "Click to reverse the order" : "Click: sort all listings by this, h
 
         {/* The deal: price, re-check and buy, set apart from the stats */}
         <div class="rc__deal" data-guide="trade.deal">
-        <div class="rc__price-col">
-          <Show
-            when={props.result.price_amount !== null}
-            fallback={<span class="trade-result-row__price--none">No price</span>}
-          >
-            <div class="rc__price" data-tip={priceTip()}>
-              <span class="rc__price-amount">{formatPrice(props.result.price_amount!)}</span>
-              <span class="rc__price-currency">{getCurrencyAbbrev(props.result.price_currency!)}</span>
-            </div>
-            <Show when={wasPrice()}>
-              {(w) => <div class="rc__was" data-tip="The seller changed the price since the listing was loaded">was {w()}</div>}
-            </Show>
-            <Show when={equiv()}>
-              {(e) => <div class="rc__equiv" data-tip="Value in one currency, from Agora's live rates">≈ {formatAmount(e().value)} {e().unit}</div>}
-            </Show>
-          </Show>
-        </div>
-
-        <Show when={props.onPurchaseClick}>
-          <div class="rc__actions">
-          <Show when={props.onPurchaseClick}>
-            <PurchaseButton
-              result={props.result}
-              onPurchase={props.onPurchaseClick!}
-              state={props.purchaseState}
-              blocked={props.purchaseBlocked}
-              isTradeAuthed={props.isTradeAuthed}
-            />
-          </Show>
-          </div>
-        </Show>
+        {dealContent()}
         </div>
 
         {/* Expand / collapse: shown on hover (and keyboard focus), always while open */}
@@ -556,13 +570,37 @@ ${active() ? "Click to reverse the order" : "Click: sort all listings by this, h
         </Show>
       </div>
 
-      {/* Expanded detail view (always open in the Detailed density) */}
+      </Show>
+
+      {/* Expanded detail view (always open in the Detailed density, where it
+          is the card: the name, star and price move into it) */}
       <Show when={props.isExpanded || detailed()}>
         <TradeResultDetail
           item={props.result}
           columns={props.columns}
           onRefresh={props.onRefresh}
           checking={checking()}
+          lead={detailed() ? starButton() : undefined}
+          deal={detailed() ? dealContent() : undefined}
+          title={detailed() ? (
+            <>
+              <span
+                class={`rd__name ${getFrameTypeClass(itemFrame(props.result))}`}
+                data-tip-overflow={nameTip().length === 1 ? "" : undefined}
+                data-tip={nameTip().join("\n")}
+              >
+                {displayName()}
+              </span>
+              {/* The states that lock the item, right after the name (user) */}
+              <For each={lockChips(props.result)}>
+                {(c) => <span class={`influence-chip ${c.cls}`} data-tip={c.title}>{c.label}</span>}
+              </For>
+              <Show when={gone()}>
+                <span class="rc__gone">No longer listed</span>
+              </Show>
+              {beatenMark()}
+            </>
+          ) : undefined}
         />
       </Show>
     </div>

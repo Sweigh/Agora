@@ -183,7 +183,19 @@ export function TradeResults(props: TradeResultsProps) {
             /* Compact: the item column gives way to this many columns (--rc-stats-want) */
             style={{ "--rc-total-cols": String(columns().length) }}
           >
-            {/* Always: with no stat columns it says so (and keeps the Price sort) */}
+            {/* Detailed: no column header (the cards have no summary row to
+                line up with: each card is its detail panel), only the sort */}
+            <Show when={resultDensity() === "detailed"}>
+              <DetailedSortBar
+                columns={columns()}
+                facts={facts().map((f) => f.col)}
+                sort={props.sort}
+                onSort={props.onSort}
+                sortingKey={props.sortingKey}
+              />
+            </Show>
+            {/* Otherwise always: with no stat columns it says so (and keeps the Price sort) */}
+            <Show when={resultDensity() !== "detailed"}>
             <ResultColumnsHeader
               columns={split().main}
               allColumns={columns()}
@@ -196,6 +208,7 @@ export function TradeResults(props: TradeResultsProps) {
               onAdjustFilters={props.onAdjustFilters}
               facts={facts()}
             />
+            </Show>
             <For each={props.results}>
               {(result) => (
                 <TradeResultRow
@@ -237,3 +250,62 @@ export function TradeResults(props: TradeResultsProps) {
     </div>
   );
 }
+
+/**
+ * Detailed's sort control (it has no column header to click): "Sort by" a
+ * searched stat, an item stat or the price, and the direction. The same
+ * re-sort as a header click (every listing of the search, not just the page).
+ */
+function DetailedSortBar(props: {
+  columns: ResultColumn[];
+  facts: ResultColumn[];
+  sort?: ResultSort;
+  onSort?: (col: ResultColumn | null) => void;
+  sortingKey?: string | null;
+}) {
+  const options = createMemo(() => {
+    const labels = labelsWithin(props.columns, props.columns);
+    return [
+      { key: "price", label: "Price", col: null as ResultColumn | null },
+      ...props.facts.map((c) => ({ key: sortKeyFor(c), label: c.text, col: c as ResultColumn | null })),
+      ...props.columns.map((c, i) => ({ key: sortKeyFor(c), label: labels[i], col: c as ResultColumn | null })),
+    ];
+  });
+  const current = () => props.sort?.key ?? "price";
+  const currentCol = () => options().find((o) => o.key === current())?.col ?? null;
+  const dirLabel = () => {
+    const desc = props.sort?.dir === "desc";
+    return current() === "price" ? (desc ? "Most expensive first" : "Cheapest first") : (desc ? "Highest first" : "Lowest first");
+  };
+  return (
+    <Show when={props.onSort}>
+      <div class="rc-sortbar">
+        <label class="rc-sortbar__label" for="rc-sortbar-select">Sort by</label>
+        <select
+          id="rc-sortbar-select"
+          class="tf-input tf-input--select rc-sortbar__select"
+          disabled={!!props.sortingKey}
+          onChange={(e) => {
+            const o = options().find((x) => x.key === e.currentTarget.value);
+            if (o) props.onSort!(o.col);
+          }}
+        >
+          <For each={options()}>
+            {(o) => <option value={o.key} selected={o.key === current()}>{o.label}</option>}
+          </For>
+        </select>
+        <button
+          type="button"
+          class="rc-sortbar__dir"
+          disabled={!!props.sortingKey}
+          aria-label={`${dirLabel()}: click to reverse`}
+          data-tip="Click to reverse the order"
+          onClick={() => props.onSort!(currentCol())}
+        >
+          {props.sortingKey ? "Sorting…" : `${props.sort?.dir === "desc" ? "▼" : "▲"} ${dirLabel()}`}
+        </button>
+      </div>
+    </Show>
+  );
+}
+
