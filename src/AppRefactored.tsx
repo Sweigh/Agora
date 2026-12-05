@@ -3129,7 +3129,8 @@ function AppRefactored() {
     const found = pricingStore.items.find(i => i.name.toLowerCase() === lower);
     setHighlightedCurrency(found ? found.name : name);
     if (found) {
-      setSelectedCategory(found.category);
+      // A category of only unpriced rows isn't in the dropdown: show it under All
+      setSelectedCategory(pricingStore.categories.includes(found.category) ? found.category : "All");
       pendingCurrencyFocus = null;
     } else {
       pendingCurrencyFocus = pricingStore.items.length === 0 ? name : null;

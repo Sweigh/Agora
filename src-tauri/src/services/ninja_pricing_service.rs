@@ -121,14 +121,38 @@ fn sibling_category(
         return Some(best.clone());
     }
     let name = name.to_lowercase();
-    cands.iter()
+    let by_name = cands.iter()
         .map(|(c, _)| c)
         .find(|c| {
             let singular = c.to_lowercase();
             let singular = singular.strip_suffix('s').unwrap_or(&singular).to_string();
             singular.len() >= 3 && name.contains(&singular)
         })
-        .cloned()
+        .cloned();
+    // Split and no name hint (3.30's "Fragments, Threads & Mapping": Reliquary
+    // Keys, Blessings): the sibling named first in the trade label ("Fragments"),
+    // so they don't sit alone in a category of their own (user, Dec 5 2026)
+    by_name.or_else(|| {
+        let first = trade_category.split([',', '&']).next().unwrap_or("").trim().to_lowercase();
+        cands.iter().map(|(c, _)| c).find(|c| c.to_lowercase() == first).cloned()
+    })
+}
+
+/// The category dropdown: "All", then every category with at least one priced
+/// item, in item order. A category of only "No poe.ninja data" rows (Heist
+/// contracts, Sanctum tomes: the trade site lists them per level, poe.ninja
+/// doesn't) is left out; its items stay in "All" and the search (user, Dec 5 2026).
+fn priced_categories(items: &[PricingItem]) -> Vec<String> {
+    let priced: std::collections::HashSet<&str> =
+        items.iter().filter(|i| i.chaos_value > 0.0).map(|i| i.category.as_str()).collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut out = vec!["All".to_string()];
+    for item in items {
+        if priced.contains(item.category.as_str()) && seen.insert(item.category.clone()) {
+            out.push(item.category.clone());
+        }
+    }
+    out
 }
 
 /// Merge all currencies from CurrencyTwo/Currency.json into the pricing items list.
@@ -192,14 +216,7 @@ fn merge_unpriced_currencies(items: &mut Vec<PricingItem>, is_poe2: bool) {
 fn remerge_unpriced(snapshot: &mut PricingSnapshot, is_poe2: bool) {
     snapshot.items.retain(|i| i.chaos_value > 0.0 || i.ninja_api_type.is_some());
     merge_unpriced_currencies(&mut snapshot.items, is_poe2);
-    let mut seen = std::collections::HashSet::new();
-    let mut categories = vec!["All".to_string()];
-    for item in &snapshot.items {
-        if seen.insert(item.category.clone()) {
-            categories.push(item.category.clone());
-        }
-    }
-    snapshot.categories = categories;
+    snapshot.categories = priced_categories(&snapshot.items);
     sort_pricing_items(&mut snapshot.items);
 }
 
@@ -595,8 +612,11 @@ fn poe1_candidates() -> (Vec<(String, String)>, Vec<(String, String)>) {
     // poe.ninja category of its own
     let fixed = POE1_EXTRA_EXCHANGE.iter().chain(POE1_EXCHANGE_TYPES_FALLBACK.iter()).map(|(t, d)| (t.to_string(), d.to_string()));
     for (t, d) in fixed.chain(guesses.iter().cloned()) {
-        if !exchange.iter().any(|(x, _)| *x == t) {
-            exchange.push((t, d));
+        match exchange.iter_mut().find(|(x, _)| *x == t) {
+            // A trade id used as the name ("EnshroudingCrystals"): Agora's own wording wins
+            Some(existing) if POE1_EXTRA_EXCHANGE.iter().any(|(x, _)| *x == t) => existing.1 = d,
+            Some(_) => {}
+            None => exchange.push((t, d)),
         }
     }
     let mut item: Vec<(String, String)> = POE1_ITEM_TYPES.iter().map(|(t, d)| (t.to_string(), d.to_string())).collect();
@@ -1098,13 +1118,7 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
     merge_unpriced_currencies(&mut all_items, false);
 
     // Rebuild categories from all items (including newly merged unpriced ones)
-    let mut seen_cats = std::collections::HashSet::new();
-    categories = vec!["All".to_string()];
-    for item in &all_items {
-        if seen_cats.insert(item.category.clone()) {
-            categories.push(item.category.clone());
-        }
-    }
+    categories = priced_categories(&all_items);
 
     // Sort: priced items first (descending), unpriced last (alphabetical)
     sort_pricing_items(&mut all_items);
@@ -1483,17 +1497,7 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
     // Sort: priced items first (descending), unpriced last (alphabetical)
     sort_pricing_items(&mut items);
 
-    // Build categories dynamically from items that have data
-    let mut seen = std::collections::HashSet::new();
-    let mut populated_categories: Vec<String> = Vec::new();
-    for item in &items {
-        if seen.insert(item.category.clone()) {
-            populated_categories.push(item.category.clone());
-        }
-    }
-    let categories: Vec<String> = std::iter::once("All".to_string())
-        .chain(populated_categories)
-        .collect();
+    let categories = priced_categories(&items);
 
     Ok(PricingSnapshot {
         items,
@@ -1576,13 +1580,7 @@ async fn fetch_poe2_scout(league: &str) -> Result<PricingSnapshot, String> {
     sort_pricing_items(&mut all_items);
 
     // Rebuild categories from all items (including newly merged unpriced ones)
-    let mut seen_cats = std::collections::HashSet::new();
-    let mut categories: Vec<String> = vec!["All".to_string()];
-    for item in &all_items {
-        if seen_cats.insert(item.category.clone()) {
-            categories.push(item.category.clone());
-        }
-    }
+    let categories = priced_categories(&all_items);
 
     if all_items.is_empty() {
         return Ok(PricingSnapshot {
@@ -2157,10 +2155,25 @@ mod tests {
         let cat = |tc: &str, name: &str| super::sibling_category(tc, name, &map);
         assert_eq!(cat("Abyssal Bones", "Preserved Vertebrae").as_deref(), Some("Abyss"));
         assert_eq!(cat("Vaal", "Quipolatl's Thesis").as_deref(), Some("Currency"));
-        // Split: the category named in the item's name, else none (name-based
-        // mapping decides: a fragment must not join the scarabs)
+        // Split: the category named in the item's name, else the one named first
+        // in the trade label (a fragment joins Fragments, never the scarabs)
         assert_eq!(cat("Fragments & Scarabs", "Lordly Scarab").as_deref(), Some("Scarabs"));
-        assert_eq!(cat("Fragments & Scarabs", "Sacrifice at Dusk"), None);
+        assert_eq!(cat("Fragments & Scarabs", "Sacrifice at Dusk").as_deref(), Some("Fragments"));
+        // 3.30 Covens: Reliquary Keys / Blessings sat alone in "Fragments, Threads & Mapping"
+        let entries = vec![
+            entry("Legion Thread", "Fragments, Threads & Mapping"),
+            entry("Sacrifice at Dawn", "Fragments, Threads & Mapping"),
+            entry("Blessing of Esh", "Fragments, Threads & Mapping"),
+        ];
+        let items = vec![priced("Legion Thread", "Threads"), priced("Sacrifice at Dawn", "Fragments")];
+        let map = super::sibling_categories(&items, &entries);
+        assert_eq!(super::sibling_category("Fragments, Threads & Mapping", "Blessing of Esh", &map).as_deref(), Some("Fragments"));
+        assert_eq!(super::sibling_category("Fragments, Threads & Mapping", "Ultimatum Thread", &map).as_deref(), Some("Threads"));
+        // The dropdown lists only categories with a price
+        let mut unpriced = priced("Forbidden Tome (Level 68)", "Sanctum Tomes & Relics");
+        unpriced.chaos_value = 0.0;
+        let cats = super::priced_categories(&[priced("Legion Thread", "Threads"), unpriced]);
+        assert_eq!(cats, vec!["All", "Threads"]);
         assert!(super::skip_trade_category("Waystones", true));
         assert!(!super::skip_trade_category("Waystones", false));
     }
