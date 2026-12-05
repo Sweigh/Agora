@@ -469,7 +469,7 @@
   --tablet-generic-rgb: 10, 84, 117;
 }
 
-/* ===== Scholar's Ledger (prototype, Dec 4 2026): a trading ledger. Cream
+/* ===== Scholar's Ledger (Dec 4 2026; ships in 0.9.0): a trading ledger. Cream
    paper, iron-gall ink, an oxblood accent, blue-grey ruled lines. Started with
    scripts/theme-palette.mjs --ground #dccfb3 --from agora-light; the game and
    status colours are fitted, the rest chosen. ===== */
