@@ -108,6 +108,9 @@
   padding: var(--spacing-lg);
   background: rgba(0, 0, 0, 0.2);
   overflow-y: auto;
+  /* The scrollbar's room is always kept: a page growing past the window (the
+     text size sample while dragging) mustn't shift the controls sideways */
+  scrollbar-gutter: stable;
 }
 
 .settings-section-title {
@@ -394,6 +397,34 @@
   cursor: not-allowed;
 }
 
+/* Hotkeys in groups (Dec 4 2026) */
+.hotkey-groups .settings-group + .settings-group {
+  margin-top: 18px;
+}
+
+/* A hotkey switched off: its name and keys muted (still readable, ≥ 4.5:1;
+   no opacity), the key box dashed. Its keys can still be changed. */
+.hotkey-groups .settings-row:has(.toggle-switch input:not(:checked)) .settings-label__text {
+  color: var(--color-text-muted);
+}
+
+.hotkey-groups .settings-row:has(.toggle-switch input:not(:checked)) .hotkey-input:not(:focus):not(.hotkey-input--capturing) {
+  border-style: dashed;
+  color: var(--color-text-muted);
+}
+
+/* Same keys as a hotkey that's on */
+.hotkey-input--clash,
+.hotkey-groups .settings-row:has(.toggle-switch input:not(:checked)) .hotkey-input--clash:not(:focus) {
+  border: 1px solid #d9a441;
+  color: #e8c27a;
+}
+
+.hotkey-note {
+  font-size: var(--font-size-sm);
+  color: #e8c27a; /* amber, ≥ 9:1 */
+}
+
 /* Game install paths: the field takes the row's width */
 .settings-path {
   display: flex;
@@ -511,4 +542,15 @@
   .settings-content {
     padding: var(--spacing-md);
   }
+}
+
+/* Text size: the size a drag will give, shown while dragging (the window
+   changes on release). Its font size is the target size itself, not scaled. */
+.settings-text-sample {
+  margin: 0;
+  padding: 4px 14px 10px;
+  border-bottom: 1px solid rgba(120, 88, 46, 0.25);
+  font-family: var(--font-family-poe);
+  line-height: 1.3;
+  color: rgb(222, 213, 190);
 }

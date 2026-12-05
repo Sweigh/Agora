@@ -61,22 +61,64 @@ function sortHotkeys(hks: HotkeyConfig[]): HotkeyConfig[] {
     .map(({ h }) => h);
 }
 
-// Get display label for fonction identifier
+/** The hotkeys in groups, in this order (Dec 4 2026: one flat list of 11 was
+ *  hard to scan). A hotkey not listed (added in a later version) goes in "More". */
+const HOTKEY_GROUPS: { title: string; tip: string; fonctions: string[] }[] = [
+  {
+    title: 'Price Checks',
+    tip: 'Hover over an item in the game and press the keys. Agora copies the item (it sends Ctrl+Alt+C) and reads it.',
+    fonctions: ['run', 'quickcheck', 'mapcheck'],
+  },
+  {
+    title: "Agora's Window",
+    tip: 'Open or hide Agora. Hide Agora only works while Agora is open, so the game keeps that key the rest of the time.',
+    fonctions: ['config', 'close', 'live'],
+  },
+  {
+    title: 'Websites',
+    tip: 'Open a website in your browser for the item under the cursor.',
+    fonctions: ['wiki', 'ninja', 'coe'],
+  },
+  {
+    title: 'More',
+    tip: 'Other shortcuts.',
+    fonctions: ['hideout', 'signal_summary'],
+  },
+];
+
+/** The hotkeys of a group, in the group's order; "More" also takes any hotkey
+ *  no group lists */
+function hotkeysInGroup(all: HotkeyConfig[], group: (typeof HOTKEY_GROUPS)[number]): HotkeyConfig[] {
+  const listed = new Set(HOTKEY_GROUPS.flatMap((g) => g.fonctions));
+  const own = group.fonctions
+    .map((f) => all.find((h) => h.fonction === f))
+    .filter((h): h is HotkeyConfig => !!h);
+  return group.title === 'More' ? [...own, ...all.filter((h) => !listed.has(h.fonction))] : own;
+}
+
+// Get display label for fonction identifier (names say what the key does,
+// Dec 4 2026: "Open Ninja", "Hideout", "Signal Summary" didn't)
 function getHotkeyLabel(fonction: string): string {
   const labels: Record<string, string> = {
     'run': 'Price Check',
     'quickcheck': 'Quick Price Check',
-    'mapcheck': 'Map/Waystone Check',
+    'mapcheck': 'Map & Waystone Check',
     'config': 'Open Settings',
-    'close': 'Close Window',
-    'wiki': 'Open Wiki',
-    'ninja': 'Open Ninja',
-    'coe': 'Craft of Exile',
-    'hideout': 'Hideout',
-    'signal_summary': 'Signal Summary',
+    'close': 'Hide Agora',
+    'wiki': 'Look Up on the Wiki',
+    'ninja': 'Look Up on poe.ninja',
+    'coe': 'Open in Craft of Exile',
+    'hideout': 'Go to My Hideout',
+    'signal_summary': 'Currency Signals Summary',
     'live': 'Open Live Searches',
   };
   return labels[fonction] || fonction;
+}
+
+/** Another hotkey with the same keys (the backend refuses two switched on) */
+function clashWith(all: HotkeyConfig[], h: HotkeyConfig): HotkeyConfig | undefined {
+  if (h.keycode === 0) return undefined;
+  return all.find((o) => o.fonction !== h.fonction && o.keycode === h.keycode && o.modifier === h.modifier);
 }
 
 // Get description for fonction
@@ -84,9 +126,9 @@ function getHotkeyDescription(fonction: string): string {
   const descriptions: Record<string, string> = {
     'run': 'Price checks the item under the cursor: opens its search filters, Search runs it',
     'quickcheck': 'Price checks the item under the cursor and searches right away with the default filters. The Filters tab still shows what was searched, to adjust and search again.',
-    'mapcheck': 'Shows dangerous mod highlighting for maps/waystones',
-    'config': 'Opens the settings panel',
-    'close': 'Hides the Agora overlay window',
+    'mapcheck': "Shows a map or waystone's mods in the colours of your marks (Mods view). Also works on PoE2 tablets.",
+    'config': 'Opens Settings',
+    'close': 'Hides Agora. Only while Agora is open, so the game keeps the key the rest of the time.',
     'wiki': 'Opens the PoE wiki page for the item under cursor',
     'ninja': 'Opens poe.ninja price page for the item under cursor',
     'coe': 'Opens Craft of Exile with the item data imported',
@@ -112,6 +154,8 @@ export function SettingsPanel(props: Props) {
   // Hotkey save/registration problems from the backend: duplicate combo
   // (set_hotkey rejects it) or a combo another app owns (apply_hotkeys reports it)
   const [hotkeyError, setHotkeyError] = createSignal<string | null>(null);
+  /** A message on one hotkey's row (its keys clash, or saving it failed) */
+  const [rowError, setRowError] = createSignal<{ fonction: string; text: string } | null>(null);
   // Display settings. Transparency: percent, 0 = solid (utils/transparency.ts)
   const [transparency, setTransparency] = createSignal(0);
   const [solidOnHover, setSolidOnHoverSignal] = createSignal(true);
@@ -293,13 +337,34 @@ export function SettingsPanel(props: Props) {
     setTransparencyPreview(false);
   });
 
-  // Text size: preview while dragging, save once on release (no file write per step)
+  // Text size. While the slider is dragged with the mouse, only its value and a
+  // sample line follow; the window changes size on release. Applying it live
+  // resized and moved the slider under the cursor (its width, the readout and
+  // the page all scale with the text), so the browser read a new value from the
+  // moved track, applied that, and so on: it jittered and seemed stuck (user
+  // report, Dec 4 2026). The keyboard still applies each step at once.
+  const [textDragging, setTextDragging] = createSignal(false);
+  const endTextDrag = () => {
+    window.removeEventListener('pointerup', endTextDrag);
+    window.removeEventListener('pointercancel', endTextDrag);
+    if (!textDragging()) return;
+    setTextDragging(false);
+    // The value it was let go at (a release without a change fires no "change")
+    applyTextScaleCSS(textScale());
+  };
+  onCleanup(endTextDrag);
+  const startTextDrag = () => {
+    setTextDragging(true);
+    window.addEventListener('pointerup', endTextDrag);
+    window.addEventListener('pointercancel', endTextDrag);
+  };
   const previewTextScale = (value: number) => {
     setTextScale(value);
-    applyTextScaleCSS(value);
+    if (!textDragging()) applyTextScaleCSS(value);
   };
   const saveTextScale = async (value: number) => {
-    previewTextScale(value);
+    setTextScale(value);
+    if (!textDragging()) applyTextScaleCSS(value);
     try {
       await invoke('set_text_scale', { scale: value });
     } catch (e) {
@@ -362,6 +427,7 @@ export function SettingsPanel(props: Props) {
     // Save to backend and apply immediately
     setIsSaving(true);
     setHotkeyError(null);
+    setRowError(null);
     try {
       // Save the hotkey config (rejects a combo already used by another hotkey)
       await invoke('set_hotkey', {
@@ -377,7 +443,9 @@ export function SettingsPanel(props: Props) {
       if (failures.length > 0) setHotkeyError(failures.join('\n'));
     } catch (e) {
       console.error('Failed to save/apply hotkey:', e);
-      setHotkeyError(String(e));
+      // On the hotkey's own row, with the other hotkey's name (the backend
+      // names it by its id, e.g. 'quickcheck')
+      setRowError({ fonction, text: String(e).replace(/'([a-z_]+)'/, (_, f: string) => getHotkeyLabel(f)) });
       // Revert on error
       setHotkeys(prev => prev.map(h => h.fonction === fonction ? current : h));
     } finally {
@@ -495,14 +563,23 @@ export function SettingsPanel(props: Props) {
   };
 
   // One on/off switch, the same everywhere
-  const Toggle = (p: { id?: string; checked: boolean; label?: string; onChange: (v: boolean) => void }) => (
+  // (`refuse`: the change isn't allowed right now; the switch goes straight
+  // back, since the browser has already flipped it)
+  const Toggle = (p: { id?: string; checked: boolean; label?: string; onChange: (v: boolean) => void; refuse?: (v: boolean) => boolean }) => (
     <label class="toggle-switch">
       <input
         id={p.id}
         type="checkbox"
         checked={p.checked}
         aria-label={p.label}
-        onChange={(e) => p.onChange(e.currentTarget.checked)}
+        onChange={(e) => {
+          const el = e.currentTarget;
+          if (p.refuse?.(el.checked)) {
+            el.checked = p.checked;
+            return;
+          }
+          p.onChange(el.checked);
+        }}
       />
       <span class="toggle-slider"></span>
     </label>
@@ -608,76 +685,109 @@ export function SettingsPanel(props: Props) {
             <Show when={hotkeyError()}>
               <p class="settings-alert" role="alert">{hotkeyError()}</p>
             </Show>
-            <SettingsGroup title="Keyboard Shortcuts" guide="settings.hotkeys" tip={[
-              {
-                title: "Setting a hotkey",
-                text: "Click a hotkey field and press the key combination you want. Changes apply immediately.",
-              },
-              {
-                title: "About hotkeys",
-                items: [
-                  "Hotkeys work globally when PoE is the active window",
-                  "Agora sends Ctrl+Alt+C to copy the item before reading it",
-                  "Escape closes the window while it's open",
-                ],
-              },
-            ]}>
-              <For each={hotkeys()}>
-                {(hotkey) => {
-                  const isCapturing = () => capturingHotkey() === hotkey.fonction;
-                  const name = () => getHotkeyLabel(hotkey.fonction);
-                  return (
-                    <SettingRow
-                      label={name()}
-                      tip={getHotkeyDescription(hotkey.fonction) || undefined}
-                      lead={
-                        <Toggle
-                          checked={hotkey.enabled}
-                          label={`${name()} on / off`}
-                          onChange={(v) => updateHotkey(hotkey.fonction, { enabled: v })}
-                        />
-                      }
-                    >
-                      <input
-                        type="text"
-                        readonly
-                        class="hotkey-input"
-                        classList={{ 'hotkey-input--capturing': isCapturing() }}
-                        aria-label={`${name()} hotkey`}
-                        value={isCapturing() ? 'Press keys…' : formatHotkey(hotkey.modifier, hotkey.keycode)}
-                        onFocus={() => setCapturingHotkey(hotkey.fonction)}
-                        onBlur={() => {
-                          // Delay clearing so keydown can process first
-                          // (ESC triggers blur before keydown finishes in some browsers)
-                          setTimeout(() => {
-                            if (capturingHotkey() === hotkey.fonction) {
-                              setCapturingHotkey(null);
+            {/* Groups (Dec 4 2026, was one list of 11). The wrapper is what
+                Getting Started's hotkeys step frames. */}
+            <div class="hotkey-groups" data-guide="settings.hotkeys">
+              <For each={HOTKEY_GROUPS}>
+                {(group, gi) => (
+                  <SettingsGroup
+                    title={group.title}
+                    tip={gi() === 0
+                      ? [
+                          { text: group.tip },
+                          {
+                            title: "Setting a hotkey",
+                            text: "Click a key box and press the keys you want. Changes apply at once. The switch turns a hotkey off without forgetting its keys.",
+                          },
+                        ]
+                      : [{ text: group.tip }]}
+                  >
+                    <For each={hotkeysInGroup(hotkeys(), group)}>
+                      {(hotkey) => {
+                        const isCapturing = () => capturingHotkey() === hotkey.fonction;
+                        const name = () => getHotkeyLabel(hotkey.fonction);
+                        /** Another hotkey, switched on, with the same keys */
+                        const clash = () => {
+                          const other = clashWith(hotkeys(), hotkey);
+                          return other && other.enabled && !hotkey.enabled ? other : undefined;
+                        };
+                        const error = () => (rowError()?.fonction === hotkey.fonction ? rowError()!.text : null);
+                        /** Switching on with the same keys as a hotkey that's on: refused here,
+                         *  with the reason on this row (the backend would refuse it too) */
+                        const refuseOn = (on: boolean) => {
+                          const other = clash();
+                          if (!on || !other) return false;
+                          setRowError({
+                            fonction: hotkey.fonction,
+                            text: `${getHotkeyLabel(other.fonction)} uses these keys. Pick other keys first: click the key box and press them.`,
+                          });
+                          return true;
+                        };
+                        return (
+                          <SettingRow
+                            label={name()}
+                            tip={getHotkeyDescription(hotkey.fonction) || undefined}
+                            lead={
+                              <Toggle
+                                checked={hotkey.enabled}
+                                label={`${name()} on / off`}
+                                refuse={refuseOn}
+                                onChange={(on) => void updateHotkey(hotkey.fonction, { enabled: on })}
+                              />
                             }
-                          }, 50);
-                        }}
-                        onKeyDown={(e) => handleKeyDown(e, hotkey.fonction)}
-                        disabled={!hotkey.enabled}
-                      />
-                      {/* The slot is kept when there's nothing to clear, so every
-                          key field lines up */}
-                      <span class="settings-icon-slot">
-                        <Show when={hotkey.keycode !== 0 && hotkey.enabled}>
-                          <button
-                            type="button"
-                            onClick={() => clearHotkey(hotkey.fonction)}
-                            class="settings-icon-btn"
-                            aria-label={`Clear the ${name()} hotkey`}
-                            data-tip="Clear hotkey"
+                            note={error() || clash()
+                              ? (
+                                <span class="hotkey-note" role={error() ? "alert" : undefined}>
+                                  {error() ?? `Same keys as ${getHotkeyLabel(clash()!.fonction)}: pick other keys before switching this on.`}
+                                </span>
+                              )
+                              : undefined}
                           >
-                            ✕
-                          </button>
-                        </Show>
-                      </span>
-                    </SettingRow>
-                  );
-                }}
+                            <input
+                              type="text"
+                              readonly
+                              class="hotkey-input"
+                              classList={{
+                                'hotkey-input--capturing': isCapturing(),
+                                'hotkey-input--clash': !!clash(),
+                              }}
+                              aria-label={`${name()} hotkey`}
+                              value={isCapturing() ? 'Press keys…' : formatHotkey(hotkey.modifier, hotkey.keycode)}
+                              onFocus={() => setCapturingHotkey(hotkey.fonction)}
+                              onBlur={() => {
+                                // Delay clearing so keydown can process first
+                                // (ESC triggers blur before keydown finishes in some browsers)
+                                setTimeout(() => {
+                                  if (capturingHotkey() === hotkey.fonction) {
+                                    setCapturingHotkey(null);
+                                  }
+                                }, 50);
+                              }}
+                              onKeyDown={(e) => handleKeyDown(e, hotkey.fonction)}
+                            />
+                            {/* The slot is kept when there's nothing to clear, so every
+                                key field lines up */}
+                            <span class="settings-icon-slot">
+                              <Show when={hotkey.keycode !== 0 && hotkey.enabled}>
+                                <button
+                                  type="button"
+                                  onClick={() => clearHotkey(hotkey.fonction)}
+                                  class="settings-icon-btn"
+                                  aria-label={`Clear the ${name()} hotkey`}
+                                  data-tip="Clear hotkey"
+                                >
+                                  ✕
+                                </button>
+                              </Show>
+                            </span>
+                          </SettingRow>
+                        );
+                      }}
+                    </For>
+                  </SettingsGroup>
+                )}
               </For>
-            </SettingsGroup>
+            </div>
             <Show when={isSaving()}>
               <p class="settings-hint" role="status">Saving…</p>
             </Show>
@@ -761,8 +871,19 @@ export function SettingsPanel(props: Props) {
                   onChange={saveTextScale}
                   onReset={textScale() !== 100 ? () => saveTextScale(100) : undefined}
                   resetTip="Reset to 100%"
+                  inputProps={{ onPointerDown: startTextDrag }}
                 />
               </SettingRow>
+              {/* While dragging: the size it'll be, without moving the slider */}
+              <Show when={textDragging()}>
+                <p
+                  class="settings-text-sample"
+                  aria-hidden="true"
+                  style={{ "font-size": `${(13 * textScale()) / 100}px` }}
+                >
+                  Price check, search, compare: text at {Math.round(textScale())}%
+                </p>
+              </Show>
               <SettingRow
                 label="Descriptive Affix Labels"
                 for="settings-affix-labels"

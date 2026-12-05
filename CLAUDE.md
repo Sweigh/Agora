@@ -311,10 +311,17 @@ When reducing text opacity against a dark background, text appears **darker** (b
 |----------|---------|-------------|
 | `run` | Ctrl+D | Price Check - copies the item, opens the Filters tab (Search runs it) |
 | `quickcheck` | Ctrl+Shift+D | Quick Price Check - same setup, searches right away, opens on the results (see "Quick Price Check") |
-| `mapcheck` | Ctrl+X | Map/Waystone Check - shows dangerous mod highlighting |
+| `mapcheck` | Ctrl+X | Map & Waystone Check - shows dangerous mod highlighting |
 | `config` | Ctrl+O | Open Settings panel |
 | `live` | Ctrl+Alt+L | Show Agora on the Live searches tab (works outside PoE too) |
-| `close` | Escape | Close/hide the overlay window |
+| `close` | Escape | Hide Agora (only while it's open) |
+
+**Hotkeys tab (polish pass Dec 4 2026, user's points 1–4):**
+- **Groups** (`HOTKEY_GROUPS` in `SettingsPanel.tsx`): Price Checks (run, quickcheck, mapcheck) · Agora's Window (config, close, live) · Websites (wiki, ninja, coe) · More (hideout, signal_summary, and any hotkey no group lists). The wrapper `.hotkey-groups` carries `data-guide="settings.hotkeys"` (Getting Started frames all groups).
+- **Names say what the key does:** Map & Waystone Check, Hide Agora (was Close Window), Look Up on the Wiki (Open Wiki), Look Up on poe.ninja (Open Ninja), Open in Craft of Exile, Go to My Hideout (Hideout), Currency Signals Summary (Signal Summary). Descriptions stay in the "i" (the user's Dec 2 choice).
+- **Off is clearly off, app-wide** (`theme-agora.css`): an off switch is a dark track with a grey stone knob (it was a bronze knob: both states read as "bronze, on"); on is a lit bronze track with a parchment knob. An off hotkey's name and keys are muted grey and its key box dashed (`:has()` on the row; no opacity). Its keys can be changed while it's off (the box isn't disabled any more), so a clash can be fixed first.
+- **Clashes** (`clashWith`): a hotkey that's off with the same keys as one that's on gets an amber key box and the note "Same keys as Quick Price Check: pick other keys before switching this on." Switching it on is refused in the panel (`Toggle` `refuse`: the switch snaps back, the browser having already flipped it) with the reason on that row. A refusal from the backend (`set_hotkey`) is shown on the row too, with the other hotkey's name instead of its id.
+- Checked by rendering the real SettingsPanel in Chrome with mocked commands (the user's hotkeys from a screenshot: Open Ninja on Ctrl+Shift+D like Quick Price Check). **A preview's mock must return a number for `get_text_scale`:** the panel applies it on mount, and a null made every font 0 px.
 
 **Modifier Encoding:**
 - Ctrl = 0x2
@@ -1766,6 +1773,16 @@ PoE2 Runeforged bases arrive with a `frameType` Agora didn't know, so rares show
 The header's API usage / blocked indicator (`RateLimitIndicator.tsx`) had its own tooltip: a CSS `::after` from a `data-tooltip` attribute, inside the header's stacking context, so the nav column (painted later) covered it, and it looked unlike every other tooltip (10 px text too). It now uses `data-tip` (the shared `TooltipLayer`, a portal above everything, which updates the text in place as the countdown ticks: the reason the CSS version existed was to avoid a native `title` flashing). Rule lines are readable ("Searches: 13/30 per 5m").
 
 **Prevention:** every tooltip goes through `data-tip` (or `InfoTip`); a CSS `::after` tooltip inside a container is clipped or covered by later siblings.
+
+### Text Size Slider Jittered and Got Stuck (Fixed — Dec 4 2026)
+
+**Issue:** dragging Settings → Display → Text Size glitched and often seemed stuck (user report).
+
+**Root cause:** a feedback loop. The slider applied `--text-scale` on every step, and the slider's own geometry scales with it: its width (`200px × scale`), the value readout before it (`min-width: 150px × scale`) and the page (`max-width: 760px × scale`). Each step resized and moved the track under the cursor, the browser read a new value from the cursor's place on the moved track, which applied another size, and so on. Also, when the page grew past the window a scrollbar appeared and shifted everything 8 px.
+
+**Fix (`SettingsPanel.tsx`):** while the slider is dragged with the mouse (`pointerdown` → `textDragging`), only its value and a sample line at the target size (`.settings-text-sample`) follow; the window's size is applied on release (`pointerup` on window, which also covers a release without a `change` event) and saved once. The keyboard still applies each step at once. `.settings-content` has `scrollbar-gutter: stable`. Checked in Chrome: the slider stays at the same x during a drag at 100% and 150%; one save on release.
+
+**Prevention:** a control must never change the size or position of itself while it's being used. A setting that rescales the layout (text size, zoom) previews on a sample while dragging and applies on release; reserve the scrollbar's room in pages whose height can change under the user's hand.
 
 ### `class` + `classList` Dropped Classes (Fixed — Dec 3 2026)
 

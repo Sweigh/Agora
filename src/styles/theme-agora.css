@@ -438,9 +438,16 @@
   box-shadow: inset 0 1px 0 rgba(255, 222, 160, 0.05);
 }
 
-/* Toggle switches: the knob is a bronze coin while off */
+/* Toggle switches. OFF: a dark track with a grey stone knob; ON (below): a
+   bronze track with a parchment knob. Dec 4 2026: off used a bronze knob,
+   so both states read as "bronze, probably on" (user report). */
+.toggle-slider {
+  background: #211d17;
+  box-shadow: inset 0 0 0 1px #6f6352;
+}
+
 .toggle-slider::before {
-  background: radial-gradient(circle at 35% 30%, #f2d28c, #b8873f 55%, #6a431c);
+  background: radial-gradient(circle at 35% 30%, #c9c3b6, #8a8477 55%, #514c43);
   box-shadow: 0 1px 1px rgba(0, 0, 0, 0.6);
 }
 
@@ -580,9 +587,10 @@
   accent-color: #8a6a3a;
 }
 
-/* ON toggles: muted bronze track and a parchment knob */
+/* ON toggles: a bronze track, lit, and a parchment knob */
 input:checked + .toggle-slider {
-  background: #7a5a2e;
+  background: linear-gradient(180deg, #b8873f, #8a6125);
+  box-shadow: inset 0 0 0 1px #dcb86c, 0 0 6px rgba(220, 170, 80, 0.35);
 }
 
 input:checked + .toggle-slider::before {
