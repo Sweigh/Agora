@@ -128,6 +128,7 @@ permissions = [
   "allow-set-poe-session",
   "allow-get-poe-session",
   "allow-clear-poe-session",
+  "allow-get-poe-session-status",
   "allow-scan-poe2-listings",
   "allow-cancel-poe2-listings-scan",
   "allow-get-cached-poe2-listings",

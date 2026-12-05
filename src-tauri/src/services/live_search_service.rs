@@ -25,10 +25,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest, http::HeaderValue, Message};
 
-use super::{browser_bridge, config_service, http, rate_limit_service, trade_api};
+use super::{browser_bridge, http, rate_limit_service, trade_api};
 
 /// GGG doesn't publish a limit on open live searches; the trade site warns at
 /// around 20 per account. Stay well below it.
@@ -380,28 +380,10 @@ fn backoff_secs(attempt: u32) -> u64 {
     (2u64.saturating_mul(1u64 << attempt.saturating_sub(1).min(6))).min(60)
 }
 
-/// POESESSID candidates: the trade webview's (what the user logged in with),
-/// then the saved one
+/// POESESSID candidates: the Trade Site login, then the saved one
+/// (`poe_session::candidates`)
 async fn session_candidates(app: &AppHandle) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    if let Some(w) = app.get_webview("trade-browser") {
-        if let Ok(url) = "https://www.pathofexile.com/".parse() {
-            if let Ok(cookies) = w.cookies_for_url(url) {
-                for c in cookies {
-                    if c.name() == "POESESSID" && !c.value().is_empty() {
-                        out.push(c.value().to_string());
-                    }
-                }
-            }
-        }
-    }
-    if let Some(s) = config_service::get_poe_session_id() {
-        let s = s.trim().to_string();
-        if !s.is_empty() && !out.contains(&s) {
-            out.push(s);
-        }
-    }
-    out
+    super::poe_session::candidates(app)
 }
 
 async fn run(app: AppHandle, id: String) {

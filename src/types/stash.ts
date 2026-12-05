@@ -30,6 +30,10 @@ export interface StashItem {
   tier_score: number; // Count of T1+T2 mods
   tab_id: string; // Which stash tab this item belongs to
   tab_name: string; // Tab display name
+  /** Equipment slot from the base ("ring", "body_armour", "sword", "jewel" …; "" unknown). PoE1 stash only. */
+  slot?: string;
+  /** Prefixes / suffixes used (explicit, crafted, fractured), from GGG's data; null when unknown. PoE1 stash only. */
+  affixes?: { prefixes: number; suffixes: number } | null;
 }
 
 export interface ModTierResult {
@@ -40,6 +44,8 @@ export interface ModTierResult {
   mod_group: string | null;
   min: number | null;
   max: number | null;
+  /** GGG's side of the mod ("P1" / "S3" in its data); null when unknown */
+  affix?: "prefix" | "suffix" | null;
 }
 
 export interface StashScanStatus {

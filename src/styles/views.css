@@ -2167,6 +2167,7 @@
    ========================================= */
 
 .stash-view {
+  container: stashview / inline-size;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -2229,9 +2230,22 @@
 
 .stash-config__controls {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--spacing-sm);
   flex-shrink: 0;
+  max-width: 100%;
   align-self: flex-start;
+}
+
+/* Narrow windows: the buttons go under the tab list instead of past the edge */
+@container stashview (max-width: 640px) {
+  .stash-config {
+    flex-wrap: wrap;
+    max-height: none;
+  }
+  .stash-config__tabs {
+    flex-basis: 100%;
+  }
 }
 
 .stash-config__poll-btn {
@@ -2389,6 +2403,288 @@
   padding: var(--spacing-xs) var(--spacing-sm);
   border-bottom: 1px solid var(--line);
   margin-bottom: var(--spacing-xs);
+}
+
+/* ---- PoE1 stash list (Dec 5 2026): compact rows sorted by value score ----
+   [score | name, base / slot, ilvl, tab | the mods that earned it | Find, ✕],
+   expanded on click to every mod. Red never marks a good mod: T1 is a gold
+   chip, T2 a gold outline; minor mods recede, key mods stand out. */
+.stash-tab-group__count {
+  margin-left: 8px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.stash-toolbar {
+  flex-wrap: wrap;
+  gap: var(--spacing-xs) var(--spacing-md);
+}
+.stash-toolbar__filter {
+  flex-wrap: wrap;
+}
+.stash-toolbar__label,
+.stash-toolbar__select,
+.stash-toolbar__mode-btn,
+.stash-toolbar__search {
+  font-size: var(--font-size-sm);
+}
+.stash-toolbar__label {
+  margin-left: var(--spacing-xs);
+}
+.stash-toolbar__hidden-btn {
+  padding: 3px 10px;
+  font-size: var(--font-size-sm);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.stash-toolbar__hidden-btn:hover {
+  background: var(--hover);
+}
+.stash-toolbar__hidden-btn--on {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.stash-rows {
+  container: stashrows / inline-size;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+}
+
+.stash-row {
+  border-bottom: 1px solid var(--line);
+}
+.stash-row:last-child {
+  border-bottom: none;
+}
+.stash-row:nth-child(even) {
+  background: var(--zebra);
+}
+.stash-row--open {
+  background: var(--surface-2);
+}
+
+.stash-row__main {
+  display: grid;
+  grid-template-columns: calc(44px * var(--text-scale)) minmax(calc(170px * var(--text-scale)), 30%) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--spacing-md);
+  padding: 7px var(--spacing-md);
+  cursor: pointer;
+  transition: background calc(0.12s * var(--motion-scale)) ease;
+}
+.stash-row__main:hover {
+  background: var(--hover);
+}
+
+/* Value score: a number on a band (gold fill for the best, gold outline next) */
+.stash-row__score {
+  justify-self: start;
+  min-width: calc(38px * var(--text-scale));
+  padding: 3px 0;
+  border-radius: var(--radius-control);
+  text-align: center;
+  font-size: var(--font-size-base);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--line-strong);
+  color: var(--text-2);
+}
+.stash-row__score--high {
+  background: var(--accent);
+  border-color: var(--accent-deep);
+  color: var(--on-accent);
+}
+.stash-row__score--good {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-text);
+}
+.stash-row__score--none {
+  border: none;
+}
+
+.stash-row__item {
+  min-width: 0;
+}
+.stash-row__title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.stash-row__name {
+  font-family: var(--font-family-poe);
+  font-size: var(--font-size-base);
+  color: var(--poe-rarity-rare);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+  max-width: 60%;
+}
+.stash-row__base {
+  font-family: var(--font-family-poe);
+  font-size: var(--font-size-sm);
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stash-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin-top: 2px;
+  font-size: var(--font-size-sm);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.stash-row__slot {
+  color: var(--text-2);
+}
+.stash-row__hidden-tag {
+  color: var(--status-warn);
+}
+.stash-row__open {
+  color: var(--status-ok);
+}
+.stash-row__group-count {
+  margin-left: 8px;
+  font-family: var(--font-ui);
+  text-transform: none;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+/* The mods that earned the score, each with its tier */
+.stash-row__mods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  min-width: 0;
+}
+.stash-row__mod {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.stash-row__mod-text {
+  font-family: var(--font-family-poe);
+  font-size: var(--font-size-base);
+  color: var(--text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stash-row__more,
+.stash-row__nokey {
+  font-size: var(--font-size-sm);
+  color: var(--text-3);
+}
+
+.stash-row__actions {
+  display: flex;
+  gap: 6px;
+}
+.stash-row__btn {
+  padding: 3px 12px;
+  font-size: var(--font-size-sm);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-card);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.stash-row__btn:hover {
+  background: var(--hover);
+  color: var(--text-1);
+}
+.stash-row__btn--quiet {
+  padding: 3px 9px;
+}
+
+.stash-row__copied {
+  padding: 0 var(--spacing-md) 8px calc(44px * var(--text-scale) + var(--spacing-md) * 2);
+  font-size: var(--font-size-sm);
+  color: var(--status-ok);
+}
+
+/* Tier chips: Agora's tier style (.tier-badge--t1 / -t2 / -t3plus in
+   components.css), the same size too */
+.stash-tier {
+  flex-shrink: 0;
+}
+
+/* Expanded: every mod */
+.stash-row__details {
+  padding: 2px var(--spacing-md) 10px calc(44px * var(--text-scale) + var(--spacing-md) * 2);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.stash-row__group-label {
+  margin-top: 6px;
+  font-family: var(--font-label);
+  font-size: var(--font-size-xs);
+  text-transform: var(--label-case);
+  font-variant: var(--label-variant);
+  letter-spacing: 0.06em;
+  color: var(--text-3);
+}
+.stash-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.stash-line__text {
+  font-family: var(--font-family-poe);
+  font-size: var(--font-size-base);
+  color: var(--text-2);
+}
+.stash-line--key .stash-line__text {
+  color: var(--text-1);
+  font-weight: 600;
+}
+.stash-line--minor .stash-line__text {
+  color: var(--text-3);
+}
+.stash-line__range {
+  font-size: var(--font-size-sm);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Narrow lists: the mods go under the item, across the row */
+@container stashrows (max-width: 620px) {
+  .stash-row__main {
+    grid-template-columns: calc(44px * var(--text-scale)) minmax(0, 1fr) auto;
+  }
+  .stash-row__mods {
+    grid-column: 2 / -1;
+    grid-row: 2;
+  }
+  .stash-row__copied,
+  .stash-row__details {
+    padding-left: var(--spacing-md);
+  }
 }
 
 /* Individual item row */
@@ -2573,7 +2869,7 @@
 }
 
 .stash-session__hint {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   color: var(--text-3);
   line-height: 1.5;
 }
@@ -2591,7 +2887,7 @@
 }
 
 .stash-session__label {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   color: var(--text-3);
 }
 
@@ -2632,8 +2928,37 @@
 }
 
 .stash-session__error {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   color: var(--status-bad);
+}
+
+.stash-session__way {
+  font-size: var(--font-size-sm);
+  color: var(--text-2);
+  line-height: 1.6;
+}
+.stash-session__inline-btn {
+  margin-left: 4px;
+  padding: 2px 10px;
+}
+
+.stash-session__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+.stash-session__actions .stash-session__btn {
+  align-self: auto;
+}
+
+/* The update form, under the config bar while connected */
+.stash-session--update {
+  flex-shrink: 0;
+  padding: var(--spacing-md);
+  gap: var(--spacing-sm);
+}
+.stash-session--update .stash-session__fields {
+  max-width: calc(520px * var(--text-scale));
 }
 
 /* Disconnect button */

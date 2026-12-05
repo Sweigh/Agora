@@ -228,6 +228,11 @@ pub(crate) fn strip_markup(s: &str) -> String {
     out
 }
 
+/// 'P' -> "prefix", 'S' -> "suffix" (`ModTierResult.affix`)
+pub(crate) fn affix_word(c: char) -> String {
+    if c == 'P' { "prefix" } else { "suffix" }.to_string()
+}
+
 /// "P1" -> (Some('P'), 1), "S12" -> (Some('S'), 12), "3" -> (None, 3).
 pub(crate) fn parse_tier(s: &str) -> Option<(Option<char>, i32)> {
     let s = s.trim();
@@ -280,15 +285,18 @@ pub(crate) fn parse_price(v: Option<&Value>) -> Option<Poe2Price> {
 // ============================================================
 
 /// One mod entry (one `description`, possibly several display lines).
+/// Shared with the PoE1 stash (`stash_service`), whose items use the same form.
 #[derive(Debug, Clone, Default)]
-struct ParsedMod {
-    lines: Vec<String>,
-    tier: Option<i32>,
-    name: Option<String>,
-    stat_id: Option<String>,
-    range: Option<(f64, f64)>,
-    /// Every underlying mod feeding this line that has a tier: (affix name, tier).
-    sources: Vec<(Option<String>, i32)>,
+pub(crate) struct ParsedMod {
+    pub(crate) lines: Vec<String>,
+    pub(crate) tier: Option<i32>,
+    /// 'P' prefix / 'S' suffix of the best-tier source (GGG's "P1" / "S3")
+    pub(crate) affix: Option<char>,
+    pub(crate) name: Option<String>,
+    pub(crate) stat_id: Option<String>,
+    pub(crate) range: Option<(f64, f64)>,
+    /// Every underlying mod feeding this line that has a tier: (affix name, tier, side).
+    pub(crate) sources: Vec<(Option<String>, i32, Option<char>)>,
 }
 
 /// Number of explicit MODS (not display lines) at tier 1 or 2. In PoE2's
@@ -307,7 +315,7 @@ fn top_tier_mod_count(explicit: &[ParsedMod]) -> u32 {
             }
             continue;
         }
-        for (name, tier) in &m.sources {
+        for (name, tier, _) in &m.sources {
             if *tier > 2 {
                 continue;
             }
@@ -336,7 +344,7 @@ fn split_lines(text: &str) -> Vec<String> {
 /// - plain string ("+25 to [Strength|Strength]")
 /// - object `{description, hash, mods:[{name, tier, magnitudes:[{min,max}]}]}`
 /// When several underlying mods feed one line, the best (lowest) tier wins.
-fn parse_mod_entry(v: &Value) -> Option<ParsedMod> {
+pub(crate) fn parse_mod_entry(v: &Value) -> Option<ParsedMod> {
     if let Some(s) = v.as_str() {
         let lines = split_lines(s);
         return if lines.is_empty() { None } else { Some(ParsedMod { lines, ..Default::default() }) };
@@ -355,7 +363,7 @@ fn parse_mod_entry(v: &Value) -> Option<ParsedMod> {
         .and_then(|h| h.as_str())
         .map(|h| h.strip_prefix("stat.").unwrap_or(h).to_string());
 
-    let mut best: Option<(i32, &Value)> = None;
+    let mut best: Option<(i32, &Value, Option<char>)> = None;
     let mut first_mod: Option<&Value> = None;
     let mut sources = Vec::new();
     if let Some(mods) = obj.get("mods").and_then(|m| m.as_array()) {
@@ -363,21 +371,22 @@ fn parse_mod_entry(v: &Value) -> Option<ParsedMod> {
             if first_mod.is_none() {
                 first_mod = Some(m);
             }
-            let tier = m.get("tier").and_then(|t| t.as_str()).and_then(parse_tier).map(|(_, n)| n);
-            if let Some(n) = tier {
+            let parsed = m.get("tier").and_then(|t| t.as_str()).and_then(parse_tier);
+            if let Some((side, n)) = parsed {
+                let side = side.filter(|c| *c == 'P' || *c == 'S');
                 let mod_name = m
                     .get("name")
                     .and_then(|v| v.as_str())
                     .filter(|s| !s.is_empty())
                     .map(|s| s.to_string());
-                sources.push((mod_name, n));
-                if best.map_or(true, |(b, _)| n < b) {
-                    best = Some((n, m));
+                sources.push((mod_name, n, side));
+                if best.map_or(true, |(b, _, _)| n < b) {
+                    best = Some((n, m, side));
                 }
             }
         }
     }
-    let source = best.map(|(_, m)| m).or(first_mod);
+    let source = best.map(|(_, m, _)| m).or(first_mod);
     let name = source
         .and_then(|m| m.get("name"))
         .and_then(|n| n.as_str())
@@ -389,7 +398,7 @@ fn parse_mod_entry(v: &Value) -> Option<ParsedMod> {
         .and_then(|arr| arr.first())
         .and_then(|mg| Some((value_f64(mg.get("min")?)?, value_f64(mg.get("max")?)?)));
 
-    Some(ParsedMod { lines, tier: best.map(|(n, _)| n), name, stat_id, range, sources })
+    Some(ParsedMod { lines, tier: best.map(|(n, _, _)| n), affix: best.and_then(|(_, _, a)| a), name, stat_id, range, sources })
 }
 
 fn parse_mod_list(item: &Value, key: &str) -> Vec<ParsedMod> {
@@ -399,7 +408,7 @@ fn parse_mod_list(item: &Value, key: &str) -> Vec<ParsedMod> {
         .unwrap_or_default()
 }
 
-fn lines_of(mods: &[ParsedMod]) -> Vec<String> {
+pub(crate) fn lines_of(mods: &[ParsedMod]) -> Vec<String> {
     mods.iter().flat_map(|m| m.lines.iter().cloned()).collect()
 }
 
@@ -522,6 +531,11 @@ pub(crate) fn parse_item(item: &Value, fallback_id: &str, tab_name: &str) -> Poe
         tier_score: 0,
         tab_id: tab_name.to_string(),
         tab_name: tab_name.to_string(),
+        slot: String::new(),
+        affixes: None,
+        analysis: 0,
+        explicit_api: Vec::new(),
+        veiled: false,
     };
 
     let has_api_tiers = explicit.iter().any(|m| m.tier.is_some());
@@ -539,6 +553,7 @@ pub(crate) fn parse_item(item: &Value, fallback_id: &str, tab_name: &str) -> Poe
                     mod_group: m.name.clone(),
                     min,
                     max,
+                    affix: m.affix.map(affix_word),
                 });
             }
         }

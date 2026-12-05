@@ -1196,6 +1196,18 @@ function AppRefactored() {
       resume?.();
     }
   };
+  /** The trade site's home page in the Trade Site tab (no search, so no rate-limit
+      cost): its Log in link is at the top. The guide's login step and the Stash
+      view ("Sign in on the Trade Site") use it. */
+  const openTradeLogin = () => {
+    setShowSettings(false);
+    setMapCheckMode(false);
+    setCurrentView('trade');
+    setTradeViewActivated(true);
+    webviewNavigatedUrl = null;
+    setTradeUrl(activeIsPoe2() ? "https://www.pathofexile.com/trade2" : "https://www.pathofexile.com/trade");
+    setActiveTradeTab('browser');
+  };
   /** Show the check: the trade site in the Trade Site tab (reloaded, so the check appears) */
   const openCloudflareCheck = () => {
     cfReturnTo ??= { view: currentView(), tab: activeTradeTab(), settings: showSettings(), url: tradeUrl() };
@@ -3319,16 +3331,7 @@ function AppRefactored() {
     searchDone: () => hasSearched() && !isSearching(),
     resultCount: () => totalResults(),
     tradeAuthed: () => isTradeAuthed() === true,
-    openTradeLogin: () => {
-      // The trade site's home page (no search): its Log in link is at the top
-      setShowSettings(false);
-      setMapCheckMode(false);
-      setCurrentView('trade');
-      setTradeViewActivated(true);
-      webviewNavigatedUrl = null;
-      setTradeUrl(activeIsPoe2() ? "https://www.pathofexile.com/trade2" : "https://www.pathofexile.com/trade");
-      setActiveTradeTab('browser');
-    },
+    openTradeLogin,
     checkTradeAuth: () => void triggerAuthCheck(false),
     leagueName: () => leagues().find((l) => l.id === selectedLeague())?.text ?? selectedLeague(),
     leagues: () => leagues().map((l) => ({ id: l.id, text: l.text })),
@@ -3723,7 +3726,7 @@ function AppRefactored() {
 
               {/* Stash View */}
               <Show when={currentView() === 'stash'}>
-                <StashView league={selectedLeague()} isPoe2={currentGameIsPoe2()} />
+                <StashView league={selectedLeague()} isPoe2={currentGameIsPoe2()} onOpenTradeSite={openTradeLogin} />
               </Show>
             </div>
           </div>

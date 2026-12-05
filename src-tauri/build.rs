@@ -130,6 +130,7 @@ const COMMANDS: &[&str] = &[
     "set_poe_session",
     "get_poe_session",
     "clear_poe_session",
+    "get_poe_session_status",
     "scan_poe2_listings",
     "cancel_poe2_listings_scan",
     "get_cached_poe2_listings",

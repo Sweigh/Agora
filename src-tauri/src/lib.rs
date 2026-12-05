@@ -1514,20 +1514,21 @@ fn augment_parsed_item(item: &mut ItemData, is_poe2: bool) {
 
 /// Tauri command: Fetch stash tab list using POESESSID cookie auth
 #[tauri::command]
-async fn fetch_stash_tabs(league: String) -> Result<Vec<stash_service::StashTab>, String> {
-    stash_service::fetch_tabs(&league).await
+async fn fetch_stash_tabs(app: tauri::AppHandle, league: String) -> Result<Vec<stash_service::StashTab>, String> {
+    stash_service::fetch_tabs(&app, &league).await
 }
 
 /// Tauri command: Fetch items from a specific stash tab by index
 #[tauri::command]
 async fn fetch_stash_tab_items(
+    app: tauri::AppHandle,
     league: String,
     tab_index: u32,
     tab_id: String,
     tab_name: String,
     is_poe2: bool,
 ) -> Result<Vec<stash_service::StashItem>, String> {
-    stash_service::fetch_tab_items(&league, tab_index, &tab_id, &tab_name, is_poe2).await
+    stash_service::fetch_tab_items(&app, &league, tab_index, &tab_id, &tab_name, is_poe2).await
 }
 
 /// Tauri command: Get all cached stash items above a minimum tier score
@@ -1586,6 +1587,25 @@ async fn get_poe_session() -> Result<(bool, Option<String>), String> {
     let has_session = config_service::get_poe_session_id().is_some();
     let account = config_service::get_poe_account_name();
     Ok((has_session, account))
+}
+
+/// What the stash can read with: is the user signed in on the Trade Site (its
+/// POESESSID cookie, used first), is a POESESSID saved, and the account name.
+/// Never returns a session id.
+#[derive(serde::Serialize)]
+struct PoeSessionStatus {
+    trade_site: bool,
+    saved: bool,
+    account: Option<String>,
+}
+
+#[tauri::command]
+async fn get_poe_session_status(app: tauri::AppHandle) -> Result<PoeSessionStatus, String> {
+    Ok(PoeSessionStatus {
+        trade_site: services::poe_session::trade_site_session(&app).is_some(),
+        saved: config_service::get_poe_session_id().is_some(),
+        account: config_service::get_poe_account_name().filter(|a| !a.trim().is_empty()),
+    })
 }
 
 /// Tauri command: Clear PoE session credentials
@@ -3373,11 +3393,12 @@ fn save_market_data(data: services::market_service::MarketData) -> Result<(), St
 /// (portfolio: value a currency tab). One account-limited stash request.
 #[tauri::command]
 async fn fetch_stash_tab_stacks(
+    app: tauri::AppHandle,
     league: String,
     tab_index: u32,
     tab_id: String,
 ) -> Result<Vec<stash_service::StashStack>, String> {
-    stash_service::fetch_tab_stacks(&league, tab_index, &tab_id).await
+    stash_service::fetch_tab_stacks(&app, &league, tab_index, &tab_id).await
 }
 
 /// Tauri command: in-game descriptions of currency-type items (Currency view
@@ -5014,6 +5035,7 @@ pub fn run() {
             set_poe_session,
             get_poe_session,
             clear_poe_session,
+            get_poe_session_status,
             scan_poe2_listings,
             cancel_poe2_listings_scan,
             get_cached_poe2_listings,
