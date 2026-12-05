@@ -259,7 +259,7 @@ export function MapCheckPopup() {
                               aria-label={`${lineText(row.mod)}${tier() ? `: ${TIER_NAMES[tier()]}` : ""}. Click to change the mark.`}
                             >
                               <span class={`mc-icon mc-icon--${tier()}`} aria-hidden="true">{TIER_ICONS[tier()]}</span>
-                              <span class="mc-text" classList={{ "mc-text--negative": row.mod.is_negative }}>{lineText(row.mod)}</span>
+                              <span class="mc-text">{lineText(row.mod)}</span>
                             </button>
                           );
                         }}

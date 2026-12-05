@@ -503,9 +503,10 @@ interface ModsViewRowProps {
 function ModsViewRow(props: ModsViewRowProps) {
   return (
     <div
-      /* One class string: with `classList` beside a changing `class`, cycling
-         the tier rewrote `class` and dropped mod-row--negative */
-      class={`mod-row mod-row--clickable ${getTierClass(props.tier)}${props.mod.is_negative ? " mod-row--negative" : ""}`}
+      /* Colour comes only from the user's mark: a map mod's sign says nothing
+         about danger (a red tint on "-7% maximum Player Resistances" read as
+         Dangerous) */
+      class={`mod-row mod-row--clickable ${getTierClass(props.tier)}`}
       onClick={props.onCycleTier}
       {...pressable(props.onCycleTier)}
       title="Click to cycle highlight tier"

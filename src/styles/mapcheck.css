@@ -224,10 +224,6 @@ body {
   color: var(--text-1);
 }
 
-.mc-text--negative {
-  color: var(--poe-corrupted);
-}
-
 .mc-empty {
   padding: 4px 10px;
   font-size: var(--mc-sm);

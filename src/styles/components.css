@@ -590,10 +590,6 @@ input:checked + .toggle-slider::before {
   color: var(--text-1);
 }
 
-.mod-row--negative {
-  background: color-mix(in srgb, var(--poe-corrupted) 10%, transparent);
-}
-
 .mod-row--clickable {
   cursor: pointer;
 }
