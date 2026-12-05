@@ -346,18 +346,11 @@ export function isFilterRelevant(groupId: string, filterId: string, item: ItemDa
   return true;
 }
 
-/** Sections that open by default for the item (others start collapsed). */
+/** Sections open without an active filter: only Type Filters with no item
+ *  (a manual search starts from its Search Items box). With an item, a
+ *  section opens when it has an active filter (TradeFilterSections `isOpen`). */
 export function isGroupOpenByDefault(groupId: string, item: ItemData | null): boolean {
-  if (groupId === "type_filters") return true;
-  if (!item) return false;
-  switch (groupId) {
-    case "equipment_filters": return isEquipment(item);
-    case "weapon_filters": return !!item.flag.weapon;
-    case "armour_filters": return !!item.flag.armour;
-    case "map_filters": return isEndgame(item);
-    case "misc_filters": return !!item.flag.gem || isEndgame(item);
-    default: return false;
-  }
+  return groupId === "type_filters" && !item;
 }
 
 /** StatFilters as sent to the backend: fields the UI now handles generically

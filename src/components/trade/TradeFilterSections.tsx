@@ -10,7 +10,7 @@
  * filters relevant to the item unless "Show all filters" is on.
  */
 
-import { For, Show, createMemo, createSignal, createEffect, on } from "solid-js";
+import { For, Show, createMemo, createSignal, createEffect, on, untrack } from "solid-js";
 import { NumberBox } from "./NumberBox";
 import type { JSX } from "solid-js";
 import type { ItemData, StatFilters } from "../../types";
@@ -126,10 +126,21 @@ export function TradeFilterSections(props: Props) {
   });
 
   // ---- open / collapsed (user choice resets when a new item loads) ----
+  // A section opens by itself only when it has an active filter (user, Dec 5
+  // 2026: Armour Filters opened for every armour with nothing ticked, pushing
+  // the mods out of view). Once open it stays open for this item, so unticking
+  // its last filter doesn't fold it away under the mouse.
   const [openOverride, setOpenOverride] = createSignal<Record<string, boolean>>({});
-  createEffect(on(() => props.item, () => setOpenOverride({}), { defer: true }));
+  const [autoOpened, setAutoOpened] = createSignal<Set<string>>(new Set());
+  createEffect(on(() => props.item, () => { setOpenOverride({}); setAutoOpened(new Set<string>()); }, { defer: true }));
+  createEffect(() => {
+    const now = (props.defs ?? []).filter((g) => groupActiveCount(g) > 0).map((g) => g.id);
+    const seen = untrack(autoOpened);
+    if (now.some((id) => !seen.has(id))) setAutoOpened(new Set([...seen, ...now]));
+  });
   const isOpen = (g: FilterGroupDef) =>
-    openOverride()[g.id] ?? (isGroupOpenByDefault(g.id, props.item) || groupActiveCount(g) > 0);
+    openOverride()[g.id] ??
+    (autoOpened().has(g.id) || groupActiveCount(g) > 0 || isGroupOpenByDefault(g.id, props.item));
   const toggleOpen = (g: FilterGroupDef) => setOpenOverride((o) => ({ ...o, [g.id]: !isOpen(g) }));
 
   // ---- rows ----
