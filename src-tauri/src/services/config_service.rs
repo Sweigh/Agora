@@ -414,6 +414,11 @@ pub struct AgoraTauriConfig {
     #[serde(default)]
     pub descriptive_affix_labels: bool,
 
+    /// Colour theme (Settings > Display > Theme): one of `THEMES`. None = the
+    /// default, Agora Dark (not written, so old files stay as they are).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
+
     /// Last detected/selected game version (true = PoE2, false = PoE1)
     /// Used on startup when no game is currently running
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -491,6 +496,7 @@ impl Default for AgoraTauriConfig {
             window_pinned: false,
             window_maximized: false,
             descriptive_affix_labels: false,
+            theme: None,
             last_game_is_poe2: None,
             currency_favorites_poe1: Vec::new(),
             currency_favorites_poe2: Vec::new(),
@@ -1251,6 +1257,34 @@ pub fn set_descriptive_affix_labels(enabled: bool) -> Result<(), String> {
 }
 
 // ============================================
+// Display: Theme
+// ============================================
+
+/// Themes the frontend offers: the same ids, in the same order, as
+/// src/themes/registry.ts (the first is the default). A theme missing here
+/// isn't saved; `themes_match_the_frontend_registry` and `npm run
+/// check:colours` catch a mismatch.
+pub const THEMES: &[&str] = &["agora-dark", "agora-light", "scholars-ledger"];
+
+/// A known theme id, or None for an unknown one (a file edited by hand, or a
+/// theme from a newer version): the default is used then.
+fn known_theme(id: &str) -> Option<&'static str> {
+    THEMES.iter().copied().find(|t| *t == id)
+}
+
+/// The saved theme, if it's one this version knows
+pub fn get_theme() -> Option<String> {
+    get_config().theme.as_deref().and_then(known_theme).map(str::to_string)
+}
+
+/// Save the theme. The default is stored as "not set".
+pub fn set_theme(id: &str) -> Result<(), String> {
+    let theme = known_theme(id).ok_or_else(|| format!("Unknown theme: {id}"))?;
+    let value = (theme != THEMES[0]).then(|| theme.to_string());
+    update_config(|config| config.theme = value)
+}
+
+// ============================================
 // Game Version Persistence Functions
 // ============================================
 
@@ -1401,6 +1435,31 @@ pub fn save_stash_preferences(prefs: &StashPreferences) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_known_themes_are_accepted() {
+        assert_eq!(super::known_theme("agora-light"), Some("agora-light"));
+        assert_eq!(super::known_theme("agora-dark"), Some("agora-dark"));
+        assert_eq!(super::known_theme("wraeclast"), None);
+        assert_eq!(super::known_theme(""), None);
+    }
+
+    /// THEMES lists the frontend's themes (src/themes/registry.ts), default first
+    #[test]
+    fn themes_match_the_frontend_registry() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/themes/registry.ts");
+        let src = std::fs::read_to_string(&path).expect("read src/themes/registry.ts");
+        let ids: Vec<&str> = src
+            .match_indices("id: '")
+            .map(|(i, m)| {
+                let rest = &src[i + m.len()..];
+                &rest[..rest.find('\'').unwrap()]
+            })
+            .collect();
+        assert_eq!(ids, super::THEMES, "config_service::THEMES and src/themes/registry.ts list different themes");
+        let default = src.split("DEFAULT_THEME: ThemeId = '").nth(1).and_then(|r| r.split('\'').next());
+        assert_eq!(default, super::THEMES.first().copied(), "the default theme must be first in THEMES");
+    }
+
     use super::*;
 
     #[test]

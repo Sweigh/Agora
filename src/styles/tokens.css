@@ -1,0 +1,647 @@
+/**
+ * Design tokens: Agora's semantic colours, surfaces and type (the Modern
+ * design, Dec 4 2026; replaces the Classic engraved look view by view).
+ *
+ * Every colour in the stylesheets comes from here, so a theme is just a set of
+ * values: the shared block, then one block per theme (the default, Agora Dark,
+ * is also :root), switched by data-theme on <html> (src/themes). This file is
+ * the ONLY place a colour is themed (the PostCSS derivation of Agora Light was
+ * removed Dec 4 2026, once the last literals were tokenized).
+ *
+ * Groups: UI tokens (surfaces, text, accent, status) · named game colours
+ * (--poe-*: rarities, mod kinds, tiers) · hues (--hue-*: colours with no meaning
+ * of their own, for chips and tags) · charts (--chart-*) · tablet types
+ * (--tablet-*-rgb) · the legacy --color-* names older rules read. A tint,
+ * border or glow of a colour is color-mix() of its token, e.g.
+ *     border: 1px solid color-mix(in srgb, var(--hue-teal) 40%, transparent);
+ * so each colour has one token, and every theme's value carries over.
+ *
+ * Theme blocks are selected by [data-theme="<id>"] (not :root[...]), so any
+ * element can show another theme: the Settings swatches do.
+ *
+ * Writing CSS: never a literal colour (except a rule that must look the same in
+ * every theme: mark the rule /* same in both themes *\/ ). A new colour gets a
+ * token in EVERY theme block (or the shared block, if it reads on any ground).
+ * `npm run check:colours` checks it: no literals, every theme block complete,
+ * every text token >= 4.5:1 on that theme's --contrast-ground.
+ *
+ * Adding a theme: CLAUDE.md "Adding a theme" (src/themes/registry.ts).
+ *
+ * Design rules ("modern structure, Greek accents"):
+ * - Flat layered surfaces with hairline edges; no texture, bevels or glows
+ *   behind data. Elevation = a lighter surface (dark) / a whiter one (light).
+ * - Glass (translucent + blur) only where something floats over content: the
+ *   title bar, the Trade tab bar, the sticky result column header. CSS glass
+ *   can't blur the GAME behind the window; Transparency does that.
+ * - One accent, gold: selection, the ON switch, the primary action.
+ * - Type: --font-ui for controls and labels (small uppercase labels for groups,
+ *   bigger key numbers); Fontin stays for game text (item names, mod lines)
+ *   and the "AGORA" inscription.
+ * - Greek identity: the title, the hourglass, the Settings medallion and one
+ *   thin Greek-key hairline under the title bar; bronze-gold.
+ * - Contrast (CLAUDE.md): text >= 4.5:1 on every surface (text-3 is the
+ *   dimmest: 5.6:1 on a card), form outlines (--field-line) >= 3:1.
+ */
+
+/* ===== Shared by every theme: type, shape, and the few colours that read on
+   any ground (fills with their own ink). A theme block never repeats these;
+   everything else, every theme block sets (npm run check:colours). ===== */
+:root {
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  /* The guide box's gold frame (guides.css): polished gold */
+  --guide-gold: linear-gradient(135deg, #f7dd92 0%, #b07a2e 28%, #f0cd77 50%, #8a5a22 74%, #e9c46a 100%);
+  /* A count on a nav item (unseen alerts / listings): a red pill, white digits */
+  --count-bg: #b8452a;
+  /* Tier 1: red on a white chip (5.1:1; was #dd2222, 4.4:1); the crafted badge:
+     dark ink on its lavender fill (4.9:1; at 0.8 the fill gave 4.2:1); the
+     desecrated wash */
+  --poe-tier-t1: #cc1f1f;
+  --poe-tier-t1-bg: rgba(255, 255, 255, 0.95);
+  --poe-tier-crafted-bg: rgba(136, 136, 255, 0.9);
+  --poe-tier-crafted-ink: #1a1a2e;
+  --poe-tier-desecrated-bg: rgba(150, 170, 40, 0.14);
+}
+
+/* ===== A theme's character beyond colour: shared defaults (today's look)
+   that a theme block MAY override. Fonts or a ground image need the browser
+   checks in CLAUDE.md "Adding a theme" (check:colours asks for the record). ===== */
+:root {
+  /* adjustable by a theme */
+
+  /* Shape: every corner radius is N px × --radius-scale (0 = square, 1 =
+     today); pills, switch tracks and count badges use --radius-pill. Circles
+     (50%) stay circles. */
+  --radius-scale: 1;
+  --radius-pill: 999px;
+  --radius-control: calc(6px * var(--radius-scale));   /* inputs, small buttons */
+  --radius-card: calc(10px * var(--radius-scale));     /* rows, buttons, pills' container */
+  --radius-panel: calc(12px * var(--radius-scale));    /* cards, groups, bars */
+
+  /* Surface: an image over the ground (a paper or stone grain: faint, behind
+     the panels data sits on), and the glass blur of floating bars. Painted on .app-shell under its
+     content; may be a list of layers (grain, then a vignette …) */
+  --canvas-image: none;
+  --glass-blur: blur(16px) saturate(1.25);
+
+  /* Ornament: the band under the title bar (--key-hairline, a colour token of
+     each theme: an image or a gradient), its height, size and repeat */
+  --key-height: 5px;
+  --key-size: auto 5px;
+  --key-repeat: repeat-x;
+
+  /* Headings and labels: view titles; the small section labels (group titles,
+     column heads). Game text stays Fontin, controls and numbers --font-ui. */
+  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --font-label: var(--font-ui);
+  --label-case: uppercase;
+  --label-variant: normal;
+
+  /* Motion: every transition / animation duration × --motion-scale (1 =
+     today; above 1 gentler, below crisper). Not the guide's glide (its timing
+     is shared with code) and not with reduced motion (always off). */
+  --motion-scale: 1;
+}
+
+
+/* ===== Agora Dark: the default theme, so also the base (:root). Every theme
+   block below sets the same tokens. ===== */
+:root,
+[data-theme="agora-dark"] {
+  /* Native controls' colour scheme, and the surface text is checked against
+     (check:colours): in a dark theme the LIGHTEST one, a raised card
+     (--surface-3 over --canvas) */
+  --scheme: dark;
+  --contrast-ground: #25231f;
+
+
+  /* Dark: a warm near-black canvas, surfaces as light layers over it */
+  --canvas: #0f0e0c;
+  --canvas-light: radial-gradient(ellipse 90% 55% at 50% -12%, rgba(214, 160, 90, 0.07), transparent 70%);
+  --surface-sunk: rgba(0, 0, 0, 0.24);           /* wells: code, the stash search, detail strips */
+  --surface-1: rgba(255, 244, 222, 0.03);        /* groups, the nav, panels */
+  --surface-2: rgba(255, 244, 222, 0.055);       /* cards, rows */
+  --surface-3: rgba(255, 244, 222, 0.09);        /* raised: the selected tab, menus */
+  --surface-solid: #1b1915;                      /* opaque: sticky rows, popovers without glass */
+  --hover: rgba(255, 244, 222, 0.075);
+  --line: rgba(255, 236, 205, 0.08);
+  --line-strong: rgba(255, 236, 205, 0.15);
+  --field: rgba(0, 0, 0, 0.3);
+  --field-line: #6c6152;                         /* 3.2:1 on the surfaces */
+  --text-1: #ece5d6;
+  --text-2: #bdb4a3;
+  --text-3: #9d9483;                             /* 5.6:1 on a card */
+  --accent: #e2b35a;                             /* fills: primary action, ON switch */
+  --accent-deep: #c58b36;
+  --on-accent: #1d1406;                          /* text on the gold fill: 9:1 */
+  --accent-text: #e6bb6a;                        /* gold as text: 9:1 */
+  --accent-soft: rgba(226, 179, 90, 0.12);
+  --accent-line: rgba(226, 179, 90, 0.45);
+  --glass: rgba(22, 20, 17, 0.72);
+  --glass-line: rgba(255, 236, 205, 0.09);
+  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.35), 0 6px 18px rgba(0, 0, 0, 0.22);
+  --key-hairline: url("../assets/agora/frieze-key@2x.png");
+  --key-opacity: 0.32;
+  --toggle-off: #3a352d;
+  --toggle-knob: #ddd6c8;
+
+  /* Status (as text, dots and outlines): >= 4.5:1 on every surface */
+  --status-ok: #6fcf6f;      /* connected, a deal, success */
+  --status-warn: #e0b050;    /* connecting, waiting */
+  --status-bad: #ff7b7b;     /* error, stopped by a failure, delete */
+  --status-ok-soft: rgba(76, 175, 80, 0.14);
+  --status-bad-soft: rgba(224, 82, 82, 0.14);
+
+  /* Behind a modal dialog */
+  --scrim: rgba(0, 0, 0, 0.55);
+  /* Alternate rows of a dense table (a wash, so a row's state colour still shows) */
+  --zebra: rgba(255, 244, 222, 0.025);
+  /* Gilded text (the guide box's titles: background-clip: text); its darkest
+     stop >= 7:1 on the guide panel */
+  --gilded-text: linear-gradient(180deg, #fff0c2 0%, #f0cd77 45%, #c8923e 100%);
+  --status-info: #6aaaf5;    /* information: a limit, a "seen" mark */
+
+  /* Shadows: black in dark; the light block makes them a soft umber at a third of
+     the strength. Use color-mix(in srgb, var(--shadow-ink) N%, transparent). */
+  --shadow-ink: #000000;
+  /* Gold glows (the guide box, the Find Agora frame) */
+  --glow-gold: #f0be5a;
+  /* A neutral badge / chip fill, and a tooltip's bronze edge */
+  --badge-bg: rgba(60, 60, 60, 0.8);
+  --tip-line: #5c4a2e;
+  /* The browser-check banner (layout.css) */
+  --banner-warn-bg: rgba(120, 78, 20, 0.92);
+  --banner-ok-bg: rgba(30, 90, 45, 0.92);
+  --banner-text: #fff4e0;
+
+  /* ===== Game colours (--poe-*): as in game, readable on the dark surfaces ===== */
+  --poe-rarity-unique: #af6025;
+  --poe-rarity-rare: #ffff77;
+  --poe-rarity-magic: #8888ff;
+  --poe-rarity-normal: #c8c8c8;
+  --poe-rarity-currency: #aa9e82;
+  --poe-rarity-gem: #1ba29b;
+  --poe-rarity-divination: #0ebaff;
+  --poe-corrupted: #d20000;
+  --poe-crafted: #b4b4ff;
+  --poe-fractured: #a29162;
+  --poe-synthesised: #8888dd;
+  --poe-mirrored: #d4a84b;
+  --poe-foulborn: #d946ef;
+  --poe-socket-r: #e03030;
+  --poe-socket-g: #00b800;
+  --poe-socket-b: #5898fc;
+  --poe-socket-w: #ffffff;
+  /* Mod kinds: the colour (text, borders via color-mix) and the badge fill */
+  --poe-tier-prefix: #6baed6;
+  --poe-tier-prefix-bg: rgba(34, 60, 88, 0.8);     /* its text 5.0:1 (was 42, 74, 106: 4.3:1) */
+  --poe-tier-suffix: #a6d96a;
+  --poe-tier-suffix-bg: rgba(74, 106, 42, 0.8);
+  --poe-tier-implicit: #9090ff;
+  --poe-tier-implicit-bg: rgba(60, 48, 52, 0.8);
+  --poe-tier-enchant: #2eb8b8;
+  --poe-tier-enchant-bg: rgba(42, 106, 106, 0.8);
+  --poe-tier-fractured-bg: rgba(106, 90, 42, 0.8);
+  --poe-tier-augmented-bg: rgba(42, 90, 74, 0.8);
+  --poe-tier-rune: #b080b0;
+  --poe-tier-rune-bg: rgba(90, 58, 90, 0.8);
+  /* Desecrated: the trade site's green (was magenta on dark magenta, 2.3:1) */
+  --poe-tier-desecrated: #b6d14a;
+  --poe-tier-scourge: #ff6666;
+  --poe-tier-scourge-bg: rgba(74, 42, 42, 0.8);
+  --poe-tier-mutated-bg: rgba(120, 40, 130, 0.8);
+  --poe-tier-pseudo: #b4b4ff;
+  --poe-tier-pseudo-bg: rgba(72, 72, 118, 0.8);    /* its text 5.0:1 (was 90, 90, 140: 4.0:1) */
+  --poe-tier-t2-bg: rgba(60, 54, 20, 0.8);
+  --poe-tier-t3plus: #a6a6a6;         /* 4.9:1 on --badge-bg (was #9d9d9d: 4.5) */
+  /* Waystone / map mod highlights (Mods view, map checks) */
+  --poe-tier-good: #32cd32;
+  --poe-tier-good-bg: rgba(50, 205, 50, 0.15);
+  --poe-tier-warning: #ffa500;
+  --poe-tier-warning-bg: rgba(255, 165, 0, 0.15);
+  --poe-tier-dangerous: #ff4444;
+  --poe-tier-dangerous-bg: rgba(255, 0, 0, 0.2);
+
+  /* ===== Hues: no meaning of their own (influences, item states, tags). As text
+     >= 5.4:1 on the dark surfaces. A badge fill is the -bg. ===== */
+  --hue-yellow: #e8d44d;
+  --hue-yellow-bg: rgba(90, 90, 50, 0.8);
+  --hue-gold: #d4b26a;       /* also fractured values (the game's #a29162 reads dimmed) */
+  --hue-amber: #e0a050;
+  --hue-orange: #ec8050;
+  --hue-orange-bg: rgba(140, 50, 30, 0.8);
+  --hue-coral: #d87070;
+  --hue-coral-bg: rgba(110, 50, 50, 0.8);
+  --hue-lime: #b6d14a;
+  --hue-green: #70c070;
+  --hue-green-bg: rgba(50, 90, 50, 0.8);
+  --hue-teal: #40c8b8;
+  --hue-sky: #7cb8dc;
+  --hue-sky-bg: rgba(30, 80, 100, 0.8);
+  --hue-blue: #70a0e0;
+  --hue-blue-bg: rgba(40, 70, 110, 0.8);
+  --hue-mist: #a8c4e8;
+  --hue-indigo: #9090ff;
+  --hue-lavender: #c0b0ff;
+  --hue-violet: #b890d8;
+  --hue-violet-bg: rgba(80, 50, 120, 0.8);
+  --hue-pink: #f0b0f0;
+  --hue-rose: #c09098;
+
+  /* ===== Legacy names (older rules; prefer the tokens above in new CSS) ===== */
+  --color-bg-dark: #0e0c0a;
+  --color-bg-panel: #16130f;
+  --color-border: #2f2820;
+  --color-border-input: #666666;     /* form outlines, 3:1 */
+  --color-text-primary: #ded5be;     /* warm parchment (eye-strain pass) */
+  --color-text-secondary: #a0a0a0;
+  --color-text-muted: #8f8f8f;       /* the dimmest allowed text: >= 4.4:1 */
+  --color-accent: #af6025;           /* fills and borders: only 3.1-4.2:1 as text */
+  --color-accent-light: #d4a84b;
+  --color-accent-bright: #f0c674;    /* the focus ring */
+  --color-accent-text: #d4843f;      /* the accent as text: >= 4.9:1 */
+  --color-success: #22c55e;
+  --color-warning: #f97316;
+  --color-error: #ef4444;
+
+  /* Canvas charts (utils/chartTheme.ts reads these at draw time: literal values
+     only, a var() here would reach the chart as text) */
+  --chart-text: #a3a3a3;
+  --chart-grid: #1a1a1a;
+  --chart-axis: #333333;
+  --chart-crosshair: #555555;
+  --chart-zero-line: #666666;
+  --chart-price: #af6025;
+  --chart-volume: rgba(175, 96, 37, 0.35);
+  --chart-rise: #22c55e;
+  --chart-fall: #ef4444;
+  --chart-series-1: #d4843f;   /* overlaid series: distinct, >= 4.5:1 on the panel */
+  --chart-series-2: #4fb3a9;
+  --chart-series-3: #a78bfa;
+  --chart-series-4: #e5c07b;
+
+  /* Tablet types (Mods view → Tablets), as numeric RGB so rgba() works: each
+     >= 4.9:1 on its own 12% tint over any row surface */
+  --tablet-any-rgb: 210, 201, 178;        /* parchment: every tablet */
+  --tablet-abyss-rgb: 170, 222, 110;      /* the Abyss's sickly green */
+  --tablet-breach-rgb: 214, 186, 255;     /* Xesht's violet */
+  --tablet-delirium-rgb: 222, 226, 232;   /* the fog's pale white */
+  --tablet-expedition-rgb: 112, 224, 206; /* Verisium teal */
+  --tablet-ritual-rgb: 255, 170, 170;     /* blood red */
+  --tablet-incursion-rgb: 236, 202, 104;  /* Vaal temple gold */
+  --tablet-map-boss-rgb: 246, 180, 130;   /* boss / unique orange */
+  --tablet-generic-rgb: 148, 212, 250;    /* Precursor tower glow */
+}
+
+/* ===== Agora Light ===== */
+[data-theme="agora-light"] {
+  /* In a light theme the contrast ground is the DARKEST surface text sits on
+     (a pressed row) */
+  --scheme: light;
+  --contrast-ground: #e0d3bb;
+
+  /* Light: warm paper, surfaces as whiter layers; hover goes darker */
+  --canvas: #ece5d7;
+  --canvas-light: radial-gradient(ellipse 90% 55% at 50% -12%, rgba(255, 246, 225, 0.7), transparent 70%);
+  --surface-sunk: rgba(72, 52, 28, 0.05);
+  --surface-1: rgba(255, 253, 248, 0.42);
+  --surface-2: rgba(255, 253, 248, 0.7);
+  --surface-3: rgba(255, 253, 248, 0.95);
+  --surface-solid: #f7f3ea;
+  --hover: rgba(72, 52, 28, 0.05);
+  --line: rgba(72, 52, 28, 0.11);
+  --line-strong: rgba(72, 52, 28, 0.2);
+  --field: rgba(255, 253, 248, 0.9);
+  --field-line: #8b7f69;                         /* 3.3:1 */
+  --text-1: #2b241b;
+  --text-2: #51473b;
+  --text-3: #645a4e;                             /* 5.6:1 on a card */
+  --accent: #e0b05a;
+  --accent-deep: #c58b36;
+  --on-accent: #1d1406;
+  --accent-text: #7f420a;                        /* 6.2:1 */
+  --accent-soft: rgba(197, 139, 54, 0.14);
+  --accent-line: rgba(160, 104, 40, 0.5);
+  --glass: rgba(248, 244, 236, 0.74);
+  --glass-line: rgba(72, 52, 28, 0.1);
+  --shadow-raised: 0 1px 2px rgba(72, 52, 28, 0.1), 0 6px 18px rgba(72, 52, 28, 0.08);
+  --key-hairline: url("../assets/agora/frieze-key-ink@2x.png");
+  --key-opacity: 0.35;
+  --toggle-off: #d6cab3;
+  --toggle-knob: #ffffff;
+
+  --status-ok: #09672e;      /* 5.7:1 on a card */
+  --status-warn: #874a0e;    /* 4.7:1 on the darkest tan, 5.6:1 on a card */
+  --status-bad: #a92321;     /* 5.8:1 */
+  --status-ok-soft: rgba(30, 140, 40, 0.12);
+  --status-bad-soft: rgba(200, 30, 30, 0.1);
+
+  --scrim: rgba(58, 42, 22, 0.35);
+  --zebra: rgba(72, 52, 28, 0.03);
+  --gilded-text: linear-gradient(180deg, #7d5212 0%, #6a440d 50%, #57380a 100%); /* lightest stop 5.2:1 */
+  --status-info: #0d559c;    /* 5.1:1 */
+
+  --shadow-ink: rgba(72, 52, 28, 0.35);
+  --glow-gold: #c8982e;
+  --badge-bg: rgba(250, 243, 229, 0.8);
+  --tip-line: #9e907a;
+  --banner-warn-bg: rgba(244, 217, 187, 0.92);
+  --banner-ok-bg: rgba(199, 232, 203, 0.92);
+  --banner-text: #2b241b;
+
+  /* Game colours: the same hue as in the game, deep enough for cream (each
+     >= 4.6:1 on the darkest light surface, #e0d3bb); badge fills pale tints */
+  --poe-rarity-unique: #85440e;
+  --poe-rarity-rare: #6b570f;
+  --poe-rarity-magic: #4e41c1;
+  --poe-rarity-normal: #35302a;
+  --poe-rarity-currency: #594f39;
+  --poe-rarity-gem: #0d5f5b;
+  --poe-rarity-divination: #0f5c7f;
+  --poe-corrupted: #aa110b;
+  --poe-crafted: #514c97;
+  --poe-fractured: #65531d;
+  --poe-synthesised: #4f49a2;
+  --poe-mirrored: #6d5006;
+  --poe-foulborn: #8e219e;
+  --poe-socket-r: #aa0f17;
+  --poe-socket-g: #0b6509;
+  --poe-socket-b: #0d52b3;
+  --poe-socket-w: #110c08;
+  --poe-tier-prefix: #0c5c81;
+  --poe-tier-prefix-bg: rgba(204, 225, 246, 0.9);
+  --poe-tier-suffix: #3e5e0b;
+  --poe-tier-suffix-bg: rgba(209, 230, 193, 0.9);
+  --poe-tier-implicit: #5044ba;
+  --poe-tier-implicit-bg: rgba(255, 239, 244, 0.8);
+  --poe-tier-enchant: #115e5e;
+  --poe-tier-enchant-bg: rgba(196, 230, 229, 0.9);
+  --poe-tier-fractured-bg: rgba(231, 222, 194, 0.9);
+  --poe-tier-augmented-bg: rgba(202, 229, 218, 0.9);
+  --poe-tier-rune: #744375;
+  --poe-tier-rune-bg: rgba(236, 214, 235, 0.9);
+  --poe-tier-desecrated: #4c5a07;
+  --poe-tier-scourge: #aa0c23;
+  --poe-tier-scourge-bg: rgba(255, 239, 239, 0.8);
+  --poe-tier-mutated-bg: rgba(245, 207, 249, 0.9);
+  --poe-tier-pseudo: #514c97;
+  --poe-tier-pseudo-bg: rgba(217, 219, 251, 0.9);
+  --poe-tier-t2-bg: rgba(249, 244, 218, 0.8);
+  --poe-tier-t3plus: #56514b;
+  --poe-tier-good: #08650b;
+  --poe-tier-warning: #874a0e;
+  --poe-tier-dangerous: #aa0e1b;
+
+  --hue-yellow: #60560e;
+  --hue-yellow-bg: rgba(223, 224, 200, 0.9);
+  --hue-gold: #6b510d;
+  --hue-amber: #754b0f;
+  --hue-orange: #903a0a;
+  --hue-orange-bg: rgba(253, 211, 201, 0.9);
+  --hue-coral: #9c2d35;
+  --hue-coral-bg: rgba(252, 210, 208, 0.9);
+  --hue-lime: #4c5a07;
+  --hue-green: #016511;
+  --hue-green-bg: rgba(205, 230, 204, 0.9);
+  --hue-teal: #0f5f57;
+  --hue-sky: #0f5c80;
+  --hue-sky-bg: rgba(199, 227, 240, 0.9);
+  --hue-blue: #215597;
+  --hue-blue-bg: rgba(204, 224, 251, 0.9);
+  --hue-mist: #3b577a;
+  --hue-indigo: #5044ba;
+  --hue-lavender: #5c4796;
+  --hue-violet: #6c418b;
+  --hue-violet-bg: rgba(228, 214, 253, 0.9);
+  --hue-pink: #7b3b7c;
+  --hue-rose: #784851;
+
+  --color-bg-dark: #ebe2d1;
+  --color-bg-panel: #f2e8d8;
+  --color-border: #cec3af;
+  --color-border-input: #827660;
+  --color-text-primary: #35291b;
+  --color-text-secondary: #564b3e;
+  --color-text-muted: #5f554a;
+  --color-accent: #ab5819;
+  --color-accent-light: #845a0f;
+  --color-accent-bright: #7b470d;
+  --color-accent-text: #7f420a;
+  --color-success: #09672e;
+  --color-warning: #8d4e10;
+  --color-error: #a92321;
+
+  /* Mod highlight washes (Mods view, Filters): the dark theme's 15-20% of a
+     vivid colour turns into a loud salmon / lime band on cream. A deeper hue at
+     a lower alpha still reads at a glance; text and icons on it keep >= 4.5:1. */
+  --poe-tier-dangerous-bg: rgba(200, 30, 30, 0.13);
+  --poe-tier-warning-bg: rgba(200, 120, 0, 0.14);
+  --poe-tier-good-bg: rgba(30, 140, 40, 0.12);
+
+  /* Tailwind palette colours the app uses (text-red-400 / text-green-400):
+     the 400 shades are 2.5:1 on cream */
+  --color-red-400: #a92321;
+  --color-green-400: #09672e;
+
+  --chart-text: #5f554a;
+  --chart-grid: rgba(72, 52, 28, 0.09);
+  --chart-axis: #bcaf99;
+  --chart-crosshair: #8c806b;
+  --chart-zero-line: #8c806b;
+  --chart-price: #9a4f15;
+  --chart-volume: rgba(171, 88, 25, 0.28);
+  --chart-rise: #09672e;
+  --chart-fall: #a92321;
+  --chart-series-1: #904606;
+  --chart-series-2: #10645f;
+  --chart-series-3: #5b45b0;
+  --chart-series-4: #745405;
+
+  /* The same hues, deep enough for cream (>= 4.8:1 on their own 12% tint; the
+     dark pastels were 1.1-1.6:1 here) */
+  --tablet-any-rgb: 86, 76, 50;
+  --tablet-abyss-rgb: 54, 85, 0;
+  --tablet-breach-rgb: 97, 61, 140;
+  --tablet-delirium-rgb: 70, 80, 97;
+  --tablet-expedition-rgb: 7, 87, 77;
+  --tablet-ritual-rgb: 140, 43, 52;
+  --tablet-incursion-rgb: 97, 77, 12;
+  --tablet-map-boss-rgb: 120, 63, 1;
+  --tablet-generic-rgb: 10, 84, 117;
+}
+
+/* ===== Scholar's Ledger (prototype, Dec 4 2026): a trading ledger. Cream
+   paper, iron-gall ink, an oxblood accent, blue-grey ruled lines. Started with
+   scripts/theme-palette.mjs --ground #dccfb3 --from agora-light; the game and
+   status colours are fitted, the rest chosen. ===== */
+[data-theme="scholars-ledger"] {
+  /* checked in the preview: Dec 4 2026. Contrast: the audit of every visible text
+     element in 9 views, over the texture and over the paper darkened as much as the
+     grain (~6 % on average) plus the edge vignette (10 %) darken it: nothing under
+     4.5:1. Layout: Palatino headings / labels vs Agora Light at 1470, 760 and
+     460 px, text 100 % and 150 %, 10 views: no text cut off that Agora Light
+     shows whole, no page overflow. */
+  --scheme: light;
+  --contrast-ground: #dccfb3;
+  --canvas: #eee3cb;
+  --canvas-light: radial-gradient(ellipse 120% 100% at 50% 35%, transparent 55%, rgba(120, 88, 36, 0.1));
+  --surface-sunk: rgba(90, 66, 30, 0.06);
+  --surface-1: rgba(255, 250, 236, 0.45);
+  --surface-2: rgba(255, 250, 236, 0.74);
+  --surface-3: rgba(255, 251, 241, 0.96);
+  --surface-solid: #f8f1e1;
+  --hover: rgba(90, 66, 30, 0.06);
+  --line: rgba(52, 78, 120, 0.17);
+  --line-strong: rgba(52, 78, 120, 0.3);
+  --field: rgba(255, 252, 244, 0.92);
+  --field-line: #7e7768;
+  --text-1: #2a2016;
+  --text-2: #4b3e2d;
+  --text-3: #5a4c39;
+  --accent: #8f2d20;
+  --accent-deep: #6e2016;
+  --on-accent: #fbf2e2;
+  --accent-text: #862a1d;
+  --accent-soft: rgba(143, 45, 32, 0.1);
+  --accent-line: rgba(143, 45, 32, 0.42);
+  --glass: rgba(246, 238, 220, 0.97);
+  --glass-line: rgba(52, 78, 120, 0.18);
+  --shadow-raised: 0 1px 0 rgba(60, 40, 15, 0.1), 0 2px 6px rgba(60, 40, 15, 0.06);
+  --key-hairline: linear-gradient(to bottom, transparent 0 1px, #a3392b 1px 2px, transparent 2px 4px, #a3392b 4px 5px, transparent 5px);
+  --key-opacity: 0.75;
+  --toggle-off: #d6c8ab;
+  --toggle-knob: #fffcf3;
+  --status-ok: #066512;
+  --status-warn: #715204;
+  --status-bad: #ac162b;
+  --status-ok-soft: rgba(30, 140, 40, 0.12);
+  --status-bad-soft: rgba(200, 30, 30, 0.1);
+  --scrim: rgba(50, 35, 15, 0.32);
+  --zebra: rgba(52, 78, 120, 0.04);
+  --gilded-text: linear-gradient(180deg, #8f2d20 0%, #6e2016 100%);
+  --status-info: #0057a5;
+  --shadow-ink: rgba(60, 40, 15, 0.32);
+  --glow-gold: #b07a2a;
+  --badge-bg: rgba(250, 244, 230, 0.85);
+  --tip-line: #8d7d60;
+  --banner-warn-bg: rgba(244, 217, 187, 0.92);
+  --banner-ok-bg: rgba(199, 232, 203, 0.92);
+  --banner-text: #2b241b;
+  --poe-rarity-unique: #8c4402;
+  --poe-rarity-rare: #5a5900;
+  --poe-rarity-magic: #4e41c1;
+  --poe-rarity-normal: #585858;
+  --poe-rarity-currency: #635739;
+  --poe-rarity-gem: #12625e;
+  --poe-rarity-divination: #0f5c7f;
+  --poe-corrupted: #ae170f;
+  --poe-crafted: #514c97;
+  --poe-fractured: #685620;
+  --poe-synthesised: #524ca6;
+  --poe-mirrored: #70530b;
+  --poe-foulborn: #8e219e;
+  --poe-socket-r: #ae151b;
+  --poe-socket-g: #0b6509;
+  --poe-socket-b: #0d52b3;
+  --poe-socket-w: #585858;
+  --poe-tier-prefix: #0c5c81;
+  --poe-tier-prefix-bg: rgba(207, 224, 243, 0.9);
+  --poe-tier-suffix: #3f6100;
+  --poe-tier-suffix-bg: rgba(209, 230, 193, 0.9);
+  --poe-tier-implicit: #5044ba;
+  --poe-tier-implicit-bg: rgba(240, 214, 222, 0.9);
+  --poe-tier-enchant: #036262;
+  --poe-tier-enchant-bg: rgba(196, 230, 229, 0.9);
+  --poe-tier-fractured-bg: rgba(231, 222, 194, 0.9);
+  --poe-tier-augmented-bg: rgba(202, 229, 218, 0.9);
+  --poe-tier-rune: #774578;
+  --poe-tier-rune-bg: rgba(236, 214, 235, 0.9);
+  --poe-tier-desecrated: #4f5d0c;
+  --poe-tier-scourge: #ae1326;
+  --poe-tier-scourge-bg: rgba(242, 215, 214, 0.9);
+  --poe-tier-mutated-bg: rgba(245, 207, 249, 0.9);
+  --poe-tier-pseudo: #514c97;
+  --poe-tier-pseudo-bg: rgba(217, 219, 250, 0.9);
+  --poe-tier-t2-bg: rgba(226, 223, 201, 0.9);
+  --poe-tier-t3plus: #585858;
+  --poe-tier-good: #08650b;
+  --poe-tier-warning: #7a4d02;
+  --poe-tier-dangerous: #ae151e;
+  --hue-yellow: #60560e;
+  --hue-yellow-bg: rgba(223, 224, 200, 0.9);
+  --hue-gold: #705301;
+  --hue-amber: #7a4d03;
+  --hue-orange: #933d0f;
+  --hue-orange-bg: rgba(253, 211, 201, 0.9);
+  --hue-coral: #9c2d35;
+  --hue-coral-bg: rgba(252, 210, 208, 0.9);
+  --hue-lime: #4f5d0c;
+  --hue-green: #016511;
+  --hue-green-bg: rgba(205, 230, 204, 0.9);
+  --hue-teal: #00635a;
+  --hue-sky: #0f5c80;
+  --hue-sky-bg: rgba(199, 227, 240, 0.9);
+  --hue-blue: #24589a;
+  --hue-blue-bg: rgba(204, 224, 251, 0.9);
+  --hue-mist: #3b577a;
+  --hue-indigo: #5044ba;
+  --hue-lavender: #5f4a99;
+  --hue-violet: #6f448f;
+  --hue-violet-bg: rgba(228, 214, 253, 0.9);
+  --hue-pink: #7e3e7f;
+  --hue-rose: #784851;
+  --color-bg-dark: #e9dec4;
+  --color-bg-panel: #f1e7d2;
+  --color-border: #cbbd9f;
+  --color-border-input: #7e7768;
+  --color-text-primary: #2a2016;
+  --color-text-secondary: #4b3e2d;
+  --color-text-muted: #5a4c39;
+  --color-accent: #8f2d20;
+  --color-accent-light: #70530b;
+  --color-accent-bright: #862a1d;
+  --color-accent-text: #862a1d;
+  --color-success: #02642a;
+  --color-warning: #8f410e;
+  --color-error: #ae141f;
+  --poe-tier-dangerous-bg: rgba(254, 210, 203, 0.9);
+  --poe-tier-warning-bg: rgba(252, 215, 172, 0.9);
+  --poe-tier-good-bg: rgba(196, 235, 192, 0.9);
+  --color-red-400: #a92321;
+  --color-green-400: #09672e;
+  --chart-text: #5a4c39;
+  --chart-grid: rgba(52, 78, 120, 0.1);
+  --chart-axis: #b6a98d;
+  --chart-crosshair: #857a64;
+  --chart-zero-line: #857a64;
+  --chart-price: #8f2d20;
+  --chart-volume: rgba(143, 45, 32, 0.22);
+  --chart-rise: #02642a;
+  --chart-fall: #ae141f;
+  --chart-series-1: #82470c;
+  --chart-series-2: #0b635c;
+  --chart-series-3: #663fb6;
+  --chart-series-4: #715207;
+  --tablet-any-rgb: 85, 76, 54;
+  --tablet-abyss-rgb: 55, 85, 10;
+  --tablet-breach-rgb: 92, 62, 129;
+  --tablet-delirium-rgb: 74, 77, 83;
+  --tablet-expedition-rgb: 4, 87, 77;
+  --tablet-ritual-rgb: 130, 49, 54;
+  --tablet-incursion-rgb: 94, 74, 4;
+  --tablet-map-boss-rgb: 118, 64, 13;
+  --tablet-generic-rgb: 1, 81, 114;
+
+  /* Character: square-ish corners, a paper grain (an SVG noise filter: no image
+     file), a red double rule for the ornament, solid paper instead of glass,
+     Palatino headings and labels, slightly gentler motion. */
+  --radius-scale: 0.25;
+  --radius-pill: 3px;
+  --canvas-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='320' height='320'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.85 0.32' numOctaves='3' seed='11' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.36  0 0 0 0 0.27  0 0 0 0 0.13  0.16 0 0 0 -0.02'/></filter><rect width='100%' height='100%' filter='url(%23g)'/></svg>");
+  --glass-blur: none;
+  --key-height: 6px;
+  --key-size: 100% 6px;
+  --key-repeat: no-repeat;
+  --font-display: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+  --font-label: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+  --motion-scale: 1.15;
+}

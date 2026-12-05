@@ -79,10 +79,7 @@ export function ItemHeader(props: ItemHeaderProps) {
                 <span class="item-header__sockets">Sockets: {
                   ...item().sockets!.split('').map(ch => {
                     const upper = ch.toUpperCase();
-                    if (upper === 'G') return <span style={{ color: '#00b800' }}>{ch}</span>;
-                    if (upper === 'R') return <span style={{ color: '#e03030' }}>{ch}</span>;
-                    if (upper === 'B') return <span style={{ color: '#5898fc' }}>{ch}</span>;
-                    if (upper === 'W') return <span style={{ color: '#ffffff' }}>{ch}</span>;
+                    if ('GRBW'.includes(upper)) return <span class={`item-header__socket item-header__socket--${upper.toLowerCase()}`}>{ch}</span>;
                     return ch;
                   })
                 }</span>

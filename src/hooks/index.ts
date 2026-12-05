@@ -2,4 +2,4 @@
  * Hooks exports
  */
 
-export { useThemeInit, getAvailableThemes } from './useTheme';
+export { useThemeInit, chooseTheme, getAvailableThemes } from './useTheme';

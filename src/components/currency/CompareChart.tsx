@@ -7,7 +7,8 @@
 import { Show, createEffect, createSignal, on } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import type { CurrencyHistoryResponse, HourlyPricePoint, PricingItem } from "../../types";
-import { LineChart, SERIES_COLORS, type LineSeriesData } from "./LineChart";
+import { LineChart, seriesColors, type LineSeriesData } from "./LineChart";
+import { activeThemeId } from "../../themes";
 
 interface CompareChartProps {
   names: string[];
@@ -47,12 +48,12 @@ export function CompareChart(props: CompareChartProps) {
   const [note, setNote] = createSignal<string | null>(null);
   let request = 0;
 
-  createEffect(on(() => [props.names.join("|"), props.range, props.pairId, props.league, props.isPoe2, props.recentHistory] as const, async () => {
+  createEffect(on(() => [props.names.join("|"), props.range, props.pairId, props.league, props.isPoe2, props.recentHistory, activeThemeId()] as const, async () => {
     const id = ++request;
     const now = Math.floor(Date.now() / 1000);
     const missing: string[] = [];
     const out = await Promise.all(props.names.map(async (name, i): Promise<LineSeriesData> => {
-      const color = SERIES_COLORS[i % SERIES_COLORS.length];
+      const color = seriesColors()[i % seriesColors().length];
       if (props.range === "today") {
         const pts = (props.recentHistory.get(name) ?? [])
           .filter((p) => p.timestamp >= now - 86400)

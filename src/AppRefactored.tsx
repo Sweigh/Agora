@@ -16,6 +16,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 // New styles system - import each CSS file directly for proper Vite handling
 import "./styles/variables.css";
+// Design tokens (Dark + Light values): what migrated rules read
+import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/layout.css";
 import "./styles/components.css";
@@ -24,10 +26,8 @@ import "./styles/settings.css";
 import "./styles/toast.css";
 import "./styles/market.css";
 import "./styles/guides.css";
-// Font roles (game text / headings / UI / numbers): after the component sheets, before the theme
+// Font roles (game text / labels / UI / numbers): after the component sheets
 import "./styles/typography.css";
-// Agora theme (texture, architecture, inscriptions): must stay LAST
-import "./styles/theme-agora.css";
 
 // Types
 import type {
@@ -71,8 +71,8 @@ import type { ItemSearchResult, PseudoKey, PseudoFilterState } from "./types/tra
 import { PSEUDO_ROWS } from "./components/mods/PseudoModList";
 
 // Theme system
-import { applyThemeById } from "./themes";
-import { useThemeInit } from "./hooks";
+import { savedThemeId } from "./themes";
+import { useThemeInit, chooseTheme } from "./hooks";
 
 // Components
 import { WindowChrome, Navigation } from "./components/layout";
@@ -152,7 +152,7 @@ function AppRefactored() {
   let browserContainerEl: HTMLDivElement | undefined;
 
   // Theme state
-  const [currentTheme, setCurrentTheme] = createSignal<ThemeId>('agora-dark');
+  const [currentTheme, setCurrentTheme] = createSignal<ThemeId>(savedThemeId());
 
   // Display settings
   const [autoCloseOnBlur, setAutoCloseOnBlur] = createSignal(true);
@@ -781,13 +781,8 @@ function AppRefactored() {
   let savePositionTimeout: ReturnType<typeof setTimeout> | null = null;
   let saveSizeTimeout: ReturnType<typeof setTimeout> | null = null;
 
-  // Initialize theme
+  // Initialize theme (loads the saved one and applies every change)
   useThemeInit(currentTheme, setCurrentTheme);
-
-  // Apply theme changes
-  createEffect(() => {
-    applyThemeById(currentTheme());
-  });
 
   // Reset the pricing store to an empty state (keeps highTierName until the next fetch)
   const clearPricingStore = () => {
@@ -3514,7 +3509,7 @@ function AppRefactored() {
               <SettingsPanel
                 onClose={() => setShowSettings(false)}
                 currentTheme={currentTheme()}
-                onThemeChange={setCurrentTheme}
+                onThemeChange={(id) => void chooseTheme(id, setCurrentTheme)}
                 onDescriptiveAffixLabelsChange={setDescriptiveAffixLabels}
                 initialSection={settingsSection()}
                 onUpdateAvailableChange={setAvailableUpdate}

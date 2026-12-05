@@ -86,6 +86,8 @@ const COMMANDS: &[&str] = &[
     "set_auto_close_on_blur",
     "get_descriptive_affix_labels",
     "set_descriptive_affix_labels",
+    "get_theme",
+    "set_theme",
     "save_window_position",
     "save_window_size",
     "get_poe1_install_path",

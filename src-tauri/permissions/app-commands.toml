@@ -84,6 +84,8 @@ permissions = [
   "allow-set-auto-close-on-blur",
   "allow-get-descriptive-affix-labels",
   "allow-set-descriptive-affix-labels",
+  "allow-get-theme",
+  "allow-set-theme",
   "allow-save-window-position",
   "allow-save-window-size",
   "allow-get-poe1-install-path",

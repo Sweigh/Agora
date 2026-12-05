@@ -47,103 +47,10 @@
   --text-lg: calc(1.125rem * var(--text-scale));
   --text-xl: calc(1.25rem * var(--text-scale));
 
-  /* =========================================
-     APP COLORS (Themeable)
-     ========================================= */
-
-  /* Backgrounds - darkest to lightest */
-  --color-bg-deepest: #050505;
-  --color-bg-dark: #0c0c0c;
-  --color-bg-panel: #121214;
-  --color-bg-elevated: #1a1a1c;
-  --color-bg-hover: #222226;
-  --color-bg-active: #2a2a30;
-
-  /* Borders */
-  --color-border-dark: #1a1a1a;
-  --color-border: #2a2a2a;
-  --color-border-light: #3a3a3a;
-  --color-border-accent: rgba(175, 96, 37, 0.6);
-
-  /* Text */
-  --color-text-primary: #ded5be; /* warm off-white, ~13:1 (was #e0e0e0 cool white, 15:1) */
-  --color-text-secondary: #a0a0a0;
-  --color-text-muted: #8f8f8f;   /* >= 4.4:1 on every surface (was #666, 2.5-3.4:1) */
-
-  /* Accent (brand color - Agora gold) */
-  --color-accent: #af6025;
-  --color-accent-light: #d4a84b;
-  --color-accent-bright: #f0c674;
-  /* Accent as TEXT: --color-accent (#af6025) is only 3.1-4.2:1 on the panels, so
-     orange text uses this lighter tone (4.9-6.7:1). Fills/borders keep --color-accent. */
-  --color-accent-text: #d4843f;
-  /* Form control outlines need 3:1 against their surface (WCAG 1.4.11) */
-  --color-border-input: #666666;
-
-  /* Semantic colors */
-  --color-success: #22c55e;
-  --color-warning: #f97316;
-  --color-error: #ef4444;
-
-  /* =========================================
-     POE COLORS (Fixed - Game Accurate)
-     ========================================= */
-
-  /* Rarity colors */
-  --poe-rarity-unique: #af6025;
-  --poe-rarity-rare: #ffff77;
-  --poe-rarity-magic: #8888ff;
-  --poe-rarity-normal: #c8c8c8;
-  --poe-rarity-currency: #aa9e82;
-  --poe-rarity-gem: #1ba29b;
-  --poe-rarity-divination: #0ebaff;
-
-  /* Item status colors */
-  --poe-corrupted: #d20000;
-  --poe-crafted: #8888ff;
-  --poe-fractured: #a29162;
-  --poe-synthesised: #88d;
-  --poe-mirrored: #d4a84b;
-  --poe-foulborn: #d946ef;
-
-  /* Tier badge backgrounds */
-  --poe-tier-prefix-bg: rgba(42, 74, 106, 0.8);
-  --poe-tier-prefix: #6baed6;
-  --poe-tier-suffix-bg: rgba(74, 106, 42, 0.8);
-  --poe-tier-suffix: #a6d96a;
-  --poe-tier-implicit-bg: rgba(60, 48, 52, 0.8);
-  --poe-tier-implicit: #b89098;
-  --poe-tier-crafted-bg: rgba(136, 136, 255, 0.8);
-  --poe-tier-enchant-bg: rgba(42, 106, 106, 0.8);
-  --poe-tier-enchant: #2eb8b8;
-  --poe-tier-fractured-bg: rgba(106, 90, 42, 0.8);
-  --poe-tier-augmented-bg: rgba(42, 90, 74, 0.8);
-  --poe-tier-rune-bg: rgba(90, 58, 90, 0.8);
-  --poe-tier-rune: #b080b0;
-  /* Desecrated: the trade site's green, same as the result cards' DESECRATED tag.
-     Was magenta #d02090 on dark magenta: 2.3:1 and hard on the eyes (Dec 2 2026). */
-  --poe-tier-desecrated-bg: rgba(150, 170, 40, 0.14);
-  --poe-tier-desecrated: #b6d14a;
-  --poe-tier-scourge-bg: rgba(74, 42, 42, 0.8);
-  --poe-tier-scourge: #ff6666;
-  --poe-tier-mutated-bg: rgba(120, 40, 130, 0.8);
-  --poe-tier-mutated: #d946ef;
-  --poe-tier-pseudo-bg: rgba(90, 90, 140, 0.8);
-  --poe-tier-pseudo: #b4b4ff;
-
-  /* Mod highlight colors */
-  --poe-tier-good: #32cd32;
-  --poe-tier-good-bg: rgba(50, 205, 50, 0.15);
-  --poe-tier-warning: #ffa500;
-  --poe-tier-warning-bg: rgba(255, 165, 0, 0.15);
-  --poe-tier-dangerous: #ff4444;
-  --poe-tier-dangerous-bg: rgba(255, 0, 0, 0.2);
-
-  /* Tier number highlighting (PoE rarity style) */
-  --poe-tier-t1: #af6025;       /* Gold (unique) - best tier */
-  --poe-tier-t1-border: rgba(175, 96, 37, 0.6);
-  --poe-tier-t2: #ffff77;       /* Yellow (rare) - second tier */
-  --poe-tier-t3plus: #9d9d9d;   /* Grey (common) - T3 and lower */
+  /* Colours: every themed colour (the legacy --color-* names and the game
+     colours --poe-*) is in tokens.css, with its Agora Dark and Agora Light
+     values side by side. Nothing else sets them (until Dec 4 2026 the theme
+     objects in src/themes set them inline on <html>). */
 
   /* =========================================
      SPACING & SIZING
@@ -154,10 +61,10 @@
   --spacing-lg: 16px;
   --spacing-xl: 24px;
 
-  --radius-sm: 3px;
-  --radius-md: 4px;
-  --radius-lg: 6px;
-  --radius-xl: 8px;
+  --radius-sm: calc(3px * var(--radius-scale));
+  --radius-md: calc(4px * var(--radius-scale));
+  --radius-lg: calc(6px * var(--radius-scale));
+  --radius-xl: calc(8px * var(--radius-scale));
 
   /* =========================================
      TYPOGRAPHY

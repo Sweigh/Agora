@@ -9,7 +9,8 @@
     "build": "vite build",
     "serve": "vite preview",
     "tauri": "tauri",
-    "check:guides": "node scripts/check-guide-anchors.mjs"
+    "check:guides": "node scripts/check-guide-anchors.mjs",
+    "check:colours": "node scripts/check-colours.mjs"
   },
   "license": "MIT",
   "dependencies": {

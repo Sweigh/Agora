@@ -512,7 +512,7 @@ export function TradeView(props: TradeViewProps) {
               classList={{ 'trade-tabs__tab--active': props.activeTab === 'filters' }}
               onClick={() => props.onTabChange('filters')}
             >
-              Filters
+              <span class="trade-tabs__label">Filters</span>
             </button>
             <button
               class="trade-tabs__tab"
@@ -525,6 +525,7 @@ export function TradeView(props: TradeViewProps) {
               disabled={props.isSearching || props.isRateLimited || props.isRateWaiting}
               title={props.activeTab === 'results' && !props.isSearching ? 'Click to refresh' : undefined}
             >
+              <span class="trade-tabs__label">
               {props.isRateLimited && props.activeTab === 'results'
                 ? `Blocked (${props.rateLimitCountdown}s)`
                 : props.isRateWaiting && props.activeTab === 'results'
@@ -544,6 +545,7 @@ export function TradeView(props: TradeViewProps) {
               <Show when={props.activeTab === 'results' && !props.isSearching && !props.isRateLimited && !props.isRateWaiting}>
                 <span class="trade-tabs__refresh-icon">&#x21bb;</span>
               </Show>
+              </span>
             </button>
             <button
               class="trade-tabs__tab"
@@ -556,6 +558,7 @@ export function TradeView(props: TradeViewProps) {
               disabled={props.isSearching || props.isRateLimited || props.isRateWaiting}
               title={props.activeTab === 'browser' && !props.isSearching ? 'Click to refresh' : undefined}
             >
+              <span class="trade-tabs__label">
               {props.isRateLimited && props.activeTab === 'browser'
                 ? `Blocked (${props.rateLimitCountdown}s)`
                 : props.isRateWaiting && props.activeTab === 'browser'
@@ -572,6 +575,7 @@ export function TradeView(props: TradeViewProps) {
               <Show when={props.activeTab === 'browser' && !props.isSearching && !props.isRateLimited && !props.isRateWaiting}>
                 <span class="trade-tabs__refresh-icon">&#x21bb;</span>
               </Show>
+              </span>
             </button>
             {/* Starred listings side by side (the comparison used to push the results down) */}
             <button
@@ -581,10 +585,12 @@ export function TradeView(props: TradeViewProps) {
               onClick={() => props.onTabChange('compare')}
               data-tip="Compare the listings you starred (☆) in Search"
             >
-              Compare
-              <Show when={props.starredItems.size > 0}>
-                <span class="trade-tabs__badge">{props.starredItems.size}</span>
-              </Show>
+              <span class="trade-tabs__label">
+                Compare
+                <Show when={props.starredItems.size > 0}>
+                  <span class="trade-tabs__badge">{props.starredItems.size}</span>
+                </Show>
+              </span>
             </button>
             {/* Not on the Trade Site tab: the native webview would cover the form */}
             <Show when={props.activeTab !== 'browser'}>

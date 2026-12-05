@@ -11,16 +11,23 @@
   /* Dark native controls: checkboxes, scrollbars, <select> popups, number fields.
      Not on :root: there Chromium would paint a dark page background behind the
      transparent window. */
-  color-scheme: dark;
-  accent-color: var(--color-accent); /* native checkboxes, radios, sliders: brand orange, not browser blue */
+  color-scheme: var(--scheme);
+  accent-color: var(--accent-deep); /* native checkboxes, radios, sliders: the gold accent, not browser blue */
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: rgba(12, 12, 12, var(--opacity-background));
-  border: 1px solid rgba(58, 58, 58, var(--opacity-background));
+  background: var(--canvas-image), var(--canvas); /* the theme's ground image (paper grain …): on the shell itself, under its content */
+  /* Its own stacking context, so the ::before glow (z-index -1) paints above
+     this background and under the content. Without it the glow sat beneath the
+     shell's background and never showed (until Dec 4 2026). The guide overlay,
+     tooltips and dialogs are portals in <body>, above the shell either way. */
+  isolation: isolate;
+  border: 1px solid var(--line);
   border-radius: var(--radius-xl);
   overflow: hidden;
   position: relative;
+  border-color: var(--line-strong);
+  font-family: var(--font-ui);
 }
 
 /* Resize handles on every edge and corner (AppRefactored RESIZE_HANDLES).
@@ -65,16 +72,16 @@ html[data-resizing="ne"] *, html[data-resizing="sw"] * { cursor: nesw-resize !im
   align-items: center;
   gap: var(--spacing-sm);
   padding: 6px 12px;
-  background: rgba(120, 78, 20, 0.92);
-  border-bottom: 1px solid #c88a2e;
-  color: #fff4e0;
+  background: var(--banner-warn-bg);
+  border-bottom: 1px solid var(--accent-deep);
+  color: var(--banner-text);
   font-size: var(--font-size-sm);
 }
 
 .cf-banner--ok {
-  background: rgba(30, 90, 45, 0.92);
-  border-bottom-color: #4caf50;
-  color: #eafbe9;
+  background: var(--banner-ok-bg);
+  border-bottom-color: var(--status-ok);
+  color: var(--banner-text);
 }
 
 .cf-banner__text {
@@ -85,16 +92,19 @@ html[data-resizing="ne"] *, html[data-resizing="sw"] * { cursor: nesw-resize !im
 .cf-banner__btn {
   flex-shrink: 0;
   padding: 3px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.7);
-  border-radius: var(--radius-sm);
-  background: rgba(0, 0, 0, 0.25);
-  color: #fff;
+  border: 1px solid color-mix(in srgb, var(--banner-text) 70%, transparent);
+  border-radius: var(--radius-card);
+  background: var(--accent);
+  color: var(--on-accent);
   font-size: var(--font-size-sm);
   cursor: pointer;
+  border-color: var(--accent-deep);
+  box-shadow: none;
+  text-shadow: none;
 }
 
 .cf-banner__btn:hover {
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--hover);
 }
 
 .app-shell__main {
@@ -108,6 +118,8 @@ html[data-resizing="ne"] *, html[data-resizing="sw"] * { cursor: nesw-resize !im
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  background: transparent;
+  box-shadow: none;
 }
 
 .app-shell__view {
@@ -123,8 +135,8 @@ html[data-resizing="ne"] *, html[data-resizing="sw"] * { cursor: nesw-resize !im
 .nav-rail {
   width: 56px;
   min-width: 56px;
-  background: var(--color-bg-panel);
-  border-right: 1px solid var(--color-border);
+  background: var(--surface-1);
+  border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   padding: var(--spacing-sm) 0;
@@ -150,7 +162,7 @@ html[data-resizing="ne"] *, html[data-resizing="sw"] * { cursor: nesw-resize !im
   align-items: center;
   justify-content: center;
   padding: var(--spacing-md) var(--spacing-sm);
-  color: var(--color-text-muted);
+  color: var(--text-3);
   transition: var(--transition-normal);
   border-left: 2px solid transparent;
   text-decoration: none;
@@ -158,13 +170,13 @@ html[data-resizing="ne"] *, html[data-resizing="sw"] * { cursor: nesw-resize !im
 }
 
 .nav-item:hover {
-  color: var(--color-text-primary);
-  background: var(--color-bg-hover);
+  color: var(--text-1);
+  background: var(--hover);
 }
 
 .nav-item--active {
   color: var(--color-accent-bright);
-  background: linear-gradient(90deg, transparent, rgba(175, 96, 37, 0.15));
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--poe-rarity-unique) 15%, transparent));
   border-left-color: var(--color-accent);
 }
 
@@ -204,15 +216,18 @@ html[data-resizing="ne"] *, html[data-resizing="sw"] * { cursor: nesw-resize !im
   align-items: center;
   justify-content: space-between;
   padding: var(--spacing-sm) var(--spacing-md);
-  background: linear-gradient(
-    180deg,
-    rgba(30, 30, 32, var(--opacity-background)) 0%,
-    rgba(18, 18, 20, var(--opacity-background)) 100%
-  );
-  border-bottom: 1px solid rgba(58, 58, 58, var(--opacity-background));
+  background: var(--glass);
+  border-bottom: none;
   cursor: move;
   -webkit-app-region: drag;
   flex-shrink: 0;
+  position: relative;
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  padding-top: var(--spacing-sm);
+  padding-bottom: calc(var(--spacing-sm) + 4px);
+  box-shadow: inset 0 -1px 0 var(--glass-line);
+  z-index: 20; /* its glass (backdrop-filter) makes it a stacking context: the rates popup inside must stay above the content */
 }
 
 .window-chrome button {
@@ -239,9 +254,16 @@ html[data-resizing="ne"] *, html[data-resizing="sw"] * { cursor: nesw-resize !im
 }
 
 .window-chrome__title {
-  font-weight: 600;
-  color: var(--color-accent-bright);
-  text-shadow: 0 0 8px rgba(175, 96, 37, 0.3);
+  font-weight: 400;
+  color: var(--accent-text);
+  text-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-family: 'Fontin SmallCaps', var(--font-family-poe);
+  font-size: var(--font-size-lg);
+  letter-spacing: 0.24em;
+  padding-left: 0.24em;
 }
 
 .window-chrome__exchange-rate {
@@ -249,7 +271,7 @@ html[data-resizing="ne"] *, html[data-resizing="sw"] * { cursor: nesw-resize !im
   align-items: center; /* timestamp vertically centred beside the rate rows */
   gap: var(--spacing-sm);
   font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
+  color: var(--text-2);
   margin-left: auto;
   margin-right: auto;
   white-space: nowrap;
@@ -272,10 +294,10 @@ html[data-resizing="ne"] *, html[data-resizing="sw"] * { cursor: nesw-resize !im
   column-gap: var(--spacing-md);
   row-gap: 2px;
   padding: var(--spacing-sm) var(--spacing-md);
-  background: var(--color-bg-elevated);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+  background: var(--surface-solid); /* a popover: opaque */
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-raised);
   font-size: var(--font-size-sm);
   line-height: 1.3;
   pointer-events: none;
@@ -286,12 +308,12 @@ html[data-resizing="ne"] *, html[data-resizing="sw"] * { cursor: nesw-resize !im
 }
 
 .window-chrome__rate-breakdown-div {
-  color: var(--color-text-muted);
+  color: var(--text-3);
   text-align: right;
 }
 
 .window-chrome__rate-breakdown-value {
-  color: var(--color-text-primary);
+  color: var(--text-1);
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -322,9 +344,9 @@ html[data-resizing="ne"] *, html[data-resizing="sw"] * { cursor: nesw-resize !im
   grid-column: 1 / -1;
   margin-top: var(--spacing-xs);
   padding-top: var(--spacing-xs);
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--line);
   font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
+  color: var(--text-3);
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
@@ -337,7 +359,7 @@ html[data-resizing="ne"] *, html[data-resizing="sw"] * { cursor: nesw-resize !im
 
 .window-chrome__loading-rate {
   font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
+  color: var(--text-3);
   margin-left: auto;
   margin-right: auto;
   white-space: nowrap;
@@ -349,21 +371,23 @@ html[data-resizing="ne"] *, html[data-resizing="sw"] * { cursor: nesw-resize !im
 .window-chrome__league-select {
   padding: 2px 20px 2px 6px;
   font-size: var(--font-size-xs);
-  background-color: #1a1a1a;
-  border: 1px solid var(--color-border-input);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-secondary);
+  background-color: var(--field);
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius-control);
+  color: var(--text-1);
   cursor: pointer;
   appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 12 12'%3E%3Cpath fill='%23888' d='M6 8L2 4h8z'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 4px center;
   min-width: 80px;
+  border-color: var(--field-line);
+  font-family: var(--font-ui);
 }
 
 .window-chrome__league-select option {
-  background-color: #1a1a1a;
-  color: var(--color-text-primary);
+  background-color: var(--field);
+  color: var(--text-1);
   padding: 4px 8px;
 }
 
@@ -381,16 +405,16 @@ html[data-resizing="ne"] *, html[data-resizing="sw"] * { cursor: nesw-resize !im
   padding: 2px 8px;
   font-size: var(--font-size-xs);
   font-weight: 600;
-  color: #86efac;
-  background-color: rgba(22, 163, 74, 0.25);
-  border: 1px solid rgba(34, 197, 94, 0.6);
-  border-radius: 999px;
+  color: var(--status-ok);
+  background-color: color-mix(in srgb, var(--status-ok) 25%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-success) 60%, transparent);
+  border-radius: var(--radius-pill);
   cursor: pointer;
   white-space: nowrap;
 }
 
 .window-chrome__update:hover {
-  background-color: rgba(22, 163, 74, 0.4);
+  background-color: color-mix(in srgb, var(--status-ok) 40%, transparent);
 }
 
 .window-chrome__league-select:focus {
@@ -405,19 +429,19 @@ html[data-resizing="ne"] *, html[data-resizing="sw"] * { cursor: nesw-resize !im
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-sm);
-  color: var(--color-text-secondary);
+  color: var(--text-2);
   transition: var(--transition-fast);
 }
 
 .window-chrome__btn:hover {
-  background: var(--color-bg-hover);
+  background: var(--hover);
   color: var(--color-accent-text);
 }
 
 /* Pinned: accent colour, so the state is visible without hovering */
 .window-chrome__btn--pinned {
   color: var(--color-accent-text);
-  background: rgba(175, 96, 37, 0.18);
+  background: color-mix(in srgb, var(--poe-rarity-unique) 18%, transparent);
 }
 
 .window-chrome__btn--close:hover {
@@ -428,4 +452,33 @@ html[data-resizing="ne"] *, html[data-resizing="sw"] * { cursor: nesw-resize !im
 /* A view hidden while Settings is open (kept mounted to preserve its state) */
 .app-shell__view--hidden {
   display: none;
+}
+.app-shell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  /* The theme's light: a warm glow from the top (Agora Dark / Light), aged edges
+     (Scholar's Ledger). Only the light: the ground colour and image are the shell's. */
+  background: var(--canvas-light);
+}
+.window-chrome::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--key-height);
+  pointer-events: none;
+  background: var(--key-hairline) var(--key-repeat) left center / var(--key-size);
+  opacity: var(--key-opacity);
+}
+.window-chrome__title::after {
+  content: "";
+  width: 34px;
+  height: 30px;
+  margin: -4px 0 -4px 2px;
+  background: url("../assets/agora/hourglass@2x.png") no-repeat center / contain;
 }

@@ -62,13 +62,7 @@ export type {
 export { ModHighlightTier } from './config';
 
 // Theme types
-export type {
-  ThemeColors,
-  PoeColors,
-  Theme,
-  ThemeId,
-  ThemeEntry,
-} from './theme';
+export type { ThemeId, ThemeEntry } from './theme';
 
 // Stash types
 export type {

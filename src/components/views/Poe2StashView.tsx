@@ -497,7 +497,7 @@ export function Poe2StashView(props: { league: string }) {
         </div>
 
         <Show when={scanError()}>
-          <div class="stash-status" style={{ color: "rgba(239, 68, 68, 0.9)" }}>{scanError()}</div>
+          <div class="stash-status stash-status--error">{scanError()}</div>
         </Show>
 
         {/* Sub-tabs + filter */}
@@ -620,7 +620,7 @@ export function Poe2StashView(props: { league: string }) {
             </div>
           </Show>
           <Show when={soldError()}>
-            <div class="stash-status" style={{ color: "rgba(239, 68, 68, 0.9)" }}>{soldError()}</div>
+            <div class="stash-status stash-status--error">{soldError()}</div>
           </Show>
           <div class="stash-items">
             <Show when={soldItems().length > 0} fallback={

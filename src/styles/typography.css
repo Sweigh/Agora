@@ -3,9 +3,12 @@
    One rule for the whole app, close to the game's own tooltips:
    - Fontin (--font-family-poe): GAME TEXT. Item names, base types, mod and
      stat lines, currency names.
-   - Fontin SmallCaps: HEADINGS. Section labels, tabs, column headers, the
-     price-checked item's name (like an in-game tooltip header). Small caps
-     read ~2 px smaller than their size, so they get +2 px.
+   - Fontin SmallCaps: the price-checked item's name (like an in-game tooltip
+     header) and "AGORA"; headings of views not yet on the design tokens.
+   - Labels (design tokens, Dec 4 2026): group titles, column headers and
+     section labels are --font-ui, 11 px, semibold, uppercase, tracked
+     (.rd__group-title, .cmp__group-btn, .rc-head__*, .tf-section__title …).
+     Small caps read ~2 px smaller than their size, so they got +2 px.
    - Segoe UI (--font-family, the default): everything else. Controls, meta
      (age, seller, league), helper text, badges, and EVERY NUMBER, with
      aligned digits (tabular-nums) where numbers line up in columns. Fontin's
@@ -44,13 +47,6 @@
 }
 
 /* ---- Headings: Fontin SmallCaps ---- */
-.rd__group-title,
-.cmp__group-btn,
-.rc-head__col,
-.rc-head__item,
-.rc-head__price,
-.settings-title,
-.settings-tab,
 .item-header__name {
   font-family: 'Fontin SmallCaps', var(--font-family-poe);
   text-transform: none;
@@ -58,19 +54,6 @@
   letter-spacing: 0.04em;
 }
 
-.rd__group-title,
-.cmp__group-btn,
-.settings-tab {
-  font-size: calc(13px * var(--text-scale));
-}
-
-.rc-head__col,
-.rc-head__item,
-.rc-head__price {
-  font-size: calc(12px * var(--text-scale));
-}
-
-.settings-title,
 .item-header__name {
   font-size: calc(20px * var(--text-scale));
 }
@@ -93,8 +76,22 @@
 .rd__group-count,
 .cmp__group-count,
 .rc__cell,
-.rc__price-amount,
 .cmp__cell,
 .currency-view__pcol--value {
   font-variant-numeric: tabular-nums;
+}
+
+/* Labels (design tokens): group titles and column headers of the Trade view */
+.rd__group-title,
+.cmp__group-btn,
+.rc-head__col,
+.rc-head__item,
+.rc-head__price {
+  font-family: var(--font-label);
+  font-variant: var(--label-variant);
+  font-size: calc(10.5px * var(--text-scale));
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: var(--label-case);
+  color: var(--text-3);
 }

@@ -3087,6 +3087,16 @@ fn set_descriptive_affix_labels(enabled: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn get_theme() -> Option<String> {
+    config_service::get_theme()
+}
+
+#[tauri::command]
+fn set_theme(theme: String) -> Result<(), String> {
+    config_service::set_theme(&theme)
+}
+
+#[tauri::command]
 fn get_last_game_is_poe2() -> bool {
     config_service::get_last_game_is_poe2()
 }
@@ -4947,6 +4957,8 @@ pub fn run() {
             set_auto_close_on_blur,
             get_descriptive_affix_labels,
             set_descriptive_affix_labels,
+            get_theme,
+            set_theme,
             save_window_position,
             save_window_size,
             get_poe1_install_path,

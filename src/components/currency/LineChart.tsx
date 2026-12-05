@@ -6,6 +6,8 @@
 
 import { For, createEffect, onCleanup, onMount } from "solid-js";
 import { createChart, LineSeries, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
+import { chartColors } from "../../utils/chartTheme";
+import { activeThemeId } from "../../themes";
 
 export interface LineSeriesData {
   label: string;
@@ -30,20 +32,21 @@ export function LineChart(props: LineChartProps) {
   const build = () => {
     if (chart) { chart.remove(); chart = null; }
     const height = props.height ?? 220;
+    const cc = chartColors();
     const c = createChart(containerRef, {
       autoSize: true,
       height,
       handleScale: false,
       handleScroll: false,
-      layout: { background: { color: "transparent" }, textColor: "#a3a3a3", fontSize: 12, attributionLogo: false },
-      grid: { vertLines: { color: "#1a1a1a" }, horzLines: { color: "#1a1a1a" } },
-      timeScale: { borderColor: "#333", timeVisible: true, secondsVisible: false },
-      rightPriceScale: { borderColor: "#333" },
+      layout: { background: { color: "transparent" }, textColor: cc.text, fontSize: 12, attributionLogo: false },
+      grid: { vertLines: { color: cc.grid }, horzLines: { color: cc.grid } },
+      timeScale: { borderColor: cc.axis, timeVisible: true, secondsVisible: false },
+      rightPriceScale: { borderColor: cc.axis },
       localization: {
         priceFormatter: (v: number) => props.format(v),
         timeFormatter: (t: number) => new Date(t * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric" }),
       },
-      crosshair: { horzLine: { color: "#555", style: 3 }, vertLine: { color: "#555", style: 3 } },
+      crosshair: { horzLine: { color: cc.crosshair, style: 3 }, vertLine: { color: cc.crosshair, style: 3 } },
     });
     const apis: { s: LineSeriesData; api: ISeriesApi<"Line"> }[] = [];
     for (const s of props.series) {
@@ -57,7 +60,7 @@ export function LineChart(props: LineChartProps) {
       apis.push({ s, api });
     }
     if (props.zeroLine && apis.length > 0) {
-      apis[0].api.createPriceLine({ price: 0, color: "#666", lineWidth: 1, lineStyle: 2, axisLabelVisible: false });
+      apis[0].api.createPriceLine({ price: 0, color: cc.zeroLine, lineWidth: 1, lineStyle: 2, axisLabelVisible: false });
     }
     c.timeScale().fitContent();
 
@@ -77,7 +80,7 @@ export function LineChart(props: LineChartProps) {
 
   onMount(build);
   createEffect((prev: string | undefined) => {
-    const key = props.series.map((s) => `${s.label}:${s.points.length}:${s.points[0]?.value ?? 0}:${s.points[s.points.length - 1]?.value ?? 0}`).join("|");
+    const key = activeThemeId() + props.series.map((s) => `${s.label}:${s.color}:${s.points.length}:${s.points[0]?.value ?? 0}:${s.points[s.points.length - 1]?.value ?? 0}`).join("|");
     if (prev !== undefined && prev !== key) build();
     return key;
   });
@@ -105,5 +108,5 @@ function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 }
 
-/** Series colours: distinct and ≥ 4.5:1 on the dark panels */
-export const SERIES_COLORS = ["#d4843f", "#4fb3a9", "#a78bfa", "#e5c07b"];
+/** Series colours: distinct and ≥ 4.5:1 on the panels, per theme (reactive) */
+export const seriesColors = (): string[] => chartColors().series;

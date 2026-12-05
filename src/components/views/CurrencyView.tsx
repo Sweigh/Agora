@@ -25,6 +25,8 @@ import { FlipCalculator } from "../currency/FlipCalculator";
 import { PairRates } from "../currency/PairRates";
 import { CompareChart } from "../currency/CompareChart";
 import { MarketSummary, type LastVisit } from "../currency/MarketSummary";
+import { chartColors } from "../../utils/chartTheme";
+import { activeThemeId } from "../../themes";
 
 /** Why an item has no price (row note and detail panel) */
 const NO_NINJA_DATA_TIP = "poe.ninja has no prices for this item: it isn't traded on the in-game Currency Exchange, or not yet this league. Agora lists it because the trade site does, and doesn't take prices from other sources.";
@@ -250,6 +252,7 @@ function HistoryChart(props: HistoryChartProps) {
       };
     }
 
+    const cc = chartColors();
     const chart = createChart(containerRef, {
       autoSize: true,
       width: containerRef.clientWidth || 300,
@@ -258,26 +261,26 @@ function HistoryChart(props: HistoryChartProps) {
       handleScroll: false,
       layout: {
         background: { color: 'transparent' },
-        textColor: '#a3a3a3',
+        textColor: cc.text,
         fontSize: 12,
         attributionLogo: false,
       },
       grid: {
-        vertLines: { color: '#1a1a1a' },
-        horzLines: { color: '#1a1a1a' },
+        vertLines: { color: cc.grid },
+        horzLines: { color: cc.grid },
       },
       timeScale: {
-        borderColor: '#333',
+        borderColor: cc.axis,
         timeVisible: showTime,
         secondsVisible: false,
         tickMarkFormatter,
       },
       rightPriceScale: {
-        borderColor: '#333',
+        borderColor: cc.axis,
       },
       crosshair: {
-        horzLine: { color: '#555', style: 3 },
-        vertLine: { color: '#555', style: 3 },
+        horzLine: { color: cc.crosshair, style: 3 },
+        vertLine: { color: cc.crosshair, style: 3 },
       },
       localization: {
         timeFormatter: (time: number) => {
@@ -298,7 +301,7 @@ function HistoryChart(props: HistoryChartProps) {
     const { precision: pricePrecision, minMove } = autoPrecision(sorted.map(p => p.value));
 
     const series = chart.addSeries(LineSeries, {
-      color: '#af6025',
+      color: cc.price,
       lineWidth: 2,
       priceFormat: {
         type: 'price',
@@ -319,7 +322,7 @@ function HistoryChart(props: HistoryChartProps) {
     const withVolume = sorted.filter(p => p.volume != null && p.volume > 0);
     if (withVolume.length >= 2) {
       const volumeSeries = chart.addSeries(HistogramSeries, {
-        color: 'rgba(175, 96, 37, 0.35)',
+        color: cc.volume,
         priceScaleId: 'volume',
         priceFormat: { type: 'volume' },
         priceLineVisible: false,
@@ -428,7 +431,7 @@ function HistoryChart(props: HistoryChartProps) {
 
   createEffect((prev: string | undefined) => {
     const d = props.data;
-    const key = `${d.length}-${d[0]?.time ?? 0}-${d[0]?.value ?? 0}-${d[d.length - 1]?.time ?? 0}-${props.showLocalTime}`;
+    const key = `${d.length}-${d[0]?.time ?? 0}-${d[0]?.value ?? 0}-${d[d.length - 1]?.time ?? 0}-${props.showLocalTime}-${activeThemeId()}`;
     if (prev !== undefined && prev !== key) buildChart();
     return key;
   });
@@ -489,7 +492,7 @@ function Sparkline(props: SparklineProps) {
         <polyline
           points={points()}
           fill="none"
-          stroke={props.positive ? '#22c55e' : '#ef4444'}
+          stroke={props.positive ? chartColors().rise : chartColors().fall}
           stroke-width="1.4"
           stroke-linejoin="round"
           stroke-linecap="round"

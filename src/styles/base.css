@@ -67,7 +67,7 @@ body {
   line-height: var(--line-height-normal);
   /* Use numeric RGB with opacity variable - rgba() doesn't work with hex values */
   /* #e0e0e0 = rgb(224, 224, 224) */
-  color: rgba(222, 213, 190, var(--opacity-text));
+  color: var(--color-text-primary);
   background: transparent;
   /* Transparency setting: one opacity for the whole page, portals (tooltips,
      menus) included since they mount in <body>. html/body stay transparent,
@@ -75,7 +75,7 @@ body {
   opacity: var(--ui-opacity);
   /* "Solid while the mouse is over Agora" fades in and out instead of jumping
      (off with prefers-reduced-motion, like every transition) */
-  transition: opacity 150ms ease-out;
+  transition: opacity calc(150ms * var(--motion-scale)) ease-out;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   user-select: none;
@@ -88,7 +88,7 @@ html.agora-reveal body {
 }
 
 html.agora-reveal-fade body {
-  transition: opacity 700ms ease-in;
+  transition: opacity calc(700ms * var(--motion-scale)) ease-in;
 }
 
 html.agora-reveal .app-shell::after {
@@ -100,8 +100,8 @@ html.agora-reveal .app-shell::after {
   pointer-events: none;
   box-shadow:
     inset 0 0 0 2px var(--color-accent-bright),
-    inset 0 0 22px 4px rgba(220, 184, 108, 0.45);
-  animation: agora-reveal-pulse 0.4s ease-in-out 4 alternate;
+    inset 0 0 22px 4px color-mix(in srgb, var(--glow-gold) 45%, transparent);
+  animation: agora-reveal-pulse calc(0.4s * var(--motion-scale)) ease-in-out 4 alternate;
 }
 
 @keyframes agora-reveal-pulse {
@@ -154,6 +154,15 @@ input, textarea, select {
 }
 
 /* Respect the OS "reduce animations" setting: no pulsing/spinning/sliding */
+/* Theme change (Settings -> Display -> Theme): a cross-fade between snapshots
+   of the old and new look (themes/index.ts fadeThemeChange; skipped with
+   reduced motion). */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: calc(420ms * var(--motion-scale));
+  animation-timing-function: ease-in-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -179,16 +188,20 @@ input, textarea, select {
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--color-bg-dark);
+  background: transparent;
 }
 
+/* A slim pill, inset from the edge (the transparent border) */
 ::-webkit-scrollbar-thumb {
-  background: var(--color-border-light);
-  border-radius: var(--radius-md);
+  background: var(--line-strong);
+  background-clip: padding-box;
+  border: 2px solid transparent;
+  border-radius: var(--radius-pill);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--color-text-muted);
+  background: var(--text-3);
+  background-clip: padding-box;
 }
 
 /* =========================================

@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import type { ThemeId } from '../types';
 import type { UpdateInfo } from '../types/update';
-import { availableThemes } from '../themes';
+import { availableThemes, DEFAULT_THEME } from '../themes';
 import { UpdatesSection } from './settings/UpdatesSection';
 import { SettingRange, SettingRow, SettingsGroup } from './settings/SettingHelp';
 import {
@@ -973,11 +973,11 @@ export function SettingsPanel(props: Props) {
               </SettingRow>
             </SettingsGroup>
 
-            <SettingsGroup title="Theme" tip={[{ text: "Applies at once. More themes are coming." }]}>
+            <SettingsGroup title="Theme" tip={[{ text: "Applies at once and is remembered. Every theme keeps the same layout, game colours and contrast rules." }]}>
               <div class="settings-themes" role="radiogroup" aria-label="Theme">
                 <For each={availableThemes}>
                   {(theme) => {
-                    const on = () => (props.currentTheme ?? 'agora-dark') === theme.id;
+                    const on = () => (props.currentTheme ?? DEFAULT_THEME) === theme.id;
                     return (
                       <button
                         type="button"
@@ -987,7 +987,7 @@ export function SettingsPanel(props: Props) {
                         classList={{ 'settings-theme--on': on() }}
                         onClick={() => props.onThemeChange?.(theme.id as ThemeId)}
                       >
-                        <span class={`settings-theme__swatch settings-theme__swatch--${theme.id}`} aria-hidden="true">
+                        <span class="settings-theme__swatch" data-theme={theme.id} aria-hidden="true">
                           <span /><span /><span />
                         </span>
                         <span class="settings-theme__text">

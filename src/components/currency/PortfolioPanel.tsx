@@ -13,7 +13,7 @@ import {
   type LedgerEntry, type PriceUnit,
 } from "../../utils/market";
 import { computeHoldings, ledgerCsv, portfolioSeries, totals } from "../../utils/portfolio";
-import { LineChart, SERIES_COLORS } from "./LineChart";
+import { LineChart, seriesColors } from "./LineChart";
 import { TradeForm } from "./TradeForm";
 
 interface PortfolioPanelProps {
@@ -112,8 +112,8 @@ export function PortfolioPanel(props: PortfolioPanelProps) {
     });
     const conv = (v: number) => show(v) ?? 0;
     return [
-      { label: "Holdings value", color: SERIES_COLORS[0], points: pts.map((p) => ({ time: p.time, value: conv(p.value) })) },
-      { label: "Profit", color: SERIES_COLORS[1], points: pts.map((p) => ({ time: p.time, value: conv(p.profit) })) },
+      { label: "Holdings value", color: seriesColors()[0], points: pts.map((p) => ({ time: p.time, value: conv(p.value) })) },
+      { label: "Profit", color: seriesColors()[1], points: pts.map((p) => ({ time: p.time, value: conv(p.profit) })) },
     ];
   });
 

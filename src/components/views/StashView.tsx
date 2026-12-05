@@ -558,7 +558,7 @@ function Poe1StashView(props: StashViewProps) {
 
         {/* Error Display */}
         <Show when={error()}>
-          <div class="stash-status" style={{ color: "rgba(239, 68, 68, 0.9)" }}>
+          <div class="stash-status stash-status--error">
             {error()}
           </div>
         </Show>

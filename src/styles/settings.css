@@ -9,7 +9,7 @@
 .settings-panel {
   display: flex;
   height: 100%;
-  background: rgba(12, 12, 12, var(--opacity-background));
+  background: var(--surface-1);
 }
 
 /* =========================================
@@ -21,11 +21,8 @@
   align-items: center;
   gap: var(--spacing-md);
   padding: var(--spacing-md) var(--spacing-lg);
-  background: linear-gradient(180deg,
-    rgba(30, 30, 32, var(--opacity-background)) 0%,
-    rgba(18, 18, 20, var(--opacity-background)) 100%
-  );
-  border-bottom: 1px solid var(--color-border);
+  background: transparent;
+  border-bottom: none;
   flex-shrink: 0;
 }
 
@@ -34,30 +31,30 @@
   align-items: center;
   gap: var(--spacing-xs);
   padding: var(--spacing-xs) var(--spacing-sm);
-  color: var(--color-text-secondary);
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-card);
   font-size: var(--font-size-sm);
   cursor: pointer;
   transition: var(--transition-fast);
 }
 
 .settings-back-btn:hover {
-  color: var(--color-accent-text);
-  border-color: var(--color-accent);
-  background: rgba(175, 96, 37, 0.1);
+  color: var(--accent-text);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
 }
 
 .settings-title {
-  font-family: 'Fontin', Georgia, serif;
-  font-size: var(--font-size-xl);
+  font-family: var(--font-display);
+  font-size: calc(17px * var(--text-scale));
   font-weight: 600;
-  color: var(--color-accent-bright);
-  text-transform: uppercase;
-  letter-spacing: 1px;
+  color: var(--text-1);
+  text-transform: none;
+  letter-spacing: 0;
   margin: 0;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.8);
+  text-shadow: none;
 }
 
 /* =========================================
@@ -67,36 +64,51 @@
 .settings-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--spacing-xs);
-  border-bottom: 1px solid var(--color-border);
-  padding: var(--spacing-sm) var(--spacing-md);
-  background: var(--color-bg-panel);
+  gap: 2px;
+  border-bottom: 1px solid var(--line);
+  padding: 4px;
+  background: var(--surface-1);
   flex-shrink: 0;
+  margin: 0 var(--spacing-lg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
 }
 
 .settings-tab {
-  padding: var(--spacing-sm) var(--spacing-md);
-  color: rgba(160, 160, 160, var(--opacity-text));
+  padding: 5px 16px;
+  color: var(--text-2);
   background: transparent;
-  border: none;
+  border: 1px solid transparent;
   border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
+  margin-bottom: 0;
   cursor: pointer;
-  font-family: 'Fontin', Georgia, serif;
-  font-size: var(--font-size-sm);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  font-family: var(--font-ui);
+  font-size: calc(13px * var(--text-scale));
+  text-transform: none;
+  letter-spacing: 0;
   transition: var(--transition-fast);
   white-space: nowrap;
+  flex: 1;
+  min-width: max-content;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-card);
+  font-weight: 500;
+  overflow: hidden;
 }
 
 .settings-tab:hover {
-  color: rgba(222, 213, 190, var(--opacity-text));
+  color: var(--text-1);
+  background: var(--hover);
 }
 
 .settings-tab.active {
-  color: var(--color-accent-bright);
-  border-bottom-color: var(--color-accent);
+  color: var(--text-1);
+  border-bottom-color: var(--line);
+  border-color: var(--line);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-raised);
 }
 
 /* =========================================
@@ -106,7 +118,7 @@
 .settings-content {
   flex: 1;
   padding: var(--spacing-lg);
-  background: rgba(0, 0, 0, 0.2);
+  background: transparent;
   overflow-y: auto;
   /* The scrollbar's room is always kept: a page growing past the window (the
      text size sample while dragging) mustn't shift the controls sideways */
@@ -114,13 +126,15 @@
 }
 
 .settings-section-title {
-  font-family: 'Fontin', Georgia, serif;
-  font-size: var(--font-size-lg);
+  font-family: var(--font-label);
+  font-size: calc(11px * var(--text-scale));
   font-weight: 600;
-  color: var(--color-accent-text);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  color: var(--text-2);
+  text-transform: var(--label-case);
+  letter-spacing: 0.08em;
   margin: 0 0 var(--spacing-sm);
+  font-variant: var(--label-variant);
+  text-shadow: none;
 }
 
 /* =========================================
@@ -148,9 +162,9 @@
 .settings-list {
   display: flex;
   flex-direction: column;
-  background: rgba(0, 0, 0, 0.28);
-  border: 1px solid rgba(120, 88, 46, 0.45);
-  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
 }
 
 .settings-row {
@@ -163,7 +177,7 @@
 }
 
 .settings-row + .settings-row {
-  border-top: 1px solid rgba(120, 88, 46, 0.22);
+  border-top: 1px solid var(--line);
 }
 
 .settings-row__main {
@@ -200,19 +214,19 @@
 
 .settings-label__text {
   font-size: var(--text-sm);
-  color: rgba(222, 213, 190, var(--opacity-text));
+  color: var(--text-1);
 }
 
 /* Text beside a name: "✓ Valid", the installed version */
 .settings-status {
   font-size: var(--font-size-base);
-  color: rgb(203, 192, 162);
+  color: var(--text-2);
   font-family: var(--font-family);
   font-variant-numeric: tabular-nums;
 }
 
-.settings-status--ok { color: #6fdc8c; }  /* >= 9:1 on the panel */
-.settings-status--bad { color: #ff9c9c; } /* >= 7:1 */
+.settings-status--ok { color: var(--status-ok); }
+.settings-status--bad { color: var(--status-bad); }
 
 .settings-hint,
 .settings-error,
@@ -221,18 +235,18 @@
   font-size: var(--font-size-sm);
 }
 
-.settings-hint { color: var(--color-text-muted); }
-.settings-error { color: #ff9c9c; }
-.settings-success { margin-top: var(--spacing-sm); color: #6fdc8c; }
+.settings-hint { color: var(--text-3); }
+.settings-error { color: var(--status-bad); }
+.settings-success { margin-top: var(--spacing-sm); color: var(--status-ok); }
 
 /* A message above the rows (hotkey conflicts, update errors) */
 .settings-alert {
   margin: 0 0 var(--spacing-md);
   padding: 6px 10px;
-  border: 1px solid rgba(255, 156, 156, 0.45);
-  border-radius: var(--radius-sm);
-  background: rgba(120, 30, 30, 0.18);
-  color: #ffb3b3;
+  border: 1px solid var(--status-bad);
+  border-radius: var(--radius-card);
+  background: var(--status-bad-soft);
+  color: var(--status-bad);
   font-size: var(--font-size-sm);
   white-space: pre-line;
 }
@@ -252,18 +266,19 @@
 .settings-btn {
   padding: 4px 12px;
   font-size: var(--font-size-base);
-  color: var(--color-accent-text);
-  background: rgba(0, 0, 0, 0.35);
-  border: 1px solid rgba(150, 112, 60, 0.6);
-  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-card);
   cursor: pointer;
   white-space: nowrap;
   transition: var(--transition-fast);
+  font-weight: 500;
 }
 
 .settings-btn:hover:not(:disabled) {
-  border-color: #dcb86c;
-  background: rgba(175, 96, 37, 0.15);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
 }
 
 .settings-btn:disabled {
@@ -272,13 +287,16 @@
 }
 
 .settings-btn--primary {
-  color: #fff3dc;
-  background: linear-gradient(180deg, #8a5a28 0%, #6a4420 55%, #53351a 100%);
-  border-color: #b8873f;
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent-deep);
+  text-shadow: none;
 }
 
 .settings-btn--primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #a06a2f 0%, #7a4d20 55%, #603b17 100%);
+  background: var(--accent-deep);
+  border-color: var(--accent-deep);
+  color: var(--on-accent);
 }
 
 /* A small text button (Reset) */
@@ -287,7 +305,7 @@
   background: none;
   border: none;
   font-size: var(--font-size-sm);
-  color: var(--color-accent-text);
+  color: var(--accent-text);
   cursor: pointer;
 }
 
@@ -309,12 +327,12 @@
   border: none;
   border-radius: var(--radius-sm);
   font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
+  color: var(--text-3);
   cursor: pointer;
 }
 
 .settings-icon-btn:hover {
-  color: #ff9c9c;
+  color: var(--status-bad);
 }
 
 /* Sliders: value, then a bronze fill up to the thumb (--pct set inline) */
@@ -340,7 +358,7 @@
   font-size: var(--font-size-base);
   font-family: var(--font-family);
   font-variant-numeric: tabular-nums;
-  color: rgb(203, 192, 162);
+  color: var(--text-2);
 }
 
 .settings-range__input {
@@ -355,8 +373,8 @@
 
 .settings-range__input::-webkit-slider-runnable-track {
   height: 4px;
-  border-radius: 2px;
-  background: linear-gradient(to right, #8a6a3a 0 var(--pct, 0%), #3d352a var(--pct, 0%) 100%);
+  border-radius: calc(2px * var(--radius-scale));
+  background: linear-gradient(to right, var(--accent-deep) 0 var(--pct, 0%), var(--toggle-off) var(--pct, 0%) 100%);
 }
 
 .settings-range__input::-webkit-slider-thumb {
@@ -366,14 +384,14 @@
   height: 14px;
   margin-top: -5px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #f6ead0, #d8c49a 60%, #a88a58);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  background: var(--toggle-knob);
+  box-shadow: var(--shadow-raised), 0 0 0 1px var(--accent-deep);
 }
 
 .settings-range__input:focus-visible {
-  outline: 2px solid var(--color-accent-bright);
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
-  border-radius: 4px;
+  border-radius: calc(4px * var(--radius-scale));
 }
 
 /* Hotkey fields: typed keys, so monospace (font roles); match the filter inputs */
@@ -382,10 +400,10 @@
   width: calc(128px * var(--text-scale));
   height: calc(1.4em + 8px);
   padding: 2px 6px;
-  background: rgba(0, 0, 0, 0.45);
-  border: 1px solid #6f6352;
-  border-radius: var(--radius-sm);
-  color: rgb(222, 213, 190);
+  background: var(--field);
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius-control);
+  color: var(--text-1);
   font-family: var(--font-mono);
   font-size: calc(12px * var(--text-scale));
   text-align: center;
@@ -394,7 +412,7 @@
 
 .hotkey-input:focus,
 .hotkey-input--capturing {
-  border-color: var(--color-accent-bright);
+  border-color: var(--accent);
 }
 
 .hotkey-input:disabled {
@@ -410,24 +428,24 @@
 /* A hotkey switched off: its name and keys muted (still readable, ≥ 4.5:1;
    no opacity), the key box dashed. Its keys can still be changed. */
 .hotkey-groups .settings-row:has(.toggle-switch input:not(:checked)) .settings-label__text {
-  color: var(--color-text-muted);
+  color: var(--text-3);
 }
 
 .hotkey-groups .settings-row:has(.toggle-switch input:not(:checked)) .hotkey-input:not(:focus):not(.hotkey-input--capturing) {
   border-style: dashed;
-  color: var(--color-text-muted);
+  color: var(--text-3);
 }
 
 /* Same keys as a hotkey that's on */
 .hotkey-input--clash,
 .hotkey-groups .settings-row:has(.toggle-switch input:not(:checked)) .hotkey-input--clash:not(:focus) {
-  border: 1px solid #d9a441;
-  color: #e8c27a;
+  border: 1px solid var(--accent-line);
+  color: var(--accent-text);
 }
 
 .hotkey-note {
   font-size: var(--font-size-sm);
-  color: #e8c27a; /* amber, ≥ 9:1 */
+  color: var(--accent-text); /* amber, ≥ 9:1 */
 }
 
 /* Game install paths: the field takes the row's width */
@@ -454,26 +472,32 @@
   max-height: min(60vh, 520px);
   overflow: auto;
   padding: 14px 18px 16px;
-  border: 1px solid var(--color-border, rgba(255, 255, 255, 0.12));
-  border-radius: 6px;
-  background: rgba(var(--agora-panel, 15, 13, 10), 0.92);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface-1);
   font-size: var(--font-size-base);
   line-height: 1.55;
-  color: rgba(222, 213, 190, var(--opacity-text));
+  color: var(--text-1);
 }
 
 .updates-notes__title {
   margin: 0 0 8px;
   font-size: var(--font-size-lg);
   font-weight: 600;
-  color: var(--color-accent-text);
+  color: var(--text-1);
+  font-family: var(--font-display);
+  letter-spacing: 0;
 }
 
 .updates-notes__heading {
   margin: 14px 0 4px;
-  font-size: var(--font-size-base);
-  font-weight: 700;
-  color: var(--color-accent-text);
+  font-size: calc(11px * var(--text-scale));
+  font-weight: 600;
+  color: var(--text-2);
+  font-family: var(--font-label);
+  letter-spacing: 0.08em;
+  text-transform: var(--label-case);
+  font-variant: var(--label-variant);
 }
 
 .updates-notes__heading:first-of-type {
@@ -496,33 +520,33 @@
 }
 
 .updates-notes__list li::marker {
-  color: var(--color-accent-text);
+  color: var(--accent-text);
 }
 
 .updates-notes strong {
   font-weight: 700;
-  color: rgb(236, 226, 200); /* parchment, not white (calm reading surface) */
+  color: var(--text-1); /* parchment, not white (calm reading surface) */
 }
 
 .updates-notes code {
   padding: 0 4px;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.08);
+  border-radius: calc(3px * var(--radius-scale));
+  background: var(--surface-2);
   font-size: 0.95em;
 }
 
 .updates-section__progress {
   margin-top: var(--spacing-sm);
   height: 6px;
-  border-radius: 3px;
-  background-color: rgba(255, 255, 255, 0.08);
+  border-radius: calc(3px * var(--radius-scale));
+  background-color: var(--surface-2);
   overflow: hidden;
 }
 
 .updates-section__bar {
   height: 100%;
-  background-color: rgba(34, 197, 94, 0.8);
-  transition: width 0.2s ease-out;
+  background-color: var(--accent);
+  transition: width calc(0.2s * var(--motion-scale)) ease-out;
 }
 
 /* =========================================
@@ -555,10 +579,10 @@
 .settings-text-sample {
   margin: 0;
   padding: 4px 14px 10px;
-  border-bottom: 1px solid rgba(120, 88, 46, 0.25);
+  border-bottom: 1px solid var(--line);
   font-family: var(--font-family-poe);
   line-height: 1.3;
-  color: rgb(222, 213, 190);
+  color: var(--text-1);
 }
 
 /* =========================================
@@ -579,70 +603,76 @@
   top: 8px;
   bottom: 8px;
   width: 2px;
-  border-radius: 1px;
-  background: rgba(176, 138, 74, 0.35);
+  border-radius: calc(1px * var(--radius-scale));
+  background: var(--line-strong);
 }
 
 /* It doesn't apply right now (e.g. Transparency is Solid, or the window is
    pinned): the name is muted, still readable (no opacity), still settable */
 .settings-row--idle .settings-label__text {
-  color: var(--color-text-muted);
+  color: var(--text-3);
 }
 
 /* An example of what a setting shows (Descriptive Affix Labels) */
 .settings-example {
   padding: 1px 6px;
-  border: 1px solid #6f6352;
-  border-radius: 3px;
-  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--line-strong);
+  border-radius: calc(3px * var(--radius-scale));
+  background: var(--surface-sunk);
   font-size: var(--font-size-sm);
-  color: rgb(203, 192, 162);
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
 
 /* A small tag after a name (PoE2) */
 .settings-tag {
   padding: 0 5px;
-  border: 1px solid #8a6a3a;
-  border-radius: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: calc(2px * var(--radius-scale));
   font-size: calc(10px * var(--text-scale));
   font-weight: 600;
   letter-spacing: 0.06em;
-  color: rgb(203, 192, 162);
+  color: var(--text-2);
 }
 
-.settings-status--none { color: var(--color-text-muted); }
+.settings-status--none { color: var(--text-3); }
 
 /* Two choices side by side, one chosen (Fractured / Desecrated Mods) */
 .settings-seg {
   display: inline-flex;
-  border: 1px solid #6f6352;
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
   overflow: hidden;
+  gap: 2px;
+  padding: 2px;
+  background: var(--surface-2);
 }
 
 .settings-seg__btn {
   padding: 4px 12px;
   border: none;
-  background: rgba(0, 0, 0, 0.35);
+  background: transparent;
   font: inherit;
   font-size: var(--font-size-sm);
-  color: rgb(203, 192, 162);
+  color: var(--text-2);
   cursor: pointer;
   white-space: nowrap;
+  border-radius: var(--radius-pill);
+  font-weight: 500;
 }
 
 .settings-seg__btn + .settings-seg__btn {
-  border-left: 1px solid #6f6352;
+  border-left: 1px solid var(--line-strong);
 }
 
 .settings-seg__btn:hover {
-  background: rgba(138, 106, 58, 0.18);
+  background: var(--accent-soft);
 }
 
 .settings-seg__btn--on {
-  background: linear-gradient(180deg, #8a5a28 0%, #6a4420 100%);
-  color: #fff3dc; /* ≥ 7:1 on the bronze */
+  background: var(--accent-soft);
+  color: var(--accent-text); /* ≥ 7:1 on the bronze */
+  font-weight: 600;
 }
 
 /* Search: restore the defaults (two steps) */
@@ -667,22 +697,22 @@
   align-items: center;
   gap: 12px;
   padding: 10px 12px;
-  border: 1px solid #6f6352;
-  border-radius: var(--radius-md);
-  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface-2);
   font: inherit;
   text-align: left;
-  color: rgb(203, 192, 162);
+  color: var(--text-2);
   cursor: pointer;
 }
 
 .settings-theme:hover {
-  border-color: #8a6a3a;
+  border-color: var(--accent-line);
 }
 
 .settings-theme--on {
-  border-color: var(--color-accent-bright);
-  background: rgba(138, 106, 58, 0.22);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
 }
 
 .settings-theme__swatch {
@@ -691,18 +721,20 @@
   overflow: hidden;
   width: calc(42px * var(--text-scale));
   height: calc(28px * var(--text-scale));
-  border: 1px solid rgba(176, 138, 74, 0.6);
-  border-radius: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: calc(4px * var(--radius-scale));
 }
 
 .settings-theme__swatch > span {
   flex: 1;
 }
 
-/* Agora Dark: stone, bronze, parchment */
-.settings-theme__swatch--agora-dark > span:nth-child(1) { background: #14110d; }
-.settings-theme__swatch--agora-dark > span:nth-child(2) { background: #b8873f; }
-.settings-theme__swatch--agora-dark > span:nth-child(3) { background: #ded5be; }
+/* Each swatch carries its theme's data-theme, so it reads THAT theme's tokens
+   whichever theme is on: the ground, the accent, the ink. A new theme needs
+   nothing here. */
+.settings-theme__swatch > span:nth-child(1) { background: var(--canvas); }
+.settings-theme__swatch > span:nth-child(2) { background: var(--accent); }
+.settings-theme__swatch > span:nth-child(3) { background: var(--text-1); }
 
 .settings-theme__text {
   display: flex;
@@ -711,20 +743,23 @@
 }
 
 .settings-theme__name {
-  font-family: 'Fontin SmallCaps', var(--font-family-poe);
-  font-size: calc(15px * var(--text-scale));
-  color: var(--agora-gold-leaf, #dcb86c);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-base);
+  color: var(--text-1);
+  font-variant: normal;
+  font-weight: 600;
+  letter-spacing: 0;
 }
 
 .settings-theme__check {
-  color: #6fdc8c;
+  color: var(--accent-text);
   font-family: var(--font-family);
   font-size: var(--font-size-sm);
 }
 
 .settings-theme__desc {
   font-size: var(--font-size-sm);
-  color: rgb(185, 173, 134);
+  color: var(--text-2);
 }
 
 /* Updates: one panel saying where things stand */
@@ -746,17 +781,17 @@
   justify-content: center;
   width: calc(34px * var(--text-scale));
   height: calc(34px * var(--text-scale));
-  border: 1px solid rgba(176, 138, 74, 0.6);
+  border: 1px solid var(--line-strong);
   border-radius: 50%;
-  background: rgba(138, 106, 58, 0.18);
+  background: var(--accent-soft);
   font-size: calc(16px * var(--text-scale));
-  color: var(--agora-gold-leaf, #dcb86c);
+  color: var(--accent-text);
 }
 
 .updates-card--available .updates-card__icon {
-  border-color: #f0cd77;
-  background: linear-gradient(180deg, #f2cd78, #cf973f);
-  color: #140d04;
+  border-color: var(--line-strong);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .updates-card__text {
@@ -765,14 +800,17 @@
 }
 
 .updates-card__title {
-  font-family: 'Fontin SmallCaps', var(--font-family-poe);
-  font-size: calc(17px * var(--text-scale));
-  color: var(--agora-gold-leaf, #dcb86c);
+  font-family: var(--font-display);
+  font-size: calc(15px * var(--text-scale));
+  color: var(--text-1);
+  font-variant: normal;
+  font-weight: 600;
+  letter-spacing: 0;
 }
 
 .updates-card__sub {
   font-size: var(--font-size-sm);
-  color: rgb(185, 173, 134);
+  color: var(--text-2);
 }
 
 .updates-card__actions {
@@ -785,4 +823,28 @@
 
 .updates-card__msg {
   margin-top: 8px;
+}
+
+.settings-tab.active::before,
+.settings-tab.active::after {
+  content: "";
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: calc(44px * var(--text-scale));
+  height: 1px;
+  pointer-events: none;
+}
+
+.settings-tab.active::before {
+  background: linear-gradient(to left, transparent 7px, var(--accent-text) 7px, transparent);
+}
+
+.settings-tab.active::after {
+  background: linear-gradient(to right, transparent 7px, var(--accent-text) 7px, transparent);
+}
+
+.settings-section__title {
+  border-bottom: none;
+  padding-bottom: 0;
+  background: none;
 }
