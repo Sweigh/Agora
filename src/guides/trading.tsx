@@ -2,9 +2,10 @@
  * Trading (phase 2, Dec 4 2026). Trade view (Filters / Search / Trade Site /
  * Compare, Save, ⚡ Live), the Saved and Live views.
  *
- * - Search like the trade site: an item (Ctrl+D or the example), every filter
+ * - Search like the trade site: an item (a price check or the example), every filter
  *   the trade site has, added stat filters and stat groups, a search.
- * - Decide what to buy: star two listings (starredCount), the Compare tab and
+ * - Decide what to buy: read the listings (columns, detail level, Purchase),
+ *   star two listings (starredCount), the Compare tab and
  *   its matrix, the Trade Site tab.
  * - Keep watching: save the search (`trade.saved`), the Saved view, a live
  *   search (`live.started`; logged in, one search), the Live view.
@@ -60,8 +61,8 @@ function Recap(props: { host: GuideHost }) {
 export const tradingGuide = defineGuide({
   id: "trading",
   title: "Trading",
-  summary: "Every filter, comparing listings, the trade site, saving searches and live searches.",
-  length: "5 min",
+  summary: "Every filter, reading and comparing listings, the trade site, saving searches and live searches.",
+  length: "6 min",
   icon: "⚡",
   chapters: [
     { id: "search", title: "Search like the trade site", summary: "Every filter it has, and stats of your choosing." },
@@ -104,7 +105,11 @@ export const tradingGuide = defineGuide({
       body: () => (
         <>
           <p>
-            The same sections as the trade site. A section's checkbox switches it off; each row takes a Min and Max.
+            The same sections as the trade site; each row takes a Min and Max. The filters you use are highlighted, and
+            a section opens and ticks itself once one of its filters is set. Sections with nothing set stay muted.
+          </p>
+          <p class="guide-muted">
+            Untick a section to leave it out of the search without losing its values.
           </p>
           <GuidePoints
             points={[
@@ -168,8 +173,44 @@ export const tradingGuide = defineGuide({
       optional: true,
     },
     {
-      id: "star",
+      id: "read",
       chapter: "decide",
+      title: "Read the listings",
+      anchor: "trade.results",
+      goTo: (h) => h.openTradeTab("results"),
+      skip: (h) => !hasResults(h),
+      body: () => (
+        <>
+          <p>The price of the cheapest few is at the top; the listings follow, cheapest first.</p>
+          <GuidePoints
+            points={[
+              {
+                anchor: "trade.columns",
+                title: "Your stats",
+                text: "One column per stat you searched. Click a column's name to sort every listing by it; again to reverse.",
+              },
+              {
+                anchor: "trade.density",
+                title: "Detail",
+                text: "Compact (one line each, like a table), Relaxed, or Detailed (every listing's mods open).",
+              },
+              {
+                anchor: "trade.deal",
+                title: "Price and Purchase",
+                text: "Purchase takes you to the seller's hideout (logged in on the trade site).",
+              },
+            ]}
+          />
+        </>
+      ),
+      tip: () => (
+        <>
+          Click a listing for every mod with its tier and roll range, the seller, and <b>Check if still listed</b>.
+        </>
+      ),
+    },
+    {
+      id: "star",
       title: "Star two listings",
       anchor: "trade.results",
       goTo: (h) => h.openTradeTab("results"),
@@ -325,7 +366,7 @@ export const tradingGuide = defineGuide({
             {
               anchor: "live.feed-tools",
               title: "The feed",
-              text: "Newest, cheapest or best tiers first; a price cap; Deals only (well under the others).",
+              text: "Newest, cheapest or best tiers first; a price cap; Deals only (well under the others). Sold listings are crossed out.",
             },
             {
               anchor: "live.alerts",

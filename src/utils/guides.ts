@@ -23,6 +23,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { HotkeyConfig, ViewType } from "../types";
 import type { SettingsSection } from "../components/SettingsPanel";
 import { formatHotkey } from "./hotkeys";
+import type { ThemeId } from "../themes/registry";
 
 /** What a guide can ask of the app (registered by AppRefactored) */
 export interface GuideHost {
@@ -69,6 +70,10 @@ export interface GuideHost {
   /** Transparency in percent, 0 = solid (Settings → Display) */
   transparency(): number;
   setTransparency(percent: number): void;
+  /** The theme (Settings → Display → Theme) */
+  theme(): ThemeId;
+  /** Switch theme (saved, cross-faded, as in Settings) */
+  setTheme(id: ThemeId): void;
   /** The checked item's name (or base type), "" without one */
   itemName(): string;
   /** The last search's price figures, as shown above the results; null without
@@ -184,6 +189,7 @@ export interface Guide {
   tag?: string;
   /** Only for one game (undefined = both) */
   poe2Only?: boolean;
+  poe1Only?: boolean;
   /** Parts of the guide, in order (optional: one unnamed chapter) */
   chapters?: GuideChapter[];
   steps: GuideStep[];

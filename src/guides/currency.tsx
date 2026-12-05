@@ -78,8 +78,8 @@ export const currencyGuide = defineGuide({
       body: (h) => (
         <>
           <p>
-            Every currency, fragment and divination card with its price in {unit(h)}, from poe.ninja, refreshed through
-            the day.
+            Every currency, fragment, essence, divination card and more that poe.ninja prices, in {unit(h)},
+            refreshed through the day.
           </p>
           <GuideOutline />
         </>
@@ -111,7 +111,8 @@ export const currencyGuide = defineGuide({
       ),
       tip: () => (
         <>
-          <Key>{hotkeyText("run", "Ctrl+Shift+D")}</Key> on a currency in the game opens it here, among its category.
+          A price check (<Key>{hotkeyText("quickcheck", "Ctrl+D")}</Key>) on a currency in the game opens it here, among
+          its category, with the value of the whole stack.
         </>
       ),
     },
@@ -133,7 +134,9 @@ export const currencyGuide = defineGuide({
       skip: (h) => !picked(h),
       body: () => (
         <>
-          <p>Its price now, its rank in the category, and its history.</p>
+          <p>
+            Its price now (and a checked stack's value), its rank in the category, and its history.
+          </p>
           <GuidePoints
             points={[
               {

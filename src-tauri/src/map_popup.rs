@@ -142,6 +142,8 @@ pub fn present(app: &AppHandle, anchor: Option<(i32, i32)>, game_version: u8, it
                 config_service::get_mod_tiers(&texts, is_poe1_map).into_iter().map(|t| t as u8).collect()
             };
             record_new_lines(app, &item, is_poe2);
+            // The Maps guide waits for a quick check
+            let _ = app.emit_to("main", "map-quick-checked", ());
             if let Ok(mut last) = LAST.lock() {
                 *last = Some((item.clone(), game_version));
             }

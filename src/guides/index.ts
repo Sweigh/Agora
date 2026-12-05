@@ -6,5 +6,6 @@ export { gettingStarted } from "./gettingStarted";
 export { tradingGuide } from "./trading";
 export { currencyGuide } from "./currency";
 export { mapsGuide } from "./maps";
+export { stashGuide } from "./stash";
 
 export const GETTING_STARTED = "getting-started";

@@ -283,13 +283,13 @@ export function HelpView(props: HelpViewProps) {
     }
   };
 
-  const guides = () => allGuides().filter((g) => !g.poe2Only || props.isPoe2);
+  const guides = () => allGuides().filter((g) => (!g.poe2Only || props.isPoe2) && (!g.poe1Only || !props.isPoe2));
   const featured = (g: Guide) => g.id === GETTING_STARTED && !guideProgress()[GETTING_STARTED]?.completed;
 
   const host = () => getGuideHost();
   const answers = (): Answer[] => [
     {
-      q: `${hotkeyText("run", "Ctrl+Shift+D")} does nothing`,
+      q: `${hotkeyText("quickcheck", "Ctrl+D")} or ${hotkeyText("run", "Ctrl+Shift+D")} does nothing`,
       a: () => (
         <>
           Hover over the item in the game first: Agora copies the item under the cursor. If another program uses the
@@ -297,6 +297,26 @@ export function HelpView(props: HelpViewProps) {
         </>
       ),
       action: { label: "Open Hotkeys", run: () => host()?.openSettings("hotkeys") },
+    },
+    {
+      q: "Where are the filters after a quick check?",
+      a: () => (
+        <>
+          {hotkeyText("quickcheck", "Ctrl+D")} searches at once with your default filters. <b>Adjust filters</b>,
+          above the results, opens them on the Filters tab to change and search again; or check the item with{" "}
+          {hotkeyText("run", "Ctrl+Shift+D")}, which opens the filters first. Settings → Search sets the defaults.
+        </>
+      ),
+      action: { label: "Open Search settings", run: () => host()?.openSettings("search") },
+    },
+    {
+      q: "The map check popup doesn't close",
+      a: () => (
+        <>
+          It stays until you click anywhere outside it, press {hotkeyText("close", "Escape")}, or check another item, so
+          you can mark mods in it. {hotkeyText("mapcheck", "Ctrl+Shift+X")} opens the map in Agora's Mods view instead.
+        </>
+      ),
     },
     {
       q: "Agora hides when I click the game",
@@ -323,6 +343,17 @@ export function HelpView(props: HelpViewProps) {
         <>
           Purchase and live searches use your trade site login. Open the Trade Site tab and log in at the top of the
           page.
+        </>
+      ),
+      action: { label: "Open the Trade Site tab", run: () => host()?.openTradeLogin() },
+    },
+    {
+      q: "The Stash can't read my tabs",
+      a: () => (
+        <>
+          Path of Exile 1: Agora reads your stash with your trade site login (or a POESESSID you pasted), for the
+          account name you entered. Log in on the Trade Site tab, and check the account name, with its #1234, under
+          Update Session in the Stash view.
         </>
       ),
       action: { label: "Open the Trade Site tab", run: () => host()?.openTradeLogin() },
@@ -463,7 +494,7 @@ export function HelpView(props: HelpViewProps) {
                         class="tf-input help-form__text"
                         rows={4}
                         maxLength={4000}
-                        placeholder={kind() === "bug" ? "e.g. Ctrl+Shift+D on a unique shows no stat columns" : "e.g. Show the price trend of a unique"}
+                        placeholder={kind() === "bug" ? "e.g. A quick price check on a unique shows no stat columns" : "e.g. Show the price trend of a unique"}
                         value={what()}
                         onInput={(e) => setWhat(e.currentTarget.value)}
                       />

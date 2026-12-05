@@ -18,7 +18,8 @@ export function FirstCheck(props: { host: GuideHost; lead?: string }) {
     <>
       <p>
         {props.lead ?? "In the game, hover over a piece of gear and press"} <Key>{hotkeyText("run", "Ctrl+Shift+D")}</Key>.
-        Agora reads the item and opens here with its search filters.
+        Agora reads the item and opens here with its search filters (
+        <Key>{hotkeyText("quickcheck", "Ctrl+D")}</Key> searches at once instead).
       </p>
       <Show when={h.itemKind() === "currency"}>
         <p class="guide-note">
@@ -55,6 +56,8 @@ const NEXT: {
   text: (h: GuideHost) => string;
   /** When it matters, for features a new player won't need yet */
   tag?: string;
+  /** Path of Exile 1 only (the stash) */
+  poe1Only?: boolean;
 }[] = [
   {
     guide: "trading",
@@ -79,13 +82,21 @@ const NEXT: {
       `Once you reach the endgame's ${h.isPoe2() ? "waystones" : "maps"}: mark the mods you don't want, and copy a stash search that hides them.`,
     tag: "Endgame",
   },
+  {
+    guide: "stash",
+    view: "stash",
+    icon: "🧰",
+    title: () => "Your stash",
+    text: () => "Read your stash tabs and see which rares are worth selling.",
+    poe1Only: true,
+  },
 ];
 
 /** "Where next" cards: the other guides (not `current`), finished ones last */
 export function WhereNext(props: { host: GuideHost; current: string; progress?: Record<string, { completed: boolean }> }) {
   const h = props.host;
   const cards = () =>
-    NEXT.filter((n) => n.guide !== props.current)
+    NEXT.filter((n) => n.guide !== props.current && !(n.poe1Only && h.isPoe2()))
       .slice()
       .sort((a, b) => Number(!!props.progress?.[a.guide]?.completed) - Number(!!props.progress?.[b.guide]?.completed));
   const go = (n: (typeof NEXT)[number]) => {

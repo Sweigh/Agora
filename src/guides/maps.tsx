@@ -7,7 +7,8 @@
  *   any mark: a first click only makes it Good).
  * - Your stash search: the three modes, Copy (`mods.copied`), how to use it
  *   in game.
- * - Check a map: Ctrl+X on a waystone / map, its lines in their marks.
+ * - Check a map: the quick check at the cursor (guide event `mods.quickcheck`,
+ *   sent when the popup shows), then the Mods view check (Ctrl+Shift+X).
  * - Tablets (PoE2, once the list has loaded): the section, ★ wanted mods
  *   (`tablets.marked`), their search (`tablets.copied`).
  *
@@ -56,11 +57,13 @@ function Recap(props: { host: GuideHost }) {
           detail: guideEventCount("mods.copied") > 0 ? undefined : "Mods view → Copy, then Ctrl+F and Ctrl+V in your stash",
         },
         {
-          done: h.checkedMapKind() !== null,
+          done: h.checkedMapKind() !== null || guideEventCount("mods.quickcheck") > 0,
           label: <>Checked a {map(h)}{h.isPoe2() ? " or tablet" : ""}</>,
           detail: h.checkedMapKind() !== null
             ? h.itemName()
-            : <>Press <Key>{hotkeyText("mapcheck", "Ctrl+Shift+X")}</Key> on one in the game</>,
+            : guideEventCount("mods.quickcheck") > 0
+              ? "At the cursor"
+              : <>Press <Key>{hotkeyText("mapquickcheck", "Ctrl+X")}</Key> on one in the game</>,
         },
         ...(noTablets(h)
           ? []
@@ -77,8 +80,8 @@ function Recap(props: { host: GuideHost }) {
 export const mapsGuide = defineGuide({
   id: "maps",
   title: "Maps",
-  summary: "Endgame: mark the map mods you don't want, and copy a stash search that hides those maps.",
-  length: "3 min",
+  summary: "Endgame: mark the map mods you don't want, copy a stash search that hides those maps, and check one at the cursor.",
+  length: "4 min",
   icon: "🗺️",
   tag: "Endgame",
   chapters: [
@@ -236,7 +239,7 @@ export const mapsGuide = defineGuide({
       body: () => (
         <p>
           <b>Copy</b> and paste it into your stash's search: tablets with at least one wanted mod light up. A
-          tablet checked with {hotkeyText("mapcheck", "Ctrl+Shift+X")} shows its wanted mods with a ★.
+          tablet checked with {hotkeyText("mapquickcheck", "Ctrl+X")} shows its wanted mods with a ★.
         </p>
       ),
       done: () => guideEventSince("tablets.copied") > 0,
@@ -244,23 +247,40 @@ export const mapsGuide = defineGuide({
       optional: true,
     },
     {
-      id: "check",
+      id: "quick",
       chapter: "check",
-      title: (h) => `Check a ${map(h)}`,
+      title: (h) => `Check a ${map(h)} at the cursor`,
       goTo: (h) => h.openMods("waystones"),
       body: (h) => (
         <>
           <p>
             In the game, hover over a {map(h)}{h.isPoe2() ? " (or a tablet)" : ""} and press{" "}
-            <Key>{hotkeyText("mapcheck", "Ctrl+Shift+X")}</Key>. Agora shows its mods, each in the colour of your mark.
+            <Key>{hotkeyText("mapquickcheck", "Ctrl+X")}</Key>. Its mods appear beside the cursor in the colours of your
+            marks, with what it holds at the top: "2 Dangerous", "No marked mods" …
           </p>
-          <p class="guide-muted">Agora may hide when you click into the game. The check brings it back.</p>
+          <p>
+            Click a mod there to mark it. Click anywhere else, or press <Key>{hotkeyText("close", "Escape")}</Key>, to
+            close it.
+          </p>
+          <p class="guide-muted">Agora stays open while this guide runs: move it aside if it covers your stash.</p>
         </>
       ),
-      tip: () => (
+      done: () => guideEventSince("mods.quickcheck") > 0,
+      success: () => "Checked at the cursor",
+      tip: () => <>Made for going through a stash tab: hover, press, look, next.</>,
+      optional: true,
+    },
+    {
+      id: "check",
+      title: "The whole picture",
+      goTo: (h) => h.openMods("waystones"),
+      body: (h) => (
         <>
-          Going through a stash tab? <Key>{hotkeyText("mapquickcheck", "Ctrl+X")}</Key> shows just the mods in a
-          small popup beside the cursor, in the colours of your marks. Click a mod there to mark it.
+          <p>
+            <Key>{hotkeyText("mapcheck", "Ctrl+Shift+X")}</Key> on a {map(h)}{h.isPoe2() ? " or tablet" : ""} opens it
+            here in Agora instead: its mods above the full list, to mark more at once.
+          </p>
+          <p class="guide-muted">Agora may hide when you click into the game. The check brings it back.</p>
         </>
       ),
       done: (h) => h.itemKind() === "map" && h.checkedMapKind() !== null,

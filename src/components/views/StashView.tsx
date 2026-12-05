@@ -11,6 +11,8 @@ import { invoke } from "@tauri-apps/api/core";
 import type { ModTierResult, StashItem, StashTab, StashScanStatus, StashPreferences } from "../../types/stash";
 import { Poe2StashView } from "./Poe2StashView";
 import { pressable } from "../../utils/a11y";
+import { noteGuideEvent } from "../../utils/guides";
+import { setStashStatus } from "../../utils/stashStatus";
 import {
   SLOT_FILTERS, SLOT_LABELS, formatScore, maxAffixes, openAffixText, scoreTip, stashSearchFor, stashValue, tierLabel,
   type ScoredMod, type StashValue,
@@ -114,6 +116,17 @@ function Poe1StashView(props: StashViewProps) {
   });
   const [error, setError] = createSignal<string | null>(null);
   const [tabsLoading, setTabsLoading] = createSignal(false);
+
+  // What the Stash guide needs to know (utils/stashStatus.ts)
+  createEffect(() => {
+    setStashStatus({
+      connected: hasSession(),
+      account: accountName(),
+      tabs: tabs().length,
+      chosen: monitoredTabs().size,
+      items: items().length,
+    });
+  });
 
   // Polling timer
   let pollIntervalId: ReturnType<typeof setInterval> | null = null;
@@ -487,6 +500,7 @@ function Poe1StashView(props: StashViewProps) {
     try {
       const allItems = await invoke<StashItem[]>("get_stash_cached_items", { minScore: 0 });
       setItems(allItems);
+      noteGuideEvent("stash.scanned");
 
       const flagged = allItems.filter((i) => i.tier_score >= minScore()).length;
       setScanStatus({
@@ -597,6 +611,7 @@ function Poe1StashView(props: StashViewProps) {
     try {
       await navigator.clipboard.writeText(stashSearchFor(item));
       setCopiedId(item.id);
+      noteGuideEvent("stash.found");
       clearTimeout(copiedTimer);
       copiedTimer = setTimeout(() => setCopiedId(null), 4000);
     } catch (e) {
@@ -667,7 +682,7 @@ function Poe1StashView(props: StashViewProps) {
     <div class="stash-view">
       {/* Session Setup (shown when not connected) */}
       <Show when={!hasSession()}>
-        <div class="stash-session">
+        <div class="stash-session" data-guide="stash.connect">
           <div class="stash-session__title">Connect to PoE Account</div>
           <div class="stash-session__hint">
             Enter your account name (as on your pathofexile.com profile, with its #1234).
@@ -681,7 +696,7 @@ function Poe1StashView(props: StashViewProps) {
       <Show when={hasSession()}>
         {/* Config Bar */}
         <div class="stash-config">
-          <div class="stash-config__tabs">
+          <div class="stash-config__tabs" data-guide="stash.tabs">
             <span class="stash-config__label">Monitor:</span>
             <Show when={tabs().length > 0} fallback={
               <button
@@ -718,6 +733,7 @@ function Poe1StashView(props: StashViewProps) {
           <div class="stash-config__controls">
             <button
               class="stash-config__poll-btn"
+              data-guide="stash.scan"
               onClick={scanTabs}
               disabled={isScanning() || monitoredTabs().size === 0}
             >
@@ -758,7 +774,7 @@ function Poe1StashView(props: StashViewProps) {
 
         {/* Update the session: opened by the button, or by itself when the saved one is refused */}
         <Show when={sessionFormOpen()}>
-          <div class="stash-session stash-session--update">
+          <div class="stash-session stash-session--update" data-guide="stash.connect">
             <div class="stash-session__title">Update your session</div>
             <div class="stash-session__hint">
               <Show
@@ -799,9 +815,9 @@ function Poe1StashView(props: StashViewProps) {
         </div>
 
         {/* Category, grouping, slot, sort, minimum value, hidden items */}
-        <div class="stash-toolbar">
+        <div class="stash-toolbar" data-guide="stash.toolbar">
           <div class="stash-toolbar__left">
-            <div class="stash-toolbar__category" role="radiogroup" aria-label="Item kind">
+            <div class="stash-toolbar__category" role="radiogroup" aria-label="Item kind" data-guide="stash.kind">
               <button
                 class="stash-toolbar__mode-btn"
                 classList={{ "stash-toolbar__mode-btn--active": !isJewels() }}
@@ -855,6 +871,7 @@ function Poe1StashView(props: StashViewProps) {
             }>
               <select
                 class="stash-toolbar__select"
+                data-guide="stash.slot"
                 aria-label="Slot"
                 onChange={(e) => chooseSlot(e.currentTarget.value)}
               >
@@ -865,6 +882,7 @@ function Poe1StashView(props: StashViewProps) {
               <label class="stash-toolbar__label" for="stash-min-value">Min value</label>
               <select
                 id="stash-min-value"
+                data-guide="stash.min"
                 class="stash-toolbar__select"
                 onChange={(e) => updateMinScore(parseInt(e.currentTarget.value))}
                 data-tip="Hide items whose value score is lower (the score's tooltip on each row explains it)"
@@ -900,7 +918,7 @@ function Poe1StashView(props: StashViewProps) {
         </div>
 
         {/* Item List */}
-        <div class="stash-items">
+        <div class="stash-items" data-guide="stash.list">
           <Show when={listed().length > 0} fallback={
             <div class="stash-empty">
               <p class="stash-empty__text">
@@ -1034,7 +1052,7 @@ function StashItemRow(props: StashItemRowProps) {
         title={props.expanded ? "Click to collapse" : "Click to see every mod"}
       >
         <Show when={!props.jewel} fallback={<span class="stash-row__score stash-row__score--none" aria-hidden="true" />}>
-          <span class={`stash-row__score stash-row__score--${band()}`} data-tip={scoreTip(props.value)}>
+          <span class={`stash-row__score stash-row__score--${band()}`} data-tip={scoreTip(props.value)} data-guide="stash.score">
             {formatScore(props.value.score)}
           </span>
         </Show>
@@ -1062,7 +1080,7 @@ function StashItemRow(props: StashItemRowProps) {
             </Show>
           </div>
         </div>
-        <div class="stash-row__mods">
+        <div class="stash-row__mods" data-guide="stash.keymods">
           <Show when={shown().length > 0} fallback={
             <span class="stash-row__nokey">{props.jewel ? "" : "No high-tier mods that sell well"}</span>
           }>
@@ -1082,6 +1100,7 @@ function StashItemRow(props: StashItemRowProps) {
         <div class="stash-row__actions">
           <button
             class="stash-row__btn"
+            data-guide="stash.find"
             onClick={(e) => { e.stopPropagation(); props.onFind(); }}
             data-tip={`Copies a stash search for this item: in the game, open the ${props.tabName} tab, press Ctrl+F and paste`}
           >
@@ -1089,6 +1108,7 @@ function StashItemRow(props: StashItemRowProps) {
           </button>
           <button
             class="stash-row__btn stash-row__btn--quiet"
+            data-guide="stash.hide"
             onClick={(e) => { e.stopPropagation(); props.onHide(!props.hidden); }}
             aria-label={props.hidden ? "Show this item again" : "Not interested: hide this item"}
             data-tip={props.hidden ? "Show this item again" : "Not interested: hide this item"}

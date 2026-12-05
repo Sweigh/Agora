@@ -748,6 +748,7 @@ function AppRefactored() {
   let unlistenStartupNotification: UnlistenFn | null = null;
   let unlistenAreaModsUpdated: UnlistenFn | null = null;
   let unlistenMapMarksChanged: UnlistenFn | null = null;
+  let unlistenMapQuickChecked: UnlistenFn | null = null;
   let unlistenFocusChanged: UnlistenFn | null = null;
   let unlistenRateLimit: UnlistenFn | null = null;
   let unlistenPricingUpdate: UnlistenFn | null = null;
@@ -1640,6 +1641,8 @@ function AppRefactored() {
       });
       // A mark changed in the quick map check's popup (Ctrl+X): show it
       // here too (the pool list, and the checked item's lines)
+      // A quick map check showed its popup (Ctrl+X): the Maps guide waits for one
+      unlistenMapQuickChecked = await listen("map-quick-checked", () => noteGuideEvent("mods.quickcheck"));
       unlistenMapMarksChanged = await listen<boolean>("map-marks-changed", (event) => {
         if (event.payload !== currentGameIsPoe2()) return;
         loadAreaMods();
@@ -1837,6 +1840,7 @@ function AppRefactored() {
     unlistenStartupNotification?.();
     unlistenAreaModsUpdated?.();
     unlistenMapMarksChanged?.();
+    unlistenMapQuickChecked?.();
     unlistenFocusChanged?.();
     unlistenRateLimit?.();
     unlistenPurchaseResult?.();
@@ -3438,6 +3442,8 @@ function AppRefactored() {
       if (item.flag.tablet) return 'tablet';
       return item.flag.map || item.flag.waystones ? 'map' : null;
     },
+    theme: () => currentTheme(),
+    setTheme: (id) => void chooseTheme(id, setCurrentTheme),
   });
   // Text size / transparency may have changed in Settings since startup: the
   // guides' choices show the saved values

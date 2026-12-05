@@ -24,6 +24,7 @@ import {
 } from "../utils/guides";
 import { setGuideTransparencyPreview } from "../utils/transparency";
 import { CheckIcon, Checklist, Choice, GuideOutline, GuidePoints, Key } from "../components/guide/GuideParts";
+import { availableThemes } from "../themes";
 import { FirstCheck, WhereNext, gameName, plural } from "./shared";
 import type { ViewType } from "../types";
 
@@ -86,6 +87,14 @@ function Comfort(props: { host: GuideHost }) {
       <p class="guide-muted">
         Point at a transparency to try it. Agora turns solid while your mouse is over it, and while a guide is open.
       </p>
+      <p class="guide-label">Look</p>
+      <Choice
+        label="Theme"
+        grid
+        options={availableThemes.map((t) => ({ value: t.id, label: t.name }))}
+        value={h.theme()}
+        onChange={(id) => h.setTheme(id)}
+      />
     </>
   );
 }
@@ -104,9 +113,9 @@ const AROUND: { view: ViewType; title: string; text: (h: GuideHost) => string; p
         ? "For the endgame: waystone mods to avoid, tablet mods you want, and a stash search for both."
         : "For the endgame: map mods to avoid, and a stash search that hides those maps.",
   },
-  { view: "stash", title: "Stash", text: () => "A stash tab's items and their mod tiers.", poe1Only: true },
+  { view: "stash", title: "Stash", text: () => "Your stash tabs' rares, the ones worth selling first.", poe1Only: true },
   { view: "help", title: "Help", text: () => "These guides, and a way to report a problem or suggest an idea." },
-  { view: "settings", title: "Settings", text: () => "Hotkeys, display, search defaults and updates." },
+  { view: "settings", title: "Settings", text: () => "Hotkeys, text size and themes, search defaults and updates." },
 ];
 
 function AroundAgora(props: { host: GuideHost }) {
@@ -163,7 +172,9 @@ function Recap(props: { host: GuideHost }) {
         {
           done: h.tradeAuthed(),
           label: h.tradeAuthed() ? "Logged in to the trade site" : "Trade site login",
-          detail: h.tradeAuthed() ? undefined : "For Purchase and live searches: the Trade Site tab",
+          detail: h.tradeAuthed()
+            ? undefined
+            : `For Purchase and live searches${h.isPoe2() ? "" : ", and reading your stash"}: the Trade Site tab`,
         },
       ]}
     />
@@ -227,8 +238,9 @@ export const gettingStarted = defineGuide({
           fallback={
             <>
               <p>
-                Agora couldn't find your {gameName(h)} folder. Click <b>Browse</b> and pick the folder the game is
-                installed in (it holds Content.ggpk, or a Bundles2 folder for Steam and Epic).
+                Agora couldn't find your {gameName(h)} folder yet. Click <b>Find</b> to look in the usual places
+                (Steam, Epic, the standalone client), or <b>Browse</b> and pick the folder the game is installed in (it
+                holds Content.ggpk, or a Bundles2 folder for Steam and Epic).
               </p>
               <p class="guide-muted">
                 Optional, but without it Agora can't show mod tiers. It reads the game files the next time it starts.
@@ -252,7 +264,7 @@ export const gettingStarted = defineGuide({
       noDim: true,
       goTo: (h) => h.openView("trade"),
       body: (h) => <Comfort host={h} />,
-      tip: () => <>Both are in Settings → Display, with finer steps.</>,
+      tip: () => <>All three are in Settings → Display, with finer steps and a preview of each theme.</>,
     },
     {
       id: "window",
@@ -397,7 +409,7 @@ export const gettingStarted = defineGuide({
           </Show>
           <p>
             That's the typical price of the cheapest few listings, with the cheapest beside it. With only a few
-            listings, it's a rough guess.
+            listings, it's a rough guess. For a unique, poe.ninja's price is there too.
           </p>
         </Show>
       ),
@@ -431,12 +443,20 @@ export const gettingStarted = defineGuide({
                 title: "Compare",
                 text: "Star a few listings to see them side by side on the Compare tab.",
               },
+              {
+                anchor: "trade.density",
+                title: "Detail",
+                text: "Compact (one line each, like a table), Relaxed, or Detailed (every mod open).",
+              },
             ]}
           />
         </>
       ),
       tip: () => (
-        <>Click a listing to see all its mods and their tiers. <b>Beaten</b> means another listing is at least as good for no more.</>
+        <>
+          Click a listing to see all its mods with their tiers, the seller, and <b>Check if still listed</b>.{" "}
+          <b>Beaten</b> means another listing is at least as good for no more.
+        </>
       ),
     },
     {
@@ -446,11 +466,11 @@ export const gettingStarted = defineGuide({
       placement: "dock",
       goTo: (h) => h.openTradeLogin(),
       skip: (h) => h.tradeAuthed() || h.itemKind() !== "trade",
-      body: () => (
+      body: (h) => (
         <>
           <p>
-            Purchase and live searches need you to be logged in. Click <b>Log in</b> at the top of the trade site
-            above and sign in with your Path of Exile account.
+            Purchase and live searches need you to be logged in{h.isPoe2() ? "" : ", and so does reading your stash"}.
+            Click <b>Log in</b> at the top of the trade site above and sign in with your Path of Exile account.
           </p>
           <p class="guide-muted">
             Your password goes to pathofexile.com only. Agora never sees it.

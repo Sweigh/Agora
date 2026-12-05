@@ -47,7 +47,7 @@ const ICONS: Record<ResultDensity, () => JSX.Element> = {
 };
 
 /** `list`: whose choice it is (Trade results by default, or the Live feed) */
-export function DensitySwitch(props: { list?: DensityList }) {
+export function DensitySwitch(props: { list?: DensityList; /** data-guide id for the guides */ guide?: string }) {
   const list = () => props.list ?? "trade";
   const current = () => resultDensity(list());
   const choose = (d: ResultDensity) => setResultDensity(d, list());
@@ -61,7 +61,7 @@ export function DensitySwitch(props: { list?: DensityList }) {
     (e.currentTarget as HTMLElement).parentElement?.querySelector<HTMLElement>(`[data-density="${next}"]`)?.focus();
   };
   return (
-    <div class="density-switch" role="radiogroup" aria-label="Listing detail">
+    <div class="density-switch" role="radiogroup" aria-label="Listing detail" data-guide={props.guide}>
       <For each={RESULT_DENSITIES}>
         {(d) => (
           <button

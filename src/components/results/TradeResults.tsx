@@ -164,7 +164,7 @@ export function TradeResults(props: TradeResultsProps) {
               </Show>
             </p>
           </Show>
-          <DensitySwitch />
+          <DensitySwitch guide="trade.density" />
           </div>
           <div
             ref={layout.ref}
