@@ -1752,6 +1752,18 @@ input:checked + .toggle-slider::before {
   color: var(--text-3);
 }
 
+/* Set (Yes / No): filled like an active filter row (.tf-row--active); the
+   value keeps its green / red */
+.search-toggle--tristate-yes,
+.search-toggle--tristate-no {
+  background: var(--accent-soft);
+}
+
+.search-toggle--tristate-yes .search-toggle__label,
+.search-toggle--tristate-no .search-toggle__label {
+  color: var(--text-1);
+}
+
 /* Yes = active/included (green tint) */
 .search-toggle--tristate-yes {
   border-color: color-mix(in srgb, var(--status-ok) 40%, transparent);
@@ -1781,103 +1793,15 @@ input:checked + .toggle-slider::before {
   border-top: 1px solid var(--line);
 }
 
-.filter-section {
-  border: 1px solid var(--line);
-  border-radius: calc(4px * var(--radius-scale));
-  overflow: visible;
-  background: var(--surface-1);
-}
 
-.filter-section__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 5px 10px;
-  cursor: pointer;
-  background: var(--surface-2);
-  border: none;
-  width: 100%;
-  text-align: left;
-  user-select: none;
-  transition: background calc(0.15s * var(--motion-scale));
-  border-bottom: 1px solid transparent;
-}
-
-.filter-section__header:hover {
-  background: var(--surface-3);
-}
-
-.filter-section--expanded .filter-section__header {
-  border-bottom-color: var(--line);
-}
-
-.filter-section__title {
-  font-size: calc(10px * var(--text-scale));
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--accent-text);
-}
-
-.filter-section__header-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.filter-section__badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--accent-deep) 90%, transparent);
-  color: var(--text-1);
-  font-size: calc(10px * var(--text-scale));
-  font-weight: 700;
-  line-height: 1;
-}
-
-.filter-section__chevron {
-  font-size: calc(16px * var(--text-scale));
-  line-height: 1;
-  color: var(--accent-text);
-  transition: transform calc(0.2s * var(--motion-scale)) ease;
-  transform: rotate(0deg);
-  display: inline-block;
-}
-
-.filter-section__chevron--open {
-  transform: rotate(90deg);
-}
-
-/* Smooth expand/collapse using CSS grid row trick */
-.filter-section__content {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows calc(0.2s * var(--motion-scale)) ease;
-}
-
-.filter-section__content--visible {
-  grid-template-rows: 1fr;
-}
-
-.filter-section__inner {
-  min-height: 0;
-  overflow: hidden;
-}
-
-.filter-section__content--visible .filter-section__inner {
-  overflow: visible;
-}
-
-.filter-section__chips {
-  display: flex;
+/* Influence (TradeView InfluenceSection): a GGG-style section (.tf-section);
+   its tri-state chips wrap in one full-width row */
+.influence-chips {
   flex-wrap: wrap;
   gap: 6px;
-  padding: 8px 10px;
+  background: transparent;
+  border: none;
+  padding: 2px 0;
 }
 
 /* =========================================

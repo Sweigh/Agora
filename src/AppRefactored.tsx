@@ -456,6 +456,18 @@ function AppRefactored() {
   };
 
   const [searchToggles, setSearchToggles] = createSignal<SearchToggles>({ ...defaultTriStateToggles });
+  // The Influence section switched off (TradeView): its choices stay on screen
+  // but the search sends them as "Any", like a GGG filter section that's off.
+  // Back on with every fresh set of toggles (new item, Clear, editing a search).
+  const [influenceOff, setInfluenceOff] = createSignal(false);
+  const INFLUENCE_KEYS = ["shaper", "elder", "crusader", "redeemer", "hunter", "warlord"] as const;
+  const searchTogglesForSend = (): SearchToggles => {
+    const t = searchToggles();
+    if (!influenceOff()) return t;
+    const off = { ...t };
+    for (const k of INFLUENCE_KEYS) (off as Record<string, string>)[k] = "any";
+    return off;
+  };
 
   // League state
   const [leagues, setLeagues] = createSignal<LeagueResult[]>([]);
@@ -1046,7 +1058,7 @@ function AppRefactored() {
         modAdjustments: adjustmentsArray,
         additionalFilters: enabledAdditionalMapped.length > 0 ? enabledAdditionalMapped : null,
         statFilters: hasStats ? typedStatFiltersForSend(sf, isPoe2) : null,
-        searchToggles: searchToggles(),
+        searchToggles: searchTogglesForSend(),
         fracturedAsExplicitIndices: fracturedOverrides.length > 0 ? fracturedOverrides : null,
         filterSelections: toApiSelections(filterSelections()),
         statGroups: toApiStatGroups(statGroups()),
@@ -2074,6 +2086,7 @@ function AppRefactored() {
       }
 
       setSearchToggles(toggles);
+      setInfluenceOff(false);
 
       // Fractured / desecrated mods searched as Explicit from the start (Settings →
       // Search: "Search Fractured as Fractured" / "Search Desecrated as Desecrated"
@@ -2090,6 +2103,7 @@ function AppRefactored() {
     } else {
       console.error('Failed to load search defaults:', defaultsResult.error);
       setSearchToggles({ ...defaultTriStateToggles });
+      setInfluenceOff(false);
       setFracturedAsExplicit(new Set<number>());
     }
 
@@ -2628,7 +2642,7 @@ function AppRefactored() {
       modAdjustments: adjustmentsArray,
       additionalFilters: enabledAdditionalMapped.length > 0 ? enabledAdditionalMapped : null,
       statFilters: hasStatFilters ? typedStatFiltersForSend(sf, isPoe2) : null,
-      searchToggles: searchToggles(),
+      searchToggles: searchTogglesForSend(),
       fracturedAsExplicitIndices: fracturedOverrides.length > 0 ? fracturedOverrides : null,
       filterSelections: toApiSelections(filterSelections()),
       statGroups: toApiStatGroups(statGroups()),
@@ -2921,6 +2935,7 @@ function AppRefactored() {
     }
     const st = queryToEditorState(s.query, s.is_poe2, texts);
     setSearchToggles(prev => ({ ...prev, ...st.toggles, base_type_value: st.baseType }));
+    setInfluenceOff(false);
     setStatFilters(prev => {
       const next = { ...prev };
       for (const [k, v] of Object.entries(st.stats)) if (v) next[k as keyof StatFilters] = v;
@@ -3100,6 +3115,7 @@ function AppRefactored() {
     setStatFilters(createDefaultStatFilters());
     setPseudoFilters(emptyPseudoFilters());
     setSearchToggles({ ...defaultTriStateToggles });
+    setInfluenceOff(false);
     resetFilterSelections(null);
     setStatGroups([]);
     setEditingSaved(null);
@@ -3584,6 +3600,8 @@ function AppRefactored() {
                   onCycleRarity={handleCycleRarity}
                   onSearchItems={handleSearchItems}
                   onCycleFilterState={cycleFilterState}
+                  influenceOff={influenceOff()}
+                  onInfluenceOffChange={setInfluenceOff}
                   onSetFilterState={setFilterState}
                   onSetRarity={handleSetRarity}
                   filterDefs={filterDefs()}

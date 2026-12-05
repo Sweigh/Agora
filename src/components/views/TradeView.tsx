@@ -3,8 +3,8 @@
  * Tabbed layout: Filters tab (header, search toggles, mods) | Results tab (trade results)
  */
 
-import { Show, For, createSignal, createEffect, onCleanup } from "solid-js";
-import type { Accessor, JSX } from "solid-js";
+import { Show, For, createSignal, createEffect, on, onCleanup } from "solid-js";
+import type { JSX } from "solid-js";
 import type { UniquePriceLookup, ItemData, TradeResultItem, ResultColumn, ModHighlightTierType, StatFilters, DescriptionLine, FilterSearchResult, AdditionalModFilter } from "../../types";
 import type { ItemSearchResult, PseudoKey, PseudoFilterState } from "../../types/trade";
 import { ItemHeader, UniquePriceCard } from "../item";
@@ -127,6 +127,9 @@ interface TradeViewProps {
   onCycleRarity: (direction: 1 | -1) => void;
   onSearchItems: (query: string, categoryFilter: string) => Promise<ItemSearchResult[]>;
   onCycleFilterState: (field: string) => void;
+  /** The Influence section is off: its choices are kept but searched as "Any" */
+  influenceOff?: boolean;
+  onInfluenceOffChange?: (off: boolean) => void;
   /** Set a tri-state search toggle directly ("any" | "true" | "false") */
   onSetFilterState: (field: string, value: string) => void;
   onSetRarity: (value: string) => void;
@@ -409,56 +412,79 @@ function TriStateChip(chipProps: {
 }
 
 /** Collapsible filter section with active-count badge and smooth animation */
-function FilterSection(sectionProps: {
-  title: string;
-  activeCount?: Accessor<number>;
-  defaultExpanded?: Accessor<boolean> | boolean;
+/**
+ * Influence (PoE1; an Agora extra: GGG's filter list has no Shaper / Elder /
+ * Conqueror filter, Agora searches them through pseudo stats). Drawn like the
+ * GGG filter sections (TradeFilterSections): unticked and muted while every
+ * influence is "Any", ticked once one is set, and unticking a used section
+ * keeps the choices but searches them as "Any" (influenceOff, AppRefactored).
+ * Opens by itself when an influence is set, and stays open for the item.
+ */
+function InfluenceSection(sp: {
+  item: ItemData | null;
+  count: number;
+  off: boolean;
+  onOffChange: (off: boolean) => void;
   children: JSX.Element;
 }) {
-  const [userOverride, setUserOverride] = createSignal<boolean | null>(null);
-
-  const autoDefault = () => {
-    const def = typeof sectionProps.defaultExpanded === 'function'
-      ? sectionProps.defaultExpanded()
-      : (sectionProps.defaultExpanded ?? false);
-    return def;
-  };
-
-  const shouldExpand = () => {
-    const override = userOverride();
-    if (override !== null) return override;
-    if ((sectionProps.activeCount?.() ?? 0) > 0) return true;
-    return autoDefault();
-  };
-
-  // When the auto-default changes (new item loaded), clear user override
-  createEffect(() => {
-    autoDefault(); // track reactively
-    setUserOverride(null);
-  });
-
-  const toggle = () => setUserOverride(!shouldExpand());
-  const count = () => sectionProps.activeCount?.() ?? 0;
-
+  const [override, setOverride] = createSignal<boolean | null>(null);
+  const [autoOpened, setAutoOpened] = createSignal(false);
+  createEffect(on(() => sp.item, () => { setOverride(null); setAutoOpened(false); }, { defer: true }));
+  createEffect(() => { if (sp.count > 0) setAutoOpened(true); });
+  const open = () => override() ?? (autoOpened() || sp.count > 0);
+  const idle = () => !sp.off && sp.count === 0;
+  const toggleOpen = () => setOverride(!open());
   return (
-    <div class="filter-section" classList={{ 'filter-section--expanded': shouldExpand() }}>
-      <button class="filter-section__header" onClick={toggle}>
-        <span class="filter-section__title">{sectionProps.title}</span>
-        <div class="filter-section__header-right">
-          <Show when={count() > 0}>
-            <span class="filter-section__badge">{count()}</span>
-          </Show>
-          <span class="filter-section__chevron" classList={{ 'filter-section__chevron--open': shouldExpand() }}>›</span>
-        </div>
-      </button>
-      <div class="filter-section__content" classList={{ 'filter-section__content--visible': shouldExpand() }}>
-        <div class="filter-section__inner">
-          <div class="filter-section__chips">
-            {sectionProps.children}
-          </div>
-        </div>
+    <section class="tf-section" classList={{ "tf-section--open": open(), "tf-section--off": sp.off, "tf-section--idle": idle() }}>
+      <div
+        class="tf-section__header"
+        role="button"
+        tabIndex={0}
+        aria-expanded={open()}
+        onClick={toggleOpen}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) return;
+          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleOpen(); }
+        }}
+      >
+        <span class="tf-section__title">Influence</span>
+        <Show when={sp.count > 0}>
+          <span class="tf-section__badge" data-tip={`${sp.count} set`}>{sp.count}</span>
+        </Show>
+        <label
+          class="tf-section__enable"
+          data-tip={
+            sp.off ? "Section off: its choices are kept but not searched"
+              : idle() ? "Not used: every influence is Any. Set one to use it."
+              : "Section on"
+          }
+          onClick={(e) => e.stopPropagation()}
+        >
+          <input
+            type="checkbox"
+            checked={!sp.off && !idle()}
+            aria-label="Use Influence"
+            onChange={(e) => {
+              if (idle()) {
+                if (e.currentTarget.checked) setOverride(true); // nothing to switch on: open it
+              } else {
+                sp.onOffChange(!e.currentTarget.checked);
+              }
+              e.currentTarget.checked = !sp.off && !idle();
+            }}
+          />
+        </label>
+        <span class="tf-section__chevron" aria-hidden="true">›</span>
       </div>
-    </div>
+      <Show when={open()}>
+        <div class="tf-grid">
+          <Show when={sp.off}>
+            <p class="tf-section__off-note">Section off: these choices are kept but not searched. Tick the box above to use them.</p>
+          </Show>
+          <div class="tf-row tf-row--full influence-chips">{sp.children}</div>
+        </div>
+      </Show>
+    </section>
   );
 }
 
@@ -692,10 +718,11 @@ export function TradeView(props: TradeViewProps) {
             <div class="filter-sections">
               {/* Influence - PoE1 only (Agora extra; not a section on the trade site) */}
               <Show when={!isPoe2()}>
-                <FilterSection
-                  title="Influence"
-                  activeCount={influenceFiltersActive}
-                  defaultExpanded={() => !!(props.item?.flag.shaper || props.item?.flag.elder || props.item?.flag.crusader || props.item?.flag.redeemer || props.item?.flag.hunter || props.item?.flag.warlord)}
+                <InfluenceSection
+                  item={props.item}
+                  count={influenceFiltersActive()}
+                  off={!!props.influenceOff}
+                  onOffChange={(off) => props.onInfluenceOffChange?.(off)}
                 >
                   <TriStateChip label="Shaper" state={props.searchToggles.shaper} onCycle={() => props.onCycleFilterState('shaper')} />
                   <TriStateChip label="Elder" state={props.searchToggles.elder} onCycle={() => props.onCycleFilterState('elder')} />
@@ -703,7 +730,7 @@ export function TradeView(props: TradeViewProps) {
                   <TriStateChip label="Redeemer" state={props.searchToggles.redeemer} onCycle={() => props.onCycleFilterState('redeemer')} />
                   <TriStateChip label="Hunter" state={props.searchToggles.hunter} onCycle={() => props.onCycleFilterState('hunter')} />
                   <TriStateChip label="Warlord" state={props.searchToggles.warlord} onCycle={() => props.onCycleFilterState('warlord')} />
-                </FilterSection>
+                </InfluenceSection>
               </Show>
             </div>
 
