@@ -485,8 +485,14 @@ const POE1_ITEM_TYPES: &[(&str, &str)] = &[
 /// new league's currency kinds are tried without an Agora update: "Fragments,
 /// Threads & Mapping" → Fragment / Thread / Mapping, "Foulborn Currency &
 /// Wombgifts" → FoulbornCurrency / Wombgift, "Enshrouding Crystals" →
-/// EnshroudingCrystal. Wrong guesses simply return nothing.
+/// EnshroudingCrystal. Wrong guesses simply return nothing. PoE1's types are
+/// singular; PoE2's plural ("Runes", "SoulCores"): `singular` false keeps the
+/// label's own number.
 fn label_guesses(labels: &[String]) -> Vec<(String, String)> {
+    label_guesses_as(labels, true)
+}
+
+fn label_guesses_as(labels: &[String], singular: bool) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     for label in labels {
         for part in label.split([',', '&']).flat_map(|p| p.split(" and ")) {
@@ -506,7 +512,9 @@ fn label_guesses(labels: &[String]) -> Vec<(String, String)> {
                     }
                 })
                 .collect();
-            ty = singularize_to_ninja_type(&ty);
+            if singular {
+                ty = singularize_to_ninja_type(&ty);
+            }
             if !ty.is_empty() && !out.iter().any(|(t, _)| *t == ty) {
                 out.push((ty, part.to_string()));
             }
@@ -525,24 +533,50 @@ struct NinjaTypeCache {
 
 const NINJA_TYPES_RECHECK_SECS: u64 = 24 * 3600;
 
-fn ninja_types_path(league: &str) -> Option<std::path::PathBuf> {
+fn ninja_types_path(league: &str, is_poe2: bool) -> Option<std::path::PathBuf> {
     let safe: String = league.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
-    dirs::config_dir().map(|p| p.join("Agora").join("Data").join(format!("NinjaTypes_{}_poe1.json", safe)))
+    let game = if is_poe2 { "poe2" } else { "poe1" };
+    dirs::config_dir().map(|p| p.join("Agora").join("Data").join(format!("NinjaTypes_{}_{}.json", safe, game)))
 }
 
-fn load_ninja_types(league: &str) -> Option<NinjaTypeCache> {
-    let text = std::fs::read_to_string(ninja_types_path(league)?).ok()?;
+fn load_ninja_types(league: &str, is_poe2: bool) -> Option<NinjaTypeCache> {
+    let text = std::fs::read_to_string(ninja_types_path(league, is_poe2)?).ok()?;
     let c: NinjaTypeCache = serde_json::from_str(&text).ok()?;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
     (now.saturating_sub(c.checked) < NINJA_TYPES_RECHECK_SECS && !c.exchange.is_empty()).then_some(c)
 }
 
-fn save_ninja_types(league: &str, cache: &NinjaTypeCache) {
-    if let (Some(path), Ok(bytes)) = (ninja_types_path(league), serde_json::to_vec(cache)) {
+fn save_ninja_types(league: &str, is_poe2: bool, cache: &NinjaTypeCache) {
+    if let (Some(path), Ok(bytes)) = (ninja_types_path(league, is_poe2), serde_json::to_vec(cache)) {
         if let Err(e) = super::fs_util::write_atomic(&path, &bytes) {
             eprintln!("[NinjaPricing] couldn't save {:?}: {}", path, e);
         }
     }
+}
+
+/// Every candidate exchange category for PoE2 (discovery): Agora's known list,
+/// the trade site's PoE2 category ids (poe.ninja uses the same names for most:
+/// Runes, Essences, UncutGems …) and plural guesses from their labels. PoE2's
+/// poe.ninja item lists hold only uniques (checked Dec 5 2026: UniqueTablets,
+/// UniqueCharms …; Waystones / Tablets / Talismans 404), which the unique price
+/// card covers, so PoE2 discovery asks the exchange only.
+fn poe2_candidates() -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = POE2_EXCHANGE_TYPES.iter().map(|(t, d)| (t.to_string(), d.to_string())).collect();
+    let push = |out: &mut Vec<(String, String)>, t: String, d: String| {
+        if !t.is_empty() && t != "Misc" && !out.iter().any(|(x, _)| *x == t) {
+            out.push((t, d));
+        }
+    };
+    for id in currency_service::get_category_ids(true) {
+        push(&mut out, id.clone(), id);
+    }
+    let mut labels: Vec<String> = currency_service::get_all_currency_entries(true).into_iter().map(|e| e.category).collect();
+    labels.sort();
+    labels.dedup();
+    for (t, d) in label_guesses_as(&labels, false) {
+        push(&mut out, t, d);
+    }
+    out
 }
 
 /// Every candidate category for PoE1 (discovery): the trade categories' known
@@ -923,7 +957,7 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
 
     // poe.ninja categories: the ones that had prices at today's check, else
     // every candidate (discovery: kept for a day, see NinjaTypeCache)
-    let known = load_ninja_types(league);
+    let known = load_ninja_types(league, false);
     let discovering = known.is_none();
     let (exchange_types, item_types) = match known {
         Some(c) => (c.exchange, c.item),
@@ -1011,7 +1045,7 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
             found_exchange.iter().map(|x| &x.0).collect::<Vec<_>>(),
             found_item.iter().map(|x| &x.0).collect::<Vec<_>>()
         );
-        save_ninja_types(league, &NinjaTypeCache { checked, exchange: found_exchange, item: found_item });
+        save_ninja_types(league, false, &NinjaTypeCache { checked, exchange: found_exchange, item: found_item });
     }
 
     // (Scouting Reports used to come from poe.ninja's old CurrencyOverview API,
@@ -1361,7 +1395,17 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
     // chaos per Exalted Orb, from core.rates of the Currency response
     let mut exalted_chaos: Option<f64> = None;
 
-    for (i, (api_name, display_name)) in POE2_EXCHANGE_TYPES.iter().enumerate() {
+    // poe.ninja categories: today's discovered list, else every candidate
+    // (kept for a day, like PoE1)
+    let known = load_ninja_types(league, true);
+    let discovering = known.is_none();
+    let types = match known {
+        Some(c) => c.exchange,
+        None => poe2_candidates(),
+    };
+    let mut found: Vec<(String, String)> = Vec::new();
+
+    for (i, (api_name, display_name)) in types.iter().enumerate() {
         if i > 0 {
             // Small delay between categories to be polite to poe.ninja
             tokio::time::sleep(Duration::from_millis(500)).await;
@@ -1369,7 +1413,10 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
         match fetch_exchange_category(true, league, api_name, display_name).await {
             Ok((cat_items, core)) => {
                 println!("[NinjaPricing] PoE2 {}: {} items", api_name, cat_items.len());
-                if *api_name == "Currency" {
+                if !cat_items.is_empty() || is_required_category(api_name) {
+                    found.push((api_name.clone(), display_name.clone()));
+                }
+                if api_name == "Currency" {
                     // rates are "units per 1 primary": chaos/exalted per divine
                     let chaos = core.rates.get("chaos").copied();
                     let exalted = core.rates.get("exalted").copied();
@@ -1386,8 +1433,16 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
             Err(e) if is_required_category(api_name) => {
                 return Err(format!("Currency category failed: {}", e));
             }
-            Err(e) => eprintln!("[NinjaPricing] PoE2 {} failed: {}", api_name, e),
+            Err(e) => {
+                eprintln!("[NinjaPricing] PoE2 {} failed: {}", api_name, e);
+                found.push((api_name.clone(), display_name.clone())); // retry next time
+            }
         }
+    }
+    if discovering {
+        let checked = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        println!("[NinjaPricing] PoE2 categories with prices: {:?}", found.iter().map(|x| &x.0).collect::<Vec<_>>());
+        save_ninja_types(league, true, &NinjaTypeCache { checked, exchange: found, item: Vec::new() });
     }
 
     // Ensure Chaos Orb is present with value 1
@@ -2227,6 +2282,13 @@ mod category_discovery_tests {
     }
 
     #[test]
+    fn poe2_guesses_keep_the_plural() {
+        let types: Vec<String> = label_guesses_as(&["Abyssal Bones".to_string(), "Uncut Gems".to_string()], false)
+            .into_iter().map(|(t, _)| t).collect();
+        assert_eq!(types, vec!["AbyssalBones", "UncutGems"]);
+    }
+
+    #[test]
     fn item_lists_keep_the_most_listed_line_per_name() {
         let line = |name: &str, chaos: f64, listings: u64| NinjaItemLine {
             name: name.into(), icon: None, chaos_value: chaos, listing_count: listings, details_id: None, spark_line: None,
@@ -2251,7 +2313,7 @@ mod live_discovery_check {
     fn live_poe1_discovery() {
         let league = std::env::var("LEAGUE").unwrap_or_else(|_| "Standard".into());
         super::currency_service::load_currency_data(false).expect("currency data");
-        if let Some(p) = super::ninja_types_path(&league) {
+        if let Some(p) = super::ninja_types_path(&league, false) {
             let _ = std::fs::remove_file(p); // discover afresh
         }
         let rt = tokio::runtime::Runtime::new().unwrap();
@@ -2273,6 +2335,30 @@ mod live_discovery_check {
         }
         for n in ["Legion Thread", "Craicic Croaker", "Ancient Wombgift", "Incandescent Invitation"] {
             println!("{}: {:?}", n, snap.items.iter().find(|i| i.name == n).map(|i| (i.category.clone(), i.chaos_value)));
+        }
+    }
+}
+
+#[cfg(test)]
+mod live_poe2_discovery_check {
+    /// `LEAGUE="Runes of Aldur" cargo test live_poe2_discovery -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_poe2_discovery() {
+        let league = std::env::var("LEAGUE").unwrap_or_else(|_| "Standard".into());
+        super::currency_service::load_currency_data(true).expect("currency data");
+        if let Some(p) = super::ninja_types_path(&league, true) {
+            let _ = std::fs::remove_file(p);
+        }
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let snap = rt.block_on(super::fetch_poe2_ninja(&league)).expect("pricing");
+        let mut per: std::collections::BTreeMap<String, (usize, usize)> = std::collections::BTreeMap::new();
+        for i in &snap.items {
+            let e = per.entry(i.category.clone()).or_default();
+            if i.chaos_value > 0.0 { e.0 += 1 } else { e.1 += 1 }
+        }
+        for (c, (priced, unpriced)) in per {
+            println!("{:<26} {:>4} priced {:>4} without data", c, priced, unpriced);
         }
     }
 }
