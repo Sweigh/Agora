@@ -1625,10 +1625,16 @@
   flex: 1;
   overflow-y: auto;
   font-size: var(--font-size-base);
-  /* Columns: star, icon, name, N value columns, volume, 24h, 7d, signal */
+  /* Columns: star, icon, name, N value columns, volume, 24h, 7d, signal.
+     The number columns are a range, not a width (user, Dec 5 2026: fixed
+     84 px value columns made a PoE2 table need ~824 px and scroll sideways):
+     each shrinks toward the width its content needs before anything
+     scrolls, and gets back to its full width when there's room; the name
+     takes what's left. Minimums: "11,454" / "EXALTED ▾" (62), "102.0K" (44),
+     "-33.0%" (48), the 52 px sparkline + its % (7d), "+38.9% ↗" (56). */
   --cv-values: 2;
-  --cv-value-w: calc(84px * var(--text-scale));
-  --cv-7d-w: calc(116px * var(--text-scale));
+  --cv-value-w: minmax(calc(62px * var(--text-scale)), calc(84px * var(--text-scale)));
+  --cv-7d-w: minmax(calc(58px + 44px * var(--text-scale)), calc(116px * var(--text-scale)));
 }
 
 /* PoE2: Chaos, Exalted and Divine */
@@ -1641,12 +1647,12 @@
   grid-template-columns:
     calc(24px * var(--text-scale))
     calc(32px * var(--text-scale))
-    minmax(120px, 1fr)
+    minmax(calc(110px * var(--text-scale)), 1fr)
     repeat(var(--cv-values), var(--cv-value-w))
-    calc(48px * var(--text-scale))
-    calc(64px * var(--text-scale))
+    minmax(calc(44px * var(--text-scale)), calc(48px * var(--text-scale)))
+    minmax(calc(48px * var(--text-scale)), calc(64px * var(--text-scale)))
     var(--cv-7d-w)
-    calc(64px * var(--text-scale));
+    minmax(calc(56px * var(--text-scale)), calc(64px * var(--text-scale)));
   gap: var(--spacing-sm);
   padding: 5px var(--spacing-md);
   align-items: center;
@@ -1784,6 +1790,7 @@
   text-align: right;
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .currency-view__pcol--divine {
@@ -1829,10 +1836,13 @@
   text-align: right;
 }
 
-/* Narrow windows: the 7-day % without its sparkline */
-@container cvtable (max-width: 760px) {
+/* Narrow windows: the 7-day % without its sparkline, from where the table
+   with its number columns at their minimums no longer fits: ~700 px at 100%
+   text. In em (the table's font is 13 px × text scale), so the point moves
+   with the text size: ~1050 px at 150% (a px value scrolled at 150%). */
+@container cvtable (max-width: 54em) {
   .currency-view__pricing-table {
-    --cv-7d-w: calc(56px * var(--text-scale));
+    --cv-7d-w: minmax(calc(48px * var(--text-scale)), calc(56px * var(--text-scale)));
   }
   .currency-view__pcol--sparkline-cell .currency-view__sparkline {
     display: none;
