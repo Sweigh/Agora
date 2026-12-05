@@ -135,7 +135,8 @@ export const currencyGuide = defineGuide({
       body: () => (
         <>
           <p>
-            Its price now (and a checked stack's value), its rank in the category, and its history.
+            Its price now (and a checked stack's value), its rank in the category, and its history. A checked item's
+            description is behind the "i" by its name.
           </p>
           <GuidePoints
             points={[

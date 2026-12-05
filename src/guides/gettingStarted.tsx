@@ -432,7 +432,7 @@ export const gettingStarted = defineGuide({
               {
                 anchor: "trade.columns",
                 title: "Your stats",
-                text: "The stats you searched for, one column each. Click a column's name to sort every listing by it.",
+                text: "The stats you searched for, one column each, after the item's DPS or defences. Click a column's name (Detailed: Sort by), or a DPS or defence value, to sort every listing by it.",
               },
               {
                 anchor: "trade.deal",
@@ -447,7 +447,7 @@ export const gettingStarted = defineGuide({
               {
                 anchor: "trade.density",
                 title: "Detail",
-                text: "Compact (one line each, like a table), Relaxed, or Detailed (every mod open).",
+                text: "Compact (one line each, like a table), Relaxed, or Detailed (each listing a full card: the item with its sockets and every mod).",
               },
             ]}
           />
@@ -455,7 +455,9 @@ export const gettingStarted = defineGuide({
       ),
       tip: () => (
         <>
-          Click a listing to see its stats, its mods with their tiers, and <b>↻</b> (the seller, and a check that it's still listed).{" "}
+          Click a listing to see the item with its sockets, its mods best tier first, and <b>↻</b> (point at it for the
+          seller; click to check it's still listed). A letter by a value says where it came from (F fractured, D
+          desecrated, C crafted).{" "}
           <span class="rc-summary__beaten"><BeatenIcon /></span>means another listing is at least as good for no more: click it to see that one.
         </>
       ),

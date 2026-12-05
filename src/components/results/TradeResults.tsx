@@ -279,7 +279,7 @@ function DetailedSortBar(props: {
   };
   return (
     <Show when={props.onSort}>
-      <div class="rc-sortbar">
+      <div class="rc-sortbar" data-guide="trade.columns">
         <label class="rc-sortbar__label" for="rc-sortbar-select">Sort by</label>
         <select
           id="rc-sortbar-select"

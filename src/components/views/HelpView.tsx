@@ -310,6 +310,17 @@ export function HelpView(props: HelpViewProps) {
       action: { label: "Open Search settings", run: () => host()?.openSettings("search") },
     },
     {
+      q: "How do I get fresh listings?",
+      a: () => (
+        <>
+          Check the same item again with {hotkeyText("quickcheck", "Ctrl+D")}: a second check of the item you just
+          checked searches again. (Checking other items reuses a search from the last few minutes, to save your search
+          limit.) <b>Search again</b> above the results, or clicking the Search tab, does the same. For items that sell
+          in seconds, a <b>⚡ Live</b> search shows new listings the moment they're listed.
+        </>
+      ),
+    },
+    {
       q: "The map check popup doesn't close",
       a: () => (
         <>
@@ -333,7 +344,8 @@ export function HelpView(props: HelpViewProps) {
       a: () => (
         <>
           The trade site limits how often anyone can search. Agora waits for a free slot rather than risk a long block;
-          the API bar at the top left shows how close you are.
+          the API bar at the top left shows how close you are. Now and then the trade site blocks for up to 10 minutes
+          on its own; Agora then waits it out and shows the countdown.
         </>
       ),
     },

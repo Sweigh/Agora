@@ -188,12 +188,12 @@ export const tradingGuide = defineGuide({
               {
                 anchor: "trade.columns",
                 title: "Your stats",
-                text: "One column per stat you searched. Click a column's name to sort every listing by it; again to reverse.",
+                text: "One column per stat you searched, after the item's DPS or defences. Click a column's name (Detailed: Sort by), or a DPS or defence value, to sort every listing by it; again to reverse.",
               },
               {
                 anchor: "trade.density",
                 title: "Detail",
-                text: "Compact (one line each, like a table), Relaxed, or Detailed (every listing's mods open).",
+                text: "Compact (one line each, like a table), Relaxed, or Detailed (each listing a full card: the item with its sockets and every mod).",
               },
               {
                 anchor: "trade.deal",
@@ -206,7 +206,9 @@ export const tradingGuide = defineGuide({
       ),
       tip: () => (
         <>
-          Click a listing for every mod with its tier and roll range, the seller, and <b>Check if still listed</b>.
+          Click a listing for the item with its sockets and every mod with its tier and roll range, best first. <b>↻</b>{" "}
+          beside it: point at it for the seller, click to check it's still listed. A letter by a value says where it
+          came from (F fractured, D desecrated, C crafted).
         </>
       ),
     },
@@ -224,7 +226,7 @@ export const tradingGuide = defineGuide({
       ),
       done: (h) => h.starredCount() >= 2,
       success: (h) => `${h.starredCount()} listings starred`,
-      tip: () => <>A new search clears the stars; sorting by a column keeps them.</>,
+      tip: () => <>The Compare tab glows while starred listings wait. A new search clears the stars; sorting keeps them.</>,
       optional: true,
     },
     {
@@ -246,7 +248,8 @@ export const tradingGuide = defineGuide({
         <>
           <p>
             One column per listing: price, every searched stat, defences, open prefix and suffix slots, and the other
-            mods lined up. The best value in each row stands out.
+            mods lined up. The best value in each row stands out, and a listing that's corrupted, mirrored or
+            sanctified says it can't be modified.
           </p>
           <GuidePoints
             points={[
