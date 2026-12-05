@@ -240,6 +240,9 @@ export function ModRow(props: ModRowProps) {
       class="mod-row"
       classList={{
         'mod-row--disabled': !props.enabled,
+        // In use (price check): filled like an active filter row. Not where the
+        // row's background shows a tier highlight (Mods view, map checks)
+        'mod-row--on': props.enabled && !props.showTierHighlight && props.isSearchable !== false,
         'mod-row--unsearchable': props.isSearchable === false,
         'mod-row--mutated': props.mod.affix_flag.mutated,
         'mod-row--veiled': props.mod.affix_flag.veiled,

@@ -577,6 +577,19 @@ input:checked + .toggle-slider::before {
   font-style: italic;
 }
 
+/* A mod in use (searched): filled with the theme's accent tint, like an
+   active filter row (.tf-row--active; user, Dec 5 2026). Declared before the
+   negative and tier rules, which carry meaning and win. */
+.mod-row--on {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+/* (Foulborn / veiled text keeps its own colour) */
+.mod-row--on:not(.mod-row--mutated):not(.mod-row--veiled) .mod-row__text {
+  color: var(--text-1);
+}
+
 .mod-row--negative {
   background: color-mix(in srgb, var(--poe-corrupted) 10%, transparent);
 }
@@ -607,6 +620,11 @@ input:checked + .toggle-slider::before {
 
 .mod-row--clickable:hover {
   background: var(--surface-3);
+}
+
+/* Hovering a mod in use deepens its fill instead of dropping it */
+.mod-row--on.mod-row--clickable:hover {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-2));
 }
 
 /* Tier highlighting */

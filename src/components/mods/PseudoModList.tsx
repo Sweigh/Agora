@@ -65,7 +65,7 @@ export function PseudoModList(props: PseudoModListProps) {
               return (
                 <div
                   class="mod-row mod-row--clickable"
-                  classList={{ 'mod-row--disabled': !state().enabled }}
+                  classList={{ 'mod-row--disabled': !state().enabled, 'mod-row--on': state().enabled }}
                   onMouseDown={rowClick.onMouseDown}
                   onClick={rowClick.onClick}
                 >
