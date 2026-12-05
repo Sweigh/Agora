@@ -440,7 +440,8 @@ const POE1_EXCHANGE_TYPES_FALLBACK: &[(&str, &str)] = &[
 const KNOWN_POE_API_TO_NINJA: &[(&str, &[(&str, &str)])] = &[
     // (poe_api_category_id, &[(ninja_type, display_name)])
     ("Currency",       &[("Currency", "Currency")]),
-    ("Fragments",      &[("Fragment", "Fragments"), ("Scarab", "Scarabs")]),
+    // 3.30 Covens: "Fragments, Threads & Mapping" (Threads replaced Scarabs)
+    ("Fragments",      &[("Fragment", "Fragments"), ("Scarab", "Scarabs"), ("Thread", "Threads"), ("Astrolabe", "Astrolabes")]),
     ("Delve",          &[("Fossil", "Fossils"), ("Resonator", "Resonators")]),
     ("Oils",           &[("Oil", "Oils")]),
     ("Incubators",     &[("Incubator", "Incubators")]),
@@ -452,6 +453,127 @@ const KNOWN_POE_API_TO_NINJA: &[(&str, &[(&str, &str)])] = &[
     ("Expedition",     &[("Artifact", "Expedition")]),
     ("Runegrafts",     &[("Runegraft", "Runegrafts")]),
 ];
+
+/// poe.ninja exchange categories with no trade-site currency category of their
+/// own (checked Dec 5 2026, PoE1 3.30 Covens: Thread 10, Astrolabe 10, Ducat 1,
+/// EnshroudingCrystal 6). Candidates like the rest: discovery keeps those with prices.
+const POE1_EXTRA_EXCHANGE: &[(&str, &str)] = &[
+    ("Thread", "Threads"),
+    ("Astrolabe", "Astrolabes"),
+    ("Ducat", "Ducats"),
+    ("EnshroudingCrystal", "Enshrouding Crystals"),
+];
+
+/// poe.ninja's item-list categories (`stash/current/item/overview`, not the
+/// currency exchange) shown in the Currency view: the trade site lists Beasts,
+/// Wombgifts, Maps … as currency, and they showed "No poe.ninja data" (user
+/// report, Dec 5 2026). One row per name: the most-listed line (Wombgifts come in
+/// four item levels, one Viscera item in 296 mod variants).
+const POE1_ITEM_TYPES: &[(&str, &str)] = &[
+    ("Beast", "Beasts"),
+    ("Wombgift", "Wombgifts"),
+    ("Invitation", "Invitations"),
+    ("Corpse", "Corpses"),
+    ("Viscera", "Viscera"),
+    ("Incubator", "Incubators"),
+    ("Map", "Maps"),
+    ("UniqueMap", "Unique Maps"),
+    ("BlightedMap", "Blighted Maps"),
+];
+
+/// poe.ninja type names guessed from the trade site's own category labels, so a
+/// new league's currency kinds are tried without an Agora update: "Fragments,
+/// Threads & Mapping" → Fragment / Thread / Mapping, "Foulborn Currency &
+/// Wombgifts" → FoulbornCurrency / Wombgift, "Enshrouding Crystals" →
+/// EnshroudingCrystal. Wrong guesses simply return nothing.
+fn label_guesses(labels: &[String]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for label in labels {
+        for part in label.split([',', '&']).flat_map(|p| p.split(" and ")) {
+            let part = part.trim();
+            let words: Vec<&str> = part.split_whitespace().collect();
+            if words.is_empty() || !words.iter().all(|w| w.chars().all(|c| c.is_ascii_alphabetic() || c == '\'')) {
+                continue;
+            }
+            let mut ty: String = words
+                .iter()
+                .map(|w| {
+                    let w = w.replace('\'', "");
+                    let mut c = w.chars();
+                    match c.next() {
+                        Some(f) => f.to_ascii_uppercase().to_string() + &c.as_str().to_ascii_lowercase(),
+                        None => String::new(),
+                    }
+                })
+                .collect();
+            ty = singularize_to_ninja_type(&ty);
+            if !ty.is_empty() && !out.iter().any(|(t, _)| *t == ty) {
+                out.push((ty, part.to_string()));
+            }
+        }
+    }
+    out
+}
+
+/// Which poe.ninja categories answered with prices for a league (re-checked daily)
+#[derive(Serialize, Deserialize, Default)]
+struct NinjaTypeCache {
+    checked: u64,
+    exchange: Vec<(String, String)>,
+    item: Vec<(String, String)>,
+}
+
+const NINJA_TYPES_RECHECK_SECS: u64 = 24 * 3600;
+
+fn ninja_types_path(league: &str) -> Option<std::path::PathBuf> {
+    let safe: String = league.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    dirs::config_dir().map(|p| p.join("Agora").join("Data").join(format!("NinjaTypes_{}_poe1.json", safe)))
+}
+
+fn load_ninja_types(league: &str) -> Option<NinjaTypeCache> {
+    let text = std::fs::read_to_string(ninja_types_path(league)?).ok()?;
+    let c: NinjaTypeCache = serde_json::from_str(&text).ok()?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    (now.saturating_sub(c.checked) < NINJA_TYPES_RECHECK_SECS && !c.exchange.is_empty()).then_some(c)
+}
+
+fn save_ninja_types(league: &str, cache: &NinjaTypeCache) {
+    if let (Some(path), Ok(bytes)) = (ninja_types_path(league), serde_json::to_vec(cache)) {
+        if let Err(e) = super::fs_util::write_atomic(&path, &bytes) {
+            eprintln!("[NinjaPricing] couldn't save {:?}: {}", path, e);
+        }
+    }
+}
+
+/// Every candidate category for PoE1 (discovery): the trade categories' known
+/// poe.ninja types, guesses from their labels, and the extras
+fn poe1_candidates() -> (Vec<(String, String)>, Vec<(String, String)>) {
+    let mut exchange = build_poe1_exchange_types();
+    let labels: Vec<String> = {
+        let mut l: Vec<String> = currency_service::get_all_currency_entries(false).into_iter().map(|e| e.category).collect();
+        l.sort();
+        l.dedup();
+        l
+    };
+    let guesses = label_guesses(&labels);
+    // The fallback list too: a kind the trade site folds into another category
+    // (3.30: Allflame Embers under "Fragments, Threads & Mapping") is still a
+    // poe.ninja category of its own
+    let fixed = POE1_EXTRA_EXCHANGE.iter().chain(POE1_EXCHANGE_TYPES_FALLBACK.iter()).map(|(t, d)| (t.to_string(), d.to_string()));
+    for (t, d) in fixed.chain(guesses.iter().cloned()) {
+        if !exchange.iter().any(|(x, _)| *x == t) {
+            exchange.push((t, d));
+        }
+    }
+    let mut item: Vec<(String, String)> = POE1_ITEM_TYPES.iter().map(|(t, d)| (t.to_string(), d.to_string())).collect();
+    for (t, d) in guesses {
+        // Every label guess is tried on both endpoints (a new kind may be either)
+        if t != "Currency" && !item.iter().any(|(x, _)| *x == t) {
+            item.push((t, d));
+        }
+    }
+    (exchange, item)
+}
 
 /// Derive a poe.ninja Exchange API type name from a PoE API category ID.
 /// Heuristic: remove trailing 's' (singular form). poe.ninja consistently uses
@@ -799,7 +921,16 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
     let mut failed_categories: Vec<String> = Vec::new();
     let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
 
-    let exchange_types = build_poe1_exchange_types();
+    // poe.ninja categories: the ones that had prices at today's check, else
+    // every candidate (discovery: kept for a day, see NinjaTypeCache)
+    let known = load_ninja_types(league);
+    let discovering = known.is_none();
+    let (exchange_types, item_types) = match known {
+        Some(c) => (c.exchange, c.item),
+        None => poe1_candidates(),
+    };
+    let mut found_exchange: Vec<(String, String)> = Vec::new();
+    let mut found_item: Vec<(String, String)> = Vec::new();
     for (api_name, display_name) in &exchange_types {
         if let Some(p) = progress {
             p(&format!("Fetching {} prices...", display_name));
@@ -814,6 +945,9 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
                     None
                 };
                 println!("[NinjaPricing] PoE1 {}: {} items", api_name, items.len());
+                if !items.is_empty() || is_required_category(api_name) {
+                    found_exchange.push((api_name.clone(), display_name.clone()));
+                }
                 if !items.is_empty() {
                     populated_categories.push(display_name.to_string());
                 }
@@ -830,11 +964,54 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
                     return Err(format!("Currency category failed: {}", e));
                 }
                 failed_categories.push(display_name.to_string());
+                // Not a "no prices" answer: keep it for the next refresh
+                found_exchange.push((api_name.clone(), display_name.clone()));
             }
         }
 
         // Small delay between categories to respect rate limits (~12 req / 5 min)
         tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+
+    // poe.ninja's item lists (Beasts, Wombgifts, Corpses, Maps …)
+    for (api_name, display_name) in &item_types {
+        if let Some(p) = progress {
+            p(&format!("Fetching {} prices...", display_name));
+        }
+        match fetch_item_category(league, api_name, display_name).await {
+            Ok(items) => {
+                // An item-list name already priced by the exchange keeps the exchange
+                // price; a list that adds nothing (poe.ninja also lists Essences,
+                // Fossils … as items) isn't kept after discovery
+                let before = all_items.len();
+                for it in items {
+                    if !all_items.iter().any(|x| x.name.eq_ignore_ascii_case(&it.name)) {
+                        all_items.push(it);
+                    }
+                }
+                let added = all_items.len() - before;
+                println!("[NinjaPricing] PoE1 item list {}: {} new items", api_name, added);
+                if added > 0 {
+                    populated_categories.push(display_name.to_string());
+                    found_item.push((api_name.clone(), display_name.clone()));
+                }
+            }
+            Err(e) => {
+                eprintln!("[NinjaPricing] PoE1 item list {} failed: {}", api_name, e);
+                failed_categories.push(display_name.to_string());
+                found_item.push((api_name.clone(), display_name.clone()));
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    if discovering {
+        let checked = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        println!(
+            "[NinjaPricing] PoE1 categories with prices: {:?} / item lists {:?}",
+            found_exchange.iter().map(|x| &x.0).collect::<Vec<_>>(),
+            found_item.iter().map(|x| &x.0).collect::<Vec<_>>()
+        );
+        save_ninja_types(league, &NinjaTypeCache { checked, exchange: found_exchange, item: found_item });
     }
 
     // (Scouting Reports used to come from poe.ninja's old CurrencyOverview API,
@@ -1041,6 +1218,88 @@ async fn fetch_exchange_category(
         .collect();
 
     Ok((items, data.core))
+}
+
+/// One line of poe.ninja's item list (`stash/current/item/overview`)
+#[derive(Debug, Deserialize)]
+struct NinjaItemLine {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    icon: Option<String>,
+    #[serde(rename = "chaosValue", default)]
+    chaos_value: f64,
+    #[serde(rename = "listingCount", default)]
+    listing_count: u64,
+    #[serde(rename = "detailsId", default)]
+    details_id: Option<String>,
+    #[serde(rename = "sparkLine", default)]
+    spark_line: Option<NinjaSparkline>,
+}
+
+#[derive(Debug, Deserialize)]
+struct NinjaItemOverview {
+    #[serde(default)]
+    lines: Vec<NinjaItemLine>,
+}
+
+/// A poe.ninja item list as Currency view rows: one per name, the most-listed
+/// line (variants: item levels, mods, map tiers). No exchange history or volume.
+async fn fetch_item_category(league: &str, api_name: &str, display_name: &str) -> Result<Vec<PricingItem>, String> {
+    let url = format!(
+        "https://poe.ninja/poe1/api/economy/stash/current/item/overview?league={}&type={}",
+        urlencoding::encode(league),
+        api_name
+    );
+    let resp = pricing_client().get(&url).send().await.map_err(|e| format!("HTTP error: {}", e))?;
+    // No such category (a wrong guess): no prices, not a failure to retry
+    if resp.status().is_client_error() {
+        return Ok(Vec::new());
+    }
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+    let data: NinjaItemOverview = resp.json().await.map_err(|e| format!("JSON parse error: {}", e))?;
+    Ok(item_rows(data.lines, display_name))
+}
+
+/// One row per name: the line with the most listings (pure, tested)
+fn item_rows(lines: Vec<NinjaItemLine>, display_name: &str) -> Vec<PricingItem> {
+    let mut best: std::collections::HashMap<String, NinjaItemLine> = std::collections::HashMap::new();
+    let mut order: Vec<String> = Vec::new();
+    for line in lines.into_iter().filter(|l| l.chaos_value > 0.0 && !l.name.trim().is_empty()) {
+        let key = line.name.to_lowercase();
+        match best.get(&key) {
+            Some(b) if b.listing_count >= line.listing_count => {}
+            Some(_) => {
+                best.insert(key, line);
+            }
+            None => {
+                order.push(key.clone());
+                best.insert(key, line);
+            }
+        }
+    }
+    order
+        .into_iter()
+        .filter_map(|k| best.remove(&k))
+        .map(|l| PricingItem {
+            id: l.details_id.clone().unwrap_or_else(|| l.name.to_lowercase().replace(' ', "-")),
+            icon: l.icon.clone().or_else(|| currency_service::get_icon_url(&l.name, false)),
+            name: l.name,
+            category: display_name.to_string(),
+            chaos_value: l.chaos_value,
+            high_tier_value: 0.0,
+            change_7d: l.spark_line.as_ref().map(|s| s.total_change),
+            // The daily history endpoint is the exchange's: not for item lists
+            ninja_api_type: None,
+            details_id: None,
+            volume: None,
+            max_volume_currency: None,
+            max_volume_rate: None,
+            sparkline_data: l.spark_line.map(|s| s.data),
+        })
+        .collect()
 }
 
 // ============================================================================
@@ -1945,6 +2204,75 @@ mod poe2_history_real_tests {
             {
                 println!("{} volume today {:?} units", f, h.daily_volume.first().map(|v| (v.days_ago, v.units)));
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod category_discovery_tests {
+    use super::*;
+
+    #[test]
+    fn label_guesses_name_the_new_kinds() {
+        let labels = vec![
+            "Fragments, Threads & Mapping".to_string(),
+            "Foulborn Currency & Wombgifts".to_string(),
+            "Enshrouding Crystals".to_string(),
+            "Tattoos & Omens".to_string(),
+        ];
+        let types: Vec<String> = label_guesses(&labels).into_iter().map(|(t, _)| t).collect();
+        for want in ["Fragment", "Thread", "Mapping", "FoulbornCurrency", "Wombgift", "EnshroudingCrystal", "Tattoo", "Omen"] {
+            assert!(types.contains(&want.to_string()), "{} in {:?}", want, types);
+        }
+    }
+
+    #[test]
+    fn item_lists_keep_the_most_listed_line_per_name() {
+        let line = |name: &str, chaos: f64, listings: u64| NinjaItemLine {
+            name: name.into(), icon: None, chaos_value: chaos, listing_count: listings, details_id: None, spark_line: None,
+        };
+        let rows = item_rows(
+            vec![line("Ancient Wombgift", 300.0, 2), line("Ancient Wombgift", 500.0, 9), line("Lavish Wombgift", 100.0, 1), line("Empty", 0.0, 50)],
+            "Wombgifts",
+        );
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].name, "Ancient Wombgift");
+        assert_eq!(rows[0].chaos_value, 500.0, "the most-listed level");
+        assert_eq!(rows[0].category, "Wombgifts");
+        assert!(rows[0].ninja_api_type.is_none(), "no exchange history for item lists");
+    }
+}
+
+#[cfg(test)]
+mod live_discovery_check {
+    /// Real poe.ninja, real trade categories: `LEAGUE=Covens cargo test live_poe1_discovery -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_poe1_discovery() {
+        let league = std::env::var("LEAGUE").unwrap_or_else(|_| "Standard".into());
+        super::currency_service::load_currency_data(false).expect("currency data");
+        if let Some(p) = super::ninja_types_path(&league) {
+            let _ = std::fs::remove_file(p); // discover afresh
+        }
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let snap = rt.block_on(super::fetch_poe1_pricing(&league, None)).expect("pricing");
+        let mut per: std::collections::BTreeMap<String, (usize, usize)> = std::collections::BTreeMap::new();
+        for i in &snap.items {
+            let e = per.entry(i.category.clone()).or_default();
+            if i.chaos_value > 0.0 { e.0 += 1 } else { e.1 += 1 }
+        }
+        for (c, (priced, unpriced)) in per {
+            println!("{:<34} {:>4} priced {:>4} without data", c, priced, unpriced);
+        }
+        let mut unpriced: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+        for i in snap.items.iter().filter(|i| i.chaos_value <= 0.0) {
+            unpriced.entry(i.category.clone()).or_default().push(i.name.clone());
+        }
+        for (c, names) in unpriced {
+            println!("  without data in {}: {:?}", c, names.iter().take(8).collect::<Vec<_>>());
+        }
+        for n in ["Legion Thread", "Craicic Croaker", "Ancient Wombgift", "Incandescent Invitation"] {
+            println!("{}: {:?}", n, snap.items.iter().find(|i| i.name == n).map(|i| (i.category.clone(), i.chaos_value)));
         }
     }
 }
