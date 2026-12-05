@@ -27,6 +27,7 @@ export type {
   MatchedMod,
   ModDetail,
   TradeResultItem,
+  SocketSlot,
   ModWithTier,
   ItemProperty,
   ItemInfluences,

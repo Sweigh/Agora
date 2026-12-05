@@ -2289,8 +2289,11 @@ input:checked + .toggle-slider::before {
    Indented to the card body (8px padding + 22px lead + 10px gap).
    ========================================= */
 
+/* The left gutter lines up with the card body (under the star) and holds
+   ↻ (the listing's re-check, .rd__check): it grows with the text size */
 .rd {
-  padding: 6px 10px 8px 40px;
+  position: relative;
+  padding: 6px 10px 8px calc(12px + 28px * var(--text-scale));
   background: transparent;
   border-top: 1px solid var(--line);
   animation: detailExpand calc(0.2s * var(--motion-scale)) ease-out;
@@ -2308,66 +2311,132 @@ input:checked + .toggle-slider::before {
   }
 }
 
-.rd__meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 16px;
-  margin: 0 0 8px;
-  font-size: var(--font-size-sm);
-}
-
-.rd__meta-item {
-  display: flex;
-  gap: 5px;
-}
-
-.rd__meta-item dt {
-  color: var(--text-3);
-}
-
-.rd__meta-item dd {
-  margin: 0;
-  color: var(--text-1);
-  font-variant-numeric: tabular-nums;
-}
-
 .rd__groups {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-/* The mods and the item panel (Dec 5 2026). Beside each other when both fit
-   (the mods at least 300 px × text scale), else the item panel wraps under
-   the mods: a flex wrap, not a breakpoint, so a large text size wraps it too
-   (a 640 px container query squeezed the mods at 150%). The panel has its
-   own ground, so it reads as one block in either place. */
-.rd__body {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 10px 20px;
-}
-
-.rd__body > .rd__groups,
-.rd__body > .rd__none {
-  flex: 1 1 calc(300px * var(--text-scale));
-  min-width: 0;
-}
-
+/* The item panel across the top (user's layout, Dec 5 2026): base, class
+   and the states that lock the item on one line, then the properties in
+   columns across the full width. Its own ground, set apart from the mods. */
 .rd__item {
-  order: 2;
-  flex: 0 1 calc(250px * var(--text-scale));
-  max-width: calc(320px * var(--text-scale));
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
+  margin: 2px 0 10px;
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   background: var(--surface-1);
   font-size: var(--font-size-sm);
+}
+
+/* With the item's art: the picture (and its sockets) left of the stats */
+.rd__item--art {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.rd__item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* ===== ItemArt.tsx: the item's picture with its sockets, like the game ===== */
+.item-art {
+  --art-cell: 47px;
+  position: relative;
+  flex: 0 0 auto;
+  width: calc(var(--art-w) * var(--art-cell));
+  height: calc(var(--art-h) * var(--art-cell));
+}
+
+.item-art__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 4px var(--art-shadow));
+}
+
+.item-art__socket {
+  --size: calc(var(--art-cell) * 0.62);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size);
+  height: var(--size);
+  border: 2px solid var(--art-socket-rim);
+  border-radius: 50%;
+  background: var(--art-socket-well);
+  box-shadow: 0 0 0 1px var(--art-shadow), inset 0 1px 3px var(--art-shadow);
+  overflow: hidden;
+  cursor: help;
+}
+
+.item-art__socket img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* PoE2: a centred row over the item (wraps on a narrow item) */
+.item-art__row {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.item-art__socket--filled {
+  border-color: var(--art-socket-link);
+}
+
+/* PoE1: each socket on its cell, its colour as the ring */
+.item-art--poe1 .item-art__socket {
+  position: absolute;
+  left: calc(var(--x) * var(--art-cell) - var(--size) / 2);
+  top: calc(var(--y) * var(--art-cell) - var(--size) / 2);
+  z-index: 1;
+  border-width: 3px;
+}
+
+.item-art__socket--c-r { border-color: var(--art-socket-r); }
+.item-art__socket--c-g { border-color: var(--art-socket-g); }
+.item-art__socket--c-b { border-color: var(--art-socket-b); }
+.item-art__socket--c-w { border-color: var(--art-socket-w); }
+.item-art__socket--c-a { border-color: var(--art-socket-a); }
+.item-art__socket--c-dv { border-color: var(--art-socket-dv); }
+
+/* PoE1 links: a bar from one linked socket's rim to the next (not through
+   the wells, which show the item behind them) */
+.item-art__link {
+  --size: calc(var(--art-cell) * 0.62);
+  position: absolute;
+  left: calc(var(--x) * var(--art-cell) + var(--size) / 2 - 1px);
+  top: calc(var(--y) * var(--art-cell) - 3px);
+  width: calc(var(--len) * var(--art-cell) - var(--size) + 2px);
+  height: 6px;
+  border-radius: 2px;
+  background: var(--art-socket-link);
+  box-shadow: 0 0 0 1px var(--art-shadow);
+}
+
+.item-art__link--v {
+  left: calc(var(--x) * var(--art-cell) - 3px);
+  top: calc(var(--y) * var(--art-cell) + var(--size) / 2 - 1px);
+  width: 6px;
+  height: calc(var(--len) * var(--art-cell) - var(--size) + 2px);
 }
 
 .rd__item-head {
@@ -2387,34 +2456,43 @@ input:checked + .toggle-slider::before {
   color: var(--text-3);
 }
 
-/* "Label  value" rows, values right after their label like the game's
-   tooltip; numbers line up */
+/* "Label value" pairs in columns across the panel (as many as fit), the
+   value right after its label like the game's tooltip */
 .rd__props {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 1px 10px;
+  grid-template-columns: repeat(auto-fill, minmax(calc(150px * var(--text-scale)), 1fr));
+  gap: 2px 18px;
   margin: 0;
 }
 
+/* Label and value stay whole: in a narrow column the value goes under its
+   label rather than breaking ("6 / 2" at 150% text) */
 .rd__prop {
-  display: contents;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+  min-width: 0;
+}
+
+/* Requirements read as one line: two columns' room */
+.rd__prop--wide {
+  grid-column: span 2;
 }
 
 .rd__prop dt {
   color: var(--text-3);
+  white-space: nowrap;
 }
 
 .rd__prop dd {
   margin: 0;
   color: var(--text-1);
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
 }
 
-/* A property written as a sentence ("Stack Size: 3/10" with placeholders)
-   takes the whole row */
+/* A property written as a sentence ("Stack Size: 3/10" with placeholders) */
 .rd__prop dt:only-child {
-  grid-column: 1 / -1;
   color: var(--text-2);
 }
 
@@ -2438,24 +2516,49 @@ input:checked + .toggle-slider::before {
   letter-spacing: 0.04em;
 }
 
-.rd__props--more:empty {
-  display: none;
-}
-
 .rd__states {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
   gap: 4px;
+  margin-left: auto;
+  align-self: center;
 }
 
-.rd__note {
+/* Enchant / Implicit / Augment …: one row per group, the label in a column
+   and its lines flowing across the rest of the width (Dec 5 2026) */
+.rd__inline-groups {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px 12px;
+  align-items: baseline;
+  margin: 0 0 8px;
+}
+
+.rd__inline-group {
+  display: contents;
+}
+
+.rd__inline-group > .rd__group-title {
   margin: 0;
-  color: var(--text-2);
-  overflow-wrap: anywhere;
 }
 
-.rd__note-label {
-  color: var(--text-3);
+.rd__inline-lines {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+}
+
+/* A searched line: the same gold edge as a searched mod row, on its left */
+.rd__inline--searched {
+  padding-left: 5px;
+  border-left: 2px solid var(--color-accent-bright);
+}
+
+.rd__inline--searched .rd__text {
+  color: var(--text-1);
 }
 
 .rd__group-title {
@@ -3528,7 +3631,7 @@ input:checked + .toggle-slider::before {
   --rc-deal-w: calc(92px * var(--text-scale) + 12px);
   --rc-cell-w: calc(70px * var(--text-scale));
   display: grid;
-  /* --rc-deal-fit: fitted to the list's widest price + button (dealFit.ts);
+  /* --rc-deal-fit: fitted to the list's widest price + button (listFit.ts);
      --rc-deal-w until measured */
   grid-template-columns: var(--rc-lead-w) minmax(0, 1fr) var(--rc-deal-fit, var(--rc-deal-w));
   grid-template-areas:
@@ -3551,9 +3654,11 @@ input:checked + .toggle-slider::before {
   --rc-lead-w: calc(66px * var(--text-scale));
 }
 
+/* The star at the left, the art against the name (space-between: a narrow
+   picture left a gap before the name; user, Dec 5 2026) */
 .rc-list:not(.rc-list--compact) .rc__lead {
   flex-direction: row;
-  justify-content: flex-start;
+  justify-content: space-between;
   gap: 4px;
 }
 
@@ -3726,53 +3831,62 @@ input:checked + .toggle-slider::before {
   display: none;
 }
 
-/* "Check if still listed" in a listing's details (was ↻ on every card; the
-   "Re-check listings" button above the list was removed: Search refreshes) */
+/* ↻ "Check if still listed" in a listing's details: the symbol alone, its
+   description in the tooltip (user, Dec 5 2026; was a labelled button). Never
+   `disabled` (no hover, so no tooltip): aria-busy while checking. */
 .rd__check {
+  position: absolute;
+  left: 8px;
+  top: 14px;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2px 10px;
+  justify-content: center;
+  width: calc(22px * var(--text-scale));
+  height: calc(22px * var(--text-scale));
+  padding: 0;
   border: 1px solid var(--line-strong);
-  border-radius: calc(3px * var(--radius-scale));
+  border-radius: 50%;
   background: transparent;
   color: var(--text-2);
-  font-size: var(--font-size-sm);
-  white-space: nowrap;
+  font-size: var(--font-size-base);
+  line-height: 1;
   cursor: pointer;
 }
 
-.rd__check:hover:not(:disabled) {
+.rd__check:hover:not([aria-busy="true"]) {
   border-color: var(--color-accent);
   background: var(--accent-soft);
   color: var(--text-1);
 }
 
-.rd__check:disabled {
+.rd__check[aria-busy="true"] {
   cursor: progress;
+}
+
+/* After a check: green ring = still listed, amber = couldn't check (the
+   tooltip says which and when). "No longer listed" is on the card itself. */
+.rd__check--ok {
+  border-color: var(--status-ok);
+  color: var(--status-ok);
+}
+
+.rd__check--error {
+  border-color: var(--color-accent-text);
+  color: var(--color-accent-text);
+}
+
+/* No re-check here (e.g. a list without it): an "i" with the same tooltip */
+.rd__check--info {
+  font-family: var(--font-family);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  font-style: italic;
+  cursor: help;
 }
 
 .rd__check-icon--busy {
   display: inline-block;
   animation: spin calc(0.9s * var(--motion-scale)) linear infinite;
-}
-
-.rd__meta-item--action {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.rd__check-status {
-  font-size: var(--font-size-sm);
-  color: var(--status-ok);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-.rd__check-status--error {
-  color: var(--color-accent-text);
 }
 
 /* Expandable hint: on hover a tab slides out of the card's bottom edge
@@ -3898,7 +4012,11 @@ input:checked + .toggle-slider::before {
    the searched stats get most of the width. A divider runs down its right
    edge over the card's full height, like the deal panel's: item | stats | deal. */
 .rc-list--wide .rc__body--cols {
-  grid-template-columns: clamp(170px, 32%, 300px) minmax(0, 1fr);
+  /* The item column as wide as its widest name / tag line (listFit.ts
+     --rc-item-fit, Relaxed / Detailed), everything else to the stats; the
+     clamp until measured (was clamp(170px, 32%, 300px) before the base type
+     left the card, Dec 5 2026) */
+  grid-template-columns: var(--rc-item-fit, clamp(150px, 28%, 260px)) minmax(0, 1fr);
   align-items: stretch;
   align-content: stretch;
 }
@@ -3932,6 +4050,115 @@ input:checked + .toggle-slider::before {
   align-self: end;
 }
 
+/* The item-stat column (TradeResultRow .rc__facts; user, Dec 5 2026): DPS or
+   AR / EV / ES between the name and the searched stats, narrow, one value a
+   line, each a sort button. Wide lists: its own track (header too, so it
+   lines up); stacked: a row under the name. */
+.rc {
+  /* listFit.ts --rc-facts-fit: the widest "label value" + padding + divider */
+  --rc-facts-w: var(--rc-facts-fit, calc(84px * var(--text-scale)));
+}
+
+.rc-list--wide .rc__body--cols.rc__body--facts {
+  grid-template-columns: var(--rc-item-fit, clamp(150px, 28%, 260px)) var(--rc-facts-w) minmax(0, 1fr);
+}
+
+/* Wide lists: a divider down its right edge over the card's full height,
+   like the item column's (item | stats | searched stats) */
+.rc-list--wide .rc__body--facts > .rc__facts {
+  margin: calc(-1 * var(--rc-pad-y)) 0;
+  padding: var(--rc-pad-y) 10px var(--rc-pad-y) 0;
+  border-right: 1px solid var(--line-strong);
+}
+
+/* The item column's tags / lines keep their own width (listFit.ts measures
+   them to size the column; a shrinking one would keep it narrow) */
+.rc-list--wide:not(.rc-list--compact) .rc__meta > * {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.rc__facts {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+}
+
+.rc-list:not(.rc-list--wide) .rc--facts {
+  grid-template-areas:
+    "lead id deal"
+    "lead facts deal"
+    "lead cells deal";
+}
+
+.rc-list:not(.rc-list--wide) .rc__facts {
+  grid-area: facts;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 2px 12px;
+}
+
+.rc-list:not(.rc-list--wide) .rc-head__facts {
+  display: none;
+}
+
+.rc-head__facts {
+  align-self: end;
+  justify-content: flex-end;
+  text-align: right;
+  color: var(--text-2);
+}
+
+.rc__fact-btn {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  padding: 0 4px;
+  border: none;
+  border-radius: calc(3px * var(--radius-scale));
+  background: none;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rc__fact-btn:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.rc__fact-btn:disabled {
+  cursor: default;
+}
+
+.rc__fact-btn-label {
+  color: var(--text-3);
+}
+
+.rc__fact-btn-value {
+  font-weight: 600;
+}
+
+.rc__fact-btn--none .rc__fact-btn-value {
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+/* The value the list is sorted by */
+.rc__fact-btn--active .rc__fact-btn-value,
+.rc__fact-btn--active .rc__fact-btn-label {
+  color: var(--accent-text);
+}
+
+.rc-list--wide .rc__facts,
 .rc-list--wide .rc__id,
 .rc-list--wide .rc__cells,
 .rc-list--wide .rc__values,
@@ -4034,11 +4261,8 @@ input:checked + .toggle-slider::before {
   gap: 2px 12px;
   align-content: center;
   min-width: 0;
-  /* At least two columns' width even when one is shown: the header's area is
-     what columnFit.ts measures, and a 130 px cap could never measure room for
-     a second column (82 px each), so after one narrow moment (a resize) the
-     list stayed at one column however wide the window became */
-  max-width: calc(max(var(--rc-ncols, 1), 2) * 130px * var(--text-scale));
+  /* No cap (Dec 5 2026): the columns share all the width left, none goes
+     empty before the price (was max(columns, 2) × 130 px) */
 }
 
 /* Numbers right-aligned (digits line up, magnitudes compare at a glance) */
@@ -4201,7 +4425,7 @@ input:checked + .toggle-slider::before {
   white-space: nowrap;
 }
 
-/* Sized by their content, never by the panel: dealFit.ts measures them to
+/* Sized by their content, never by the panel: listFit.ts measures them to
    size the panel (no feedback) */
 .rc__price-col > * {
   width: max-content;
@@ -4415,7 +4639,7 @@ input:checked + .toggle-slider::before {
   min-width: 0;
 }
 
-/* "Price" keeps its own width: dealFit.ts measures it to size the panel */
+/* "Price" keeps its own width: listFit.ts measures it to size the panel */
 .rc-head__price .rc-head__label {
   flex-shrink: 0;
   white-space: nowrap;
@@ -4686,7 +4910,78 @@ input:checked + .toggle-slider::before {
 .rc-list--wide.rc-list--compact .rc__body--cols {
   --rc-item-min: calc(100px * var(--text-scale));
   --rc-stats-want: calc(max(var(--rc-total-cols, 2), 2) * (120px * var(--text-scale) + 12px) + 30px * var(--text-scale) - 12px);
-  grid-template-columns: clamp(var(--rc-item-min), calc(100% - var(--rc-stats-want) - 14px), calc(340px * var(--text-scale))) minmax(0, 1fr);
+  /* (also no wider than its name + tags need: listFit.ts --rc-item-fit) */
+  grid-template-columns: clamp(var(--rc-item-min), min(var(--rc-item-fit, 9999px), calc(100% - var(--rc-stats-want) - 14px)), calc(340px * var(--text-scale))) minmax(0, 1fr);
+}
+
+/* With the item-stat columns (total DPS, or AR / EV / ES) between them */
+.rc-list--wide.rc-list--compact .rc__body--cols.rc__body--facts {
+  grid-template-columns:
+    clamp(var(--rc-item-min), min(var(--rc-item-fit, 9999px), calc(100% - var(--rc-stats-want) - var(--rc-facts-w) - 28px)), calc(340px * var(--text-scale)))
+    var(--rc-facts-w)
+    minmax(0, 1fr);
+}
+
+/* Compact: the values side by side, one sub-column each (listFit.ts
+   --rc-fact-w), their labels in the header (one over each, a sort button) */
+.rc-list--compact .rc__facts {
+  flex-direction: row;
+  align-items: center;
+  column-gap: 6px;
+}
+
+.rc-list--compact .rc__fact-btn {
+  width: var(--rc-fact-w, auto);
+  justify-content: center;
+}
+
+.rc-list--compact .rc__fact-btn-label {
+  display: none;
+}
+
+/* Stacked Compact has no header over them: each value keeps its label */
+.rc-list--compact:not(.rc-list--wide) .rc__fact-btn {
+  width: auto;
+}
+
+.rc-list--compact:not(.rc-list--wide) .rc__fact-btn-label {
+  display: inline;
+}
+
+.rc-head__fact-keys {
+  display: none;
+}
+
+.rc-list--compact .rc-head__facts-label {
+  display: none;
+}
+
+.rc-list--compact .rc-head__fact-keys {
+  display: flex;
+  column-gap: 6px;
+}
+
+.rc-head__fact-key {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  width: var(--rc-fact-w, auto);
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--text-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rc-head__fact-key:hover:not(:disabled) .rc-head__label {
+  color: var(--color-accent-bright);
+  text-decoration: underline;
+}
+
+.rc-head__fact-key:disabled {
+  cursor: default;
 }
 
 
@@ -4886,9 +5181,9 @@ input:checked + .toggle-slider::before {
 
 /* Wide lists: Prefixes and Suffixes side by side (every card the same way, so
    the eye finds a listing's suffixes in the same place on each), the other
-   groups (implicit, enchant, augments ...) across the full width. From
-   1000 px: the item panel sits beside them (Dec 5 2026; was 680 px). */
-@container rclist (min-width: 1000px) {
+   groups (implicit, enchant, augments ...) across the full width (the item
+   panel is above them since Dec 5 2026, so 680 px again). */
+@container rclist (min-width: 680px) {
   .rc-list--detailed .rd__groups {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -5120,3 +5415,38 @@ input:checked + .toggle-slider::before {
 .rc-wrap:hover {
   border-color: var(--line-strong);
 }
+
+/* ===== Column headers centred over their columns, and the searched stats'
+   values centred under them (user, Dec 5 2026; were right-aligned, Item left).
+   At the end of the file so it outranks the older alignment rules. ===== */
+.rc-head__col,
+.rc-head__col.rc-head__sort,
+.rc-head__price.rc__deal,
+.rc-head__facts {
+  justify-content: center;
+  text-align: center;
+}
+
+.rc-head__text {
+  align-items: center;
+}
+
+.rc-list--wide .rc--head .rc__body--cols > .rc__id.rc-head__item,
+.rc--head .rc-head__item {
+  justify-content: center;
+  text-align: center;
+}
+
+.rc__cell {
+  text-align: center;
+}
+
+/* The stat column's header: its label at the bottom, centred over the values */
+.rc-list--wide .rc__body--facts > .rc-head__facts {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+

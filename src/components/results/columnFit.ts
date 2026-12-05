@@ -2,11 +2,11 @@
  * How many result columns fit on one row: measured from the header's value
  * area (ResultColumnsHeader `cellsRef`) whenever it resizes.
  *
- * Stable by construction: the area's max-width is `max(columns, 2) × 130px`,
- * and when `n` columns fit but `n + 1` don't, `max(n, 2) × 130 ≥ (n + 1) × 82`,
- * so the cap never stops the area growing to fit one more column. With a cap
- * of `columns × 130px` (until Dec 3 2026) one column was 130 px < 2 × 82, so a
- * list that was ever narrow (while resizing) stayed at one column for good.
+ * Stable by construction: the area has no cap (Dec 5 2026: the columns share
+ * all the width left), so its width never depends on how many are shown.
+ * (A cap of `columns × 130px` until Dec 3 2026 kept a list that was ever
+ * narrow at one column for good; then `max(columns, 2) × 130px` left an empty
+ * gap before the price.)
  */
 
 import { createSignal, onCleanup } from "solid-js";

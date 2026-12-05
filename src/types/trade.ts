@@ -232,6 +232,22 @@ export interface TradeResultItem {
   sockets?: string;
   /** The listing's note ("~b/o 1 divine") */
   note?: string;
+  /** Inventory size in cells (the item art's shape) */
+  w?: number;
+  h?: number;
+  /** Every socket in order, with what sits in it */
+  socket_slots?: SocketSlot[];
+}
+
+/** One socket of a listing (GGG's ItemSocket + its socketed item) */
+export interface SocketSlot {
+  /** Link group (PoE1: same group = linked) */
+  group: number;
+  /** PoE1: R, G, B, W, A (abyss), DV (delve) */
+  colour?: string;
+  /** PoE2: gem, jewel or rune */
+  kind?: string;
+  filled?: { name: string; icon?: string; lines?: string[] };
 }
 
 /** Mod with tier information for display */

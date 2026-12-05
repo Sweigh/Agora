@@ -9,7 +9,7 @@
 
 import { For, Index, Show } from "solid-js";
 import type { ResultColumn } from "../../types";
-import { categoryTag, columnTitle, labelsWithin, sortKeyFor, type ResultSort } from "../../utils/resultColumns";
+import { categoryTag, columnTitle, labelsWithin, sortKeyFor, type FactColumn, type ResultSort } from "../../utils/resultColumns";
 
 interface ResultColumnsHeaderProps {
   columns: ResultColumn[];
@@ -29,6 +29,8 @@ interface ResultColumnsHeaderProps {
    *  column instead of leaving it blank, with a way to the filters */
   emptyNote?: boolean;
   onAdjustFilters?: () => void;
+  /** The item-stat column's keys (its header cell keeps the cards' grid) */
+  facts?: FactColumn[];
 }
 
 export function ResultColumnsHeader(props: ResultColumnsHeaderProps) {
@@ -51,9 +53,9 @@ export function ResultColumnsHeader(props: ResultColumnsHeaderProps) {
 
   return (
     <div class="rc-head" data-guide="trade.columns" aria-hidden={props.onSort ? undefined : "true"}>
-      <div class="rc rc--head">
+      <div class="rc rc--head" classList={{ "rc--facts": (props.facts?.length ?? 0) > 0 }}>
         <div class="rc__lead" />
-        <div class="rc__body rc__body--cols">
+        <div class="rc__body rc__body--cols" classList={{ "rc__body--facts": (props.facts?.length ?? 0) > 0 }}>
           <div class="rc__id rc-head__item">
             <span class="rc-head__item-label">Item</span>
             <Show when={props.onSort && extra().length > 0}>
@@ -78,6 +80,36 @@ export function ResultColumnsHeader(props: ResultColumnsHeaderProps) {
               </select>
             </Show>
           </div>
+          {/* Over the item-stat column: what it holds (its values sort) */}
+          <Show when={(props.facts?.length ?? 0) > 0}>
+            <div
+              class="rc__facts rc-head__facts"
+              data-tip="Click a value on a listing to sort all listings by it"
+            >
+              <span class="rc-head__facts-label">{props.facts!.some((f) => f.col.key.endsWith("dps")) ? "DPS" : "Defences"}</span>
+              {/* Compact: the values side by side, a label (and sort) over each */}
+              <span class="rc-head__fact-keys">
+                <For each={props.facts}>
+                  {(f) => (
+                    <button
+                      type="button"
+                      class="rc-head__fact-key"
+                      classList={{ "rc-head__sort--active": props.sort?.key === f.col.key }}
+                      disabled={!props.onSort || busy()}
+                      aria-label={`Sort by ${f.col.text}`}
+                      aria-pressed={props.sort?.key === f.col.key}
+                      data-tip={`${f.col.text}
+${props.sort?.key === f.col.key ? "Click to reverse the order" : "Click: sort all listings by this, highest first"}`}
+                      onClick={() => props.onSort?.(f.col)}
+                    >
+                      <span class="rc-head__label">{f.short}</span>
+                      <span class="rc-head__arrow" aria-hidden="true">{arrow(f.col.key)}</span>
+                    </button>
+                  )}
+                </For>
+              </span>
+            </div>
+          </Show>
           <Show when={props.emptyNote && props.columns.length === 0}>
             <div class="rc-head__empty">
               <span>No stats searched: the listings aren't compared on their rolls.</span>

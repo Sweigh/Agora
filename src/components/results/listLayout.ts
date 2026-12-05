@@ -22,9 +22,16 @@ export const MIN_WIDE_PX = 560;
  *  (Dec 5 2026, user: a stacked list squeezed the stats under the name and
  *  left the space before the price empty; the stats come first, the name
  *  gives way, "…" + tooltip). Before: max(560, 480 × scale + 70). */
-export function fitsWide(width: number, scale = 1, compact = false): boolean {
-  const min = compact ? 370 * scale + 80 : MIN_WIDE_PX;
+export function fitsWide(width: number, scale = 1, compact = false, facts = 0): boolean {
+  const min = compact ? 370 * scale + 80 + factsWidth(scale, facts) : MIN_WIDE_PX;
   return width >= min;
+}
+
+/** Room Compact's item-stat sub-columns take (`facts` of them: total DPS, or
+ *  AR / EV / ES): ~40 px × text scale each + the gaps and the divider. An
+ *  estimate (listFit.ts measures the real width) for the layout choices. */
+export function factsWidth(scale: number, facts: number): number {
+  return facts > 0 ? facts * 40 * scale + (facts - 1) * 6 + 25 : 0;
 }
 
 /** Compact only: whether Purchase shrinks to its icon (`rc-list--buy-icon`).
@@ -36,11 +43,11 @@ export function fitsWide(width: number, scale = 1, compact = false): boolean {
  *  step with components.css (Compact: .rc padding 8 + 8, lead 28 × scale, grid
  *  gaps 2 × 10, deal 140 × scale + 12, body gap 14, item minimum 100 × scale,
  *  each stat 120 × scale + 12 gap, "+N" room 30 × scale). */
-export function compactBuyIcon(width: number, scale: number, totalCols: number, wide: boolean): boolean {
+export function compactBuyIcon(width: number, scale: number, totalCols: number, wide: boolean, facts = 0): boolean {
   if (width <= 0) return false;
   if (!wide) return true;
   const body = width - 2 - 16 - 28 * scale - 20 - (140 * scale + 12);
-  const stats = body - 100 * scale - 14;
+  const stats = body - 100 * scale - 14 - factsWidth(scale, facts);
   return stats < statsWant(scale, totalCols);
 }
 
@@ -50,8 +57,9 @@ export function statsWant(scale: number, totalCols: number): number {
   return Math.max(totalCols, 2) * (120 * scale + 12) + 30 * scale - 12;
 }
 
-/** Watches a list element's width; `compact`: the list is in Compact */
-export function createListLayout(compact: () => boolean = () => false) {
+/** Watches a list element's width; `compact`: the list is in Compact;
+ *  `facts`: how many item-stat sub-columns Compact shows */
+export function createListLayout(compact: () => boolean = () => false, facts: () => number = () => 0) {
   const [width, setWidth] = createSignal(0);
   let observer: ResizeObserver | undefined;
 
@@ -64,8 +72,8 @@ export function createListLayout(compact: () => boolean = () => false) {
   onCleanup(() => observer?.disconnect());
 
   const scale = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--text-scale")) || 1;
-  const wide = () => fitsWide(width(), scale(), compact());
+  const wide = () => fitsWide(width(), scale(), compact(), compact() ? facts() : 0);
   /** Compact: Purchase as an icon (compactBuyIcon); `totalCols`: every searched column */
-  const buyIcon = (totalCols: number) => compact() && compactBuyIcon(width(), scale(), totalCols, wide());
+  const buyIcon = (totalCols: number) => compact() && compactBuyIcon(width(), scale(), totalCols, wide(), facts());
   return { ref, wide, buyIcon };
 }

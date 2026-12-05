@@ -1,24 +1,26 @@
 /**
  * TradeResultDetail - the expanded result: "does it fit my build?".
- * - one meta line: seller, listing date, the re-check;
- * - the item panel (Dec 5 2026, user: "include ALL item details so no
- *   questions are left unanswered"): class and base, every property as the
- *   game shows it (augmented values blue), weapon DPS, item level,
- *   requirements, sockets, every status tag, the listing's note. Beside the
- *   mods in wide lists (the half that was empty), above them in narrow ones;
- *   values the card shows are repeated here on purpose (Compact folds them);
+ * Top to bottom (user's layout, Dec 5 2026):
+ * - the item panel across the full width ("include ALL item details so no
+ *   questions are left unanswered"): base and class, the states that lock
+ *   the item, every property as the game shows it (augmented values blue),
+ *   weapon DPS, item level, sockets, requirements, in columns across. Values
+ *   the card shows are repeated on purpose (Compact folds them);
  * - mods grouped the way players read them: enchant / implicit / augment, then
  *   Prefixes and Suffixes (with "2 of 3" so open affixes show), then mods
  *   without an affix side (uniques, crafted ...);
  * - per line: tier, text, the roll range of its tier (from the listing's own
- *   data) and a mark on the stats the search filtered on.
+ *   data) and a mark on the stats the search filtered on;
+ * - the listing: ↻ (re-check) in the gutter left of the item panel, seller,
+ *   listing date and the last check's result in its tooltip.
  */
 
 import { For, Show } from "solid-js";
 import type { ModDetail, ResultColumn, TradeResultItem } from "../../types";
 import { getTierBadgeClass, stripMarkup } from "../../utils/tradeResultUtils";
 import { listingStatus } from "../../utils/listingStatus";
-import { AFFIX_SECTIONS, affixCount, affixLines, formatAge, isCorruptionEnchant, isFracturedLine, itemNumbers, maxAffixes, mutatedLabel, statusChips } from "../../utils/resultColumns";
+import { ItemArt } from "./ItemArt";
+import { AFFIX_SECTIONS, affixCount, affixLines, formatAge, isCorruptionEnchant, isFracturedLine, itemNumbers, maxAffixes, mutatedLabel, lockChips } from "../../utils/resultColumns";
 import type { ItemProperty } from "../../types";
 
 /** A property value's colour, from GGG's value type: 1 augmented (changed by
@@ -86,7 +88,7 @@ const affixKey = (l: ModDetail) => (l.affix_names ?? []).filter((n) => n).slice(
  * (in the order the first appears) and marked as a run, so the row shows the
  * tier once and a connector joins its lines.
  */
-function withRuns(lines: ModDetail[]): { lines: ModDetail[]; runs: (Run | null)[] } {
+function withRuns(lines: ModDetail[], side: "prefix" | "suffix"): { lines: ModDetail[]; runs: (Run | null)[] } {
   const order: string[] = [];
   const byKey = new Map<string, ModDetail[]>();
   lines.forEach((l, i) => {
@@ -94,6 +96,11 @@ function withRuns(lines: ModDetail[]): { lines: ModDetail[]; runs: (Run | null)[
     if (!byKey.has(k)) { byKey.set(k, []); order.push(k); }
     byKey.get(k)!.push(l);
   });
+  // Best tier first (user, Dec 5 2026): T1 is the best; a run (hybrid) by
+  // its best line; lines without a tier (or the essences' "P0") last; ties
+  // keep the listing's order
+  const best = (k: string) => Math.min(...byKey.get(k)!.map((l) => sideTier(l, side)));
+  order.sort((a, b) => best(a) - best(b));
   const out: ModDetail[] = [];
   const runs: (Run | null)[] = [];
   for (const k of order) {
@@ -107,6 +114,23 @@ function withRuns(lines: ModDetail[]): { lines: ModDetail[]; runs: (Run | null)[
   }
   return { lines: out, runs };
 }
+
+/** A line's best tier number on one side ("P4 + P2" on the prefix side: 2);
+ *  Infinity without one (0 = no tier: essence / crafted mods carry "P0") */
+function sideTier(l: ModDetail, side: "prefix" | "suffix"): number {
+  const letter = side === "prefix" ? "P" : "S";
+  const labels = l.affix_tiers && l.affix_tiers.length > 0 ? l.affix_tiers : l.tier.split("+").map((t) => t.trim());
+  const nums = labels
+    .filter((t) => t.toUpperCase().startsWith(letter) || !/^[PS]/i.test(t))
+    .map((t) => parseInt(t.replace(/^\D+/, ""), 10))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  return nums.length > 0 ? Math.min(...nums) : Number.POSITIVE_INFINITY;
+}
+
+/** Groups of a few lines with no tier (enchant, implicit, augment ...): one
+ *  row each, the label beside its lines flowing across (user, Dec 5 2026:
+ *  a heading row + indented lines wasted the width) */
+const INLINE_GROUPS = new Set(["enchant", "implicit", "rune", "utility", "scourge"]);
 
 const SECTION_TITLES: Record<string, string> = {
   enchant: "Enchant",
@@ -138,7 +162,7 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
     const push = (key: string, title: string, lines: ModDetail[], count?: string) => {
       if (lines.length === 0) return;
       // Prefixes / suffixes: a hybrid affix's lines together (withRuns)
-      if (key === "prefix" || key === "suffix") out.push({ key, title, count, ...withRuns(lines) });
+      if (key === "prefix" || key === "suffix") out.push({ key, title, count, ...withRuns(lines, key) });
       else out.push({ key, title, lines, count, runs: lines.map(() => null) });
     };
     push("enchant", "Enchant", all.filter((l) => l.section === "enchant"));
@@ -155,6 +179,9 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
     }
     return out;
   };
+
+  const inlineGroups = () => groups().filter((g) => INLINE_GROUPS.has(g.key));
+  const listedGroups = () => groups().filter((g) => !INLINE_GROUPS.has(g.key));
 
   /** Tags of a line: where it came from, when the group title doesn't say it.
    *  Desecrated is tagged on every desecrated line (also when the whole item is
@@ -199,6 +226,21 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
     return rows;
   };
 
+  /** The listing's tooltip (on ↻): seller, listing date, the last check's
+   *  result, then what the button does (user, Dec 5 2026: they were a line at
+   *  the bottom, the least important data) */
+  const listingTip = () => {
+    const lines = meta().map((m) => `${m.label}: ${m.value}`);
+    const r = checkResult();
+    if (r) lines.push(r.error ? r.tip : r.text);
+    if (props.onRefresh) {
+      lines.push("", props.checking
+        ? "Checking…"
+        : "Click to check if it's still listed: fetches the listing again, to see if it's still for sale and at what price (1 trade request)");
+    }
+    return lines.join("\n");
+  };
+
   // ---- The item panel: every detail of the item ----
   /** The item class: GGG's first property without values ("Body Armour", "Bow") */
   const itemClass = () => {
@@ -219,48 +261,57 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
     .map(propRow)
     .filter((r): r is PropRow => r != null)
     .map((r) => (r.values.length === 0 ? r.label : `${r.label} ${r.values.map((v) => v.text).join(", ")}`));
-  const states = () => statusChips(props.item);
+  /** Only the states that lock the item (Corrupted, Mirrored ...): the other
+   *  tags belong to a mod and are shown on it */
+  const locks = () => lockChips(props.item);
 
   return (
     <div class="rd">
-      <dl class="rd__meta">
-        <For each={meta()}>
-          {(m) => (
-            <div class="rd__meta-item" data-tip={m.title}>
-              <dt>{m.label}</dt>
-              <dd>{m.value}</dd>
-            </div>
-          )}
-        </For>
-        {/* Was ↻ on every card; "Re-check listings" above the list does the page */}
-        <Show when={props.onRefresh}>
-          <div class="rd__meta-item rd__meta-item--action">
-            <button
-              type="button"
-              class="rd__check"
-              disabled={props.checking}
-              title={props.checking ? "Checking…" : "Fetch the listing again: is it still for sale, and at what price? (1 trade request)"}
-              onClick={(e) => { e.stopPropagation(); if (!props.checking) props.onRefresh!(props.item); }}
-            >
-              <span class="rd__check-icon" classList={{ "rd__check-icon--busy": props.checking }} aria-hidden="true">↻</span>
-              {props.checking ? "Checking…" : "Check if still listed"}
-            </button>
-            {/* The last check's result (was on the card, where it took the
-                item column's room: user feedback, Dec 3 2026) */}
-            <Show when={checkResult()}>
-              {(r) => <span class="rd__check-status" classList={{ "rd__check-status--error": r().error }} data-tip={r().tip}>{r().text}</span>}
-            </Show>
-          </div>
-        </Show>
-      </dl>
+      {/* Layout (user, Dec 5 2026): the item's own stats across the top, then
+          the mods, then the listing (seller, date, re-check) small at the
+          bottom right: the least important. Only the states that lock the
+          item are tagged here (the mechanics are on their mods); no note
+          (it only repeats the price). */}
+      {/* The listing: ↻ in the gutter left of the item panel (under the
+          card's star), with seller, listing date and the last check's result
+          in its tooltip; its ring turns green / amber after a check. Never
+          `disabled` (a disabled button gets no hover, so no tooltip): a second
+          click while checking is ignored. Without a re-check (no onRefresh),
+          an "i" carries the same tooltip. */}
+      <Show
+        when={props.onRefresh}
+        fallback={<span class="rd__check rd__check--info" tabindex="0" role="note" aria-label={meta().map((m) => `${m.label} ${m.value}`).join(", ")} data-tip={listingTip()}>i</span>}
+      >
+        <button
+          type="button"
+          class={`rd__check${checkResult() ? (checkResult()!.error ? " rd__check--error" : " rd__check--ok") : ""}`}
+          aria-busy={props.checking}
+          aria-label={`Check if still listed. ${meta().map((m) => `${m.label} ${m.value}`).join(", ")}${checkResult() ? `. ${checkResult()!.text}` : ""}`}
+          data-tip={listingTip()}
+          onClick={(e) => { e.stopPropagation(); if (!props.checking) props.onRefresh!(props.item); }}
+        >
+          <span class="rd__check-icon" classList={{ "rd__check-icon--busy": props.checking }} aria-hidden="true">↻</span>
+        </button>
+      </Show>
 
-      <div class="rd__body">
-      <section class="rd__item" aria-label="Item details">
+      <section class="rd__item" classList={{ "rd__item--art": !!props.item.icon }} aria-label="Item details">
+        {/* The item's art with its sockets (and what's in them), left of its stats */}
+        <Show when={props.item.icon}>
+          <ItemArt item={props.item} />
+        </Show>
+        <div class="rd__item-main">
         <div class="rd__item-head">
           <span class="rd__item-base">{baseType()}</span>
           <Show when={itemClass()}>{(c) => <span class="rd__item-class">{c()}</span>}</Show>
+          <Show when={locks().length > 0}>
+            <span class="rd__states" aria-label="Item state">
+              <For each={locks()}>
+                {(c) => <span class={`influence-chip ${c.cls}`} data-tip={c.title}>{c.label}</span>}
+              </For>
+            </span>
+          </Show>
         </div>
-        <Show when={properties().length > 0 || damage().length > 0}>
+        <Show when={properties().length > 0 || damage().length > 0 || props.item.ilvl || props.item.sockets || requirements().length > 0}>
           <dl class="rd__props">
             <For each={properties()}>
               {(r) => (
@@ -284,34 +335,57 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
                 </div>
               )}
             </For>
+            <Show when={props.item.ilvl}>
+              <div class="rd__prop"><dt>Item Level</dt><dd><span class="rd__pv">{props.item.ilvl}</span></dd></div>
+            </Show>
+            <Show when={props.item.sockets}>
+              {(sk) => <div class="rd__prop"><dt>Sockets</dt><dd><span class="rd__pv rd__sockets">{sk()}</span></dd></div>}
+            </Show>
+            <Show when={requirements().length > 0}>
+              <div class="rd__prop rd__prop--wide"><dt>Requires</dt><dd><span class="rd__pv">{requirements().join(", ")}</span></dd></div>
+            </Show>
           </dl>
         </Show>
-        <dl class="rd__props rd__props--more">
-          <Show when={props.item.ilvl}>
-            <div class="rd__prop"><dt>Item Level</dt><dd><span class="rd__pv">{props.item.ilvl}</span></dd></div>
-          </Show>
-          <Show when={props.item.sockets}>
-            {(sk) => <div class="rd__prop"><dt>Sockets</dt><dd><span class="rd__pv rd__sockets">{sk()}</span></dd></div>}
-          </Show>
-          <Show when={requirements().length > 0}>
-            <div class="rd__prop"><dt>Requires</dt><dd><span class="rd__pv">{requirements().join(", ")}</span></dd></div>
-          </Show>
-        </dl>
-        <Show when={states().length > 0}>
-          <div class="rd__states" aria-label="Item state">
-            <For each={states()}>
-              {(c) => <span class={`influence-chip ${c.cls}`} data-tip={c.title}>{c.label}</span>}
-            </For>
-          </div>
-        </Show>
-        <Show when={props.item.note}>
-          {(n) => <p class="rd__note" data-tip="The seller's note on the listing"><span class="rd__note-label">Note</span> {n()}</p>}
-        </Show>
+        </div>
       </section>
 
       <Show when={groups().length > 0} fallback={<div class="rd__none">No mods</div>}>
+        {/* Short groups without tiers (enchant, implicit, augment ...): one
+            row each, the label beside its lines */}
+        <Show when={inlineGroups().length > 0}>
+          <dl class="rd__inline-groups">
+            <For each={inlineGroups()}>
+              {(g) => (
+                <div class={`rd__inline-group rd__group--${g.key}`}>
+                  <dt class="rd__group-title">{g.title}</dt>
+                  <dd class="rd__inline-lines">
+                    <For each={g.lines}>
+                      {(l) => (
+                        <span
+                          class={`rd__inline rd__line--${l.section}${l.searched ? " rd__inline--searched" : ""}`}
+                          data-tip={l.searched ? "A stat your search filtered on" : undefined}
+                        >
+                          <span class="rd__text">
+                            {l.text}
+                            <Show when={rangeText(l.ranges)}>
+                              {(r) => <span class="rd__range" data-tip="Roll range of this tier"> [{r()}]</span>}
+                            </Show>
+                            <For each={lineTags(l, g.key)}>
+                              {(t) => <span class={`rd__tag rd__tag--${t.toLowerCase()}`} data-tip={TAG_TITLES[t]}>{t}</span>}
+                            </For>
+                            <Show when={l.searched}><span class="rc-sr"> (searched)</span></Show>
+                          </span>
+                        </span>
+                      )}
+                    </For>
+                  </dd>
+                </div>
+              )}
+            </For>
+          </dl>
+        </Show>
         <div class="rd__groups">
-          <For each={groups()}>
+          <For each={listedGroups()}>
             {(g) => (
               <section class={`rd__group rd__group--${g.key}`} aria-label={g.title}>
                 <h4 class="rd__group-title">
@@ -362,7 +436,7 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
           </For>
         </div>
       </Show>
-      </div>
+
     </div>
   );
 }

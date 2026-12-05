@@ -11,7 +11,7 @@ import { TradeResultRow } from "../results/TradeResultRow";
 import { ResultColumnsHeader } from "../results/ResultColumnsHeader";
 import { DensitySwitch } from "../results/DensitySwitch";
 import { createListLayout } from "../results/listLayout";
-import { dealFitRef } from "../results/dealFit";
+import { listFitRef } from "../results/listFit";
 import { resultDensity } from "../../utils/resultDensity";
 import { splitColumns, visibleColumns } from "../../utils/resultColumns";
 import { createColumnFit, CELL_MIN_PX, COMPACT_CELL_MIN_PX } from "../results/columnFit";
@@ -581,7 +581,7 @@ export function LiveView(props: LiveViewProps) {
           }
         >
           <div
-            ref={(el) => { feedLayout.ref(el); dealFitRef(el); }}
+            ref={(el) => { feedLayout.ref(el); listFitRef(el); }}
             class={`rc-list live-feed rc-list--${resultDensity("live")}${feedLayout.wide() ? " rc-list--wide" : ""}${feedLayout.buyIcon(feedColumns().length) ? " rc-list--buy-icon" : ""}`}
             style={{ "--rc-total-cols": String(feedColumns().length) }}
             aria-live="polite"

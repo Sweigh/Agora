@@ -52,6 +52,8 @@ import {
   sourceShort,
   SOURCE_CHIP,
   type ModSource,
+  type FactColumn,
+  type ResultSort,
   withSourceBadge,
 } from "../../utils/resultColumns";
 
@@ -88,6 +90,13 @@ interface TradeResultRowProps {
   /** Shown first on the card's meta line (Live feed, Compact: the search's name,
    *  age and deal badge, which otherwise sit on a line above the card) */
   metaLead?: JSX.Element;
+  /** The item-stat column (pDPS / eDPS / DPS or AR / EV / ES; Relaxed and
+   *  Detailed): each value sorts the whole search by it */
+  facts?: FactColumn[];
+  sort?: ResultSort;
+  onSort?: (col: ResultColumn) => void;
+  /** Sort key of a re-sort in progress (the buttons wait) */
+  sortingKey?: string | null;
 }
 
 
@@ -139,7 +148,9 @@ export function TradeResultRow(props: TradeResultRowProps) {
   const allFacts = () => cardFacts(props.result, props.columns);
   const isGem = () => props.result.frame_type === 4;
   const facts = () => (isGem() ? allFacts() : []);
-  const tipFacts = () => (isGem() ? [] : allFacts());
+  // (values in the item-stat column aren't repeated in the tooltip)
+  const tipFacts = () => (isGem() ? [] : allFacts().filter((f) => !(props.facts ?? []).some((x) => x.col.key === f.key)));
+  const hasFacts = () => (props.facts?.length ?? 0) > 0;
   // A mechanic chip (Fractured, Desecrated, Mutated) leaves the name column when
   // a value on the card already carries its badge (user, Dec 5 2026); the
   // states that lock the item (Corrupted, Mirrored, Sanctified ...) and the
@@ -203,6 +214,13 @@ export function TradeResultRow(props: TradeResultRowProps) {
     const em = parseFloat(getComputedStyle(titleEl).fontSize) || 13;
     const room = (nameMin: number) => content - nameMin - (parseFloat(idCs.columnGap) || 0) - fixed;
     const w = items.map((it) => (foldWidths.get(it.key) ?? 24) + gap);
+    // What the whole line needs unfolded (the name in full + every tag, from
+    // their widths when shown): listFit.ts sizes Compact's item column from
+    // it. Not from the visible line: folding would shrink that, shrinking the
+    // column, folding more.
+    const name = titleEl.querySelector<HTMLElement>(".rc__name");
+    const need = (name?.scrollWidth ?? 0) + (parseFloat(idCs.columnGap) || 0) + fixed + w.reduce((a, b) => a + b, 0);
+    idEl.dataset.need = String(Math.ceil(need));
     if (w.reduce((a, b) => a + b, 0) <= room(6 * em)) { setFolded(none); setTight(false); return; }
     const scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--text-scale")) || 1;
     const marker = 30 * scale + gap;
@@ -242,7 +260,9 @@ export function TradeResultRow(props: TradeResultRowProps) {
   const showBase = () => !!props.result.name && props.result.type_line !== props.result.name;
   const nameTip = () => [
     displayName(),
-    ...(compact() && showBase() ? [props.result.type_line] : []),
+    // The base type is only here (not on the card since Dec 5 2026: rare
+    // names are random, the base rarely decides; the expanded view has it)
+    ...(showBase() ? [props.result.type_line] : []),
     ...tipFacts().map((f) => `${f.title}: ${f.display}`),
   ];
   const status =() => listingStatus(props.result.id);
@@ -272,7 +292,7 @@ export function TradeResultRow(props: TradeResultRowProps) {
     <div class="rc-wrap" id={resultCardId(props.result.id)}>
       <div
         class="rc"
-        classList={{ 'rc--expanded': props.isExpanded && !detailed(), 'rc--gone': gone(), 'rc--static': detailed(), 'rc--starred': !!props.isStarred, 'rc--tight': tight() }}
+        classList={{ 'rc--expanded': props.isExpanded && !detailed(), 'rc--gone': gone(), 'rc--static': detailed(), 'rc--starred': !!props.isStarred, 'rc--tight': tight(), 'rc--facts': hasFacts() }}
         onClick={handleRowClick}
       >
         <div class="rc__lead">
@@ -297,7 +317,7 @@ export function TradeResultRow(props: TradeResultRowProps) {
           </Show>
         </div>
 
-        <div class="rc__body" classList={{ 'rc__body--cols': hasColumns() }}>
+        <div class="rc__body" classList={{ 'rc__body--cols': hasColumns(), 'rc__body--facts': hasFacts() }}>
           <div class="rc__id" ref={observeId}>
             <div class="rc__title" ref={(el) => (titleEl = el)}>
               {/* The name's tooltip: the name, the base (Compact hides it) and
@@ -313,7 +333,6 @@ export function TradeResultRow(props: TradeResultRowProps) {
               <Show when={tipFacts().length > 0}>
                 <span class="rc-sr">, {tipFacts().map((f) => `${f.title} ${f.display}`).join(", ")}</span>
               </Show>
-              <Show when={showBase()}><span class="rc__base" data-tip-overflow data-tip={props.result.type_line}>{props.result.type_line}</span></Show>
             </div>
             <div class="rc__meta" ref={(el) => (metaEl = el)}>
               {props.metaLead}
@@ -374,6 +393,39 @@ export function TradeResultRow(props: TradeResultRowProps) {
                   informs but doesn't decide a purchase (user, Dec 3 2026) */}
             </div>
           </div>
+
+          {/* The item-stat column: DPS or defences, each value a sort button */}
+          <Show when={hasFacts()}>
+            <div class="rc__facts">
+              <For each={props.facts}>
+                {(f) => {
+                  const n = () => nums().get(f.col.key);
+                  const active = () => props.sort?.key === f.col.key;
+                  return (
+                    <button
+                      type="button"
+                      class="rc__fact-btn"
+                      classList={{ "rc__fact-btn--active": active(), "rc__fact-btn--none": !n() }}
+                      disabled={!props.onSort || !!props.sortingKey}
+                      data-tip={`${f.col.text}${n() ? `: ${n()!.display}` : ": none"}
+${active() ? "Click to reverse the order" : "Click: sort all listings by this, highest first"}`}
+                      aria-label={`${f.col.text} ${n()?.display ?? "none"}. Sort all listings by ${f.col.text}`}
+                      aria-pressed={active()}
+                      onClick={(e) => { e.stopPropagation(); props.onSort?.(f.col); }}
+                    >
+                      <span class="rc__fact-btn-label">{f.short}</span>
+                      <span class="rc__fact-btn-value">
+                        {n()?.display ?? "—"}
+                        <Show when={active()}>
+                          <span class="rc__fact-btn-arrow" aria-hidden="true">{props.sortingKey === f.col.key ? " …" : props.sort?.dir === "desc" ? " ▼" : " ▲"}</span>
+                        </Show>
+                      </span>
+                    </button>
+                  );
+                }}
+              </For>
+            </div>
+          </Show>
 
           <Show
             when={hasColumns()}

@@ -11,10 +11,10 @@ import { Show, For, createMemo } from "solid-js";
 import type { ResultColumn, TradeResultItem, UniquePriceLookup } from "../../types";
 import { TradeResultRow, resultCardId } from "./TradeResultRow";
 import { ResultColumnsHeader } from "./ResultColumnsHeader";
-import { comparablePrice, findBeaten, isCheapestFirst, labelsWithin, sortKeyFor, splitColumns, visibleColumns, type ResultSort } from "../../utils/resultColumns";
+import { comparablePrice, factColumns, findBeaten, isCheapestFirst, labelsWithin, sortKeyFor, splitColumns, visibleColumns, type ResultSort } from "../../utils/resultColumns";
 import { createColumnFit, CELL_MIN_PX, COMPACT_CELL_MIN_PX } from "./columnFit";
 import { createListLayout } from "./listLayout";
-import { dealFitRef } from "./dealFit";
+import { listFitRef } from "./listFit";
 import { PriceSummary } from "./PriceSummary";
 import { DensitySwitch } from "./DensitySwitch";
 import { resultDensity } from "../../utils/resultDensity";
@@ -93,8 +93,16 @@ export function TradeResults(props: TradeResultsProps) {
   // the rest are listed under each listing's values
   const columnFit = createColumnFit(() => (resultDensity() === "compact" ? COMPACT_CELL_MIN_PX : CELL_MIN_PX));
   // Item | stats | deal from 560 px, stacked below (listLayout.ts)
-  const layout = createListLayout(() => resultDensity() === "compact");
+  const layout = createListLayout(() => resultDensity() === "compact", () => facts().length);
   const split = createMemo(() => splitColumns(columns(), columnFit.fit(), props.sort?.key));
+  // The item-stat column: DPS or defences. Compact (one line per listing):
+  // weapons only the total DPS, side by side with the defences otherwise,
+  // one sub-column each (user, Dec 5 2026: the name took the room)
+  const facts = createMemo(() => {
+    const all = factColumns(props.results, columns());
+    if (resultDensity() !== "compact") return all;
+    return all.some((f) => f.col.key === "dps") ? all.filter((f) => f.col.key === "dps") : all.filter((f) => !f.col.key.endsWith("dps"));
+  });
   const allLabels = createMemo(() => labelsWithin(columns(), columns()));
   const cheapestFirst = () => isCheapestFirst(props.sort);
   /** What the results are sorted by, said above the list (null = the default, cheapest first) */
@@ -168,7 +176,7 @@ export function TradeResults(props: TradeResultsProps) {
           <DensitySwitch guide="trade.density" />
           </div>
           <div
-            ref={(el) => { layout.ref(el); dealFitRef(el); }}
+            ref={(el) => { layout.ref(el); listFitRef(el); }}
             /* One class string: with `class` AND `classList`, a density change
                rewrote `class` and dropped the classList's rc-list--wide */
             class={`trade-results__list rc-list rc-list--${resultDensity()}${layout.wide() ? " rc-list--wide" : ""}${layout.buyIcon(columns().length) ? " rc-list--buy-icon" : ""}`}
@@ -186,6 +194,7 @@ export function TradeResults(props: TradeResultsProps) {
               sortingKey={props.sortingKey}
               emptyNote={columns().length === 0}
               onAdjustFilters={props.onAdjustFilters}
+              facts={facts()}
             />
             <For each={props.results}>
               {(result) => (
@@ -208,6 +217,10 @@ export function TradeResults(props: TradeResultsProps) {
                   beatenBy={beaten().get(result.id) ?? null}
                   onShowListing={showResultCard}
                   showEquiv={mixedCurrencies()}
+                  facts={facts()}
+                  sort={props.sort}
+                  onSort={props.onSort}
+                  sortingKey={props.sortingKey}
                 />
               )}
             </For>

@@ -60,6 +60,19 @@
   --poe-tier-crafted-bg: rgba(136, 136, 255, 0.9);
   --poe-tier-crafted-ink: #1a1a2e;
   --poe-tier-desecrated-bg: rgba(150, 170, 40, 0.14);
+  /* Sockets drawn over GGG's item art (ItemArt.tsx): the art is the game's own
+     dark picture in every theme, so the sockets look like the game's in every
+     theme too: a dark well with a bronze rim, PoE1 colours as rings */
+  --art-socket-well: rgba(12, 10, 8, 0.78);
+  --art-socket-rim: #8c7650;
+  --art-socket-link: #c9b17a;
+  --art-socket-r: #d23a32;
+  --art-socket-g: #4aa83c;
+  --art-socket-b: #4f86e0;
+  --art-socket-w: #e6e2d8;
+  --art-socket-a: #6a6a6a;
+  --art-socket-dv: #8c6ad6;
+  --art-shadow: rgba(0, 0, 0, 0.6);
 }
 
 /* ===== A theme's character beyond colour: shared defaults (today's look)

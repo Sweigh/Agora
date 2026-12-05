@@ -122,6 +122,34 @@ const FACTS: [string, string, string][] = [
   ["gem_level", "Lv", "Gem level"],
 ];
 
+/** The item-stat column (Relaxed / Detailed; user, Dec 5 2026): weapon DPS
+ *  or the three defences, between the name and the searched stats, each
+ *  value a sort button. Order: pDPS, eDPS, DPS; AR, EV, ES. */
+const FACT_COLUMNS: [string, string, string][] = [
+  ["pdps", "pDPS", "Physical DPS"],
+  ["edps", "eDPS", "Elemental DPS"],
+  ["dps", "DPS", "Total DPS"],
+  ["ar", "AR", "Armour"],
+  ["ev", "EV", "Evasion"],
+  ["es", "ES", "Energy Shield"],
+];
+
+export interface FactColumn {
+  /** A prop column (sortKeyFor = the bare filter id GGG sorts by: "es") */
+  col: ResultColumn;
+  short: string;
+}
+
+/** The values of FACT_COLUMNS some listing has, minus those already a column
+ *  (a searched Energy Shield stays its own column) */
+export function factColumns(items: TradeResultItem[], columns: ResultColumn[] | undefined): FactColumn[] {
+  const asColumn = new Set((columns ?? []).filter((c) => c.kind === "prop").map((c) => c.key));
+  const nums = items.map((i) => itemNumbers(i));
+  return FACT_COLUMNS
+    .filter(([key]) => !asColumn.has(key) && nums.some((n) => (n.get(key)?.value ?? 0) > 0))
+    .map(([key, short, text]) => ({ short, col: { kind: "prop", key, id: key, text, min: null, max: null } }));
+}
+
 export function cardFacts(item: TradeResultItem, columns: ResultColumn[] | undefined): CardFact[] {
   const nums = itemNumbers(item);
   const asColumn = new Set((columns ?? []).filter((c) => c.kind === "prop").map((c) => c.key));

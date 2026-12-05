@@ -1563,6 +1563,15 @@ pub struct TradeResultItem {
     /// The listing's note ("~b/o 1 divine")
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Inventory size in cells (the item art's shape: sockets are drawn on it)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub w: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub h: Option<i32>,
+    /// Every socket in order, with what sits in it (`socket_slots`): the
+    /// expanded view draws them over the item art like the game
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub socket_slots: Vec<SocketSlot>,
     /// See FetchListing::hideout_token
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hideout_token: Option<String>,
@@ -4495,6 +4504,64 @@ fn checked_ranges(text: &str, ranges: &[[f64; 2]]) -> Vec<[f64; 2]> {
 ///   "hash": "stat.desecrated.stat_1", "mods": [{"name": "Dazzling", "tier": "P4", ...}, ...]}`
 /// GGG markup is stripped; a multi-line description gives one line per row,
 /// each with the entry's tier label.
+/// One socket of a listing (GGG's ItemSocket + the item in it, if any)
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct SocketSlot {
+    /// Link group: sockets of one group are linked (PoE1)
+    pub group: i64,
+    /// PoE1 colour: R, G, B, W, A (abyss), DV (delve)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+    /// PoE2: gem, jewel or rune
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filled: Option<SocketedItem>,
+}
+
+/// What sits in a socket: a gem, rune, soul core, talisman, jewel
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct SocketedItem {
+    pub name: String,
+    /// GGG's art (https://web.poecdn.com only, like the item's own)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Its effect / mod lines, for the socket's tooltip
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<String>,
+}
+
+/// An item's sockets in order with their socketed items (`socketedItems[]`,
+/// placed by their `socket` index; one without an index takes the first free
+/// socket of its kind, so nothing is lost if GGG ever leaves it out)
+pub(crate) fn socket_slots(item: &serde_json::Value) -> Vec<SocketSlot> {
+    let Some(sockets) = item.get("sockets").and_then(|s| s.as_array()) else { return Vec::new() };
+    let text = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).filter(|x| !x.is_empty()).map(str::to_string);
+    let mut slots: Vec<SocketSlot> = sockets.iter().map(|s| SocketSlot {
+        group: s.get("group").and_then(|g| g.as_i64()).unwrap_or(0),
+        colour: text(s, "sColour"),
+        kind: text(s, "type"),
+        filled: None,
+    }).collect();
+    for si in item.get("socketedItems").and_then(|v| v.as_array()).into_iter().flatten() {
+        let name = text(si, "typeLine").or_else(|| text(si, "baseType")).or_else(|| text(si, "name")).unwrap_or_default();
+        let mut lines: Vec<String> = Vec::new();
+        for key in ["implicitMods", "explicitMods", "enchantMods"] {
+            lines.extend(parse_mod_array(si, key).into_iter().map(|l| l.text));
+        }
+        let filled = SocketedItem { name, icon: text(si, "icon").filter(|u| is_item_art_url(u)), lines };
+        let index = si.get("socket").and_then(|x| x.as_u64()).map(|x| x as usize);
+        let target = match index {
+            Some(i) if i < slots.len() && slots[i].filled.is_none() => Some(i),
+            _ => slots.iter().position(|s| s.filled.is_none()),
+        };
+        if let Some(i) = target {
+            slots[i].filled = Some(filled);
+        }
+    }
+    slots
+}
+
 /// An item's sockets written like the game. PoE1: colours by link group
 /// ("R-G-B B", "A" abyss, "DV" delve, "W" white); PoE2 sockets have no colour
 /// or links (augment sockets), so the count ("3"). None without sockets.
@@ -5351,6 +5418,9 @@ pub async fn fetch_items_checked(
             requirements: property_list("requirements").filter(|r| !r.is_empty()),
             sockets: format_sockets(item),
             note: get_str("note").filter(|n| !n.trim().is_empty()),
+            w: get_i32("w"),
+            h: get_i32("h"),
+            socket_slots: socket_slots(item),
         }
     }).collect();
 
@@ -5616,6 +5686,34 @@ mod fetch_reuse_tests {
 mod socket_tests {
     use super::format_sockets;
     use serde_json::json;
+
+    #[test]
+    fn socketed_items_land_in_their_sockets() {
+        // PoE2: two rune sockets, a rune in the second (by its index)
+        let poe2 = json!({
+            "sockets": [{"group": 0, "type": "rune"}, {"group": 1, "type": "rune", "item": "rune"}],
+            "socketedItems": [{"socket": 1, "typeLine": "Lesser Iron Rune",
+                "icon": "https://web.poecdn.com/gen/image/x/Rune.png",
+                "explicitMods": ["12% increased Armour"]}]
+        });
+        let slots = super::socket_slots(&poe2);
+        assert_eq!(slots.len(), 2);
+        assert!(slots[0].filled.is_none());
+        let r = slots[1].filled.as_ref().unwrap();
+        assert_eq!((r.name.as_str(), r.lines.clone()), ("Lesser Iron Rune", vec!["12% increased Armour".to_string()]));
+        assert_eq!(slots[1].kind.as_deref(), Some("rune"));
+        // PoE1: colours and links kept; a gem without an index takes the first free socket;
+        // an image from anywhere but GGG's image server is dropped
+        let poe1 = json!({
+            "sockets": [{"group": 0, "sColour": "R"}, {"group": 0, "sColour": "G"}],
+            "socketedItems": [{"typeLine": "Fireball", "icon": "https://evil.example/x.png"}]
+        });
+        let slots = super::socket_slots(&poe1);
+        assert_eq!(slots[0].colour.as_deref(), Some("R"));
+        assert_eq!(slots[0].filled.as_ref().map(|f| f.name.as_str()), Some("Fireball"));
+        assert_eq!(slots[0].filled.as_ref().and_then(|f| f.icon.clone()), None);
+        assert!(super::socket_slots(&json!({})).is_empty());
+    }
 
     #[test]
     fn sockets_are_written_like_the_game() {
