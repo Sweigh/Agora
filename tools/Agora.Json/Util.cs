@@ -87,7 +87,7 @@ namespace Agora.Json
                 List<GemResultData> listGemResultData = new();
                 List<(string Id, string Name, int Level, int[] StatMin, int[] StatMax)> tierRawEntries = new();
                 List<(string Id, int Domain, int Level, int[] StatMin, int[] StatMax)> eldritchEntries = new();
-                List<(string Id, int Level, int[] StatMin, int[] StatMax, string?[] StatTexts, HashSet<string>? AvailableOn)> statTierEntries = new();
+                List<(string Id, int Level, int[] StatMin, int[] StatMax, string?[] StatTexts, HashSet<string>? AvailableOn, int GenerationType)> statTierEntries = new();
 
                 // PARSING CSV TO JSON
                 string[]? header = null;
@@ -840,7 +840,7 @@ namespace Agora.Json
             string? modId,
             string? modName,
             List<(string Id, string Name, int Level, int[] StatMin, int[] StatMax)> tierEntries,
-            List<(string Id, int Level, int[] StatMin, int[] StatMax, string?[] StatTexts, HashSet<string>? AvailableOn)>? statTierEntries = null,
+            List<(string Id, int Level, int[] StatMin, int[] StatMax, string?[] StatTexts, HashSet<string>? AvailableOn, int GenerationType)>? statTierEntries = null,
             HashSet<string>? availableOn = null)
         {
             if (string.IsNullOrEmpty(modId) || string.IsNullOrEmpty(modName))
@@ -892,7 +892,9 @@ namespace Agora.Json
                             statMin[..statCount],
                             statMax[..statCount],
                             statTexts,
-                            availableOn
+                            availableOn,
+                            // mods.dat GenerationType (ModGenerationType, 1-based): 1 = prefix, 2 = suffix
+                            GetIntField(csv, "GenerationType")
                         ));
                     }
                 }
@@ -1243,7 +1245,7 @@ namespace Agora.Json
         /// Value: array of mod families with their tier ranges at the corresponding stat position.
         /// </summary>
         private static StatTierData BuildStatTierData(
-            List<(string Id, int Level, int[] StatMin, int[] StatMax, string?[] StatTexts, HashSet<string>? AvailableOn)> entries)
+            List<(string Id, int Level, int[] StatMin, int[] StatMax, string?[] StatTexts, HashSet<string>? AvailableOn, int GenerationType)> entries)
         {
             // Group by mod ID prefix (same grouping as BuildModTierData)
             var groups = entries
@@ -1305,10 +1307,18 @@ namespace Agora.Json
                     if (tierEntryList.Count == 0)
                         continue;
 
+                    // The family's side when every tier agrees (a prefix or suffix ladder);
+                    // null for other generation types or a mixed group
+                    var generations = sortedEntries.Where(e => statPos < e.StatMin.Length).Select(e => e.GenerationType).Distinct().ToList();
+                    string? affix = generations.Count == 1
+                        ? generations[0] switch { 1 => "prefix", 2 => "suffix", _ => null }
+                        : null;
+
                     var family = new StatTierFamily
                     {
                         ModGroup = modGroup,
                         StatPosition = statPos,
+                        Affix = affix,
                         Tiers = tierEntryList.ToArray()
                     };
 
