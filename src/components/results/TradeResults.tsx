@@ -9,7 +9,7 @@
 
 import { Show, For, createMemo } from "solid-js";
 import type { ResultColumn, TradeResultItem, UniquePriceLookup } from "../../types";
-import { TradeResultRow, resultCardId } from "./TradeResultRow";
+import { BeatenIcon, TradeResultRow, resultCardId } from "./TradeResultRow";
 import { ResultColumnsHeader } from "./ResultColumnsHeader";
 import { comparablePrice, factColumns, findBeaten, isCheapestFirst, labelsWithin, sortKeyFor, splitColumns, visibleColumns, type ResultSort } from "../../utils/resultColumns";
 import { createColumnFit, CELL_MIN_PX, COMPACT_CELL_MIN_PX } from "./columnFit";
@@ -168,7 +168,7 @@ export function TradeResults(props: TradeResultsProps) {
               </Show>
               <Show when={beaten().size > 0}>
                 <span data-tip="Another listing costs the same or less and is at least as good on every searched stat and on the defences / DPS shown on the cards. Unsearched mods aren't compared.">
-                  {beaten().size} beaten on price and searched stats
+                  <span class="rc-summary__beaten"><BeatenIcon /></span>{beaten().size} beaten on price and searched stats
                 </span>
               </Show>
             </p>

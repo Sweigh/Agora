@@ -367,11 +367,12 @@ export function TradeResultRow(props: TradeResultRowProps) {
                   <button
                     class="rc__beaten"
                     onClick={(e) => { e.stopPropagation(); props.onShowListing?.(b().id); }}
+                    aria-label={`Beaten by ${b().name || b().type_line}: show it`}
                     data-tip={`Beaten by ${b().name || b().type_line} (${beatenPrice()}): it costs the same or less and is at least as good on every searched column and on the defences / DPS shown on the cards. Unsearched mods aren't compared. Click to show it.`}
                   >
-                    {/* Compact says only "Beaten" (the name is in the tooltip) */}
-                    <span class="rc__beaten-long">Beaten by {b().name || b().type_line}</span>
-                    <span class="rc__beaten-short">Beaten</span>
+                    {/* A symbol, not "Beaten (by …)" (user, Dec 5 2026: the
+                        word widened the item column); the tooltip says it */}
+                    <BeatenIcon />
                   </button>
                 )}
               </Show>
@@ -572,3 +573,18 @@ function SourceBadges(props: { sources: ModSource[]; isPoe2?: boolean; before?: 
     </Show>
   );
 }
+
+/** "A listing at least as good costs the same or less": a falling trend
+ *  line (this one is the worse deal). The first symbol, an arrow out of a
+ *  box, read as a browser's "open in a new tab" (user, Dec 5 2026). On a
+ *  beaten card (click: show the better one) and in the "N beaten" line above
+ *  the list, so the symbol explains itself. */
+export function BeatenIcon() {
+  return (
+    <svg class="rc__beaten-icon" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M1.5 4.5L6 9l3-3 5.5 5.5" />
+      <path d="M10.5 11.5h4v-4" />
+    </svg>
+  );
+}
+

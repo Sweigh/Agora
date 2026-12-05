@@ -27,6 +27,7 @@ import { CheckIcon, Checklist, Choice, GuideOutline, GuidePoints, Key } from "..
 import { availableThemes } from "../themes";
 import { FirstCheck, WhereNext, gameName, plural } from "./shared";
 import type { ViewType } from "../types";
+import { BeatenIcon } from "../components/results/TradeResultRow";
 
 
 function GameAndLeague(props: { host: GuideHost }) {
@@ -454,8 +455,8 @@ export const gettingStarted = defineGuide({
       ),
       tip: () => (
         <>
-          Click a listing to see all its mods with their tiers, the seller, and <b>Check if still listed</b>.{" "}
-          <b>Beaten</b> means another listing is at least as good for no more.
+          Click a listing to see its stats, its mods with their tiers, and <b>↻</b> (the seller, and a check that it's still listed).{" "}
+          <span class="rc-summary__beaten"><BeatenIcon /></span>means another listing is at least as good for no more: click it to see that one.
         </>
       ),
     },

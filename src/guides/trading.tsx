@@ -20,6 +20,7 @@ import { defineGuide, guideEventCount, guideEventSince, guideProgress, hotkeyTex
 import { Checklist, GuideOutline, GuidePoints, Key } from "../components/guide/GuideParts";
 import { runningLiveCount } from "../utils/liveSearch";
 import { FirstCheck, WhereNext, plural } from "./shared";
+import { BeatenIcon } from "../components/results/TradeResultRow";
 
 const hasItem = (h: GuideHost) => h.itemKind() === "trade";
 const hasResults = (h: GuideHost) => h.searchDone() && h.resultCount() > 0;
@@ -258,7 +259,7 @@ export const tradingGuide = defineGuide({
           />
         </>
       ),
-      tip: () => <><b>Beaten by</b> names a listing that's at least as good for no more.</>,
+      tip: () => <><span class="rc-summary__beaten"><BeatenIcon /></span>on a listing: another one is at least as good for no more. Point at it to see which; click it to go there.</>,
     },
     {
       id: "site",

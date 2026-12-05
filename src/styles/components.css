@@ -4232,24 +4232,52 @@ input:checked + .toggle-slider::before {
   font-style: italic;
 }
 
+/* "Beaten": a symbol (BeatenIcon; was the words "Beaten (by …)", which
+   widened the item column; user, Dec 5 2026). A small round button in the
+   gold, the tooltip naming the better listing, a click showing it. */
 .rc__beaten {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: calc(18px * var(--text-scale));
+  height: calc(18px * var(--text-scale));
   padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  font-size: var(--font-size-sm);
+  border: 1px solid color-mix(in srgb, var(--hue-gold) 55%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--hue-gold) 12%, transparent);
   color: var(--hue-gold);
-  text-decoration: underline dotted;
-  text-underline-offset: 2px;
   cursor: pointer;
-  white-space: nowrap;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .rc__beaten:hover {
+  border-color: var(--color-accent-bright);
   color: var(--color-accent-bright);
+}
+
+/* At the item column's right edge, so the marks line up down the list
+   whatever the name's length (user, Dec 5 2026) */
+.rc__beaten {
+  margin-left: auto;
+}
+
+/* Compact (one line): the tags line takes the room after the name, so the
+   mark can reach the right edge */
+.rc-list--wide.rc-list--compact .rc__meta {
+  flex-grow: 1;
+}
+
+.rc__beaten-icon {
+  width: calc(11px * var(--text-scale));
+  height: calc(11px * var(--text-scale));
+}
+
+/* The same symbol in the "N beaten" line above the list, so it explains itself */
+.rc-summary__beaten {
+  display: inline-flex;
+  vertical-align: -2px;
+  margin-right: 4px;
+  color: var(--hue-gold);
 }
 
 /* Value cells. auto-fit + 1fr: the columns share the free space (shorter eye
@@ -4326,10 +4354,6 @@ input:checked + .toggle-slider::before {
 
 .rc__extra .rc-tag {
   flex: 0 0 auto;
-}
-
-.rc__beaten-short {
-  display: none;
 }
 
 .rc__extra strong {
@@ -5112,13 +5136,6 @@ input:checked + .toggle-slider::before {
   display: none;
 }
 
-.rc-list--compact .rc__beaten-short {
-  display: inline;
-}
-
-.rc-list--compact .rc__beaten-long {
-  display: none;
-}
 
 /* One line: the stat text is cut ("…", tooltip has it all), its tag stays */
 .rc-list--compact .rc__extra-text {
