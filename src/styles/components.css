@@ -4261,6 +4261,17 @@ input:checked + .toggle-slider::before {
   margin-left: auto;
 }
 
+/* Relaxed / Detailed: the mark on the name's row, centred on it; a long
+   name gives way ("…", tooltip) before the mark does */
+.rc__title > .rc__beaten {
+  align-self: center;
+}
+
+.rc-list:not(.rc-list--compact) .rc__title > .rc__name {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
 /* Compact (one line): the tags line takes the room after the name, so the
    mark can reach the right edge */
 .rc-list--wide.rc-list--compact .rc__meta {

@@ -11,8 +11,10 @@
  *   rest goes to the searched stats (user: "only as wide as needed").
  *
  * **Only elements sized by their own content are measured**, never one sized
- * by the column being fitted (the header's sort button is `width: 100%`:
- * measuring it grew the deal panel on every fit, Dec 5 2026).
+ * by the column being fitted, **and never with an auto margin** (the header's
+ * sort button is `width: 100%`: measuring it grew the deal panel on every fit;
+ * the beaten mark's `margin-left: auto` did the same to the item column; both
+ * Dec 5 2026).
  */
 
 import { onCleanup } from "solid-js";
@@ -117,11 +119,21 @@ function fitItem(list: HTMLElement) {
     // The name: its full text (scrollWidth: it's cut with "…" when narrower)
     const name = id.querySelector<HTMLElement>(".rc__name");
     if (name) widest = Math.max(widest, name.scrollWidth);
+    // The name's row with the beaten mark on it: the name in full + the mark
+    // (its width, never its auto margin) + the gap
+    const mark = id.querySelector<HTMLElement>(".rc__title > .rc__beaten");
+    if (name && mark) {
+      const title = id.querySelector<HTMLElement>(".rc__title")!;
+      widest = Math.max(widest, name.scrollWidth + px(getComputedStyle(title).columnGap) + mark.getBoundingClientRect().width);
+    }
     // Each tag / line under it (they wrap, so the widest one counts): its
     // full content (scrollWidth), since a line held to the column's width
-    // ("Beaten by …", max-width 100%) would keep the column as narrow as it is
+    // would keep the column as narrow as it is. **Never with its margins:**
+    // the beaten mark is pushed right by `margin-left: auto`, whose margin is
+    // the column's free space, so counting it grew the column on every fit
+    // until it took all the room (Dec 5 2026).
     for (const el of id.querySelectorAll<HTMLElement>(".rc__meta > *")) {
-      widest = Math.max(widest, outerWidth(el), el.scrollWidth);
+      widest = Math.max(widest, el.getBoundingClientRect().width, el.scrollWidth);
     }
   }
   const w = Math.min(300 * s, Math.max(110 * s, widest + chrome(ids[0]) + 2));

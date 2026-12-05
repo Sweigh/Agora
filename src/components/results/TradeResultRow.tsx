@@ -258,6 +258,25 @@ export function TradeResultRow(props: TradeResultRowProps) {
       ? props.priceInBase?.(props.result.price_amount, props.result.price_currency) ?? null
       : null;
   const showBase = () => !!props.result.name && props.result.type_line !== props.result.name;
+  /** The beaten mark (BeatenIcon): on the name's row in Relaxed / Detailed,
+   *  on the one line in Compact; right-aligned in both (user, Dec 5 2026: on
+   *  the line under the name it pushed the name off-centre beside the art) */
+  const beatenMark = () => (
+    <Show when={props.beatenBy}>
+      {(b) => (
+        <button
+          class="rc__beaten"
+          onClick={(e) => { e.stopPropagation(); props.onShowListing?.(b().id); }}
+          aria-label={`Beaten by ${b().name || b().type_line}: show it`}
+          data-tip={`Beaten by ${b().name || b().type_line} (${beatenPrice()}): it costs the same or less and is at least as good on every searched column and on the defences / DPS shown on the cards. Unsearched mods aren't compared. Click to show it.`}
+        >
+          {/* A symbol, not "Beaten (by …)" (user, Dec 5 2026: the
+              word widened the item column); the tooltip says it */}
+          <BeatenIcon />
+        </button>
+      )}
+    </Show>
+  );
   const nameTip = () => [
     displayName(),
     // The base type is only here (not on the card since Dec 5 2026: rare
@@ -333,6 +352,7 @@ export function TradeResultRow(props: TradeResultRowProps) {
               <Show when={tipFacts().length > 0}>
                 <span class="rc-sr">, {tipFacts().map((f) => `${f.title} ${f.display}`).join(", ")}</span>
               </Show>
+              <Show when={!compact()}>{beatenMark()}</Show>
             </div>
             <div class="rc__meta" ref={(el) => (metaEl = el)}>
               {props.metaLead}
@@ -362,20 +382,8 @@ export function TradeResultRow(props: TradeResultRowProps) {
                   <span class="rc-sr">, also: {foldedItems().map((it) => it.label).join(", ")}</span>
                 </span>
               </Show>
-              <Show when={props.beatenBy}>
-                {(b) => (
-                  <button
-                    class="rc__beaten"
-                    onClick={(e) => { e.stopPropagation(); props.onShowListing?.(b().id); }}
-                    aria-label={`Beaten by ${b().name || b().type_line}: show it`}
-                    data-tip={`Beaten by ${b().name || b().type_line} (${beatenPrice()}): it costs the same or less and is at least as good on every searched column and on the defences / DPS shown on the cards. Unsearched mods aren't compared. Click to show it.`}
-                  >
-                    {/* A symbol, not "Beaten (by …)" (user, Dec 5 2026: the
-                        word widened the item column); the tooltip says it */}
-                    <BeatenIcon />
-                  </button>
-                )}
-              </Show>
+              {/* Compact: the mark on the one line (fitLine counts it) */}
+              <Show when={compact()}>{beatenMark()}</Show>
               {/* Only "No longer listed" is on the card (it decides whether you
                   can buy); "still listed at 14:32" is in the details */}
               <Show when={status()?.state === "gone" ? status() : null}>
