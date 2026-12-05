@@ -64,9 +64,17 @@
 
 /* ===== A theme's character beyond colour: shared defaults (today's look)
    that a theme block MAY override. Fonts or a ground image need the browser
-   checks in CLAUDE.md "Adding a theme" (check:colours asks for the record). ===== */
-:root {
+   checks in CLAUDE.md "Adding a theme" (check:colours asks for the record).
+   Also on every [data-theme] element, so a preview of another theme (the
+   Settings swatches) shows that theme's character, not the active one's. ===== */
+:root,
+[data-theme] {
   /* adjustable by a theme */
+
+  /* Settings swatch: an extra band over the swatch's ground stripe, for a
+     theme whose ground, accent and ink alone read like another theme's
+     (an image layer; none = the plain ground) */
+  --swatch-stripe: none;
 
   /* Shape: every corner radius is N px × --radius-scale (0 = square, 1 =
      today); pills, switch tracks and count badges use --radius-pill. Circles
@@ -644,4 +652,174 @@
   --font-display: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
   --font-label: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
   --motion-scale: 1.15;
+}
+
+/* ===== Obsidian (prototype, Dec 4 2026): polished black glass. A neutral,
+   faintly cool near-black, flat surfaces with hairline edges, thin bright-gold
+   rules, warm off-white text (no cool white: the eye-strain rule). Started with
+   scripts/theme-palette.mjs --ground #1f1f22 --from agora-dark: the game and
+   status colours are fitted (unique, corrupted and the red socket lifted to
+   4.6:1, unlike Agora Dark's in-game values), the rest chosen. ===== */
+[data-theme="obsidian"] {
+  --scheme: dark;
+  --contrast-ground: #1f1f22;
+  --canvas: #0b0b0d;
+  --canvas-light: none;
+  --surface-sunk: rgba(0, 0, 0, 0.35);
+  --surface-1: rgba(255, 255, 255, 0.025);
+  --surface-2: rgba(255, 255, 255, 0.045);
+  --surface-3: rgba(255, 255, 255, 0.075);
+  --surface-solid: #151518;
+  --hover: rgba(255, 255, 255, 0.06);
+  --line: rgba(255, 255, 255, 0.07);
+  --line-strong: rgba(255, 255, 255, 0.14);
+  --field: rgba(0, 0, 0, 0.4);
+  --field-line: #5f5f68;
+  --text-1: #e6e2d8;
+  --text-2: #b4aea3;
+  --text-3: #958f84;
+  --accent: #e9bd5a;
+  --accent-deep: #c99838;
+  --on-accent: #17110a;
+  --accent-text: #ecc46e;
+  --accent-soft: rgba(233, 189, 90, 0.1);
+  --accent-line: rgba(233, 189, 90, 0.5);
+  --glass: rgba(13, 13, 16, 0.94);
+  --glass-line: rgba(255, 255, 255, 0.08);
+  --shadow-raised: 0 1px 0 rgba(0, 0, 0, 0.6);
+  --key-hairline: linear-gradient(90deg, transparent, #e9bd5a 18%, #e9bd5a 82%, transparent);
+  --key-opacity: 0.65;
+  --toggle-off: #2b2b31;
+  --toggle-knob: #e6e2d8;
+  --status-ok: #6fcf6f;
+  --status-warn: #e0b050;
+  --status-bad: #ff7b7b;
+  --status-ok-soft: rgba(76, 175, 80, 0.12);
+  --status-bad-soft: rgba(224, 82, 82, 0.12);
+  --scrim: rgba(0, 0, 0, 0.62);
+  --zebra: rgba(255, 255, 255, 0.02);
+  --gilded-text: linear-gradient(180deg, #fff0c2 0%, #f0cd77 45%, #c8923e 100%);
+  --status-info: #6aaaf5;
+  --shadow-ink: #000000;
+  --glow-gold: #f0be5a;
+  --badge-bg: rgba(58, 58, 64, 0.85);
+  --tip-line: #5e5136;
+  --banner-warn-bg: rgba(120, 78, 20, 0.92);
+  --banner-ok-bg: rgba(30, 90, 45, 0.92);
+  --banner-text: #fff4e0;
+  --poe-rarity-unique: #c6753c;
+  --poe-rarity-rare: #ffff77;
+  --poe-rarity-magic: #8888ff;
+  --poe-rarity-normal: #c8c8c8;
+  --poe-rarity-currency: #aa9e82;
+  --poe-rarity-gem: #1ba29b;
+  --poe-rarity-divination: #0ebaff;
+  --poe-corrupted: #fa4233;
+  --poe-crafted: #b4b4ff;
+  --poe-fractured: #a29162;
+  --poe-synthesised: #8888dd;
+  --poe-mirrored: #d4a84b;
+  --poe-foulborn: #d946ef;
+  --poe-socket-r: #f64843;
+  --poe-socket-g: #00b800;
+  --poe-socket-b: #5898fc;
+  --poe-socket-w: #ffffff;
+  --poe-tier-prefix: #6baed6;
+  --poe-tier-prefix-bg: rgba(34, 60, 88, 0.8);
+  --poe-tier-suffix: #a6d96a;
+  --poe-tier-suffix-bg: rgba(74, 106, 42, 0.8);
+  --poe-tier-implicit: #9090ff;
+  --poe-tier-implicit-bg: rgba(60, 48, 52, 0.8);
+  --poe-tier-enchant: #2eb8b8;
+  --poe-tier-enchant-bg: rgba(42, 106, 106, 0.8);
+  --poe-tier-fractured-bg: rgba(106, 90, 42, 0.8);
+  --poe-tier-augmented-bg: rgba(42, 90, 74, 0.8);
+  --poe-tier-rune: #b080b0;
+  --poe-tier-rune-bg: rgba(90, 58, 90, 0.8);
+  --poe-tier-desecrated: #b6d14a;
+  --poe-tier-scourge: #ff6666;
+  --poe-tier-scourge-bg: rgba(74, 42, 42, 0.8);
+  --poe-tier-mutated-bg: rgba(120, 40, 130, 0.8);
+  --poe-tier-pseudo: #b4b4ff;
+  --poe-tier-pseudo-bg: rgba(72, 72, 118, 0.8);
+  --poe-tier-t2-bg: rgba(60, 54, 20, 0.8);
+  --poe-tier-t3plus: #a6a6a6;
+  --poe-tier-good: #32cd32;
+  --poe-tier-good-bg: rgba(50, 205, 50, 0.15);
+  --poe-tier-warning: #ffa500;
+  --poe-tier-warning-bg: rgba(255, 165, 0, 0.15);
+  --poe-tier-dangerous: #ff4444;
+  --poe-tier-dangerous-bg: rgba(255, 0, 0, 0.2);
+  --hue-yellow: #e8d44d;
+  --hue-yellow-bg: rgba(90, 90, 50, 0.8);
+  --hue-gold: #d4b26a;
+  --hue-amber: #e0a050;
+  --hue-orange: #ec8050;
+  --hue-orange-bg: rgba(140, 50, 30, 0.8);
+  --hue-coral: #d87070;
+  --hue-coral-bg: rgba(110, 50, 50, 0.8);
+  --hue-lime: #b6d14a;
+  --hue-green: #70c070;
+  --hue-green-bg: rgba(50, 90, 50, 0.8);
+  --hue-teal: #40c8b8;
+  --hue-sky: #7cb8dc;
+  --hue-sky-bg: rgba(30, 80, 100, 0.8);
+  --hue-blue: #70a0e0;
+  --hue-blue-bg: rgba(40, 70, 110, 0.8);
+  --hue-mist: #a8c4e8;
+  --hue-indigo: #9090ff;
+  --hue-lavender: #c0b0ff;
+  --hue-violet: #b890d8;
+  --hue-violet-bg: rgba(80, 50, 120, 0.8);
+  --hue-pink: #f0b0f0;
+  --hue-rose: #c09098;
+  --color-bg-dark: #0d0d10;
+  --color-bg-panel: #141417;
+  --color-border: #26262b;
+  --color-border-input: #5f5f68;
+  --color-text-primary: #e6e2d8;
+  --color-text-secondary: #a9a49a;
+  --color-text-muted: #958f84;
+  --color-accent: #c99838;
+  --color-accent-light: #d4a84b;
+  --color-accent-bright: #f0c674;
+  --color-accent-text: #d4843f;
+  --color-success: #22c55e;
+  --color-warning: #f97316;
+  --color-error: #f64b4a;
+  --chart-text: #a6a29a;
+  --chart-grid: #18181b;
+  --chart-axis: #2e2e33;
+  --chart-crosshair: #56565d;
+  --chart-zero-line: #66666e;
+  --chart-price: #c6753c;
+  --chart-volume: rgba(233, 189, 90, 0.28);
+  --chart-rise: #22c55e;
+  --chart-fall: #f64b4a;
+  --chart-series-1: #d4843f;
+  --chart-series-2: #4fb3a9;
+  --chart-series-3: #a78bfa;
+  --chart-series-4: #e5c07b;
+  --tablet-any-rgb: 210, 201, 178;
+  --tablet-abyss-rgb: 170, 222, 110;
+  --tablet-breach-rgb: 214, 186, 255;
+  --tablet-delirium-rgb: 222, 226, 232;
+  --tablet-expedition-rgb: 112, 224, 206;
+  --tablet-ritual-rgb: 255, 170, 170;
+  --tablet-incursion-rgb: 236, 202, 104;
+  --tablet-map-boss-rgb: 246, 180, 130;
+  --tablet-generic-rgb: 148, 212, 250;
+
+  /* Character: sharp corners (switch tracks 2px), no glass blur, one thin
+     fading gold rule for the ornament, crisp motion (0.75x). Fonts: Agora's. */
+  --radius-scale: 0;
+  --radius-pill: 2px;
+  --glass-blur: none;
+  --key-height: 1px;
+  --key-size: 100% 1px;
+  --key-repeat: no-repeat;
+  --motion-scale: 0.75;
+  /* Its swatch (black, gold, cream) read like Agora Dark's: a cool steel band
+     on the black tells them apart */
+  --swatch-stripe: linear-gradient(90deg, transparent 50%, #7b8591 50%);
 }

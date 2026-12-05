@@ -1264,7 +1264,7 @@ pub fn set_descriptive_affix_labels(enabled: bool) -> Result<(), String> {
 /// src/themes/registry.ts (the first is the default). A theme missing here
 /// isn't saved; `themes_match_the_frontend_registry` and `npm run
 /// check:colours` catch a mismatch.
-pub const THEMES: &[&str] = &["agora-dark", "agora-light", "scholars-ledger"];
+pub const THEMES: &[&str] = &["agora-dark", "agora-light", "obsidian", "scholars-ledger"];
 
 /// A known theme id, or None for an unknown one (a file edited by hand, or a
 /// theme from a newer version): the default is used then.

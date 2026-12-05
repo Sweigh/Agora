@@ -24,6 +24,11 @@ export const THEMES = [
     description: 'Cream marble and sepia ink in warm daylight. Soft, never glaring.',
   },
   {
+    id: 'obsidian',
+    name: 'Obsidian',
+    description: 'Polished black glass and thin bright-gold rules: flat, sharp-cornered, crisp.',
+  },
+  {
     id: 'scholars-ledger',
     name: "Scholar's Ledger",
     description: 'Ruled ledger paper and iron-gall ink: square corners, serif headings, an oxblood accent.',

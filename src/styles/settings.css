@@ -732,7 +732,7 @@
 /* Each swatch carries its theme's data-theme, so it reads THAT theme's tokens
    whichever theme is on: the ground, the accent, the ink. A new theme needs
    nothing here. */
-.settings-theme__swatch > span:nth-child(1) { background: var(--canvas); }
+.settings-theme__swatch > span:nth-child(1) { background: var(--swatch-stripe), var(--canvas); }
 .settings-theme__swatch > span:nth-child(2) { background: var(--accent); }
 .settings-theme__swatch > span:nth-child(3) { background: var(--text-1); }
 
