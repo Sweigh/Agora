@@ -1474,12 +1474,24 @@ pub struct FetchItemData {
     pub socketed_items: Option<serde_json::Value>,
 }
 
+/// An item art address Agora may show: https on GGG's image server only
+pub(crate) fn is_item_art_url(url: &str) -> bool {
+    url.starts_with("https://web.poecdn.com/") && !url.contains(['"', '\'', '<', '>', ' '])
+}
+
 /// Enhanced result item for frontend display (includes full item details)
 #[derive(Debug, Clone, Serialize)]
 pub struct TradeResultItem {
     pub id: String,
     pub name: String,
     pub type_line: String,
+    /// The item's art on GGG's image server (the listing's `icon`); only an
+    /// https address on web.poecdn.com (the window's CSP allows no other host)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// GGG's `baseType` (a magic item's type line carries its affixes)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_type: Option<String>,
     pub price_amount: Option<f64>,
     pub price_currency: Option<String>,
     pub seller: String,
@@ -5199,6 +5211,8 @@ pub async fn fetch_items_checked(
             id: result.id,
             name: get_str_or_default("name"),
             type_line: get_str_or_default("typeLine"),
+            icon: get_str("icon").filter(|u| is_item_art_url(u)),
+            base_type: get_str("baseType").filter(|b| !b.is_empty()),
             price_amount: result.listing.price.as_ref().map(|p| p.amount),
             price_currency: result.listing.price.as_ref().map(|p| p.currency.clone()),
             seller: result.listing.account.name,
@@ -6198,6 +6212,15 @@ Item Level: 82
         req.selections = Some(sel(&[("equipment_filters", false, &[("es", range(None, Some(900.0)))])], None));
         let q = req.to_json()["query"].clone();
         assert_eq!(q["filters"]["equipment_filters"]["filters"]["es"], serde_json::json!({"min": 500.0, "max": 900}), "typed 500.0 kept, the selection's 900 an integer");
+    }
+
+    #[test]
+    fn item_art_only_from_ggg_image_server() {
+        assert!(is_item_art_url("https://web.poecdn.com/gen/image/WzI1LDE0/abc/Ring.png"));
+        assert!(!is_item_art_url("http://web.poecdn.com/gen/image/x.png"), "https only");
+        assert!(!is_item_art_url("https://evil.example/x.png"));
+        assert!(!is_item_art_url("https://web.poecdn.com.evil.example/x.png"));
+        assert!(!is_item_art_url("https://web.poecdn.com/x.png\" onerror=\"x"));
     }
 
     #[test]

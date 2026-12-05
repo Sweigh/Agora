@@ -175,6 +175,10 @@ export interface TradeResultItem {
   id: string;
   name: string;
   type_line: string;
+  /** The item's art (GGG's image server; https://web.poecdn.com only) */
+  icon?: string | null;
+  /** GGG's base type (a magic item's type line carries its affixes) */
+  base_type?: string | null;
   price_amount: number | null;
   price_currency: string | null;
   seller: string;

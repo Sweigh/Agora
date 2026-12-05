@@ -3286,6 +3286,26 @@ input:checked + .toggle-slider::before {
   background: var(--hover);
 }
 
+/* Relaxed / Detailed: the item's art beside the compare star (a wider lead;
+   the header is a .rc row too, so it widens with the cards). Compact keeps
+   the narrow lead: one-line rows, no art. */
+.rc-list:not(.rc-list--compact) .rc {
+  --rc-lead-w: calc(66px * var(--text-scale));
+}
+
+.rc-list:not(.rc-list--compact) .rc__lead {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 4px;
+}
+
+.rc__art {
+  max-width: calc(36px * var(--text-scale));
+  max-height: calc(40px * var(--text-scale));
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
 .rc__lead {
   grid-area: lead;
   width: var(--rc-lead-w);
@@ -4126,6 +4146,15 @@ input:checked + .toggle-slider::before {
   border: 1px solid var(--accent-line);
   border-radius: var(--radius-card);
   background: var(--accent-soft);
+}
+
+/* The searched item's art, at the start of the valuation band */
+.price-summary__art {
+  align-self: center;
+  max-width: calc(44px * var(--text-scale));
+  max-height: calc(48px * var(--text-scale));
+  object-fit: contain;
+  flex-shrink: 0;
 }
 
 .price-summary__stat {

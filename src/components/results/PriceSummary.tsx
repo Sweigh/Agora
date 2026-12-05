@@ -94,10 +94,29 @@ export function PriceSummary(props: PriceSummaryProps) {
     };
   });
 
+  /** The searched item's art: from a listing of the same unique (query name)
+   *  or, for a rare, the same base (query type). A search by category alone
+   *  gets none: its listings may be other bases. */
+  const art = createMemo(() => {
+    const q = props.query as { name?: unknown; type?: unknown } | undefined;
+    const pick = (v: unknown): string =>
+      typeof v === "string" ? v : v && typeof v === "object" && typeof (v as { option?: unknown }).option === "string" ? (v as { option: string }).option : "";
+    const name = pick(q?.name).toLowerCase();
+    const type = pick(q?.type).toLowerCase();
+    if (!name && !type) return null;
+    const hit = props.results.find((r) =>
+      r.icon && (name ? r.name.toLowerCase() === name : (r.base_type ?? r.type_line).toLowerCase() === type),
+    );
+    return hit?.icon ? { icon: hit.icon, label: pick(q?.name) || pick(q?.type) } : null;
+  });
+
   return (
     <section class="price-summary" aria-label="Price summary" data-guide="trade.price-summary">
       <Show when={prices() || ninja()}>
           <div class="price-summary__prices">
+            <Show when={art()}>
+              {(a) => <img class="price-summary__art" src={a().icon} alt={a().label} title={a().label} decoding="async" />}
+            </Show>
             <Show when={prices()}>
         {(p) => (
           <>

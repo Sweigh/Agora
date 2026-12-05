@@ -258,6 +258,10 @@ export function TradeResultRow(props: TradeResultRowProps) {
               </svg>
             </button>
           </Show>
+          {/* The item's art (not in Compact: one-line rows) */}
+          <Show when={props.result.icon && !compact()}>
+            <img class="rc__art" src={props.result.icon!} alt="" loading="lazy" decoding="async" />
+          </Show>
         </div>
 
         <div class="rc__body" classList={{ 'rc__body--cols': hasColumns() }}>
