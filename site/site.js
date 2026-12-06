@@ -235,8 +235,9 @@
 })();
 
 // ---- The hero's peek: three Agora scenes (price check, saved, live) ----
-// Turns every few seconds; holds while hovered, focused or off screen; the
-// pause button or picking a tab stops it. Starts paused under reduced motion.
+// Always turning, one scene after the other; holds while the window is hovered,
+// a tab has keyboard focus or the hero is off screen. Choosing a tab plays that
+// scene from its start, and the turning carries on from there.
 (function () {
   "use strict";
   var peek = document.querySelector(".peek");
@@ -244,11 +245,9 @@
   var tabs = Array.prototype.slice.call(peek.querySelectorAll(".peek__tab"));
   var panels = tabs.map(function (t) { return document.getElementById(t.getAttribute("aria-controls")); });
   var caps = Array.prototype.slice.call(peek.querySelectorAll(".peek__caps [data-for]"));
-  var pause = peek.querySelector(".peek__pause");
-  var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var DWELL = 6500;
   var current = 0, timer = 0, startedAt = 0, left = DWELL;
-  var stopped = still, hovered = false, focused = false, offscreen = false;
+  var hovered = false, focused = false, offscreen = false;
   peek.style.setProperty("--peek-dwell", DWELL + "ms");
 
   function show(i, focus) {
@@ -262,7 +261,10 @@
     });
     var id = panels[current].id;
     caps.forEach(function (c) { c.hidden = c.getAttribute("data-for") !== id; });
-    void panels[current].offsetWidth; // restart the scene's animation
+    // restart the scene's animation and the timer line, even on the same tab
+    peek.classList.remove("is-turning");
+    void peek.offsetWidth;
+    peek.classList.add("is-turning");
     panels[current].classList.add("is-on");
     if (focus) tabs[current].focus();
     left = DWELL;
@@ -272,10 +274,8 @@
   function held() { return hovered || focused || offscreen; }
   function schedule() {
     clearTimeout(timer); timer = 0;
-    peek.classList.toggle("is-turning", !stopped);
-    peek.classList.toggle("is-paused", stopped);
     peek.classList.toggle("is-held", held());
-    if (stopped || held()) return;
+    if (held()) return;
     startedAt = Date.now();
     timer = setTimeout(function () { show(current + 1); }, left);
   }
@@ -284,31 +284,25 @@
     change();
     schedule();
   }
-  function setStopped(v) {
-    stopped = v;
-    pause.setAttribute("aria-pressed", v ? "true" : "false");
-    pause.setAttribute("aria-label", v ? "Play the scenes" : "Pause the scenes");
-    left = DWELL;
-    // restart the timer line from the start
-    peek.classList.remove("is-turning"); void peek.offsetWidth;
-    schedule();
-  }
 
   tabs.forEach(function (t, k) {
-    t.addEventListener("click", function () { if (!stopped) setStopped(true); show(k); });
+    t.addEventListener("click", function () { show(k); });
   });
   peek.querySelector(".peek__tabs").addEventListener("keydown", function (e) {
     var to = { ArrowRight: current + 1, ArrowLeft: current - 1, Home: 0, End: tabs.length - 1 }[e.key];
     if (to === undefined) return;
     e.preventDefault();
-    if (!stopped) setStopped(true);
     show(to, true);
   });
-  pause.addEventListener("click", function () { setStopped(!stopped); });
   var win = peek.querySelector(".peek__window");
   win.addEventListener("mouseenter", function () { hold(function () { hovered = true; }); });
   win.addEventListener("mouseleave", function () { hold(function () { hovered = false; }); });
-  peek.addEventListener("focusin", function () { hold(function () { focused = true; }); });
+  // keyboard focus holds it (a clicked tab has focus but not :focus-visible)
+  peek.addEventListener("focusin", function (e) {
+    var kb = true;
+    try { kb = e.target.matches(":focus-visible"); } catch (err) { /* old browser: hold */ }
+    if (kb) hold(function () { focused = true; });
+  });
   peek.addEventListener("focusout", function (e) {
     if (!peek.contains(e.relatedTarget)) hold(function () { focused = false; });
   });
@@ -317,7 +311,5 @@
       hold(function () { offscreen = !es[0].isIntersecting; });
     }).observe(peek);
   }
-  pause.setAttribute("aria-pressed", stopped ? "true" : "false");
-  pause.setAttribute("aria-label", stopped ? "Play the scenes" : "Pause the scenes");
   show(0);
 })();

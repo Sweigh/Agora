@@ -187,7 +187,7 @@ p { margin: 0; color: var(--ink-2); }
   --mod: #8f8fff; --rare: #ffff77; --live: #4ade80;
   margin: 0; justify-self: end; width: min(100%, 470px);
 }
-.peek__bar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.peek__bar { display: flex; margin-bottom: 12px; }
 .peek__tabs { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: #fffdf8; border: 1px solid var(--hair-strong); }
 .peek__tab {
   appearance: none; border: 0; background: none; cursor: pointer;
@@ -204,14 +204,6 @@ p { margin: 0; color: var(--ink-2); }
 }
 .peek.is-turning .peek__tab[aria-selected="true"]::after { animation: peek-timer var(--peek-dwell, 6500ms) linear both; }
 .peek.is-held .peek__tab::after { animation-play-state: paused; }
-.peek__pause {
-  appearance: none; cursor: pointer; flex: 0 0 auto;
-  width: 34px; height: 34px; display: grid; place-items: center; padding: 0;
-  border-radius: 50%; border: 1px solid var(--hair-strong); background: #fffdf8; color: var(--ink-2);
-}
-.peek__pause:hover { color: var(--ink); }
-.peek__icon-play, .peek.is-paused .peek__icon-pause { display: none; }
-.peek.is-paused .peek__icon-play { display: block; }
 
 .peek__window {
   background: var(--app-bg); color: var(--app-text);
