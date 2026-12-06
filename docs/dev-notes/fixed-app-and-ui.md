@@ -1,0 +1,354 @@
+# Fixed issues: app, windows and UI
+
+Hotkeys, windows and webviews, config, tests, installer, CSS / Solid pitfalls, clean-ups, the history rewrites.
+
+_Moved from CLAUDE.md on Dec 6 2026; sections unchanged. Index: `CLAUDE.md`._
+
+### Dark Text on Dark Background in Settings (Fixed)
+
+**Issue:** Text in the settings panel (and other UI elements) appeared black on dark background, making it unreadable.
+
+**Root Cause:** In `src/styles/base.css`, the body color was set using invalid CSS:
+```css
+/* BROKEN - rgba() cannot accept hex color variables */
+color: rgba(var(--color-text-primary), var(--opacity-text));
+```
+Since `--color-text-primary` is `#e0e0e0` (a hex string), not RGB values, the `rgba()` function fails silently. The browser ignores the invalid rule and falls back to the default text color: **black**.
+
+**Fix Applied:**
+Changed `src/styles/base.css` line 64 to use the variable directly:
+```css
+/* FIXED - use variable directly without rgba() wrapper */
+color: var(--color-text-primary);
+```
+
+**Key Styling Files (Tauri/SolidJS version):**
+| File | Purpose |
+|------|---------|
+| `src/styles/variables.css` | CSS custom properties (colors, spacing, fonts) |
+| `src/styles/base.css` | Reset, typography, body styling |
+| `src/styles/settings.css` | Settings panel specific styles |
+| `src/styles/components.css` | Reusable component styles |
+| `src/styles/views.css` | View-specific styles |
+| `src/styles/layout.css` | Layout containers |
+| `src/styles/index.css` | Main entry point (imports all above) |
+| `tailwind.config.js` | Tailwind color definitions (`text-poe-text`, etc.) |
+
+**IMPORTANT:** `AppRefactored.tsx` imports from `./styles/` directory. Changes to `App.css` do NOT affect the running app!
+
+**Prevention:**
+- NEVER use `rgba(var(--hex-color), opacity)` - hex values don't work in rgba()
+- For opacity with hex colors, use: `color: var(--color-name)` with separate opacity control
+- Or define colors as RGB values: `--color-text-primary: 224, 224, 224;` then `rgba(var(--color-text-primary), var(--opacity))`
+- Always check browser dev tools "Computed" tab to verify actual rendered color
+- The `--color-text-primary` variable is `#e0e0e0` (light gray) - if you see black text, CSS is broken
+
+---
+
+### Hotkey Key Passthrough to Game (Fixed)
+
+**Issue:** When pressing CTRL+D for item lookup, the 'D' key was still being sent to PoE, causing character movement. This made item lookups inconsistent and disruptive.
+
+**Root Cause:** The `tauri_plugin_global_shortcut` plugin intercepts hotkeys but **does NOT suppress/consume them**. After Agora processed CTRL+D:
+1. Global shortcut callback fired -> Agora processed item lookup
+2. Original key event continued propagating -> PoE received 'D' -> character moved
+
+**Solution:** Replaced `tauri_plugin_global_shortcut` with the `global-hotkey` crate (v0.6), which uses the Windows `RegisterHotKey()` API that properly "steals" the hotkey. When a hotkey is registered with `RegisterHotKey()`:
+1. The hotkey is registered at the OS level
+2. The key combination is **prevented** from reaching other applications
+3. Only `WM_HOTKEY` messages are sent to the registering application
+
+**Key Files Changed:**
+- `src-tauri/Cargo.toml` - Removed `tauri-plugin-global-shortcut`, added `global-hotkey = "0.6"`
+- `src-tauri/capabilities/default.json` - Removed `global-shortcut:default` permission
+- `src-tauri/src/lib.rs` - Complete hotkey management refactoring:
+  - Created `HotKeyManagerWrapper` to safely store `GlobalHotKeyManager` in static
+  - Stored manager in `HOTKEY_MANAGER` static with `OnceCell`
+  - Stored registered hotkeys in `REGISTERED_HOTKEYS` static map
+  - Updated `setup_hotkeys()`, `apply_hotkeys_internal()`, `register_close_hotkey_internal()`, `unregister_close_hotkey_internal()` to use global statics
+
+**Implementation Notes:**
+- `GlobalHotKeyManager` doesn't implement `Send`/`Sync` due to internal raw pointers
+- Used `unsafe impl Send/Sync for HotKeyManagerWrapper` since all access is from main thread
+- Event handler uses `GlobalHotKeyEvent::set_event_handler()` which works across threads
+- Close hotkey is dynamically registered/unregistered based on window visibility
+
+**Behavior Change:**
+| Before | After |
+|--------|-------|
+| CTRL+D -> Agora processes -> 'D' sent to PoE | CTRL+D -> Agora processes -> Key consumed (no 'D' to PoE) |
+| Character moves during lookup | Character stays still |
+
+**Prevention:**
+- When implementing global hotkeys that need to be consumed (not pass-through), use `RegisterHotKey()` API or crates that wrap it
+- The Tauri global shortcut plugin is for non-consuming hotkeys only (like media keys)
+- The `global-hotkey` crate provides proper key suppression
+- **CRITICAL:** The `global-hotkey` crate fires `GlobalHotKeyEvent` for BOTH press AND release states. Always check `event.state == HotKeyState::Pressed` before handling the event, otherwise the handler runs twice
+
+---
+
+### GlobalHotKeyEvent State Check Missing (Fixed)
+
+**Issue:** Character movement during item lookups reappeared after switching to the `global-hotkey` crate.
+
+**Root Cause:** The `GlobalHotKeyEvent::set_event_handler()` callback fires for BOTH key press AND key release events. The original code from `tauri_plugin_global_shortcut` had a state check:
+```rust
+if event.state == ShortcutState::Pressed { ... }
+```
+
+But when migrating to `global-hotkey`, this check was not added, causing the handler to run twice (once on press, once on release).
+
+**Fix Applied:**
+Added state check at the start of the event handler:
+```rust
+GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
+    // Only handle key PRESS events, not release events
+    if event.state != HotKeyState::Pressed {
+        return;
+    }
+    // ... rest of handler
+}));
+```
+
+**Key File:**
+- `src-tauri/src/lib.rs` - Added `HotKeyState` import and state check in event handler
+
+**Prevention:**
+- When using `global-hotkey` crate, ALWAYS check `event.state == HotKeyState::Pressed` in the event handler
+- The event fires for both press and release - this is by design, not a bug
+- Import `HotKeyState` from `global_hotkey` alongside other types
+
+---
+
+### Ctrl+D Still Moved the Character in PoE2 (WASD) (Fixed — Nov 30 2026)
+
+**Issue:** In PoE2 (WASD movement) Ctrl+D often moved the character slightly, and the lookup sometimes didn't happen.
+
+**Root Cause:** `RegisterHotKey` only stops the WM_KEYDOWN message. The physical key still updates the async key state and raw input, which a game can read. Also, the copy sequence injects Ctrl-up while the user still holds D, so keyboard auto-repeat then sends plain `D` presses (no longer Ctrl+D) to PoE. The old `send_key_release(D)` only cancels a key-down PoE already saw.
+
+**Fix:** `services/key_guard.rs`, a `WH_KEYBOARD_LL` hook on its own thread. While a `POEWindowClass` window is in the foreground it takes over every registered hotkey except `close`: the key-down is swallowed and dispatched through `dispatch_hotkey` (via `run_on_main_thread`). Repeats and the key-up of that key are swallowed until it is released; a latch older than 1.5 s counts as stale, so a missed key-up can't block the key. Injected input (Agora's own Ctrl+Alt+C) is never touched. Outside PoE everything passes through and `RegisterHotKey` works as before; a swallowed press never reaches it, so nothing is handled twice. `register_configured_hotkeys` feeds the hook the hotkeys that registered.
+
+**Prevention:**
+- `RegisterHotKey` is not enough for keys a game binds. Game keys need the low-level hook.
+- Keep the hook callback trivial (no I/O, no waiting): Windows silently removes slow low-level hooks.
+- New hotkey actions go in `dispatch_hotkey`, which both paths use.
+
+---
+
+### League Dropdown Only Shows One Option (Fixed)
+
+**Issue:** League dropdown only showed "Standard" even though both Standard and Hardcore were in the JSON file.
+
+**Root Causes:**
+1. BOM character (`\u{feff}`) in `LeaguesTwo.json` causing JSON parse failure
+2. CSS `overflow: hidden` on parent elements clipping the upward-opening dropdown menu
+
+**Fix Applied:**
+1. Added BOM stripping in `league_service.rs`: `contents.trim_start_matches('\u{feff}')`
+2. Changed CSS to `overflow: visible` on `html, body, #root` and `.app-container`
+
+**Key Files:**
+- `src-tauri/src/services/league_service.rs` - BOM stripping
+- `src/styles/base.css` - overflow: visible
+
+---
+
+### Remote Trade Webview Could Invoke Any App Command (Fixed — security)
+
+**Issue:** The embedded `trade-browser` webview (pathofexile.com, plus any third-party script it loads or site the user navigates to) could call every `#[tauri::command]`, including `open_url` which passed arbitrary strings to ShellExecute.
+
+**Root Cause:** Tauri v2 only enforces the ACL for app commands when the app defines an **app manifest** (`tauri-2.9.5 src/webview/mod.rs`: `if plugin_command.is_some() || has_app_acl_manifest`). `build.rs` was a bare `tauri_build::build()`, so app commands were never checked regardless of origin.
+
+**Fix Applied:**
+- `src-tauri/build.rs` defines an app manifest listing every command (`COMMANDS`)
+- `src-tauri/permissions/app-commands.toml` groups `allow-<command>` permissions into the `app-commands` set
+- `capabilities/default.json` grants `app-commands` to window `main` with no `remote` entry → local app origin only. Removed unused `opener:default`, `clipboard-manager:default`, `core:webview:allow-create-webview-window`
+- Deleted the unused `open_url` command
+- Trade webview: `.on_navigation()` allows only `https`/`about` schemes; `validate_trade_url()` requires https pathofexile.com for URLs passed to `show_trade_webview`/`initiate_purchase`
+
+**Prevention:**
+- **When adding a new `#[tauri::command]`: add it to `generate_handler!`, to `COMMANDS` in `build.rs`, AND to `permissions/app-commands.toml`** (slug: underscores → hyphens, e.g. `get_leagues` → `allow-get-leagues`). Missing entries fail at runtime with "Command X not allowed by ACL".
+- Never add a `remote` entry to a capability that grants app commands
+- Injected trade-page scripts report back via `document.title` (`AGORA_*` prefixes), not IPC — keep it that way
+
+### Stale Clipboard Parsed When Nothing Was Copied (Fixed)
+
+**Issue:** Pressing Ctrl+D with the cursor not over an item (or while PoE was slow) re-parsed and re-searched the *previous* item, spending rate-limit budget. The Craft of Exile hotkey URL-encoded whatever was on the clipboard (could be a password) and opened it on craftofexile.com. The hideout hotkey wiped the user's clipboard.
+
+**Root Cause:** `copy_item_from_game` sent Ctrl+Alt+C, slept, and callers read the clipboard without checking that it changed.
+
+**Fix Applied:** `copy_item_from_game` snapshots `GetClipboardSequenceNumber()` before copying and polls (≤300ms extra) until it changes, returning `CopyResult { game_version, copied }`. Item lookup emits an empty payload (blank manual-search view) when `!copied`; wiki/ninja/CoE do nothing. CoE only sends text that parses as a valid item. Hideout restores the previous clipboard text.
+
+**Key Files:** `src-tauri/src/lib.rs`, `src-tauri/Cargo.toml` (`Win32_System_DataExchange` feature)
+
+**Prevention:**
+- Never trust that a simulated copy succeeded — always compare the clipboard sequence number
+- Never send raw clipboard contents to an external site
+
+### Config File Silently Reset to Defaults (Fixed)
+
+**Issue:** Any read/parse failure of `AgoraTauri.json` (crash mid-write, Notepad-added BOM) yielded defaults, and the next setter overwrote the file — losing hotkeys, POESESSID, install paths and map-mod tiers. Concurrent setters (main thread + async commands + startup task) could also undo each other.
+
+**Fix Applied (`config_service.rs`):**
+- BOM stripped before parsing
+- Unparseable file is copied to `AgoraTauri.json.bak` (or a timestamped `.bak` if one exists) before running on defaults; saves are refused until the backup exists. `get_config_load_warning()` is shown in the startup toast.
+- Atomic save: write `.tmp`, flush, rename
+- `update_config(|c| ...)` holds the write lock through mutate + save; all setters use it
+- Legacy `opacity` migrated once at load (was dropped on first save)
+
+**Prevention:**
+- All config mutations go through `update_config` — never `get_config()` → modify → save
+- Never `unwrap_or_default()` a user data file that will be written back
+
+### `cargo test` Could Not Run (Fixed)
+
+**Issues:**
+1. Test fixtures didn't compile after struct fields were added (E0063) — tests silently hadn't run for months. `ItemModifier` now derives `Default`; fixtures use `..Default::default()`.
+2. The lib test executable crashed at launch with `STATUS_ENTRYPOINT_NOT_FOUND (0xc0000139)`: tauri-build only links its Common Controls v6 manifest into bin targets. `build.rs` now disables tauri-build's manifest (`WindowsAttributes::new_without_app_manifest()`) and embeds the same `windows-app-manifest.xml` into every target via `/MANIFEST:EMBED /MANIFESTINPUT`.
+3. Filter cache tests raced on the process-global cache — serialized with `CACHE_TEST_LOCK`.
+
+**Prevention:**
+- Run `cargo test --manifest-path src-tauri/Cargo.toml` after changing any struct used in tests
+- Tests touching global caches/statics must hold a shared test lock
+
+### Trade Webview Stayed Visible Over Settings (Fixed)
+
+**Issue:** Opening Settings while on the Trade Site tab left the pathofexile.com webview drawn over the settings panel.
+
+**Root Cause:** The trade webview is a **native child webview** layered above the page — `<Show>`/CSS can't hide it. The show/hide effect in `AppRefactored.tsx` tracked view/tab/url but not `showSettings()`. Also, `show_trade_webview` can wait on the rate limiter; if the user switched away meanwhile, the late show put the webview back on screen.
+
+**Fix Applied:** `webviewShouldBeVisible()` (settings closed + trade view + browser tab + url) drives the effect and `resizeTradeWebview`; `showTradeWebview` re-hides after its await if visibility no longer applies.
+
+**Prevention:** Any new overlay/panel/view that can cover the Trade view must be added to `webviewShouldBeVisible()`. Popups too: the header's rate breakdown (hover) hides the webview via `ratesPopupOpen` (`WindowChrome` `onRatesPopup`), and the browser placeholder then explains why (`TradeView` `browserCovered`). HTML can never be drawn above the native webview.
+
+### Robustness Batch — Nov 2026 Audit P2 (Fixed)
+
+| Bug | Root cause | Fix | Prevention |
+|---|---|---|---|
+| Splash stayed on top forever | Startup awaited network calls and Agora.Json.exe with no timeouts | `startup_step()` 30s `tokio::time::timeout` per step; Agora.Json `run_with_timeout` kills after 180s; 90s splash watchdog | Time-box every startup await; always-on-top UI needs a watchdog |
+| Network calls could hang | Ad-hoc `reqwest::Client::new()` with no timeout | Shared `services::http::client()` (30s / 10s connect), one `USER_AGENT` (no personal info); stash cookie set per request, `set_sensitive` | Never build ad-hoc clients |
+| Ctrl+D during splash → "Unknown item base type" | Hotkeys registered immediately; data loaded only after network refreshes | Startup phases: disk caches first, `DATA_READY` flag ("still loading" toast), then refresh; `refresh_filter_data` no longer clears the cache before downloading | Load from disk before network |
+| UI froze 0.2–0.45s per hotkey | global-hotkey calls handlers on the main thread; the copy sequence sleeps | `spawn_copy_worker` (std::thread + busy guard); window/hotkey calls via `run_on_main_thread` | Never sleep in a hotkey callback |
+| Escape swallowed in PoE after hiding from tray | Tray show/hide bypassed the close-hotkey helpers | All show/hide via `show_window_internal`/`hide_window_internal` | Never call `window.show()/hide()` on main directly |
+| Window restored off-screen | Saved position never checked against monitors | ≥100×50 px must overlap a monitor work area, else centre on primary | Validate saved geometry |
+| Second instance: silent hotkey failures, 2 tray icons, file races | No single-instance guard | `tauri-plugin-single-instance` (registered FIRST) → "already running" toast | Keep it the first plugin |
+| Hotkey failures/duplicates silent | Errors only logged; two registration loops with different rules | One `register_configured_hotkeys`; `apply_hotkeys` returns failures (shown in Settings + toast); `set_hotkey` rejects duplicate combos (`find_hotkey_conflict`) | Surface `RegisterHotKey` errors |
+| Steam installs regenerated data every launch | Steam exes have no version info → always "needs update"; game-running check compared raw path strings | `GameDataFingerprint[Two].json` (size+mtime of `Content.ggpk`/`Bundles2/_.index.bin` + Agora.Json.exe); `normalize_path_for_compare` | Never rely on exe version alone; never compare Windows paths as strings |
+| Overlay could steal focus from PoE | tao `show()` uses `SW_SHOW` | `ShowWindow(SW_SHOWNOACTIVATE)` before `window.show()` (keeps tao's visibility state) | — |
+| Newer toast hidden early | Older toast timer hid the shared window | `TOAST_GENERATION` counter | Shared windows need ownership tokens |
+| Toast couldn't close itself | `window.__TAURI__` undefined; toast window in no capability | `capabilities/toast.json` (only `core:window:allow-hide`); page uses `__TAURI_INTERNALS__.invoke('plugin:window\|hide')`. NOT `withGlobalTauri` (would expose the API to the trade webview) | Static `public/*.html` pages get their own minimal capability |
+| Main window reacted to toast/splash focus/move events | `listen("tauri://…")` targets every window | `getCurrentWindow().onFocusChanged/onMoved/onResized` | Never bare-`listen` for `tauri://` window events |
+| ~35 Tailwind utilities generated no CSS | Tailwind v4 configured v3-style (`@tailwind base`, no `@config`) | `variables.css`: `@import "tailwindcss/theme.css" layer(theme); @config …; @tailwind utilities;` — **no preflight** | Never import full `tailwindcss` (brings preflight); grep built CSS for new classes |
+| PoE1 divine values = chaos values | Currency-category failure → `divine_chaos` fell back to 1.0, cached 45–60 min | Currency failure is an `Err`; partial snapshots carry `error_message`, held only in a 5-min memory `DEGRADED_CACHE` | Never use 1.0 as a rate fallback |
+| Price history lost on corrupt file / grew to 23 MB | Parse failure → defaults overwrote file; non-atomic; only loaded league trimmed; zero prices recorded | `.bak` backup (saves refused if backup fails), atomic compact writes, all leagues pruned to 14 days / 720 points per item, unpriced skipped | `fs_util::write_atomic` for every user data file |
+| Stash scan stored the wrong tab after reordering; stale tiers after crafting | `tabIndex` from a list loaded once; tier cache keyed by item id only | Item fetches use `tabs=1`, resolve index from tab id (1 retry); cache key = id + FNV-1a of mod lines | Address stash tabs by id; FNV not `DefaultHasher` (not stable across Rust versions) |
+| Possible panic every launch trimming tier_validation_log | `contents[len/2..]` inside a multibyte char | `fs_util::cap_file` (byte-based, cuts after `\n`); all appended logs capped 1 MB → 512 KB | Never slice a `str` at a computed byte offset |
+| A bad 200 response corrupted data caches | Currency wrote the raw body before parsing; gem data only fell back on network errors | Validate (non-empty) then atomic write; fall back to disk on any failure (currency, gem, league, filter) | Validate, then write |
+| Currency chart showed a stale currency / never retried | No request guard; dedupe key kept on error; effect tracked pricing refreshes | Request token; clear key on error; reset range only `on(highlightedCurrency)` | Async effects need request guards |
+| Unique jewels/flasks got rare-style defaults | Flask/jewel branches ran before the unique branch | Unique branch first; `use_exact_value` mods (Timeless seeds) always enabled | — |
+
+### Installer Asked to Uninstall Instead of Updating (Fixed — Nov 30 2026)
+
+**Issue:** Running a newer Agora installer over an older install showed Tauri's "Already Installed" page with "Uninstall before installing" pre-selected, instead of simply updating.
+
+**Root cause:** This is the standard behaviour of Tauri's built-in NSIS template (`PageReinstall`), and there is no config option to change it. Only the updater's `/UPDATE` flag skips the page.
+
+**Fix:** A custom template, `src-tauri/windows/installer.nsi` (`bundle.windows.nsis.template` in `tauri.conf.json`), based on the built-in template of **Tauri CLI 2.9.6**:
+- An older Agora installed: skip the page and update in place, exactly like "Do not uninstall" / the updater's `/UPDATE`. The install-folder page is skipped too (`SkipIfPassiveOrUpgrade`; the previous location is restored by `RestorePreviousInstallLocation`).
+- Same-version reinstall, downgrade, and WiX (MSI) migration still show the page.
+- User data is never at risk either way. The uninstaller only deletes `%APPDATA%\com.agora.poe-overlay`, and only if its checkbox is ticked; Agora's data lives in `%APPDATA%\Agora` and the POESESSID in Credential Manager.
+
+**When upgrading the Tauri CLI:** the template must match the CLI's version, because the CLI fills in its `{{handlebars}}` variables. Re-extract the built-in template from `node_modules/@tauri-apps/cli-win32-x64-msvc/cli.win32-x64-msvc.node`: the text from `Unicode true` through the `FunctionEnd` after the desktop shortcut's `SetLnkAppUserModelId`. Then re-apply the changes with `python -I src-tauri/windows/customize_nsis.py <extracted> src-tauri/windows/installer.nsi`. Each replacement asserts a single match, so template changes fail loudly. The generated script for each build is at `src-tauri/target/release/nsis/x64/installer.nsi`.
+
+### P3 Cleanup — Nov 2026 Audit (Done)
+
+- **Dead code removed:** 21 app commands with no frontend caller (popup x7, `greet`, `set_click_through`, `parse_item`, `load_filters`, `get_rate_limit_status`, `get_default_league`, `get_all_mod_tiers`, `get_window_position`/`get_window_size` (setup calls the `config_service` functions directly), `get_currency_trade_tag`, `get_currency_entries`, `save_hourly_price_history` (the backend's `capture_snapshot` persists history), `get_tier_validation_summary`, `get_stash_scan_status`) plus the service functions only they used. Also removed: the hover-popup window (it was created hidden at **every startup**), `public/popup.html`, the ITEM POPUP CSS section (51 unused classes), `src/context/*`, and the dead `PseudoModFilters`/`PopupPosition`/`PinnedPopup`/`CurrencyEntry` types. `cargo check` now has zero warnings.
+- **Dec 4 2026 (user's request):** the dev-only "Diag DOM" button under the Search results and its command `diagnose_trade_dom` (`build_diagnostic_js`: dumped the trade webview's DOM via `AGORA_DIAG_` titles) were removed. The `AGORA_DIAG_` title handler and the `trade-diag` event stay: the purchase click fallback reports through them (`AGORA_DIAG_PURCHASE_…` → `purchase_log.txt`).
+- **Dependencies removed:** npm `@tauri-apps/plugin-clipboard-manager`, `plugin-global-shortcut`, `plugin-opener`, `autoprefixer`; crates `tauri-plugin-opener` (links open via `open::that`), `strsim`, `dashmap`, `uuid`.
+- **CSP enabled** (`tauri.conf.json` `csp`/`devCsp`): `default-src 'self'`; images also `data: asset: https://web.poecdn.com` (the only external host, for currency icons); `connect-src ipc: http://ipc.localhost` (+ Vite HMR websocket in dev). `style-src 'unsafe-inline'` with `dangerousDisableAssetCspModification: ["style-src"]`: Tauri's injected style hashes would make browsers ignore `'unsafe-inline'` and break inline `style` attributes. Inline scripts in splash/toast HTML are hashed by Tauri. **When adding an external image/font/API host to the main window, add it to BOTH `csp` and `devCsp`.** The CSP doesn't apply to the remote trade webview.
+- **POESESSID moved to Windows Credential Manager** (`services/credential_store.rs`, target `Agora/POESESSID`, generic credential, DPAPI-protected per Windows user). `config_service::migrate_legacy_session()` runs at startup: it moves a plain-text value from `AgoraTauri.json` and removes it only after the credential write succeeds. If Credential Manager already has a value, that one wins. `get_poe_session_id()` falls back to the legacy field only if migration failed. **Never write a session id into `AppConfig.poe_session_id`.** The round-trip test is `#[ignore]` (touches the real store): `cargo test credential_store -- --ignored`.
+- **`.claude/settings.local.json` untracked:** it was committed before the `.gitignore` rule. Its history was checked: no secrets (only commit hashes matched a 32-hex pattern).
+- **`oo2core.dll` — DECIDED Nov 30 2026: keep bundling it (user's call, risk accepted).** Background: this is RAD Game Tools' / Epic's proprietary **Oodle** decompressor. LibGGPK3 (`LibGGPK3.LibBundledGGPK3` 2.6.5, used by Agora.Json) needs it to read PoE bundles. Agora redistributes it in the installer (`src-tauri/resources/tools/`, also `tools/Agora.Json/Resources/`) with no licence grant (**not in git since Dec 6 2026**, `.gitignore`: keep local copies; contributors supply their own, see CONTRIBUTING.md); the DLL has no version or copyright info, and neither PoE install folder ships its own copy. Other community tools commonly bundle it, but it is unlicensed redistribution. Options: keep bundling (accept the risk; fine for personal use, riskier for public releases); have users supply it; or switch to an open-source decoder if a newer LibGGPK3 supports one (unverified). **Confirmed Dec 6 2026, when open-sourcing (user's decision):** keep bundling it in the installer and keep Agora.Json's game-file extraction (independence from RePoE and its update delays; the common practice in PoE apps); the DLL itself is no longer in git. Agora.Json is the only thing that needs it (LibGGPK3 decompresses the game's bundles with it); without it no Bases / Mods / ModTiers / StatTiers are generated: price checks keep the tier and range from the advanced copy but lose the full tier ladder (slider range, tier-floor minimum), and the PoE1 stash value scores need StatTiers entirely.
+
+### Open-Source History Rewrite (Done — Dec 6 2026)
+
+**Why:** the owner's rule (their `CLAUDE.local.md`): no personal name anywhere, also in git history, before the repo goes public.
+
+**What was done:** `git filter-repo` (installed in a throwaway venv: the Windows Store Python disables user site-packages) on a `--mirror` clone, then force-pushed by the user; the working copy was moved with `git fetch` + `git reset --mixed origin/master` (files untouched: the HEAD tree was identical, `175b4be`).
+- `--mailmap`: every author / committer name that was the user's real name or a short form of it → `Sweigh` (the noreply address; `sweigh@gmail.com` kept where it was the address). maxensas's commits untouched.
+- `--replace-text` / `--replace-message`: the Windows user name in old file contents (home-folder paths, the Cargo author) → `user`.
+- Paths removed from every commit: `oo2core.dll`, `reference/`, `.claude/settings.local.json`, `LibDat2_old.dll`.
+- Stripped: the 20 binary blobs over 1 MB that HEAD doesn't use (Xiletrade's updater exes, old Agora.Json.exe builds, archives; 321 MB raw).
+- Result: 1,418 commits (4 that only touched removed files dropped), pack 238 MB → 65 MB; a scan of every blob for the name found none (one hit inside a game image's ICC colour profile is a standard four-letter tag, not text).
+
+**Commit hashes in this file written before the history rewrites of Dec 6 2026 refer to the old history.** There were two: this one, then removing the 139 `Co-Authored-By: Claude` lines the same day (same tool, `--message-callback`; files unchanged, `v1.0.0` moved with its commit, force-pushed by the user, local reflogs pruned). Old hashes can't be looked up (the backup was deleted, user's request): find a change by its date or commit message (`git log --since` / `--grep`).
+
+**Not done:** GitHub keeps the old commits reachable by their exact hash until its garbage collection runs; GitHub Support can run it on request. **The user decided to leave them (Dec 6 2026): don't suggest it again.**
+
+**Prevention:** the repo's `user.name` is `Sweigh` (the global one isn't); `release.ps1` remaps the home folder out of the Rust exe and refuses to publish one that still contains it.
+
+### Dropdowns Opened on the Wrong Option / "Move to" Did Nothing (Fixed — Nov 30 2026)
+
+**Issue:** The saved-search "Move to…" dropdown showed "New group…" and choosing it did nothing.
+
+**Root Cause:** Solid applies `<select value={…}>` **before** the `<For>` options exist, so nothing matches and the browser selects the first enabled option. The placeholder was `disabled`, so "New group…" became the selected value, and picking an already-selected option fires no `change` event. The same mechanism can show the wrong initial option in any select whose options come from `<For>`.
+
+**Fix:** set `selected={…}` on each `<option>`, which is applied as each option is created. A placeholder is `selected hidden`, not `disabled`. Applied to the trade filter dropdowns and Listing type, the stat-group type, the "Add stat group" and Move to menus, the league picker and the currency category.
+
+**Prevention:** Never rely on `<select value>` alone when options are rendered with `<For>`/`<Show>`; also mark the option `selected`. Action menus built on a select need a hidden, selected placeholder so every real choice is a change.
+
+### "ffi" Disappeared in Bold / Italic / Small-Caps Text (Fixed — Dec 1 2026)
+
+"Desecrated Suffix" rendered as "Desecrated Su  x" (and "Efficiency" as "E  ciency"). **Fontin Bold, Italic and SmallCaps map "ffi" to an empty ligature glyph**; Regular has no such ligature. It was verified in a browser by rendering each style with ligatures on and off. Fix: `font-variant-ligatures: no-common-ligatures` on `*` in `base.css`. "ffi" is the only ligature these fonts apply, so nothing else changes. **Don't re-enable ligatures** (e.g. `font-variant-ligatures: normal` on a component) while the app uses these font files.
+
+Also: the price check's unrevealed / veiled mod row now has its own UNREVEALED (PoE1: VEILED) badge next to SUFFIX/PREFIX. `TierBadge` only shows when a mod has no kind label.
+
+### API Indicator Tooltip Under the Nav Column (Fixed — Dec 3 2026)
+
+The header's API usage / blocked indicator (`RateLimitIndicator.tsx`) had its own tooltip: a CSS `::after` from a `data-tooltip` attribute, inside the header's stacking context, so the nav column (painted later) covered it, and it looked unlike every other tooltip (10 px text too). It now uses `data-tip` (the shared `TooltipLayer`, a portal above everything, which updates the text in place as the countdown ticks: the reason the CSS version existed was to avoid a native `title` flashing). Rule lines are readable ("Searches: 13/30 per 5m").
+
+**Prevention:** every tooltip goes through `data-tip` (or `InfoTip`); a CSS `::after` tooltip inside a container is clipped or covered by later siblings.
+
+### Text Size Slider Jittered and Got Stuck (Fixed — Dec 4 2026)
+
+**Issue:** dragging Settings → Display → Text Size glitched and often seemed stuck (user report).
+
+**Root cause:** a feedback loop. The slider applied `--text-scale` on every step, and the slider's own geometry scales with it: its width (`200px × scale`), the value readout before it (`min-width: 150px × scale`) and the page (`max-width: 760px × scale`). Each step resized and moved the track under the cursor, the browser read a new value from the cursor's place on the moved track, which applied another size, and so on. Also, when the page grew past the window a scrollbar appeared and shifted everything 8 px.
+
+**Fix (`SettingsPanel.tsx`):** while the slider is dragged with the mouse (`pointerdown` → `textDragging`), only its value and a sample line at the target size (`.settings-text-sample`) follow; the window's size is applied on release (`pointerup` on window, which also covers a release without a `change` event) and saved once. The keyboard still applies each step at once. `.settings-content` has `scrollbar-gutter: stable`. Checked in Chrome: the slider stays at the same x during a drag at 100% and 150%; one save on release.
+
+**Prevention:** a control must never change the size or position of itself while it's being used. A setting that rescales the layout (text size, zoom) previews on a sample while dragging and applies on release; reserve the scrollbar's room in pages whose height can change under the user's hand.
+
+### `class` + `classList` Dropped Classes (Fixed — Dec 3 2026)
+
+**Issue:** after switching the results' detail level, the list lost its three-column layout until the window crossed 560 px; in the Mods view a negative mod lost its `mod-row--negative` style after its tier was cycled.
+
+**Root cause:** in Solid, an element with a **changing** `class` and a `classList` loses the `classList` classes when `class` updates (it rewrites the attribute), and `classList` only re-adds a class when its own value changes.
+
+**Fix:** one class string (`` class={`a ${dynamic}${flag ? " b" : ""}`} ``) in `TradeResults`, `LiveView` and `ModsViewRow`. A fixed `class` with `classList` is fine (most uses).
+
+**Prevention:** never combine a `class` that can change with `classList` on the same element.
+
+### JS Escaping in `webview.eval()` (Fixed)
+
+**Issue:** Splash status, toast text and the purchase `listing_id` were interpolated into eval'd JS with hand-rolled `'` escaping. Backslashes (Windows paths in error messages) or `\r` produced a SyntaxError, so error toasts silently never appeared; `listing_id` (from the trade API) was injected unescaped into pathofexile.com.
+
+**Fix Applied:** `js_string()` in `lib.rs` (JSON-encodes the value) is used for every interpolated value.
+
+**Prevention:** Never build eval'd JS with `format!("'{}'", ...)` — always `js_string(value)`.
+
+---
+
+### Low Opacity Sometimes Showed a White Window (Fix applied, unverified — Nov 30 2026)
+
+**Issue:** Lowering Background Opacity sometimes gave proper transparency and sometimes a white UI. (The setting is now **Transparency**, Dec 2 2026: one `opacity` on `<body>`. It relies on the same transparent window, so this issue applies to it too.)
+
+**Likely cause:** The main window is `transparent: true` but, unlike splash/toast, had no `backgroundColor`. tao then leaves `WM_ERASEBKGND` to Windows, and a semi-transparent webview shows whatever the native window painted underneath. The window also gets `WS_EX_LAYERED` (click-through) without `SetLayeredWindowAttributes`, which makes compositing behaviour less predictable.
+
+**Fix applied:** `"backgroundColor": "#00000000"` on the main window, as on splash/toast (tao then erases to transparent black). If white still appears, investigate the `WS_EX_LAYERED` style next (`win32::setup_overlay_window`, `mouse_tracker.rs`).
+
+**Still white on the first show (reported Dec 3 2026, 0.6.0):** with Transparency set, the pinned window shown after the splash was white behind the UI; after closing it and showing it again with Ctrl+D it was right. The surface behind the page is the culprit: `setup_overlay_window` adds `WS_EX_LAYERED` to the existing (hidden) window, which gives it a new surface, but never sent `SWP_FRAMECHANGED` (required after style changes via `SetWindowLongPtr`) or repainted. The first show composed Agora over that unpainted surface; a hide/show repaints it with tao's transparent erase. **Fix (confirmed by the user in `tauri dev`, Dec 3 2026):** `setup_overlay_window` ends with `SetWindowPos(… SWP_FRAMECHANGED)`, and `show_window_internal` calls `win32::repaint` (`RedrawWindow` with erase, frame, all children, update now) on every show. Ruled out: WebView2's background (wry creates the controller with a transparent default, tao's `WM_ERASEBKGND` fills black = transparent) and the trade / bridge child webviews (parked at −10000). If it's still white, next try a hidden warm-up show/hide off-screen during setup, then `SetLayeredWindowAttributes` (risky: constant-alpha layering may drop per-pixel alpha).
+
+**Prevention:** Every `transparent: true` window needs `backgroundColor: "#00000000"`. After changing a window's extended style with `SetWindowLongPtr`, send `SWP_FRAMECHANGED` and repaint before it is shown.
+
+---

@@ -2,7 +2,7 @@
 
 Answer these before designing a new theme, a redesign or a new view's look. Each question shows **Agora's current answer**, so the work starts from what was already decided and why. Answer sections 1 and 3 first: context defines what "right" means, and readability can't be traded away.
 
-How to add a theme, step by step: CLAUDE.md, "Adding a theme". The tokens: `src/styles/tokens.css`.
+How to add a theme, step by step: `docs/dev-notes/styling.md`, "Adding a theme". The tokens: `src/styles/tokens.css`.
 
 ## 1. Context
 

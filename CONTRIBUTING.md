@@ -21,4 +21,4 @@ npm run check:guides   # every guide step's anchor still exists
 
 **The project page** lives in `site/` and publishes itself on every change (`.github/workflows/pages.yml`); its screenshots are in `docs/images/screenshots/`.
 
-`CLAUDE.md` holds the project's detailed notes: how each feature works, decisions and fixed bugs.
+`docs/dev-notes/` holds the project's detailed notes: how each feature works, decisions and fixed bugs (`CLAUDE.md` is the index and the short rules).

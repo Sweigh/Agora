@@ -37,3 +37,6 @@ oo2core.dll
 
 # Project page: copied from docs/images/screenshots/ at publish time
 /site/screenshots/
+
+# Personal Claude Code instructions and release status (not shared)
+*.local.md
