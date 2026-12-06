@@ -3,7 +3,7 @@
  *
  * Agora's Help page sends a short report here (POST /report, JSON); this
  * Worker checks it, limits how often one connection can report, and creates
- * an issue on the public releases repo through a GitHub App that may only
+ * an issue on Agora's repo (Sweigh/Agora) through a GitHub App that may only
  * touch issues of that repo. The App's private key lives here as a Worker
  * secret, never in Agora: anything shipped in the app can be extracted.
  *

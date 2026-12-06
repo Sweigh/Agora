@@ -10,11 +10,8 @@
   3. Copies installer, .sig, latest.json and a portable folder to the publish folder.
   4. With -Publish: creates GitHub release v<version> on the source repo
      (Sweigh/Agora, must be public) and uploads the installer, signature and
-     latest.json. Then posts the same latest.json as release v<version> on the
-     old releases repo (-FeedRepo, Sweigh/Agora-releases): copies of Agora up to
-     0.11.x only know that repo's address, and the latest.json there points at
-     the installer on the source repo. Installed Agoras see the update on their
-     next start (endpoint: releases/latest/download/latest.json).
+     latest.json. Installed Agoras see the update on their next start
+     (endpoint: releases/latest/download/latest.json).
 
   Bump the version first (package.json, src-tauri/Cargo.toml, src-tauri/tauri.conf.json)
   and commit it.
@@ -29,7 +26,6 @@ param(
     [switch]$Publish,
     [string]$KeyPath = (Join-Path $env:USERPROFILE ".tauri\agora-updater.key"),
     [string]$Repo = "Sweigh/Agora",
-    [string]$FeedRepo = "Sweigh/Agora-releases",
     [string]$PublishDir = (Join-Path $env:USERPROFILE "projects\New folder\Agora\publish")
 )
 
@@ -142,20 +138,6 @@ if ($Publish) {
         Remove-Item $notesTmp -ErrorAction SilentlyContinue
     }
     Write-Host "Released v$version on https://github.com/$Repo/releases" -ForegroundColor Green
-
-    # ---- Update feed for copies that only know the old releases repo ----
-    if ($FeedRepo -and $FeedRepo -ne $Repo) {
-        $feedNotes = Join-Path ([IO.Path]::GetTempPath()) "agora-feed-notes-$version.md"
-        [IO.File]::WriteAllText($feedNotes, "Update feed for copies of Agora up to 0.11.x. Agora is released on https://github.com/$Repo/releases.", (New-Object Text.UTF8Encoding $false))
-        try {
-            gh release create "v$version" --repo $FeedRepo --title "Agora $version" --notes-file $feedNotes $latestPath
-            if ($LASTEXITCODE -ne 0) { throw "gh release create on $FeedRepo failed ($LASTEXITCODE): older copies won't see v$version until it's posted there" }
-        }
-        finally {
-            Remove-Item $feedNotes -ErrorAction SilentlyContinue
-        }
-        Write-Host "Posted latest.json on https://github.com/$FeedRepo/releases (update feed for older copies)" -ForegroundColor Green
-    }
 } else {
     Write-Host "Not uploaded. Re-run with -Publish to create the GitHub release." -ForegroundColor Yellow
 }

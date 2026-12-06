@@ -17,8 +17,8 @@
  * answer true to the app; check them when a feature changes.
  *
  * The report form is sent from inside Agora (`send_report`) to Agora's report
- * relay, a Cloudflare Worker that creates the GitHub issue on the public
- * releases repo; no GitHub account needed. "Report on GitHub instead" opens
+ * relay, a Cloudflare Worker that creates the GitHub issue on Agora's repo
+ * (Sweigh/Agora); no GitHub account needed. "Report on GitHub instead" opens
  * GitHub's issue form in the browser with the same text filled in
  * (`open_issue_page`): the fallback when the relay isn't set up or fails, and
  * the way to attach files. Logs are never sent automatically: they can contain

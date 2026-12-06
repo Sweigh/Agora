@@ -3106,7 +3106,7 @@ fn get_support_info(app: tauri::AppHandle) -> services::support_service::Support
     services::support_service::support_info(app.package_info().version.to_string())
 }
 
-/// Tauri command: open a GitHub issue page of the public releases repo in the
+/// Tauri command: open a GitHub issue page of Agora's repo (Sweigh/Agora) in the
 /// browser: "bug" / "feature" (a new issue, form fields pre-filled) or "list".
 /// Only those pages: the URL is built here from a fixed base, never taken
 /// from the page.

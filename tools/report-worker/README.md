@@ -1,6 +1,6 @@
 # Agora report relay
 
-Agora's **Help → Send report** posts a short report here. This Cloudflare Worker checks it, limits how often one connection can report (5 an hour, 100 a day in total), and creates an issue on [Sweigh/Agora](https://github.com/Sweigh/Agora/issues) through a GitHub App that can only touch that repo's issues. (Until Dec 2026 it was Sweigh/Agora-releases; for an App installed then, add Sweigh/Agora under Settings → Applications → Agora Reports → Configure → Repository access, then `npx wrangler deploy`.) Users need no GitHub account.
+Agora's **Help → Send report** posts a short report here. This Cloudflare Worker checks it, limits how often one connection can report (5 an hour, 100 a day in total), and creates an issue on [Sweigh/Agora](https://github.com/Sweigh/Agora/issues) through a GitHub App that can only touch that repo's issues. Users need no GitHub account.
 
 The App's private key lives **only here, as a Worker secret**. It must never be put in Agora: anything shipped in the app can be extracted.
 

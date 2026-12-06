@@ -7,7 +7,7 @@ compatibility_date = "2026-11-01"
 [vars]
 GITHUB_OWNER = "Sweigh"
 GITHUB_REPO = "Agora"
-# Until Dec 2026 "Agora-releases". The App's installation must include this repo
+# The App's installation must include this repo
 # (GitHub: Settings > Applications > Agora Reports > Configure > Repository access).
 GITHUB_APP_ID = "6060618"
 GITHUB_INSTALLATION_ID = "189066300"

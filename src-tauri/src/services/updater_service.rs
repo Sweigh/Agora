@@ -1,8 +1,7 @@
 // Updater service - in-app updates via tauri-plugin-updater.
 //
-// Flow: check `latest.json` on the source repo's latest release, else on the
-// old releases repo (endpoints, tried in order, + pubkey in tauri.conf.json >
-// plugins.updater) -> if newer, remember the `Update` ->
+// Flow: check `latest.json` on Sweigh/Agora's latest release (endpoint +
+// pubkey in tauri.conf.json > plugins.updater) -> if newer, remember the `Update` ->
 // on user request download, verify the minisign signature against the pubkey,
 // and run the NSIS installer with `/UPDATE /P /R` (passive, in place, relaunch).
 // Our custom installer template (src-tauri/windows/installer.nsi) updates in

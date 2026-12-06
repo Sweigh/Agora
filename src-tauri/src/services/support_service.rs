@@ -1,7 +1,6 @@
 //! Help → report a problem (Dec 4 2026).
 //!
-//! Reports go to GitHub issues on the PUBLIC releases repo (the source repo is
-//! private). Two ways:
+//! Reports go to GitHub issues on Agora's public repo, Sweigh/Agora. Two ways:
 //! - **In Agora** (`send_report`): the Help page's short form is posted to
 //!   Agora's report relay, a Cloudflare Worker (`tools/report-worker/`) that
 //!   creates the issue through a GitHub App limited to that repo's issues. No
@@ -10,8 +9,8 @@
 //! - **On GitHub** (`issue_url`): GitHub's new-issue page in the browser, the
 //!   issue form pre-filled; the fallback when the relay isn't set up or fails.
 //!
-//! The issue forms live in the releases repo (`.github/ISSUE_TEMPLATE/`
-//! `bug.yml`, `feature.yml`; copies in `tools/release-repo/`). Their field ids
+//! The issue forms live in this repo (`.github/ISSUE_TEMPLATE/`
+//! `bug.yml`, `feature.yml`). Their field ids
 //! must match `FIELDS`: GitHub pre-fills a form field from the query
 //! parameter with the same id.
 
@@ -24,8 +23,7 @@ use std::sync::LazyLock;
 /// deployed: the Help page then offers only the GitHub form.
 pub const REPORT_ENDPOINT: &str = "https://agora-reports.poeagora.workers.dev/report";
 
-/// The source repo's issues (releases and the updater's latest.json live there
-/// too; copies up to 0.11.x linked to Sweigh/Agora-releases)
+/// Agora's issues (releases and the updater's latest.json live in the same repo)
 pub const ISSUES_URL: &str = "https://github.com/Sweigh/Agora/issues";
 
 /// Issue-form field ids Agora may pre-fill: the setup (both forms) and the
