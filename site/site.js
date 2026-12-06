@@ -1,4 +1,4 @@
-// Agora project page: the download button and the screenshot gallery.
+// Agora project page: the download button.
 // No trackers; the only request is GitHub's public API for the latest release.
 (function () {
   "use strict";
@@ -21,36 +21,4 @@
       })
       .catch(function () { /* keep the releases page link */ });
   }
-
-  // ---- Screenshots: shown only for images that exist in screenshots/ ----
-  // Add a file with one of these names and it appears; the section stays
-  // hidden while none exists.
-  var shots = [
-    { file: "price-check.png", caption: "A quick price check over the game" },
-    { file: "results.png", caption: "Listings with the stats you searched, side by side" },
-    { file: "compare.png", caption: "Compare the listings you starred" },
-    { file: "currency.png", caption: "Currency prices and history from poe.ninja" },
-    { file: "map-check.png", caption: "A waystone's mods at the cursor, coloured by your marks" },
-    { file: "themes.png", caption: "Four themes, from dark to daylight" }
-  ];
-  var section = document.getElementById("screenshots");
-  var grid = document.getElementById("shots-grid");
-  if (!section || !grid) return;
-  var figures = shots.map(function (s) {
-    var fig = document.createElement("figure");
-    fig.className = "shot";
-    fig.hidden = true;
-    var img = new Image();
-    img.alt = s.caption;
-    img.decoding = "async";
-    img.onload = function () { fig.hidden = false; section.hidden = false; };
-    img.onerror = function () { fig.remove(); };
-    img.src = "screenshots/" + s.file;
-    var cap = document.createElement("figcaption");
-    cap.textContent = s.caption;
-    fig.appendChild(img);
-    fig.appendChild(cap);
-    return fig;
-  });
-  figures.forEach(function (f) { grid.appendChild(f); });
 })();

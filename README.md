@@ -24,7 +24,7 @@
 
 **Agora sits over the game and tells you what an item is worth.** Hover an item, press <kbd>Ctrl</kbd>+<kbd>D</kbd>, and see the cheapest and typical price from the trade site's live listings. Then search, compare listings and travel to the seller without leaving Path of Exile. Free, open source, for Path of Exile 1 and 2.
 
-<!-- SCREENSHOT: docs/images/screenshots/price-check.png (a quick price check over the game). See docs/images/screenshots/README.md. -->
+<p align="center"><img src="docs/images/screenshots/demo-price-check.webp" alt="A rare ring's mods switched on in Agora's filters, then a search showing the cheapest and typical price above the listings" width="820"></p>
 
 ## Features
 
@@ -34,26 +34,31 @@
 ### A complete trade search
 Every filter the trade site offers, stat groups, columns for the stats you searched, three detail levels, sorting by any column, a side-by-side comparison of the listings you star, and **Purchase** to travel to the seller's hideout.
 
-<!-- SCREENSHOT: docs/images/screenshots/results.png (listings with the searched stats as columns) -->
-<!-- SCREENSHOT: docs/images/screenshots/compare.png (the Compare tab) -->
+<img src="docs/images/screenshots/results.webp" alt="Trade results for rare rings: life and resistance columns, prices and Purchase buttons" width="49%"> <img src="docs/images/screenshots/detailed.webp" alt="Detailed view: body armours with their art, runes in their sockets, prefixes and suffixes with tiers" width="49%">
+
+Star the listings you like and compare them side by side:
+
+<p align="center"><img src="docs/images/screenshots/demo-compare.webp" alt="Three listings starred, then the Compare tab showing them side by side" width="820"></p>
 
 ### Saved and live searches
 Keep searches in groups, import trade-site links, and get a sound and a desktop alert the moment a new listing matches, even while you play.
 
+<img src="docs/images/screenshots/live.webp" alt="Two live searches running, with new listings arriving in the feed" width="49%"> <img src="docs/images/screenshots/saved.webp" alt="Saved searches in groups, each with Run, Live and Edit" width="49%">
+
 ### Currency and market
 poe.ninja prices with history charts, buy and sell signals, price alerts, a flip calculator and a portfolio of your trades.
 
-<!-- SCREENSHOT: docs/images/screenshots/currency.png (the Currency view with a chart) -->
+<img src="docs/images/screenshots/currency.webp" alt="The Currency view: today's risers, fallers and signals, and a 30-day price chart" width="49%"> <img src="docs/images/screenshots/portfolio.webp" alt="Portfolio: holdings, profit and value over the league" width="49%">
 
 ### Maps, waystones and tablets
 Mark the mods you fear or want. <kbd>Ctrl</kbd>+<kbd>X</kbd> shows a map's, waystone's or tablet's mods right beside the cursor, coloured by your marks, and one click copies a stash search that highlights them.
 
-<!-- SCREENSHOT: docs/images/screenshots/map-check.png (the quick map check popup) -->
+<p align="center"><img src="docs/images/screenshots/demo-map-marks.webp" alt="A waystone's mods clicked to Dangerous, Warning and Good, and the stash search they make" width="820"></p>
 
 ### Made to live over the game
 See-through when you want it, pinned on a second screen, four themes, larger text, guided tours for every part, and updates that install themselves. In Path of Exile 1, Agora can also rank the rares in your stash tabs.
 
-<!-- SCREENSHOT: docs/images/screenshots/themes.png (two or more themes) -->
+<p align="center"><img src="docs/images/screenshots/themes.webp" alt="The same listings in Agora's four themes: Agora Dark, Agora Light, Obsidian and Scholar's Ledger" width="820"></p>
 
 ## Install
 
@@ -99,7 +104,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 **Game data.** Agora reads base types and mods from the game's files with `Agora.Json.exe` (`tools/Agora.Json`, bundled from `src-tauri/resources/tools/`). Reading the game's bundles needs Oodle's `oo2core.dll`, which is proprietary and **not in this repo**: put a copy in `src-tauri/resources/tools/` (and in `tools/Agora.Json/Resources/` to build Agora.Json). Without it Agora still runs; it just can't generate those data files.
 
-Release builds are signed for the in-app updater; see `scripts/release.ps1`. The project page lives in `site/` and publishes itself on every change (`.github/workflows/pages.yml`).
+Release builds are signed for the in-app updater; see `scripts/release.ps1`. The project page lives in `site/` and publishes itself on every change (`.github/workflows/pages.yml`); its screenshots are in `docs/images/screenshots/`.
 
 ## Licences
 
