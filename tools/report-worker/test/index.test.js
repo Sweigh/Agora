@@ -63,7 +63,7 @@ test("fetch handler: GitHub App token, issue creation, label retry, rate limit",
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const store = new Map();
   const env = {
-    GITHUB_OWNER: "Sweigh", GITHUB_REPO: "Agora-releases", GITHUB_APP_ID: "123", GITHUB_INSTALLATION_ID: "456",
+    GITHUB_OWNER: "Sweigh", GITHUB_REPO: "Agora", GITHUB_APP_ID: "123", GITHUB_INSTALLATION_ID: "456",
     GITHUB_APP_PRIVATE_KEY: privateKey.export({ type: "pkcs1", format: "pem" }),
     REPORTS_KV: { get: async (k) => store.get(k) ?? null, put: async (k, v) => { store.set(k, v); } },
   };
@@ -77,7 +77,7 @@ test("fetch handler: GitHub App token, issue creation, label retry, rate limit",
     issueAttempts++;
     // First issue attempt: pretend the "from-app" label is unknown
     if (issueAttempts === 1) return new Response("{}", { status: 422 });
-    return new Response(JSON.stringify({ number: 42, html_url: "https://github.com/Sweigh/Agora-releases/issues/42" }), { status: 201 });
+    return new Response(JSON.stringify({ number: 42, html_url: "https://github.com/Sweigh/Agora/issues/42" }), { status: 201 });
   };
   const send = (body) => worker.fetch(new Request("https://w.example/report", {
     method: "POST", body: JSON.stringify(body), headers: { "CF-Connecting-IP": "1.2.3.4" },
@@ -85,7 +85,7 @@ test("fetch handler: GitHub App token, issue creation, label retry, rate limit",
 
   const ok = await send({ kind: "bug", what: "Search finds nothing", version: "0.7.1" });
   assert.equal(ok.status, 200);
-  assert.deepEqual(await ok.json(), { number: 42, url: "https://github.com/Sweigh/Agora-releases/issues/42" });
+  assert.deepEqual(await ok.json(), { number: 42, url: "https://github.com/Sweigh/Agora/issues/42" });
   assert.ok(calls[0].url.endsWith("/app/installations/456/access_tokens"));
   assert.match(calls[0].auth, /^Bearer [\w-]+\.[\w-]+\.[\w-]+$/, "a signed JWT for the token request");
   assert.equal(calls[1].auth, "Bearer ghs_test");

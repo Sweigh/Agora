@@ -24,8 +24,9 @@ use std::sync::LazyLock;
 /// deployed: the Help page then offers only the GitHub form.
 pub const REPORT_ENDPOINT: &str = "https://agora-reports.poeagora.workers.dev/report";
 
-/// The public releases repo's issues (the updater downloads from the same repo)
-pub const ISSUES_URL: &str = "https://github.com/Sweigh/Agora-releases/issues";
+/// The source repo's issues (releases and the updater's latest.json live there
+/// too; copies up to 0.11.x linked to Sweigh/Agora-releases)
+pub const ISSUES_URL: &str = "https://github.com/Sweigh/Agora/issues";
 
 /// Issue-form field ids Agora may pre-fill: the setup (both forms) and the
 /// user's own text when they switch from the in-app form to GitHub
@@ -206,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn issue_links_only_go_to_the_releases_repo() {
+    fn issue_links_only_go_to_agoras_issues() {
         let url = issue_url("bug", &fields(&[
             ("version", "0.7.1"),
             ("game", "Path of Exile 2"),
@@ -214,7 +215,7 @@ mod tests {
         ])).unwrap();
         assert_eq!(
             url,
-            "https://github.com/Sweigh/Agora-releases/issues/new?template=bug.yml\
+            "https://github.com/Sweigh/Agora/issues/new?template=bug.yml\
              &environment=Windows%2011%20Pro%20%28build%2026300%29%0AText%20size%20100%25%20%26%20more\
              &game=Path%20of%20Exile%202&version=0.7.1"
         );

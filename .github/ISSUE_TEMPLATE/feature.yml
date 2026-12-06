@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the idea. Please check the [open reports](https://github.com/Sweigh/Agora-releases/issues) first: if someone suggested it already, add your thoughts there.
+        Thanks for the idea. Please check the [open reports](https://github.com/Sweigh/Agora/issues) first: if someone suggested it already, add your thoughts there.
 
   - type: textarea
     id: idea
