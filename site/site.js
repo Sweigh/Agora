@@ -72,3 +72,155 @@
     if (opener) opener.focus();
   });
 })();
+
+// ---- The hero's constellation: drifting stars that link when near ----
+// Lines form and fade as stars pass; a few ember stars; now and then a small
+// cluster lights up in ember; stars near the pointer reach for it. One still
+// frame under reduced motion; paused while the hero is off screen.
+(function () {
+  "use strict";
+  var canvas = document.querySelector(".sky");
+  var hero = document.querySelector(".hero");
+  if (!canvas || !canvas.getContext || !hero) return;
+  var ctx = canvas.getContext("2d");
+  var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var INK = "23, 20, 15", EMBER = "176, 64, 15";
+  var LINK = 128, REACH = 170;
+  var w = 0, h = 0, dpr = 1, stars = [], flare = null, nextFlare = 0;
+  var pointer = { x: -9999, y: -9999, on: false };
+  var running = false, visible = true, raf = 0, last = 0;
+
+  // A small seeded random, so the still frame is the same every visit
+  var seed = 20261206;
+  function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+
+  function build() {
+    var rect = canvas.getBoundingClientRect();
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    w = Math.max(1, rect.width); h = Math.max(1, rect.height);
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var n = Math.min(120, Math.max(36, Math.round((w * h) / 9000)));
+    stars = [];
+    for (var i = 0; i < n; i++) {
+      var bright = rnd() < 0.09;
+      var a = rnd() * Math.PI * 2, speed = 0.05 + rnd() * 0.16;
+      stars.push({
+        x: rnd() * w, y: rnd() * h,
+        vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
+        r: bright ? 2 + rnd() * 1.4 : 0.9 + rnd() * 1.3,
+        bright: bright, phase: rnd() * Math.PI * 2, tw: 0.6 + rnd() * 1.2,
+      });
+    }
+  }
+
+  // A cluster: a star and its nearest neighbours, lit in ember for a moment
+  function startFlare(t) {
+    var s = stars[Math.floor(rnd() * stars.length)];
+    var near = stars.map(function (o, i) { return { i: i, d: (o.x - s.x) * (o.x - s.x) + (o.y - s.y) * (o.y - s.y) }; })
+      .sort(function (p, q) { return p.d - q.d; }).slice(0, 5).map(function (p) { return p.i; });
+    flare = { members: near, start: t, life: 2800 };
+  }
+
+  function draw(t, dt) {
+    ctx.clearRect(0, 0, w, h);
+    var k = dt / 16.7;
+    for (var i = 0; i < stars.length; i++) {
+      var s = stars[i];
+      if (!still) {
+        // lean towards the pointer when it's near
+        if (pointer.on) {
+          var px = pointer.x - s.x, py = pointer.y - s.y, pd = Math.sqrt(px * px + py * py);
+          if (pd < REACH && pd > 1) { s.vx += (px / pd) * 0.004 * k; s.vy += (py / pd) * 0.004 * k; }
+        }
+        var sp = Math.sqrt(s.vx * s.vx + s.vy * s.vy);
+        if (sp > 0.32) { s.vx *= 0.32 / sp; s.vy *= 0.32 / sp; }
+        s.x += s.vx * k; s.y += s.vy * k;
+        if (s.x < -20) s.x = w + 20; else if (s.x > w + 20) s.x = -20;
+        if (s.y < -20) s.y = h + 20; else if (s.y > h + 20) s.y = -20;
+      }
+    }
+    var lit = {}, glow = 0;
+    if (flare) {
+      var age = (t - flare.start) / flare.life;
+      if (age >= 1) flare = null;
+      else { glow = Math.sin(Math.PI * age); flare.members.forEach(function (m) { lit[m] = true; }); }
+    }
+    // links between near stars
+    for (var a = 0; a < stars.length; a++) {
+      for (var b = a + 1; b < stars.length; b++) {
+        var p = stars[a], q = stars[b];
+        var dx = p.x - q.x, dy = p.y - q.y;
+        if (Math.abs(dx) > LINK || Math.abs(dy) > LINK) continue;
+        var d = Math.sqrt(dx * dx + dy * dy);
+        if (d > LINK) continue;
+        var f = 1 - d / LINK;
+        var ember = (lit[a] && lit[b]) ? glow : 0;
+        ctx.strokeStyle = ember > 0.05 ? "rgba(" + EMBER + "," + (0.25 + 0.6 * ember) * f + ")" : "rgba(" + INK + "," + 0.2 * f + ")";
+        ctx.lineWidth = ember > 0.05 ? 1.3 : 0.8;
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
+      }
+    }
+    // the pointer reaches the stars around it
+    if (pointer.on && !still) {
+      for (var j = 0; j < stars.length; j++) {
+        var o = stars[j], ex = o.x - pointer.x, ey = o.y - pointer.y, ed = Math.sqrt(ex * ex + ey * ey);
+        if (ed < REACH) {
+          ctx.strokeStyle = "rgba(" + EMBER + "," + 0.35 * (1 - ed / REACH) + ")";
+          ctx.lineWidth = 0.9;
+          ctx.beginPath(); ctx.moveTo(o.x, o.y); ctx.lineTo(pointer.x, pointer.y); ctx.stroke();
+        }
+      }
+    }
+    // the stars
+    for (var m = 0; m < stars.length; m++) {
+      var st = stars[m];
+      var twinkle = still ? 0.85 : 0.65 + 0.35 * Math.sin(st.phase + t / 1000 * st.tw);
+      var hot = st.bright || lit[m];
+      if (hot) {
+        var g = ctx.createRadialGradient(st.x, st.y, 0, st.x, st.y, st.r * 5);
+        g.addColorStop(0, "rgba(" + EMBER + "," + 0.28 * twinkle * (lit[m] ? 0.6 + glow : 1) + ")");
+        g.addColorStop(1, "rgba(" + EMBER + ",0)");
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(st.x, st.y, st.r * 5, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = hot ? "rgba(" + EMBER + "," + 0.9 * twinkle + ")" : "rgba(" + INK + "," + 0.55 * twinkle + ")";
+      ctx.beginPath(); ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  function frame(t) {
+    if (!running) return;
+    var dt = last ? Math.min(t - last, 50) : 16.7;
+    last = t;
+    if (t > nextFlare && !flare) { startFlare(t); nextFlare = t + 3500 + rnd() * 3000; }
+    draw(t, dt);
+    raf = requestAnimationFrame(frame);
+  }
+  function play() {
+    if (running || still || !visible || document.hidden) return;
+    running = true; last = 0; raf = requestAnimationFrame(frame);
+  }
+  function pause() { running = false; cancelAnimationFrame(raf); }
+
+  build();
+  if (still) { draw(0, 16.7); }
+  else {
+    nextFlare = 1600;
+    play();
+    hero.addEventListener("pointermove", function (e) {
+      var r = canvas.getBoundingClientRect();
+      pointer.x = e.clientX - r.left; pointer.y = e.clientY - r.top; pointer.on = true;
+    });
+    hero.addEventListener("pointerleave", function () { pointer.on = false; });
+    document.addEventListener("visibilitychange", function () { if (document.hidden) pause(); else play(); });
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver(function (es) { visible = es[0].isIntersecting; if (visible) play(); else pause(); }).observe(hero);
+    }
+  }
+  var resizeTimer = 0;
+  window.addEventListener("resize", function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () { seed = 20261206; build(); if (still) draw(0, 16.7); }, 150);
+  });
+})();
