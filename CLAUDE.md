@@ -1651,7 +1651,7 @@ The tests snapshot `GET /api/trade/data/filters` and `/api/trade2/data/filters` 
 - Stripped: the 20 binary blobs over 1 MB that HEAD doesn't use (Xiletrade's updater exes, old Agora.Json.exe builds, archives; 321 MB raw).
 - Result: 1,418 commits (4 that only touched removed files dropped), pack 238 MB → 65 MB; a scan of every blob for the name found none (one hit inside a game image's ICC colour profile is a standard four-letter tag, not text).
 
-**Commit hashes in this file from before Dec 6 2026 refer to the OLD history.** The full old history is in `%USERPROFILE%\projects\New folder\Agora\agora-history-before-rewrite-2026-12-06.bundle` (`git clone <bundle>` to look one up).
+**Commit hashes in this file from before Dec 6 2026 refer to the OLD history.** They can't be looked up any more: the backup of the old history was deleted on Dec 6 2026 (user's request). Find a change by its date or commit message instead (`git log --since` / `--grep`).
 
 **Not done:** GitHub keeps the old commits reachable by their exact hash until its garbage collection runs; GitHub Support can run it on request (worth asking before the repo goes public).
 
