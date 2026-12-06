@@ -5358,6 +5358,138 @@ fn gone_ids(requested: &[&String], result: &[Option<FetchResultItem>]) -> Vec<St
 
 /// `fetch_items_as`, also reporting which requested listings are gone (the
 /// listing re-check: Refresh on a card, the Live feed's background check)
+/// One fetched listing (GGG's fetch format) as Agora's `TradeResultItem`.
+/// Kept apart from the request so fixtures can go through the same code.
+pub(crate) fn result_item_from_fetch(
+    result: FetchResultItem,
+    searched_keys: &std::collections::HashSet<String>,
+    is_poe2: bool,
+) -> TradeResultItem {
+    let item = &result.item;
+
+    // Helper to extract string from JSON
+    let get_str = |key: &str| item.get(key).and_then(|v| v.as_str()).map(|s| s.to_string());
+    let get_str_or_default = |key: &str| get_str(key).unwrap_or_default();
+
+    // Helper to extract i32 from JSON
+    let get_i32 = |key: &str| item.get(key).and_then(|v| v.as_i64()).map(|n| n as i32);
+
+    // Helper to extract bool from JSON
+    let get_bool = |key: &str| item.get(key).and_then(|v| v.as_bool());
+
+    // Helper to extract string array from JSON
+    // Mod arrays: plain strings (PoE1, older PoE2) or objects with a
+    // description + inline tiers (PoE2 since late 2026) — see parse_mod_array.
+    let get_str_array = |key: &str| -> Option<Vec<String>> {
+        item.get(key).map(|_| parse_mod_array(item, key).into_iter().map(|l| l.text).collect())
+    };
+
+    // Extract properties / requirements arrays (one shape)
+    let property_list = |key: &str| -> Option<Vec<ItemProperty>> { item.get(key)
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter().filter_map(|p| {
+                let name = p.get("name")?.as_str()?.to_string();
+                let values: Vec<(String, i32)> = p.get("values")
+                    .and_then(|v| v.as_array())
+                    .map(|vals| {
+                        vals.iter().filter_map(|val| {
+                            let arr = val.as_array()?;
+                            let s = arr.get(0)?.as_str()?.to_string();
+                            let n = arr.get(1)?.as_i64().unwrap_or(0) as i32;
+                            Some((s, n))
+                        }).collect()
+                    })
+                    .unwrap_or_default();
+                let display_mode = p.get("displayMode").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                let property_type = p.get("type").and_then(|v| v.as_i64()).map(|n| n as i32);
+                Some(ItemProperty { name, values, display_mode, property_type })
+            }).collect()
+        }) };
+    let properties = property_list("properties");
+
+    // Extract influences
+    let influences: Option<ItemInfluences> = item.get("influences")
+        .and_then(|v| v.as_object())
+        .map(|obj| ItemInfluences {
+            shaper: obj.get("shaper").and_then(|v| v.as_bool()),
+            elder: obj.get("elder").and_then(|v| v.as_bool()),
+            crusader: obj.get("crusader").and_then(|v| v.as_bool()),
+            hunter: obj.get("hunter").and_then(|v| v.as_bool()),
+            redeemer: obj.get("redeemer").and_then(|v| v.as_bool()),
+            warlord: obj.get("warlord").and_then(|v| v.as_bool()),
+        });
+
+    // Tier data: inline mod objects (PoE2) or item.extended.mods (strings)
+    // Diagnostic: explicit lines with their tier labels
+    if item.get("explicitMods").is_some() {
+        let lines: Vec<String> = parse_mod_array(item, "explicitMods")
+            .into_iter()
+            .map(|l| if l.tier.is_empty() { l.text } else { format!("{} [{}]", l.text, l.tier) })
+            .collect();
+        log_to_file(&format!("  [TierDiag] explicitMods: {:?}", lines));
+    }
+    let tier_data = inline_tier_data(&result.item).unwrap_or_else(|| parse_tier_data(&result.item));
+    let details = mod_details(item, searched_keys, &tier_data, is_poe2);
+
+    TradeResultItem {
+        id: result.id,
+        name: get_str_or_default("name"),
+        type_line: get_str_or_default("typeLine"),
+        icon: get_str("icon").filter(|u| is_item_art_url(u)),
+        base_type: get_str("baseType").filter(|b| !b.is_empty()),
+        price_amount: result.listing.price.as_ref().map(|p| p.amount),
+        price_currency: result.listing.price.as_ref().map(|p| p.currency.clone()),
+        seller: result.listing.account.name,
+        listed_time: result.listing.indexed,
+        hideout_token: result.listing.hideout_token.filter(|t| !t.is_empty()),
+        explicit_mod_domains: {
+            let d: Vec<String> = parse_mod_array(item, "explicitMods").into_iter().map(|l| l.domain).collect();
+            d.iter().any(|x| !x.is_empty() && x != "explicit").then_some(d)
+        },
+        is_poe2,
+        matched_mods: matched_mods(item, searched_keys, is_poe2),
+        mod_details: details,
+        frame_type: get_i32("frameType").unwrap_or(0),
+        rarity: get_str("rarity").filter(|r| !r.is_empty()),
+        // Enhanced item fields
+        ilvl: get_i32("ilvl"),
+        corrupted: get_bool("corrupted"),
+        // GGG's field is "duplicated" (there is no "mirrored"): Mirrored was never shown before Dec 1 2026
+        mirrored: get_bool("duplicated").or_else(|| get_bool("mirrored")),
+        states: ITEM_STATES.iter().filter(|k| get_bool(k) == Some(true)).map(|k| k.to_string()).collect(),
+        identified: get_bool("identified"),
+        synthesised: get_bool("synthesised"),
+        // Mod arrays
+        implicit_mods: get_str_array("implicitMods"),
+        explicit_mods: get_str_array("explicitMods"),
+        crafted_mods: get_str_array("craftedMods"),
+        enchant_mods: get_str_array("enchantMods"),
+        fractured_mods: get_str_array("fracturedMods"),
+        rune_mods: get_str_array("runeMods"),
+        utility_mods: get_str_array("utilityMods"),
+        desecrated_mods: get_str_array("desecrated"),
+        scourge_mods: get_str_array("scourgeMods"),
+        // Properties and influences
+        properties,
+        influences,
+        // Tier counts
+        tier_t1_count: tier_data.t1,
+        tier_t2_count: tier_data.t2,
+        tier_t3plus_count: tier_data.t3plus,
+        // Per-mod tier labels
+        explicit_mod_tiers: if tier_data.explicit_tiers.is_empty() { None } else { Some(tier_data.explicit_tiers) },
+        fractured_mod_tiers: if tier_data.fractured_tiers.is_empty() { None } else { Some(tier_data.fractured_tiers) },
+        implicit_mod_tiers: if tier_data.implicit_tiers.is_empty() { None } else { Some(tier_data.implicit_tiers) },
+        requirements: property_list("requirements").filter(|r| !r.is_empty()),
+        sockets: format_sockets(item),
+        note: get_str("note").filter(|n| !n.trim().is_empty()),
+        w: get_i32("w"),
+        h: get_i32("h"),
+        socket_slots: socket_slots(item),
+    }
+}
+
 pub async fn fetch_items_checked(
     query_id: &str,
     result_ids: &[String],
@@ -5414,131 +5546,9 @@ pub async fn fetch_items_checked(
 
     // Convert to enhanced format with full item details
     // Using manual JSON extraction for resilience against API changes
-    let results: Vec<TradeResultItem> = fetch_data.result.into_iter().flatten().map(|result| {
-        let item = &result.item;
-
-        // Helper to extract string from JSON
-        let get_str = |key: &str| item.get(key).and_then(|v| v.as_str()).map(|s| s.to_string());
-        let get_str_or_default = |key: &str| get_str(key).unwrap_or_default();
-
-        // Helper to extract i32 from JSON
-        let get_i32 = |key: &str| item.get(key).and_then(|v| v.as_i64()).map(|n| n as i32);
-
-        // Helper to extract bool from JSON
-        let get_bool = |key: &str| item.get(key).and_then(|v| v.as_bool());
-
-        // Helper to extract string array from JSON
-        // Mod arrays: plain strings (PoE1, older PoE2) or objects with a
-        // description + inline tiers (PoE2 since late 2026) — see parse_mod_array.
-        let get_str_array = |key: &str| -> Option<Vec<String>> {
-            item.get(key).map(|_| parse_mod_array(item, key).into_iter().map(|l| l.text).collect())
-        };
-
-        // Extract properties / requirements arrays (one shape)
-        let property_list = |key: &str| -> Option<Vec<ItemProperty>> { item.get(key)
-            .and_then(|v| v.as_array())
-            .map(|arr| {
-                arr.iter().filter_map(|p| {
-                    let name = p.get("name")?.as_str()?.to_string();
-                    let values: Vec<(String, i32)> = p.get("values")
-                        .and_then(|v| v.as_array())
-                        .map(|vals| {
-                            vals.iter().filter_map(|val| {
-                                let arr = val.as_array()?;
-                                let s = arr.get(0)?.as_str()?.to_string();
-                                let n = arr.get(1)?.as_i64().unwrap_or(0) as i32;
-                                Some((s, n))
-                            }).collect()
-                        })
-                        .unwrap_or_default();
-                    let display_mode = p.get("displayMode").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-                    let property_type = p.get("type").and_then(|v| v.as_i64()).map(|n| n as i32);
-                    Some(ItemProperty { name, values, display_mode, property_type })
-                }).collect()
-            }) };
-        let properties = property_list("properties");
-
-        // Extract influences
-        let influences: Option<ItemInfluences> = item.get("influences")
-            .and_then(|v| v.as_object())
-            .map(|obj| ItemInfluences {
-                shaper: obj.get("shaper").and_then(|v| v.as_bool()),
-                elder: obj.get("elder").and_then(|v| v.as_bool()),
-                crusader: obj.get("crusader").and_then(|v| v.as_bool()),
-                hunter: obj.get("hunter").and_then(|v| v.as_bool()),
-                redeemer: obj.get("redeemer").and_then(|v| v.as_bool()),
-                warlord: obj.get("warlord").and_then(|v| v.as_bool()),
-            });
-
-        // Tier data: inline mod objects (PoE2) or item.extended.mods (strings)
-        // Diagnostic: explicit lines with their tier labels
-        if item.get("explicitMods").is_some() {
-            let lines: Vec<String> = parse_mod_array(item, "explicitMods")
-                .into_iter()
-                .map(|l| if l.tier.is_empty() { l.text } else { format!("{} [{}]", l.text, l.tier) })
-                .collect();
-            log_to_file(&format!("  [TierDiag] explicitMods: {:?}", lines));
-        }
-        let tier_data = inline_tier_data(&result.item).unwrap_or_else(|| parse_tier_data(&result.item));
-        let details = mod_details(item, searched_keys, &tier_data, is_poe2);
-
-        TradeResultItem {
-            id: result.id,
-            name: get_str_or_default("name"),
-            type_line: get_str_or_default("typeLine"),
-            icon: get_str("icon").filter(|u| is_item_art_url(u)),
-            base_type: get_str("baseType").filter(|b| !b.is_empty()),
-            price_amount: result.listing.price.as_ref().map(|p| p.amount),
-            price_currency: result.listing.price.as_ref().map(|p| p.currency.clone()),
-            seller: result.listing.account.name,
-            listed_time: result.listing.indexed,
-            hideout_token: result.listing.hideout_token.filter(|t| !t.is_empty()),
-            explicit_mod_domains: {
-                let d: Vec<String> = parse_mod_array(item, "explicitMods").into_iter().map(|l| l.domain).collect();
-                d.iter().any(|x| !x.is_empty() && x != "explicit").then_some(d)
-            },
-            is_poe2,
-            matched_mods: matched_mods(item, searched_keys, is_poe2),
-            mod_details: details,
-            frame_type: get_i32("frameType").unwrap_or(0),
-            rarity: get_str("rarity").filter(|r| !r.is_empty()),
-            // Enhanced item fields
-            ilvl: get_i32("ilvl"),
-            corrupted: get_bool("corrupted"),
-            // GGG's field is "duplicated" (there is no "mirrored"): Mirrored was never shown before Dec 1 2026
-            mirrored: get_bool("duplicated").or_else(|| get_bool("mirrored")),
-            states: ITEM_STATES.iter().filter(|k| get_bool(k) == Some(true)).map(|k| k.to_string()).collect(),
-            identified: get_bool("identified"),
-            synthesised: get_bool("synthesised"),
-            // Mod arrays
-            implicit_mods: get_str_array("implicitMods"),
-            explicit_mods: get_str_array("explicitMods"),
-            crafted_mods: get_str_array("craftedMods"),
-            enchant_mods: get_str_array("enchantMods"),
-            fractured_mods: get_str_array("fracturedMods"),
-            rune_mods: get_str_array("runeMods"),
-            utility_mods: get_str_array("utilityMods"),
-            desecrated_mods: get_str_array("desecrated"),
-            scourge_mods: get_str_array("scourgeMods"),
-            // Properties and influences
-            properties,
-            influences,
-            // Tier counts
-            tier_t1_count: tier_data.t1,
-            tier_t2_count: tier_data.t2,
-            tier_t3plus_count: tier_data.t3plus,
-            // Per-mod tier labels
-            explicit_mod_tiers: if tier_data.explicit_tiers.is_empty() { None } else { Some(tier_data.explicit_tiers) },
-            fractured_mod_tiers: if tier_data.fractured_tiers.is_empty() { None } else { Some(tier_data.fractured_tiers) },
-            implicit_mod_tiers: if tier_data.implicit_tiers.is_empty() { None } else { Some(tier_data.implicit_tiers) },
-            requirements: property_list("requirements").filter(|r| !r.is_empty()),
-            sockets: format_sockets(item),
-            note: get_str("note").filter(|n| !n.trim().is_empty()),
-            w: get_i32("w"),
-            h: get_i32("h"),
-            socket_slots: socket_slots(item),
-        }
-    }).collect();
+    let results: Vec<TradeResultItem> = fetch_data.result.into_iter().flatten()
+        .map(|result| result_item_from_fetch(result, searched_keys, is_poe2))
+        .collect();
 
     log_to_file(&format!("Fetched {} items", results.len()));
     for (i, r) in results.iter().take(3).enumerate() {
