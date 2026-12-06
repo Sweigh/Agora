@@ -245,7 +245,7 @@
   var tabs = Array.prototype.slice.call(peek.querySelectorAll(".peek__tab"));
   var panels = tabs.map(function (t) { return document.getElementById(t.getAttribute("aria-controls")); });
   var caps = Array.prototype.slice.call(peek.querySelectorAll(".peek__caps [data-for]"));
-  var DWELL = 6500;
+  var DWELL = 4800;
   var current = 0, timer = 0, startedAt = 0, left = DWELL;
   var offscreen = false;
   peek.style.setProperty("--peek-dwell", DWELL + "ms");

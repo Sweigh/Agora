@@ -202,7 +202,7 @@ p { margin: 0; color: var(--ink-2); }
   content: ""; position: absolute; left: 14px; right: 14px; bottom: 3px; height: 2px; border-radius: 2px;
   background: var(--gold); transform: scaleX(0); transform-origin: left;
 }
-.peek.is-turning .peek__tab[aria-selected="true"]::after { animation: peek-timer var(--peek-dwell, 6500ms) linear both; }
+.peek.is-turning .peek__tab[aria-selected="true"]::after { animation: peek-timer var(--peek-dwell, 4800ms) linear both; }
 .peek.is-held .peek__tab::after { animation-play-state: paused; }
 
 .peek__window {
@@ -468,18 +468,18 @@ html.lightbox-open { overflow: hidden; }
   .peek { animation: rise 800ms var(--ease) both 360ms; }
   .scene.is-on { animation: fade 320ms ease both; }
   .scene--price.is-on .tip { animation: rise 520ms var(--ease) both; }
-  .scene--price.is-on .press kbd { animation: keypress 520ms var(--ease) both 700ms; }
-  .scene--price.is-on .band { animation: rise 560ms var(--bounce) both 1150ms; }
-  .scene--price.is-on .band__prices b { animation: stamp 420ms var(--bounce) both 1400ms; }
+  .scene--price.is-on .press kbd { animation: keypress 480ms var(--ease) both 550ms; }
+  .scene--price.is-on .band { animation: rise 520ms var(--bounce) both 900ms; }
+  .scene--price.is-on .band__prices b { animation: stamp 400ms var(--bounce) both 1120ms; }
   .scene--saved.is-on .grp, .scene--saved.is-on .row, .scene--saved.is-on .paste { animation: rise 480ms var(--ease) both; }
   .scene--saved.is-on .rows:first-of-type .row:nth-child(2) { animation-delay: 90ms; }
   .scene--saved.is-on .grp:nth-of-type(2) { animation-delay: 180ms; }
   .scene--saved.is-on .rows:last-of-type .row { animation-delay: 240ms; }
   .scene--saved.is-on .paste { animation-delay: 320ms; }
-  .scene--saved.is-on .row--run { animation: rise 480ms var(--ease) both, ran 1400ms ease both 1500ms; }
-  .scene--saved.is-on .row--run .chip--run { animation: keypress 420ms var(--ease) both 1300ms; }
-  .scene--live.is-on .hit { animation: arrive 620ms var(--bounce) both; animation-delay: calc(600ms + (3 - var(--n)) * 900ms); }
-  .scene--live.is-on .watch__bell { animation: ring 700ms ease both 600ms, ring 700ms ease 1500ms, ring 700ms ease 2400ms, ring 700ms ease 3300ms; }
+  .scene--saved.is-on .row--run { animation: rise 480ms var(--ease) both, ran 1300ms ease both 1150ms; }
+  .scene--saved.is-on .row--run .chip--run { animation: keypress 400ms var(--ease) both 1000ms; }
+  .scene--live.is-on .hit { animation: arrive 620ms var(--bounce) both; animation-delay: calc(450ms + (3 - var(--n)) * 650ms); }
+  .scene--live.is-on .watch__bell { animation: ring 600ms ease both 450ms, ring 600ms ease 1100ms, ring 600ms ease 1750ms, ring 600ms ease 2400ms; }
   .scene--live.is-on .watch__dot { animation: pulse 1600ms ease-out infinite; }
 }
 @media (prefers-reduced-motion: reduce) {

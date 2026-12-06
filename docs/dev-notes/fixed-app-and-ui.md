@@ -352,3 +352,10 @@ The header's API usage / blocked indicator (`RateLimitIndicator.tsx`) had its ow
 **Prevention:** Every `transparent: true` window needs `backgroundColor: "#00000000"`. After changing a window's extended style with `SetWindowLongPtr`, send `SWP_FRAMECHANGED` and repaint before it is shown.
 
 ---
+
+### Project Page Deploys Failed Now and Then (Fixed — Dec 6 2026)
+
+**What happened:** about one push in four, the "Project page" workflow failed in `actions/deploy-pages` ("Fetching artifact metadata failed … No artifacts named "github-pages" were found"), and GitHub emailed the user each time. "Re-run failed jobs" failed again; only "Re-run all jobs" worked.
+**Cause:** upload and deploy ran in one job, so `deploy-pages` asked for the artifact a second after `upload-pages-artifact` sent it, sometimes before GitHub listed it. A failed-job re-run starts a new attempt of that same job, which no longer sees the earlier attempt's upload.
+**Fix:** `.github/workflows/pages.yml` has two jobs, as in GitHub's own Pages workflow: `build` (checkout, screenshots, upload) and `deploy` (`needs: build`). The job change usually gives GitHub the time to list the artifact, and a failed deploy can be re-run alone (it reuses `build`'s artifact).
+**Prevention:** keep upload and deploy in separate jobs. If a deploy still fails, use "Re-run all jobs" (or `gh run rerun <id>`), not `--failed`.
