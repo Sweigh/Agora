@@ -23,16 +23,16 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
+      - uses: actions/checkout@v7
+      - uses: actions/configure-pages@v6
       # Screenshots live once, in docs/images/screenshots/ (the README shows them
       # too); the page lists the file names it shows in site/site.js.
       - name: Add the screenshots
         run: |
           mkdir -p site/screenshots
           if [ -d docs/images/screenshots ]; then cp docs/images/screenshots/*.png site/screenshots/ 2>/dev/null || true; fi
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
