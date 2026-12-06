@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agora — Price checker &amp; trade overlay for Path of Exile 1 &amp; 2</title>
+<meta name="description" content="Agora is a free, open-source price checker, trade overlay and market tool for Path of Exile and Path of Exile 2 on Windows. Hover an item, press Ctrl+D, and see what it sells for.">
+<meta name="keywords" content="Path of Exile, Path of Exile 2, PoE, PoE2, price checker, price check, trade overlay, trade tool, poe.ninja, currency, waystones, tablets, overlay">
+<link rel="canonical" href="https://sweigh.github.io/Agora/">
+<meta name="theme-color" content="#0f0e0c">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="assets/icon.png">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Agora">
+<meta property="og:title" content="Agora — Price checker &amp; trade overlay for Path of Exile 1 &amp; 2">
+<meta property="og:description" content="Free and open source. Hover an item, press Ctrl+D, and see what it sells for. Trade search, live searches, currency prices and map mods for Path of Exile and Path of Exile 2.">
+<meta property="og:url" content="https://sweigh.github.io/Agora/">
+<meta property="og:image" content="https://sweigh.github.io/Agora/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Agora: price checker, trade overlay and market tool for Path of Exile 1 and 2">
+<meta name="twitter:card" content="summary_large_image">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Agora",
+  "description": "Price checker, trade overlay and market tool for Path of Exile 1 and 2.",
+  "applicationCategory": "GameApplication",
+  "operatingSystem": "Windows 10, Windows 11",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+  "url": "https://sweigh.github.io/Agora/",
+  "downloadUrl": "https://github.com/Sweigh/Agora/releases/latest",
+  "codeRepository": "https://github.com/Sweigh/Agora",
+  "image": "https://sweigh.github.io/Agora/og.png"
+}
+</script>
+<link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="top__inner">
+    <a class="brand" href="#top" aria-label="Agora, top of the page">
+      <img src="assets/hourglass.png" alt="" width="32" height="32">
+      <span class="brand__name">Agora</span>
+    </a>
+    <nav class="nav" aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="#faq">FAQ</a>
+      <a href="https://github.com/Sweigh/Agora">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+  <!-- ============ Hero ============ -->
+  <section class="hero" id="top">
+    <div class="hero__text">
+      <p class="eyebrow">Path of Exile 1 &amp; 2 · Free &amp; open source</p>
+      <h1 class="hero__title">Know what it's worth before you list it.</h1>
+      <p class="hero__lead">Agora sits over the game. Hover an item, press <kbd>Ctrl</kbd>+<kbd>D</kbd>, and see what it sells for. Then search, compare listings and travel to the seller without leaving the game.</p>
+      <div class="cta">
+        <a class="btn btn--gold" id="download" href="https://github.com/Sweigh/Agora/releases/latest">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Download for Windows
+        </a>
+        <a class="btn btn--line" href="https://github.com/Sweigh/Agora">View on GitHub</a>
+      </div>
+      <p class="cta__meta" id="download-meta">Windows 10 &amp; 11 · updates itself</p>
+    </div>
+
+    <figure class="demo" aria-label="Example: a price check of a rare ring">
+      <div class="demo__key" aria-hidden="true"><kbd>Ctrl</kbd><span>+</span><kbd>D</kbd></div>
+
+      <div class="item" aria-hidden="true">
+        <div class="item__head">
+          <span class="item__name">Storm Loop</span>
+          <span class="item__base">Ruby Ring</span>
+        </div>
+        <div class="item__body">
+          <p class="item__meta">Item Level: <b>79</b></p>
+          <hr>
+          <p class="mod">+27% to Fire Resistance</p>
+          <hr>
+          <p class="mod">+68 to maximum Life</p>
+          <p class="mod">+38% to Cold Resistance</p>
+          <p class="mod">+31% to Lightning Resistance</p>
+          <p class="mod">+13% to Chaos Resistance</p>
+        </div>
+      </div>
+
+      <div class="band">
+        <div class="band__row">
+          <div class="band__fig"><span class="band__label">Cheapest</span><span class="band__val">4 ex</span></div>
+          <div class="band__fig"><span class="band__label">Typical</span><span class="band__val">6 ex</span></div>
+          <div class="band__fig band__fig--small"><span class="band__label">Listed</span><span class="band__val">87</span></div>
+        </div>
+        <p class="band__note">Searched with: life, resistances · Instant Buyout</p>
+      </div>
+      <figcaption class="demo__cap">An example price check (illustration)</figcaption>
+    </figure>
+  </section>
+
+  <div class="key" role="presentation"></div>
+
+  <!-- ============ Features ============ -->
+  <section class="features" id="features" aria-labelledby="features-title">
+    <header class="sec-head">
+      <p class="eyebrow">What it does</p>
+      <h2 id="features-title">Everything you trade, in one window over the game</h2>
+    </header>
+
+    <ol class="ledger">
+      <li class="entry entry--wide">
+        <span class="entry__num" aria-hidden="true">I</span>
+        <div>
+          <h3>Price checks in one key</h3>
+          <p><kbd>Ctrl</kbd>+<kbd>D</kbd> copies the item under your cursor, searches the trade site with sensible filters and shows the cheapest and typical price. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> opens the filters first. Uniques also show poe.ninja's price.</p>
+        </div>
+      </li>
+      <li class="entry">
+        <span class="entry__num" aria-hidden="true">II</span>
+        <div>
+          <h3>A complete trade search</h3>
+          <p>Every filter the trade site offers, columns for the stats you searched, a side-by-side comparison of listings, and Purchase to travel to the seller's hideout.</p>
+        </div>
+      </li>
+      <li class="entry">
+        <span class="entry__num" aria-hidden="true">III</span>
+        <div>
+          <h3>Saved &amp; live searches</h3>
+          <p>Keep searches in groups, import trade-site links, and hear an alert the moment a new listing matches, even while you play.</p>
+        </div>
+      </li>
+      <li class="entry">
+        <span class="entry__num" aria-hidden="true">IV</span>
+        <div>
+          <h3>Currency &amp; market</h3>
+          <p>poe.ninja prices with history charts, buy and sell signals, price alerts, a flip calculator and a portfolio of your trades.</p>
+        </div>
+      </li>
+      <li class="entry">
+        <span class="entry__num" aria-hidden="true">V</span>
+        <div>
+          <h3>Maps, waystones &amp; tablets</h3>
+          <p>Mark the mods you fear or want. <kbd>Ctrl</kbd>+<kbd>X</kbd> shows an item's mods beside the cursor, and one click copies a stash search that highlights them.</p>
+        </div>
+      </li>
+      <li class="entry entry--wide">
+        <span class="entry__num" aria-hidden="true">VI</span>
+        <div>
+          <h3>Made to live over the game</h3>
+          <p>See-through when you want it, pinned on a second screen, four themes, larger text, guided tours for every part, and updates that install themselves.</p>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <!-- ============ Screenshots (shown once images exist in screenshots/) ============ -->
+  <section class="shots" id="screenshots" aria-labelledby="shots-title" hidden>
+    <header class="sec-head">
+      <p class="eyebrow">In the game</p>
+      <h2 id="shots-title">See it at work</h2>
+    </header>
+    <div class="shots__grid" id="shots-grid"></div>
+  </section>
+
+  <div class="key" role="presentation"></div>
+
+  <!-- ============ Install ============ -->
+  <section class="install" id="install" aria-labelledby="install-title">
+    <header class="sec-head">
+      <p class="eyebrow">Get started</p>
+      <h2 id="install-title">Three steps to your first price check</h2>
+    </header>
+    <ol class="steps">
+      <li>
+        <h3>Download</h3>
+        <p>Get the installer from the <a href="https://github.com/Sweigh/Agora/releases/latest">latest release</a>: <span class="file">Agora_&lt;version&gt;_x64-setup.exe</span>.</p>
+      </li>
+      <li>
+        <h3>Install</h3>
+        <p>Run it. Windows may say <q>Windows protected your PC</q>: the installer isn't signed with a paid code-signing certificate. Choose <b>More info</b>, then <b>Run anyway</b>. Every update after that is signed and checked by Agora before it installs.</p>
+      </li>
+      <li>
+        <h3>Price check</h3>
+        <p>Start Agora; a short guide finds your game folder. In the game, hover an item and press <kbd>Ctrl</kbd>+<kbd>D</kbd>.</p>
+      </li>
+    </ol>
+  </section>
+
+  <!-- ============ FAQ ============ -->
+  <section class="faq" id="faq" aria-labelledby="faq-title">
+    <header class="sec-head">
+      <p class="eyebrow">Questions</p>
+      <h2 id="faq-title">Good to know</h2>
+    </header>
+    <div class="faq__list">
+      <details>
+        <summary>Is Agora free?</summary>
+        <p>Yes. No ads, no account, no paid tier. It's open source under the GPLv3: anyone can read, build and improve the code.</p>
+      </details>
+      <details>
+        <summary>Does it work with Path of Exile 2?</summary>
+        <p>Yes, with both games. Agora follows the game of the item you check, and keeps leagues, prices and searches apart for each.</p>
+      </details>
+      <details>
+        <summary>What does Agora do with the game?</summary>
+        <p>It doesn't read or change the game's memory and plays nothing for you. Each hotkey does one thing: a price check sends the game's own copy keys once, then reads the copied item. Agora also reads the game's data files on disk, without changing them, to know every mod's tiers. Grinding Gear Games doesn't endorse third-party tools, so the choice to use one is yours.</p>
+      </details>
+      <details>
+        <summary>Do I have to log in?</summary>
+        <p>Not for price checks. Signing in to the trade site inside Agora (the Trade Site tab) lets you use Purchase, live searches and, in Path of Exile 1, your stash. Your session stays on your PC and goes only to pathofexile.com.</p>
+      </details>
+      <details>
+        <summary>Where do the prices come from?</summary>
+        <p>Item prices come from the official trade site's live listings, searched when you ask. Currency and unique prices come from <a href="https://poe.ninja">poe.ninja</a>.</p>
+      </details>
+      <details>
+        <summary>How do I report a problem or suggest an idea?</summary>
+        <p>Inside Agora: Help → Report a problem (no GitHub account needed). Or open an <a href="https://github.com/Sweigh/Agora/issues">issue</a>, or ask in <a href="https://github.com/Sweigh/Agora/discussions">Discussions</a>.</p>
+      </details>
+    </div>
+  </section>
+
+  <!-- ============ Open source ============ -->
+  <section class="oss" aria-labelledby="oss-title">
+    <img class="oss__medallion" src="assets/medallion.png" alt="Agora's medallion: a winged hourglass with a pair of scales" width="512" height="512" loading="lazy">
+    <div>
+      <p class="eyebrow">Open source</p>
+      <h2 id="oss-title">Built in the open</h2>
+      <p>Agora's code is on <a href="https://github.com/Sweigh/Agora">GitHub</a> under the GPLv3, with its game-data tools in the same repo. It began as a fork of <a href="https://github.com/maxensas/xiletrade">Xiletrade</a> by maxensas and builds on data from the trade site, <a href="https://poe.ninja">poe.ninja</a> and <a href="https://github.com/repoe-fork/repoe">RePoE</a>.</p>
+      <div class="cta">
+        <a class="btn btn--line" href="https://github.com/Sweigh/Agora">Source code</a>
+        <a class="btn btn--line" href="https://github.com/Sweigh/Agora/discussions">Discussions</a>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <div class="key" role="presentation"></div>
+  <p>Agora isn't affiliated with or endorsed by Grinding Gear Games in any way. Path of Exile is a trademark of Grinding Gear Games.</p>
+  <p>Fontin by Jos Buivenga, <a href="https://www.exljbris.com">exljbris</a>.</p>
+</footer>
+</body>
+</html>

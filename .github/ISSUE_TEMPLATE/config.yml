@@ -1,1 +1,5 @@
 blank_issues_enabled: false
+contact_links:
+  - name: Ask a question or share an idea
+    url: https://github.com/Sweigh/Agora/discussions
+    about: How-to questions, ideas you'd like to talk over, and anything that isn't a bug.

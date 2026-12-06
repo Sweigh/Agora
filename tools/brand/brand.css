@@ -1,0 +1,93 @@
+/* Shared look of Agora's brand images (Agora Dark: src/styles/tokens.css).
+   Fontin by Jos Buivenga, exljbris Font Foundry: https://www.exljbris.com */
+@font-face { font-family: "Fontin SmallCaps"; src: url("../../public/fonts/Fontin-SmallCaps.ttf"); }
+@font-face { font-family: "Fontin"; src: url("../../public/fonts/Fontin-Regular.ttf"); }
+
+:root {
+  --canvas: #0f0e0c;
+  --surface: #1b1915;
+  --text-1: #ece5d6;
+  --text-2: #bdb4a3;
+  --text-3: #9d9483;
+  --accent-text: #e6bb6a;
+  --gilded-text: linear-gradient(180deg, #fff0c2 0%, #f0cd77 45%, #c8923e 100%);
+  --guide-gold: linear-gradient(135deg, #f7dd92 0%, #b07a2e 28%, #f0cd77 50%, #8a5a22 74%, #e9c46a 100%);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  width: var(--w);
+  height: var(--h);
+  overflow: hidden;
+  background: var(--canvas);
+}
+
+.card {
+  position: relative;
+  width: var(--w);
+  height: var(--h);
+  display: flex;
+  align-items: center;
+  background:
+    radial-gradient(ellipse 60% 75% at 22% 50%, rgba(214, 160, 90, 0.16), transparent 70%),
+    radial-gradient(ellipse 90% 60% at 50% -10%, rgba(214, 160, 90, 0.08), transparent 70%),
+    var(--canvas);
+  color: var(--text-1);
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+/* the Greek key hairline Agora draws under its title bar */
+.card::before, .card::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 12px;
+  background: url("../../src/assets/agora/frieze-key@2x.png") repeat-x center / auto 12px;
+  opacity: 0.55;
+}
+.card::before { top: 26px; }
+.card::after { bottom: 26px; }
+
+.medallion {
+  flex: 0 0 auto;
+  border-radius: 50%;
+  box-shadow: 0 0 60px rgba(226, 179, 90, 0.18), 0 18px 40px rgba(0, 0, 0, 0.55);
+}
+
+.wordmark {
+  font-family: "Fontin SmallCaps", serif;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  background: var(--gilded-text);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.rule {
+  height: 2px;
+  background: linear-gradient(90deg, var(--accent-text), rgba(230, 187, 106, 0));
+}
+
+.tagline {
+  font-family: "Fontin", serif;
+  color: var(--text-1);
+  line-height: 1.25;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.facts span {
+  padding: 6px 14px;
+  border: 1px solid rgba(230, 187, 106, 0.45);
+  border-radius: 999px;
+  color: var(--accent-text);
+  font-size: 19px;
+  letter-spacing: 0.02em;
+}
