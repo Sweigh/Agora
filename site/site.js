@@ -323,7 +323,7 @@
     soundBtn.addEventListener("click", function () {
       sound = !sound;
       soundBtn.setAttribute("aria-pressed", sound ? "true" : "false");
-      soundBtn.querySelector(".demo__sound-label").textContent = sound ? "Sound on" : "Sound off";
+      soundBtn.title = sound ? "Sound is on. Click to turn it off." : "Sound is off. Click to turn it on.";
       if (full) full.href = "demo/" + query(current());
       tellSound();
     });

@@ -314,9 +314,8 @@ p { margin: 0; color: var(--ink-2); }
 .demo__sound { flex: 1 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; }
 .demo__sound-btn {
   appearance: none; cursor: pointer; flex: 0 0 auto;
-  display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 999px;
+  display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border-radius: 50%;
   border: 1px solid var(--hair-strong); background: #fffdf8; color: var(--ink-2);
-  font: 500 14px/1.2 var(--sans); white-space: nowrap;
 }
 .demo__sound-btn:hover { color: var(--ink); }
 .demo__sound-btn[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
