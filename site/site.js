@@ -14,20 +14,18 @@
         if (!release || !release.assets) return;
         var setup = release.assets.filter(function (a) { return /_x64-setup\.exe$/.test(a.name); })[0];
         if (!setup) return;
-        for (var i = 0; i < buttons.length; i++) buttons[i].href = setup.browser_download_url;
         var mb = (setup.size / 1048576).toFixed(1);
+        for (var i = 0; i < buttons.length; i++) { buttons[i].href = setup.browser_download_url; buttons[i].title = mb + " MB installer · updates itself"; }
         var version = String(release.tag_name || "").replace(/^v/, "");
-        if (meta) meta.textContent = "Version " + version + " · " + mb + " MB · Windows 10 & 11 · updates itself";
+        if (meta) meta.textContent = "Version " + version;
         // The portable .zip, offered only when this release has one
         var zip = release.assets.filter(function (a) { return /_portable\.zip$/.test(a.name); })[0];
         var portable = document.querySelector(".portable-link");
-        var portableMeta = document.querySelector(".portable-meta");
         if (zip && portable) {
           portable.href = zip.browser_download_url;
           portable.setAttribute("data-size", (zip.size / 1048576).toFixed(1) + " MB");
           portable.title = (zip.size / 1048576).toFixed(1) + " MB · unzip anywhere and run Agora.exe";
           portable.hidden = false;
-          if (portableMeta) portableMeta.hidden = false;
         }
       })
       .catch(function () { /* keep the releases page link */ });
