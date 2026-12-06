@@ -63,7 +63,7 @@
 
 <main id="main">
 
-  <!-- ============ Hero: the loot, the web, the question ============ -->
+  <!-- ============ Hero: the question, and Agora answering it ============ -->
   <section class="hero" id="top">
     <div class="hero__sky" aria-hidden="true"><canvas class="sky"></canvas></div>
 
@@ -85,15 +85,76 @@
       <p class="cta__meta" id="download-meta">Latest release for Windows 10 &amp; 11</p>
     </div>
 
-    <figure class="drop" aria-label="Example: items from a drop, each priced by Agora">
-      <ul class="drop__pile">
-        <li class="loot loot--mirror" style="--n:0"><span class="loot__label">Mirror of Kalandra</span><span class="loot__price">8,147 div</span></li>
-        <li class="loot loot--divine" style="--n:1"><span class="loot__label">Divine Orb</span><span class="loot__price">399 ex</span></li>
-        <li class="loot loot--unique" style="--n:2"><span class="loot__label">Astramentis <small>Stellar Amulet</small></span><span class="loot__price">1 div</span></li>
-        <li class="loot loot--rare" style="--n:3"><span class="loot__label">Storm Loop <small>Ruby Ring</small></span><span class="loot__price">≈ 5 ex</span></li>
-        <li class="loot loot--currency" style="--n:4"><span class="loot__label">Orb of Annulment</span><span class="loot__price">212 ex</span></li>
-      </ul>
-      <figcaption class="drop__cap">A drop, priced. Example prices, Forbidden Rites league.</figcaption>
+    <figure class="peek" aria-label="What Agora does, in three scenes">
+      <div class="peek__bar">
+        <div class="peek__tabs" role="tablist" aria-label="Scenes">
+          <button class="peek__tab" role="tab" id="peek-tab-price" aria-controls="peek-price" aria-selected="true">Price<span class="peek__more"> check</span></button>
+          <button class="peek__tab" role="tab" id="peek-tab-saved" aria-controls="peek-saved" aria-selected="false" tabindex="-1">Saved<span class="peek__more"> searches</span></button>
+          <button class="peek__tab" role="tab" id="peek-tab-live" aria-controls="peek-live" aria-selected="false" tabindex="-1">Live<span class="peek__more"> search</span></button>
+        </div>
+        <button class="peek__pause" type="button" aria-pressed="false" aria-label="Pause the scenes">
+          <svg class="peek__icon-pause" aria-hidden="true" viewBox="0 0 24 24" width="14" height="14"><path d="M8 5v14M16 5v14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+          <svg class="peek__icon-play" aria-hidden="true" viewBox="0 0 24 24" width="14" height="14"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg>
+        </button>
+      </div>
+
+      <div class="peek__window">
+        <div class="peek__chrome" aria-hidden="true"><span class="peek__brand">Agora</span><span class="peek__league">Forbidden Rites</span></div>
+        <div class="peek__stage">
+
+          <!-- 1. Price check: the item in the game, one key, the price -->
+          <div class="scene scene--price is-on" role="tabpanel" id="peek-price" aria-labelledby="peek-tab-price">
+            <div class="tip">
+              <p class="tip__name">Storm Loop</p>
+              <p class="tip__base">Ruby Ring</p>
+              <ul class="tip__mods">
+                <li>+39 to maximum Life</li>
+                <li>+22% to Fire Resistance</li>
+                <li>+9% to Cold Resistance</li>
+                <li>57% increased Mana Regeneration Rate</li>
+              </ul>
+            </div>
+            <p class="press" aria-label="Press Ctrl+D"><kbd>Ctrl</kbd><span aria-hidden="true">+</span><kbd>D</kbd></p>
+            <div class="band">
+              <p class="band__prices"><span><small>Cheapest</small> <b>1 ex</b></span><span><small>Typical</small> <b>5 ex</b></span><span><b class="band__n">4,009</b> <small>listed</small></span></p>
+              <p class="band__with"><small>Searched with</small> Ring · Any non-unique · 4 stat filters · Instant buyout</p>
+            </div>
+          </div>
+
+          <!-- 2. Saved searches, grouped by build -->
+          <div class="scene scene--saved" role="tabpanel" id="peek-saved" aria-labelledby="peek-tab-saved" hidden>
+            <p class="grp">Witch: Ember Fusillade <span class="grp__n">2</span></p>
+            <ul class="rows">
+              <li class="row row--run"><span class="row__name">Life + resistance ring<small>PoE2 · Forbidden Rites</small></span><span class="chip chip--run">Run</span><span class="chip"><svg aria-hidden="true" viewBox="0 0 24 24" width="12" height="12"><path d="M13 2 4 14h7l-1 8 9-12h-7z" fill="currentColor"/></svg>Live</span></li>
+              <li class="row"><span class="row__name">ES body armour, 60+ life<small>PoE2 · Forbidden Rites</small></span><span class="chip chip--run">Run</span><span class="chip"><svg aria-hidden="true" viewBox="0 0 24 24" width="12" height="12"><path d="M13 2 4 14h7l-1 8 9-12h-7z" fill="currentColor"/></svg>Live</span></li>
+            </ul>
+            <p class="grp">Leveling <span class="grp__n">1</span></p>
+            <ul class="rows">
+              <li class="row"><span class="row__name">Life + resistance ring (budget)<small>PoE2 · Forbidden Rites</small></span><span class="chip chip--run">Run</span><span class="chip"><svg aria-hidden="true" viewBox="0 0 24 24" width="12" height="12"><path d="M13 2 4 14h7l-1 8 9-12h-7z" fill="currentColor"/></svg>Live</span></li>
+            </ul>
+            <p class="paste">Paste a trade-site link to keep a search</p>
+          </div>
+
+          <!-- 3. Live search: new listings as they appear -->
+          <div class="scene scene--live" role="tabpanel" id="peek-live" aria-labelledby="peek-tab-live" hidden>
+            <p class="watch"><span class="watch__dot" aria-hidden="true"></span><span class="watch__name">Life + resistance ring</span><span class="watch__state">Live</span>
+              <svg class="watch__bell" aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg></p>
+            <ul class="feed">
+              <li class="hit" style="--n:0"><span class="hit__name">Vortex Loop<small>+89 Life · +38% Fire · +16% Cold</small></span><span class="hit__buy">Purchase</span><b class="hit__price">3.00 <small>ex</small></b></li>
+              <li class="hit" style="--n:1"><span class="hit__name">Dragon Knuckle<small>+83 Life · +25% Fire · +16% Cold</small></span><span class="hit__buy">Purchase</span><b class="hit__price">4.00 <small>ex</small></b></li>
+              <li class="hit" style="--n:2"><span class="hit__name">Wrath Hold<small>+32 Life · +33% Fire · +15% Cold</small></span><span class="hit__buy">Purchase</span><b class="hit__price">4.00 <small>ex</small></b></li>
+              <li class="hit" style="--n:3"><span class="hit__name">Gloom Knot<small>+31 Life · +23% Fire · +9% Cold</small></span><span class="hit__buy">Purchase</span><b class="hit__price">1.00 <small>ex</small></b></li>
+            </ul>
+          </div>
+
+        </div>
+      </div>
+
+      <figcaption class="peek__caps">
+        <p data-for="peek-price"><b>One key, a real price.</b> Cheapest and typical, from the trade site's live listings, without leaving the game.</p>
+        <p data-for="peek-saved" hidden><b>Searches that stay.</b> The in-game market forgets them. Agora keeps them, grouped by build, one click to run.</p>
+        <p data-for="peek-live" hidden><b>Hear it the moment it's listed.</b> A live search chimes on a match, and Purchase takes you to the seller.</p>
+      </figcaption>
     </figure>
   </section>
 

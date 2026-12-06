@@ -19,12 +19,6 @@
   --hair-strong: rgba(23, 20, 15, 0.22);
   --ember: #b0400f;        /* 5.2:1 on paper */
   --ember-deep: #8f3209;
-  --label: #100e0b;        /* in-game label box */
-  --rare: #ffff77;
-  --currency: #cbb994;
-  --divine: #f1d38a;
-  --unique: #d8803e;
-  --mirror: #e8e4da;
   --display: "Cormorant", "Palatino Linotype", Georgia, serif;
   --sans: "Plex", "Segoe UI", system-ui, sans-serif;
   --game: "Fontin", "Palatino Linotype", Georgia, serif;
@@ -170,7 +164,7 @@ p { margin: 0; color: var(--ink-2); }
   -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 22%, #000 82%, transparent 100%);
   mask-image: linear-gradient(90deg, transparent 0, #000 22%, #000 82%, transparent 100%);
 }
-.hero__copy, .drop { position: relative; z-index: 1; }
+.hero__copy, .peek { position: relative; z-index: 1; }
 .hero__title {
   font-size: clamp(56px, 8.4vw, 116px);
   line-height: 0.92;
@@ -179,39 +173,128 @@ p { margin: 0; color: var(--ink-2); }
 .hero__title em { display: inline-block; }
 .hero__lead { margin-top: 28px; max-width: 30em; font-size: 19px; color: var(--ink-2); }
 
-/* The constellation: a canvas (site.js), drawn behind the drop */
+/* The constellation: a canvas (site.js), drawn behind the peek */
 .sky { display: block; width: 100%; height: 100%; }
 
-/* The drop: loot labels fall in, Agora prices each one */
-.drop { margin: 0; justify-self: end; width: min(100%, 420px); }
-.drop__pile { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
-.loot { display: flex; align-items: center; gap: 12px; }
-.loot:nth-child(odd) { margin-right: 34px; }
-.loot:nth-child(even) { margin-left: 34px; }
-.loot__label {
-  padding: 7px 14px 8px;
-  background: var(--label);
-  border: 2px solid currentColor;
-  font: 20px/1.2 var(--game);
-  white-space: nowrap;
-  box-shadow: 0 14px 26px -14px rgba(23, 20, 15, 0.7);
+/* The peek: a small Agora window (Agora Dark's colours) showing three scenes,
+   price check, saved searches, live search; site.js turns them. All scenes share
+   one grid cell, so the window is as tall as the tallest and never jumps. */
+.peek {
+  --app-bg: #12110e; --app-surface: #1b1915; --app-raised: #23201b;
+  --app-line: rgba(236, 229, 214, 0.1); --app-gold-line: rgba(226, 179, 90, 0.38);
+  --app-text: #ece5d6; --app-text-2: #bdb4a3; --app-text-3: #9d9483;
+  --gold: #e2b35a; --gold-text: #e6bb6a; --gold-soft: rgba(226, 179, 90, 0.13);
+  --mod: #8f8fff; --rare: #ffff77; --live: #4ade80;
+  margin: 0; justify-self: end; width: min(100%, 470px);
 }
-.loot__label small { font-size: 0.72em; opacity: 0.85; margin-left: 4px; }
-.loot__price {
-  flex: 0 0 auto;
-  padding: 4px 10px; border-radius: 999px;
-  background: #fffdf8; border: 1px solid var(--hair-strong);
-  color: var(--ember); font: 600 15px/1.3 var(--sans); font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+.peek__bar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.peek__tabs { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: #fffdf8; border: 1px solid var(--hair-strong); }
+.peek__tab {
+  appearance: none; border: 0; background: none; cursor: pointer;
+  padding: 6px 13px; border-radius: 999px;
+  font: 500 14px/1.2 var(--sans); color: var(--ink-2); white-space: nowrap;
+  position: relative; overflow: hidden;
 }
-.loot--mirror { color: var(--mirror); }
-.loot--mirror .loot__label { border-color: var(--mirror); background: linear-gradient(180deg, #2b2922, #12110e); }
-.loot--divine { color: var(--divine); }
-.loot--unique { color: var(--unique); }
-.loot--rare { color: var(--rare); }
-.loot--currency { color: var(--currency); }
-.loot--currency .loot__label { border-width: 1px; }
-.drop__cap { margin-top: 18px; color: var(--ink-3); font-size: 13px; }
+.peek__tab:hover { color: var(--ink); }
+.peek__tab[aria-selected="true"] { background: var(--ink); color: var(--paper); }
+/* the time left on the current scene, a thin line under its tab */
+.peek__tab::after {
+  content: ""; position: absolute; left: 14px; right: 14px; bottom: 3px; height: 2px; border-radius: 2px;
+  background: var(--gold); transform: scaleX(0); transform-origin: left;
+}
+.peek.is-turning .peek__tab[aria-selected="true"]::after { animation: peek-timer var(--peek-dwell, 6500ms) linear both; }
+.peek.is-held .peek__tab::after { animation-play-state: paused; }
+.peek__pause {
+  appearance: none; cursor: pointer; flex: 0 0 auto;
+  width: 34px; height: 34px; display: grid; place-items: center; padding: 0;
+  border-radius: 50%; border: 1px solid var(--hair-strong); background: #fffdf8; color: var(--ink-2);
+}
+.peek__pause:hover { color: var(--ink); }
+.peek__icon-play, .peek.is-paused .peek__icon-pause { display: none; }
+.peek.is-paused .peek__icon-play { display: block; }
+
+.peek__window {
+  background: var(--app-bg); color: var(--app-text);
+  border: 1px solid #2c2822; border-radius: 14px; overflow: hidden;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 30px 60px -28px rgba(23, 20, 15, 0.75), 0 8px 20px -12px rgba(23, 20, 15, 0.4);
+}
+.peek__chrome {
+  display: flex; align-items: center; justify-content: space-between; padding: 9px 14px;
+  border-bottom: 1px solid var(--app-line); background: linear-gradient(180deg, #1d1b17, #161410);
+}
+.peek__brand { font: 600 13px/1 var(--display); letter-spacing: 0.32em; text-transform: uppercase; color: var(--gold-text); }
+.peek__league { font: 12px/1 var(--sans); color: var(--app-text-2); padding: 4px 9px; border: 1px solid var(--app-line); border-radius: 6px; }
+.peek__stage { display: grid; padding: 16px; }
+.scene { grid-area: 1 / 1; min-width: 0; }
+.scene[hidden] { display: block !important; visibility: hidden; }
+.peek small { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--app-text-2); font-weight: 500; }
+
+/* 1. Price check */
+.tip {
+  width: fit-content; max-width: 100%; margin: 0 auto;
+  padding: 0 0 10px; border: 1px solid #6b5a2a; background: #0b0a08; text-align: center;
+  font-family: var(--game);
+}
+.tip__name { margin: 0; padding: 7px 18px 0; color: var(--rare); font-size: 18px; line-height: 1.2; background: linear-gradient(180deg, #2a2412, #15120a); }
+.tip__base { margin: 0; padding: 0 18px 7px; color: var(--rare); font-size: 15px; background: linear-gradient(180deg, #15120a, #0b0a08); border-bottom: 1px solid #3c331b; }
+.tip__mods { list-style: none; margin: 8px 0 0; padding: 0 18px; color: var(--mod); font-size: 14px; line-height: 1.45; }
+.press { margin: 12px 0; text-align: center; color: var(--app-text-2); font-size: 14px; }
+.press kbd { background: var(--app-raised); color: var(--app-text); border-color: #3a352d; box-shadow: 0 2px 0 #3a352d; }
+.band { border: 1px solid var(--app-line); border-radius: 10px; padding: 8px; background: var(--app-surface); }
+.band__prices {
+  margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px;
+  padding: 10px 14px; border-radius: 7px; background: var(--gold-soft); border: 1px solid var(--app-gold-line);
+}
+.band__prices b { font: 700 22px/1.1 var(--sans); color: var(--gold-text); margin-left: 4px; font-variant-numeric: tabular-nums; }
+.band__prices .band__n { font-size: 15px; color: var(--app-text); margin: 0 2px 0 0; }
+.band__with { margin: 8px 6px 2px; font-size: 12px; line-height: 1.4; color: var(--app-text-2); }
+
+/* 2. Saved searches */
+.grp {
+  margin: 4px 0 8px; display: flex; align-items: center; gap: 8px;
+  font: 600 12px/1.2 var(--sans); letter-spacing: 0.1em; text-transform: uppercase; color: var(--app-text-2);
+}
+.grp__n { min-width: 20px; padding: 2px 6px; border-radius: 999px; background: var(--gold-soft); color: var(--gold-text); text-align: center; letter-spacing: 0; }
+.rows { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 6px; }
+.row {
+  display: flex; align-items: center; gap: 6px; padding: 9px 10px 9px 12px;
+  border: 1px solid var(--app-line); border-radius: 9px; background: var(--app-surface);
+}
+.row__name { flex: 1 1 auto; min-width: 0; font: 15px/1.25 var(--game); color: var(--app-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row__name small { display: block; margin-top: 3px; font-family: var(--sans); text-transform: none; letter-spacing: 0; font-weight: 400; }
+.chip {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px 10px; border-radius: 999px; border: 1px solid #3a352d;
+  font: 500 12px/1.2 var(--sans); color: var(--app-text);
+}
+.chip svg { color: #f08a3c; }
+.chip--run { background: var(--gold); border-color: var(--gold); color: #1a1408; font-weight: 600; }
+.paste { margin: 0; padding: 9px 12px; border: 1px dashed #3a352d; border-radius: 9px; font-size: 13px; color: var(--app-text-3); }
+
+/* 3. Live search */
+.watch {
+  margin: 0 0 12px; display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+  border: 1px solid var(--app-line); border-radius: 9px; background: var(--app-surface);
+  font: 15px/1.2 var(--game); color: var(--app-text);
+}
+.watch__dot { width: 9px; height: 9px; border-radius: 50%; background: var(--live); box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.18); }
+.watch__name { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.watch__state { font: 600 12px/1 var(--sans); color: var(--live); }
+.watch__bell { color: var(--gold-text); flex: 0 0 auto; transform-origin: 50% 10%; }
+.feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.hit {
+  display: flex; align-items: center; gap: 10px; padding: 9px 12px;
+  border: 1px solid var(--app-line); border-radius: 9px; background: var(--app-surface);
+}
+.hit__name { flex: 1 1 auto; min-width: 0; font: 15px/1.25 var(--game); color: var(--rare); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hit__name small { display: block; margin-top: 3px; font-family: var(--game); text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 400; color: var(--app-text-2); overflow: hidden; text-overflow: ellipsis; }
+.hit__buy { flex: 0 0 auto; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--app-gold-line); color: var(--gold-text); font: 500 12px/1.2 var(--sans); }
+.hit__price { flex: 0 0 auto; min-width: 58px; text-align: right; font: 700 17px/1 var(--sans); color: var(--gold-text); font-variant-numeric: tabular-nums; }
+.hit__price small { color: var(--app-text-2); letter-spacing: 0; text-transform: none; font-size: 12px; }
+
+.peek__caps { display: grid; margin-top: 14px; }
+.peek__caps p { grid-area: 1 / 1; margin: 0; color: var(--ink-2); font-size: 15px; line-height: 1.5; }
+.peek__caps p[hidden] { display: block !important; visibility: hidden; }
 
 /* ---------- The moment: one key, the price ---------- */
 .see {
@@ -382,27 +465,49 @@ html.lightbox-open { overflow: hidden; }
 .foot { padding: 36px 28px 56px; text-align: center; border-top: 1px solid var(--hair); }
 .foot p { color: var(--ink-3); font-size: 14px; margin: 6px auto; max-width: 52em; }
 
-/* ---------- Motion: one staged entrance, the drop, the lit path ---------- */
+/* ---------- Motion: one staged entrance, the peek's scenes ---------- */
 @media (prefers-reduced-motion: no-preference) {
   .hero__copy > * { animation: rise 800ms var(--ease) both; }
   .hero__copy > :nth-child(2) { animation-delay: 90ms; }
   .hero__copy > :nth-child(3) { animation-delay: 180ms; }
   .hero__copy > :nth-child(4) { animation-delay: 260ms; }
   .hero__copy > :nth-child(5) { animation-delay: 320ms; }
-  .loot__label { animation: fall 700ms var(--bounce) both; animation-delay: calc(500ms + var(--n) * 230ms); }
-  .loot__price { animation: stamp 420ms var(--bounce) both; animation-delay: calc(950ms + var(--n) * 230ms); }
-  .drop__cap { animation: fade 600ms ease both 2300ms; }
+  /* the peek: each scene plays when it turns on (site.js re-adds .is-on) */
+  .peek { animation: rise 800ms var(--ease) both 360ms; }
+  .scene.is-on { animation: fade 320ms ease both; }
+  .scene--price.is-on .tip { animation: rise 520ms var(--ease) both; }
+  .scene--price.is-on .press kbd { animation: keypress 520ms var(--ease) both 700ms; }
+  .scene--price.is-on .band { animation: rise 560ms var(--bounce) both 1150ms; }
+  .scene--price.is-on .band__prices b { animation: stamp 420ms var(--bounce) both 1400ms; }
+  .scene--saved.is-on .grp, .scene--saved.is-on .row, .scene--saved.is-on .paste { animation: rise 480ms var(--ease) both; }
+  .scene--saved.is-on .rows:first-of-type .row:nth-child(2) { animation-delay: 90ms; }
+  .scene--saved.is-on .grp:nth-of-type(2) { animation-delay: 180ms; }
+  .scene--saved.is-on .rows:last-of-type .row { animation-delay: 240ms; }
+  .scene--saved.is-on .paste { animation-delay: 320ms; }
+  .scene--saved.is-on .row--run { animation: rise 480ms var(--ease) both, ran 1400ms ease both 1500ms; }
+  .scene--saved.is-on .row--run .chip--run { animation: keypress 420ms var(--ease) both 1300ms; }
+  .scene--live.is-on .hit { animation: arrive 620ms var(--bounce) both; animation-delay: calc(600ms + (3 - var(--n)) * 900ms); }
+  .scene--live.is-on .watch__bell { animation: ring 700ms ease both 600ms, ring 700ms ease 1500ms, ring 700ms ease 2400ms, ring 700ms ease 3300ms; }
+  .scene--live.is-on .watch__dot { animation: pulse 1600ms ease-out infinite; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
 }
 @keyframes rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes fall {
-  0% { opacity: 0; transform: translateY(-70px) rotate(-3deg); }
-  60% { opacity: 1; }
+@keyframes keypress {
+  0%, 100% { transform: none; }
+  40% { transform: translateY(2px); box-shadow: 0 0 0 #3a352d, 0 0 0 4px rgba(226, 179, 90, 0.35); border-color: var(--gold); }
+}
+@keyframes ran { 0% { border-color: var(--app-line); } 30% { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(226, 179, 90, 0.2); } 100% { border-color: var(--app-line); } }
+@keyframes arrive {
+  0% { opacity: 0; transform: translateY(-14px) scale(0.98); border-color: var(--gold); }
+  60% { opacity: 1; border-color: var(--gold); background: #2a2418; }
   100% { opacity: 1; transform: none; }
 }
+@keyframes ring { 0%, 100% { transform: none; } 20% { transform: rotate(14deg); } 45% { transform: rotate(-11deg); } 70% { transform: rotate(6deg); } }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.5); } 100% { box-shadow: 0 0 0 9px rgba(74, 222, 128, 0); } }
+@keyframes peek-timer { to { transform: scaleX(1); } }
 @keyframes stamp {
   0% { opacity: 0; transform: scale(1.6) rotate(-6deg); }
   100% { opacity: 1; transform: none; }
@@ -419,8 +524,8 @@ html.lightbox-open { overflow: hidden; }
 }
 @media (max-width: 920px) {
   .hero { grid-template-columns: 1fr; padding-top: 56px; gap: 56px; }
-  .hero__sky { inset: 52% -30% -4% -20%; opacity: 0.8; } /* behind the drop, clear of the text */
-  .drop { justify-self: start; }
+  .hero__sky { inset: 52% -30% -4% -20%; opacity: 0.8; } /* behind the peek, clear of the text */
+  .peek { justify-self: start; }
   .feat { grid-template-columns: 1fr; gap: 26px; padding: 40px 0; }
   .feat:nth-of-type(even) .feat__text { order: 0; }
   .why__lead { grid-template-columns: 1fr; gap: 32px; }
@@ -439,9 +544,10 @@ html.lightbox-open { overflow: hidden; }
   .oss { grid-template-columns: 1fr; gap: 24px; }
   .oss__medallion { width: 140px; }
   .nav a { padding: 6px 8px; font-size: 14px; }
-  .loot:nth-child(odd) { margin-right: 0; }
-  .loot:nth-child(even) { margin-left: 0; }
-  .loot__label { font-size: 17px; }
+  .peek__tab { padding: 6px 14px; }
+  .peek__more { display: none; }
+  .peek__stage { padding: 12px; }
+  .hit__buy { display: none; }
 }
 @media (max-width: 440px) {
   .nav a:nth-child(-n+4) { display: none; }
