@@ -356,7 +356,7 @@ export const gettingStarted = defineGuide({
           </p>
         </>
       ),
-      tip: () => <>Settings → Search decides which mods start switched on, and where their minimum starts.</>,
+      tip: () => <>Settings → Search decides which mods start switched on, and where their minimum starts; for uniques, whether every roll is filtered and how far below yours.</>,
     },
     {
       id: "search",

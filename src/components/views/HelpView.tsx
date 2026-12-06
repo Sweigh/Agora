@@ -321,6 +321,18 @@ export function HelpView(props: HelpViewProps) {
       ),
     },
     {
+      q: "Why aren't a unique's mods switched on?",
+      a: () => (
+        <>
+          A unique searches by name. Its rolls are filtered when it has 3 or fewer of them; with more, none are, since a
+          listing would have to beat yours on every roll and few would be left. Every roll is still a column in the
+          results, so you can compare and sort by it. Settings → Search → Uniques can filter every roll, and sets how
+          far below your roll a filtered one starts (Roll Tolerance: 10% of the roll's range).
+        </>
+      ),
+      action: { label: "Open Search settings", run: () => host()?.openSettings("search") },
+    },
+    {
       q: "The map check popup doesn't close",
       a: () => (
         <>
