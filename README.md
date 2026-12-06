@@ -24,7 +24,7 @@
 
 **Agora sits over the game and tells you what an item is worth.** Hover an item, press <kbd>Ctrl</kbd>+<kbd>D</kbd>, and see the cheapest and typical price from the trade site's live listings. Then search, compare listings and travel to the seller without leaving Path of Exile. Free, open source, for Path of Exile 1 and 2.
 
-<p align="center"><img src="docs/images/screenshots/demo-price-check.webp" alt="A rare ring's mods switched on in Agora's filters, then a search showing the cheapest and typical price above the listings" width="820"></p>
+<p align="center"><img src="docs/images/screenshots/demo-quick-check.webp" alt="Agora, empty, then Ctrl+D: the cheapest and typical price of a rare ring appear above its listings" width="820"></p>
 
 ## Features
 
@@ -91,20 +91,6 @@ Item prices come from the official trade site's live listings, searched when you
 
 Inside Agora: **Help → Report a problem** (no GitHub account needed). Or open an [issue](https://github.com/Sweigh/Agora/issues), or ask in [Discussions](https://github.com/Sweigh/Agora/discussions).
 </details>
-
-## Building
-
-Built with **Rust**, **Tauri v2**, **SolidJS** and **TypeScript**. You need Node.js, Rust (stable, MSVC) and the WebView2 runtime (part of Windows 11).
-
-```bash
-npm install
-npm run tauri dev      # development, with hot reload
-cargo test --manifest-path src-tauri/Cargo.toml
-```
-
-**Game data.** Agora reads base types and mods from the game's files with `Agora.Json.exe` (`tools/Agora.Json`, bundled from `src-tauri/resources/tools/`). Reading the game's bundles needs Oodle's `oo2core.dll`, which is proprietary and **not in this repo**: put a copy in `src-tauri/resources/tools/` (and in `tools/Agora.Json/Resources/` to build Agora.Json). Without it Agora still runs; it just can't generate those data files.
-
-Release builds are signed for the in-app updater; see `scripts/release.ps1`. The project page lives in `site/` and publishes itself on every change (`.github/workflows/pages.yml`); its screenshots are in `docs/images/screenshots/`.
 
 ## Licences
 

@@ -55,7 +55,7 @@ if ($Publish) {
 # ---- oo2core.dll isn't in the repo (proprietary): the installer needs it ----
 # Without it Agora.Json.exe can't read the game files (no bases, mods, tiers).
 if (-not (Test-Path "src-tauri/resources/tools/oo2core.dll")) {
-    throw "src-tauri/resources/tools/oo2core.dll is missing (not in git; see README 'Building'). Not building."
+    throw "src-tauri/resources/tools/oo2core.dll is missing (not in git; see CONTRIBUTING.md). Not building."
 }
 
 # ---- Signing key (never committed; see CLAUDE.md "In-App Updater") ----

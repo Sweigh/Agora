@@ -4,6 +4,7 @@ Shown in the README and on the project page (https://sweigh.github.io/Agora/, `s
 
 | File | Shows |
 |------|-------|
+| `demo-quick-check.webp` | Animated, the homepage's "one key" stage and the README's first image: empty Agora, Ctrl+D (drawn keycaps), the price band and listings; opens on the result |
 | `demo-price-check.webp` | Animated: a rare ring's mods switched on, then the search and its price band |
 | `price-check.webp` | The Filters tab: mods with tiers, ranges and sliders |
 | `results.webp` | Results with the searched stats as columns |
