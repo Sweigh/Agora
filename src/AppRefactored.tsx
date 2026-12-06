@@ -607,6 +607,13 @@ function AppRefactored() {
   const [pricingLoadingStatus, setPricingLoadingStatus] = createSignal("Loading currency data from poe.ninja...");
   const [selectedCategory, setSelectedCategory] = createSignal("All");
   const [highlightedCurrency, setHighlightedCurrency] = createSignal<string | null>(null);
+  // The Currency view's detail panel: folded by default, unfolded whenever a
+  // currency is chosen (a row, a lookup), folded again by its toggle
+  const [currencyDetailOpen, setCurrencyDetailOpen] = createSignal(false);
+  const highlightCurrency = (name: string | null) => {
+    setHighlightedCurrency(name);
+    if (name) setCurrencyDetailOpen(true);
+  };
   // Bumped by a currency price check: CurrencyView clears its search box and
   // scrolls the checked currency into view
   const [currencyFocusSeq, setCurrencyFocusSeq] = createSignal(0);
@@ -3209,7 +3216,7 @@ function AppRefactored() {
   const focusCurrency = (name: string) => {
     const lower = name.toLowerCase();
     const found = pricingStore.items.find(i => i.name.toLowerCase() === lower);
-    setHighlightedCurrency(found ? found.name : name);
+    highlightCurrency(found ? found.name : name);
     if (found) {
       // A category of only unpriced rows isn't in the dropdown: show it under All
       setSelectedCategory(pricingStore.categories.includes(found.category) ? found.category : "All");
@@ -3471,6 +3478,8 @@ function AppRefactored() {
       setMapCheckMode(false);
       setCurrentView('currency');
       requestCurrencyTab(tab ?? 'prices');
+      // Steps point into the detail panel (chart, alert, watchlist): unfold it
+      if (highlightedCurrency()) setCurrencyDetailOpen(true);
     },
     openMods: (section) => {
       setShowSettings(false);
@@ -3765,7 +3774,9 @@ function AppRefactored() {
                     onFetchPricing={fetchPricing}
                     onRefreshPricing={refreshPricing}
                     highlightedCurrency={highlightedCurrency()}
-                    onHighlightCurrency={setHighlightedCurrency}
+                    onHighlightCurrency={highlightCurrency}
+                    detailOpen={currencyDetailOpen()}
+                    onDetailOpenChange={setCurrencyDetailOpen}
                     hourlyPriceHistory={hourlyPriceHistory()}
                     converterAmount={converterAmount()}
                     converterFrom={converterFrom()}

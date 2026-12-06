@@ -1335,6 +1335,22 @@
   margin-bottom: var(--spacing-xs);
 }
 
+/* The fold toggle: the header row alone when folded (no gap below it then) */
+.currency-view__detail-toggle {
+  flex: none;
+  min-width: 24px;
+  padding: 4px 2px;
+  line-height: 1;
+}
+.currency-view__detail-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-control);
+}
+.currency-view__detail-header:has(.currency-view__detail-toggle[aria-expanded="false"]) {
+  margin-bottom: 0;
+}
+
 .currency-view__detail-icon-wrap {
   display: inline-flex;
   flex-shrink: 0;
@@ -1522,7 +1538,10 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  /* Never squeezed below its toolbar, header and a few rows: with the detail
+     panel open in a short window the view scrolls instead (at 0 the table
+     overflowed onto the Converter, Dec 6 2026) */
+  min-height: calc(260px * var(--text-scale, 1));
   /* Narrow windows drop the sparklines (see the container query below) */
   container: cvtable / inline-size;
   border: 1px solid var(--line);

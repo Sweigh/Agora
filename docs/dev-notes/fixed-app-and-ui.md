@@ -359,3 +359,11 @@ The header's API usage / blocked indicator (`RateLimitIndicator.tsx`) had its ow
 **Cause:** upload and deploy ran in one job, so `deploy-pages` asked for the artifact a second after `upload-pages-artifact` sent it, sometimes before GitHub listed it. A failed-job re-run starts a new attempt of that same job, which no longer sees the earlier attempt's upload.
 **Fix:** `.github/workflows/pages.yml` has two jobs, as in GitHub's own Pages workflow: `build` (checkout, screenshots, upload) and `deploy` (`needs: build`). The job change usually gives GitHub the time to list the artifact, and a failed deploy can be re-run alone (it reuses `build`'s artifact).
 **Prevention:** keep upload and deploy in separate jobs. If a deploy still fails, use "Re-run all jobs" (or `gh run rerun <id>`), not `--failed`.
+
+### Currency Table Drawn Over the Converter (Fixed — Dec 6 2026)
+
+**What happened:** in a short window, with a currency's detail panel open, the Currency view's table shrank to no height and its search bar and header were drawn over the Converter below it.
+**Cause:** `.currency-view__pricing` is the `flex: 1` child of a column flex container with `min-height: 0`, so it could shrink to 0 while its content (toolbar, header, rows) overflowed visibly.
+**Fix:** `min-height: calc(260px * var(--text-scale))` (toolbar, header and about three rows); the view, already `overflow-y: auto`, scrolls instead. The detail panel can now also be folded (`features-market.md` "Currency View: The Detail Panel Folds").
+**Prevention:** a `flex: 1` panel in a scrolling column gets a real minimum height, not `min-height: 0`; `min-height: 0` belongs only where the panel scrolls inside itself.
+

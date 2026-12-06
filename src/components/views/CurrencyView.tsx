@@ -656,6 +656,10 @@ interface CurrencyViewProps {
   onRefreshPricing: () => void;
   highlightedCurrency: string | null;
   onHighlightCurrency: (name: string | null) => void;
+  /** The detail panel unfolded (its chart, actions, tools); folded it's one line.
+      Folded by default, unfolded by choosing a currency (AppRefactored). */
+  detailOpen: boolean;
+  onDetailOpenChange: (open: boolean) => void;
 
   // Hourly price history (session-only, keyed by currency name)
   hourlyPriceHistory: Map<string, HourlyPricePoint[]>;
@@ -1603,8 +1607,19 @@ export function CurrencyView(props: CurrencyViewProps) {
       {/* Section A: Currency Detail Panel */}
       <Show when={props.highlightedCurrency && (selectedPricing() || props.currencyItem)}>
         <div class="currency-view__detail-panel" data-guide="currency.detail">
-          {/* Row 1: icon + name + pricing values */}
+          {/* Row 1: fold toggle + icon + name + pricing values. Folded, this
+              row is the whole panel, so the table below keeps its room (user,
+              Dec 6 2026: in a short window the open panel left one row). */}
           <div class="currency-view__detail-header">
+            <button
+              class="currency-tools__toggle currency-view__detail-toggle"
+              aria-expanded={props.detailOpen}
+              aria-label={props.detailOpen ? `Fold ${props.highlightedCurrency}'s details` : `Show ${props.highlightedCurrency}'s details`}
+              data-tip={props.detailOpen ? "Fold the details (the table gets the room)" : "Show the price history, actions and tools"}
+              onClick={() => props.onDetailOpenChange(!props.detailOpen)}
+            >
+              {props.detailOpen ? '▾' : '▸'}
+            </button>
             <Show when={selectedPricing()?.icon}>
               <span
                 class="currency-view__detail-icon-wrap"
@@ -1657,6 +1672,7 @@ export function CurrencyView(props: CurrencyViewProps) {
             </Show>
           </div>
 
+          <Show when={props.detailOpen}>
           {/* Where this currency stands in its category */}
           <Show when={categoryRank()}>
             <div class="currency-view__detail-context">
@@ -1936,6 +1952,7 @@ export function CurrencyView(props: CurrencyViewProps) {
                 </Show>
               </Show>
             </div>
+          </Show>
           </Show>
 
         </div>
