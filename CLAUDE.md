@@ -1653,7 +1653,7 @@ The tests snapshot `GET /api/trade/data/filters` and `/api/trade2/data/filters` 
 
 **Commit hashes in this file from before Dec 6 2026 refer to the OLD history.** They can't be looked up any more: the backup of the old history was deleted on Dec 6 2026 (user's request). Find a change by its date or commit message instead (`git log --since` / `--grep`).
 
-**Not done:** GitHub keeps the old commits reachable by their exact hash until its garbage collection runs; GitHub Support can run it on request (worth asking before the repo goes public).
+**Not done:** GitHub keeps the old commits reachable by their exact hash until its garbage collection runs; GitHub Support can run it on request. **The user decided to leave them (Dec 6 2026): don't suggest it again.**
 
 **Prevention:** the repo's `user.name` is `Sweigh` (the global one isn't); `release.ps1` remaps the home folder out of the Rust exe and refuses to publish one that still contains it.
 
