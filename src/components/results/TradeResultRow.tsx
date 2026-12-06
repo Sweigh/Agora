@@ -454,15 +454,28 @@ export function TradeResultRow(props: TradeResultRowProps) {
                 {(f) => {
                   const n = () => nums().get(f.col.key);
                   const active = () => props.sort?.key === f.col.key;
+                  // Total DPS alone (Compact): its tooltip breaks it down into
+                  // physical / elemental (/ chaos) when those aren't shown beside it
+                  const breakdown = () => {
+                    if (f.col.key !== "dps" || !n()) return "";
+                    const shown = new Set((props.facts ?? []).map((x) => x.col.key));
+                    if (shown.has("pdps") && shown.has("edps")) return "";
+                    const p = nums().get("pdps")?.value ?? 0;
+                    const e = nums().get("edps")?.value ?? 0;
+                    const c = n()!.value - p - e;
+                    const parts = [`Physical: ${Math.round(p)}`, `Elemental: ${Math.round(e)}`];
+                    if (c >= 0.5) parts.push(`Chaos: ${Math.round(c)}`);
+                    return `\n${parts.join(" · ")}`;
+                  };
                   return (
                     <button
                       type="button"
                       class="rc__fact-btn"
                       classList={{ "rc__fact-btn--active": active(), "rc__fact-btn--none": !n() }}
                       disabled={!props.onSort || !!props.sortingKey}
-                      data-tip={`${f.col.text}${n() ? `: ${n()!.display}` : ": none"}
+                      data-tip={`${f.col.text}${n() ? `: ${n()!.display}` : ": none"}${breakdown()}
 ${active() ? "Click to reverse the order" : "Click: sort all listings by this, highest first"}`}
-                      aria-label={`${f.col.text} ${n()?.display ?? "none"}. Sort all listings by ${f.col.text}`}
+                      aria-label={`${f.col.text} ${n()?.display ?? "none"}${breakdown().replace(/\n/, ", ").replace(/ · /g, ", ")}. Sort all listings by ${f.col.text}`}
                       aria-pressed={active()}
                       onClick={(e) => { e.stopPropagation(); props.onSort?.(f.col); }}
                     >
