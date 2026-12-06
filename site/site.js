@@ -21,10 +21,13 @@
         // The portable .zip, offered only when this release has one
         var zip = release.assets.filter(function (a) { return /_portable\.zip$/.test(a.name); })[0];
         var portable = document.querySelector(".portable-link");
+        var portableMeta = document.querySelector(".portable-meta");
         if (zip && portable) {
-          portable.querySelector("a").href = zip.browser_download_url;
-          portable.querySelector("a").title = (zip.size / 1048576).toFixed(1) + " MB, no installer";
+          portable.href = zip.browser_download_url;
+          portable.setAttribute("data-size", (zip.size / 1048576).toFixed(1) + " MB");
+          portable.title = (zip.size / 1048576).toFixed(1) + " MB · unzip anywhere and run Agora.exe";
           portable.hidden = false;
+          if (portableMeta) portableMeta.hidden = false;
         }
       })
       .catch(function () { /* keep the releases page link */ });

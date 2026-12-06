@@ -44,6 +44,7 @@ body {
   font-variant-ligatures: no-common-ligatures; /* Fontin's "ffi" is an empty glyph */
 }
 img { max-width: 100%; height: auto; display: block; }
+[hidden] { display: none !important; } /* .btn's display would otherwise show a hidden button */
 a { color: var(--ember); text-underline-offset: 3px; text-decoration-thickness: 1px; }
 a:hover { color: var(--ember-deep); }
 :focus-visible { outline: 2px solid var(--ember); outline-offset: 3px; border-radius: 4px; }
