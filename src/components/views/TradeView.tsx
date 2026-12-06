@@ -552,8 +552,8 @@ export function TradeView(props: TradeViewProps) {
       <Show when={!showContent()}>
         <div class="trade-view__empty">
           <p class="trade-view__empty-title">No item loaded</p>
-          <p class="trade-view__empty-hint">Press CTRL+D in PoE to lookup an item</p>
-          <p class="trade-view__empty-hint">Press CTRL+X for map/waystone check</p>
+          <p class="trade-view__empty-hint">Press {hotkeyText("quickcheck", "Ctrl+D")} in Path of Exile to look up an item</p>
+          <p class="trade-view__empty-hint">Press {hotkeyText("mapquickcheck", "Ctrl+X")} to check a map, waystone or tablet</p>
         </div>
       </Show>
 
