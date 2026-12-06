@@ -235,7 +235,7 @@
 })();
 
 // ---- The hero's peek: three Agora scenes (price check, saved, live) ----
-// Always turning, one scene after the other; holds while the window is hovered,
+// Always turning, one scene after the other, hovered or not; holds only while
 // a tab has keyboard focus or the hero is off screen. Choosing a tab plays that
 // scene from its start, and the turning carries on from there.
 (function () {
@@ -247,7 +247,7 @@
   var caps = Array.prototype.slice.call(peek.querySelectorAll(".peek__caps [data-for]"));
   var DWELL = 6500;
   var current = 0, timer = 0, startedAt = 0, left = DWELL;
-  var hovered = false, focused = false, offscreen = false;
+  var focused = false, offscreen = false;
   peek.style.setProperty("--peek-dwell", DWELL + "ms");
 
   function show(i, focus) {
@@ -271,7 +271,7 @@
     schedule();
   }
 
-  function held() { return hovered || focused || offscreen; }
+  function held() { return focused || offscreen; }
   function schedule() {
     clearTimeout(timer); timer = 0;
     peek.classList.toggle("is-held", held());
@@ -294,9 +294,6 @@
     e.preventDefault();
     show(to, true);
   });
-  var win = peek.querySelector(".peek__window");
-  win.addEventListener("mouseenter", function () { hold(function () { hovered = true; }); });
-  win.addEventListener("mouseleave", function () { hold(function () { hovered = false; }); });
   // keyboard focus holds it (a clicked tab has focus but not :focus-visible)
   peek.addEventListener("focusin", function (e) {
     var kb = true;
