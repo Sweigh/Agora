@@ -136,6 +136,7 @@ permissions = [
   "allow-check-for-update",
   "allow-get-update-status",
   "allow-install-update",
+  "allow-open-download-page",
   "allow-fetch-poe2-sold-history",
   "allow-get-cached-poe2-sold-history",
 ]

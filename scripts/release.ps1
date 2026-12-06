@@ -7,7 +7,9 @@
      key (tauri.conf.json: bundle.createUpdaterArtifacts = true, so plain
      `npm run tauri build` fails without the key - use this script).
   2. Writes latest.json (what the updater in installed copies reads).
-  3. Copies installer, .sig, latest.json and a portable folder to the publish folder.
+  3. Copies installer, .sig, latest.json and a portable folder to the publish folder,
+     and zips the portable folder (Agora_<version>_portable.zip; its 'portable' file
+     makes Agora offer the download instead of running the installer on update).
   4. With -Publish: creates GitHub release v<version> on the source repo
      (Sweigh/Agora, must be public) and uploads the installer, signature and
      latest.json. Installed Agoras see the update on their next start
@@ -120,6 +122,14 @@ $portable = Join-Path $PublishDir "Agora_${version}_portable"
 New-Item -ItemType Directory -Force (Join-Path $portable "resources\tools") | Out-Null
 Copy-Item "src-tauri/target/release/agoratauri.exe" (Join-Path $portable "Agora.exe") -Force
 Copy-Item "src-tauri/resources/tools/*" (Join-Path $portable "resources\tools") -Force
+# The marker that makes this copy portable (updater_service::PORTABLE_MARKER):
+# Settings > Updates then opens the releases page instead of running the
+# installer, which would install a second copy into Program Files.
+[IO.File]::WriteAllText((Join-Path $portable "portable"), "This file marks a portable copy of Agora. New versions: https://github.com/Sweigh/Agora/releases (download the portable .zip). Keep this file next to Agora.exe.`r`n", (New-Object Text.UTF8Encoding $false))
+$portableZip = Join-Path $PublishDir "Agora_${version}_portable.zip"
+if (Test-Path $portableZip) { Remove-Item $portableZip -Force }
+Compress-Archive -Path $portable -DestinationPath $portableZip
+Write-Host "Portable zip: $portableZip" -ForegroundColor Green
 Write-Host "Published to $PublishDir" -ForegroundColor Green
 
 # ---- GitHub release (public) ----
@@ -131,7 +141,7 @@ if ($Publish) {
     $notesTmp = Join-Path ([IO.Path]::GetTempPath()) "agora-release-notes-$version.md"
     [IO.File]::WriteAllText($notesTmp, $Notes.Trim(), (New-Object Text.UTF8Encoding $false))
     try {
-        gh release create "v$version" --repo $Repo --title "Agora $version" --notes-file $notesTmp $installer $sig $latestPath
+        gh release create "v$version" --repo $Repo --title "Agora $version" --notes-file $notesTmp $installer $sig $latestPath $portableZip
         if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
     }
     finally {

@@ -1739,6 +1739,13 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
     services::updater_service::install(&app).await
 }
 
+/// Tauri command: open the latest release's page in the browser, where a
+/// portable copy downloads its new version. The address is fixed in the backend.
+#[tauri::command]
+fn open_download_page() -> Result<(), String> {
+    open::that(services::updater_service::RELEASES_URL).map_err(|e| format!("Couldn't open the browser: {}", e))
+}
+
 /// Tauri command: progress of the PoE2 listings scan currently running (None if idle)
 #[tauri::command]
 async fn get_poe2_scan_progress() -> Result<Option<poe2_listings_service::Poe2ScanProgress>, String> {
@@ -5166,6 +5173,7 @@ pub fn run() {
             check_for_update,
             get_update_status,
             install_update,
+            open_download_page,
             fetch_poe2_sold_history,
             get_cached_poe2_sold_history
         ])

@@ -77,6 +77,8 @@ See-through when you want it, pinned on a second screen, four themes, larger tex
 2. Run it. Windows may say *"Windows protected your PC"*: the installer isn't signed with a paid code-signing certificate. Choose **More info**, then **Run anyway**. Every update after that is signed and checked by Agora before it installs.
 3. Start Agora; a short guide finds your game folder. In the game, hover an item and press <kbd>Ctrl</kbd>+<kbd>D</kbd>.
 
+**No installer?** From 1.0.1, each release also has `Agora_<version>_portable.zip`: unzip it anywhere and run `Agora.exe`. It needs Microsoft's WebView2 runtime (part of Windows 11; Windows 10 usually has it through Edge), keeps its settings in your Windows user folder like the installed version, and doesn't update itself: Agora tells you when a new version is out, and you download the new zip.
+
 ## Questions
 
 <details>

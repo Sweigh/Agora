@@ -131,6 +131,11 @@ export function UpdatesSection(props: Props) {
 
   const current = () => status()?.current_version ?? "…";
   const notConfigured = () => status()?.configured === false;
+  /** Portable copy: the installer would install a second, regular copy, so the update is downloaded instead */
+  const portable = () => status()?.portable === true;
+  const openDownloadPage = () => {
+    invoke("open_download_page").catch((e) => setError(String(e)));
+  };
   /** The panel's headline: what's known, never "up to date" before a check said so */
   const title = () => {
     const a = available();
@@ -141,11 +146,13 @@ export function UpdatesSection(props: Props) {
   };
   const subtitle = () => {
     const a = available();
+    if (a && portable()) return `You have ${current()} (portable). Download the new portable .zip and replace this folder; your settings are kept.`;
     if (a) return `You have ${current()}${a.date ? ` · released ${new Date(a.date).toLocaleDateString()}` : ""}`;
     if (notConfigured()) return "In-app updates aren't set up in this build.";
     const at = checkedAt();
-    if (at) return `Version ${current()} · checked at ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
-    return "Agora checks for a new version each time it starts.";
+    const kind = portable() ? " (portable)" : "";
+    if (at) return `Version ${current()}${kind} · checked at ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+    return portable() ? `Version ${current()} (portable) · Agora checks for a new version each time it starts.` : "Agora checks for a new version each time it starts.";
   };
 
   return (
@@ -174,14 +181,23 @@ export function UpdatesSection(props: Props) {
                   </button>
                 }
               >
-                <button
-                  type="button"
-                  class="settings-btn settings-btn--primary"
-                  onClick={install}
-                  disabled={installing()}
+                <Show
+                  when={!portable()}
+                  fallback={
+                    <button type="button" class="settings-btn settings-btn--primary" onClick={openDownloadPage}>
+                      Download the new version
+                    </button>
+                  }
                 >
-                  {installing() ? "Updating…" : "Update now"}
-                </button>
+                  <button
+                    type="button"
+                    class="settings-btn settings-btn--primary"
+                    onClick={install}
+                    disabled={installing()}
+                  >
+                    {installing() ? "Updating…" : "Update now"}
+                  </button>
+                </Show>
               </Show>
             </div>
           </div>

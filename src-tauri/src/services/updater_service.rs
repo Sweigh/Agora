@@ -24,6 +24,26 @@ static PENDING: Lazy<tokio::sync::Mutex<Option<Update>>> = Lazy::new(|| tokio::s
 /// One download/install at a time.
 static INSTALLING: AtomicBool = AtomicBool::new(false);
 
+/// Where a portable copy gets its new version (the latest release's
+/// `Agora_<version>_portable.zip`). Fixed here, never taken from the page.
+pub const RELEASES_URL: &str = "https://github.com/Sweigh/Agora/releases/latest";
+/// The file next to Agora.exe that marks a portable copy (`scripts/release.ps1`
+/// puts it in the portable zip; the installer never installs it)
+pub const PORTABLE_MARKER: &str = "portable";
+
+fn portable_marker_in(dir: &std::path::Path) -> bool {
+    dir.join(PORTABLE_MARKER).is_file()
+}
+
+/// This copy runs from the portable zip: the installer must never run (it would
+/// install a second, regular copy into Program Files instead of updating this one)
+pub fn is_portable() -> bool {
+    static PORTABLE: Lazy<bool> = Lazy::new(|| {
+        std::env::current_exe().ok().and_then(|exe| exe.parent().map(portable_marker_in)).unwrap_or(false)
+    });
+    *PORTABLE
+}
+
 pub fn set_configured(configured: bool) {
     CONFIGURED.store(configured, Ordering::SeqCst);
 }
@@ -46,6 +66,8 @@ pub struct UpdateInfo {
 pub struct UpdateStatus {
     pub current_version: String,
     pub configured: bool,
+    /// Portable copy: updates are downloaded by hand (`RELEASES_URL`), never installed
+    pub portable: bool,
     pub available: Option<UpdateInfo>,
     pub installing: bool,
 }
@@ -85,6 +107,7 @@ pub async fn status(app: &AppHandle) -> UpdateStatus {
     UpdateStatus {
         current_version: app.package_info().version.to_string(),
         configured: is_configured(),
+        portable: is_portable(),
         available: PENDING.lock().await.as_ref().map(info_of),
         installing: INSTALLING.load(Ordering::SeqCst),
     }
@@ -102,6 +125,9 @@ impl Drop for InstallingGuard {
 /// and {done: true} when the download finished. On Windows the process exits
 /// when the installer starts; an Err means nothing was installed.
 pub async fn install(app: &AppHandle) -> Result<(), String> {
+    if is_portable() {
+        return Err("This is the portable version of Agora: download the new one from the releases page.".to_string());
+    }
     if INSTALLING.swap(true, Ordering::SeqCst) {
         return Err("An update is already being installed.".to_string());
     }
@@ -147,5 +173,24 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
             *PENDING.lock().await = None;
             Err(format!("Update failed: {}", e))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn portable_copies_are_recognised_by_their_marker_file() {
+        let dir = std::env::temp_dir().join(format!("agora-portable-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!portable_marker_in(&dir), "no marker: an installed copy");
+        std::fs::create_dir_all(dir.join(PORTABLE_MARKER)).unwrap();
+        assert!(!portable_marker_in(&dir), "a folder of that name isn't the marker");
+        std::fs::remove_dir_all(dir.join(PORTABLE_MARKER)).unwrap();
+        std::fs::write(dir.join(PORTABLE_MARKER), "Agora portable").unwrap();
+        assert!(portable_marker_in(&dir), "the marker file: a portable copy");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

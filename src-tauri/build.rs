@@ -142,6 +142,7 @@ const COMMANDS: &[&str] = &[
     "check_for_update",
     "get_update_status",
     "install_update",
+    "open_download_page",
     "fetch_poe2_sold_history",
     "get_cached_poe2_sold_history",
 ];

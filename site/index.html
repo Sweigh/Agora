@@ -78,7 +78,7 @@
         </a>
         <a class="btn btn--text" href="#see">See it work <span aria-hidden="true">→</span></a>
       </div>
-      <p class="cta__meta" id="download-meta">Windows 10 &amp; 11 · updates itself</p>
+      <p class="cta__meta"><span id="download-meta">Windows 10 &amp; 11 · updates itself</span><span class="portable-link" hidden> · <a class="js-portable" href="https://github.com/Sweigh/Agora/releases/latest">Portable (.zip)</a></span></p>
     </div>
 
     <figure class="drop" aria-label="Example: items from a drop, each priced by Agora">
@@ -297,6 +297,10 @@
       <details>
         <summary>Why does Windows warn me when I install it?</summary>
         <p>Windows may say <q>Windows protected your PC</q>: the installer isn't signed with a paid code-signing certificate. Choose <b>More info</b>, then <b>Run anyway</b>. Every update after that is signed and checked by Agora before it installs.</p>
+      </details>
+      <details>
+        <summary>Is there a portable version?</summary>
+        <p>Yes, from version 1.0.1: each release also comes as a portable .zip. Unzip it anywhere and run <b>Agora.exe</b>, no installer. It needs Microsoft's WebView2 runtime (part of Windows 11; Windows 10 usually has it through Edge), keeps its settings in your Windows user folder like the installed version, and doesn't update itself: Agora tells you when a new version is out, and you download the new .zip.</p>
       </details>
       <details>
         <summary>Where do the prices come from?</summary>

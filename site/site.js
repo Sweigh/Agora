@@ -18,6 +18,14 @@
         var mb = (setup.size / 1048576).toFixed(1);
         var version = String(release.tag_name || "").replace(/^v/, "");
         if (meta) meta.textContent = "Version " + version + " · " + mb + " MB · Windows 10 & 11 · updates itself";
+        // The portable .zip, offered only when this release has one
+        var zip = release.assets.filter(function (a) { return /_portable\.zip$/.test(a.name); })[0];
+        var portable = document.querySelector(".portable-link");
+        if (zip && portable) {
+          portable.querySelector("a").href = zip.browser_download_url;
+          portable.querySelector("a").title = (zip.size / 1048576).toFixed(1) + " MB, no installer";
+          portable.hidden = false;
+        }
       })
       .catch(function () { /* keep the releases page link */ });
   }
