@@ -235,8 +235,8 @@
 })();
 
 // ---- The hero's peek: three Agora scenes (price check, saved, live) ----
-// Always turning, one scene after the other, hovered or not; holds only while
-// a tab has keyboard focus or the hero is off screen. Choosing a tab plays that
+// Always turning, one scene after the other, hovered or focused; holds only
+// while the hero is off screen. Choosing a tab plays that
 // scene from its start, and the turning carries on from there.
 (function () {
   "use strict";
@@ -247,7 +247,7 @@
   var caps = Array.prototype.slice.call(peek.querySelectorAll(".peek__caps [data-for]"));
   var DWELL = 6500;
   var current = 0, timer = 0, startedAt = 0, left = DWELL;
-  var focused = false, offscreen = false;
+  var offscreen = false;
   peek.style.setProperty("--peek-dwell", DWELL + "ms");
 
   function show(i, focus) {
@@ -271,7 +271,7 @@
     schedule();
   }
 
-  function held() { return focused || offscreen; }
+  function held() { return offscreen; }
   function schedule() {
     clearTimeout(timer); timer = 0;
     peek.classList.toggle("is-held", held());
@@ -293,15 +293,6 @@
     if (to === undefined) return;
     e.preventDefault();
     show(to, true);
-  });
-  // keyboard focus holds it (a clicked tab has focus but not :focus-visible)
-  peek.addEventListener("focusin", function (e) {
-    var kb = true;
-    try { kb = e.target.matches(":focus-visible"); } catch (err) { /* old browser: hold */ }
-    if (kb) hold(function () { focused = true; });
-  });
-  peek.addEventListener("focusout", function (e) {
-    if (!peek.contains(e.relatedTarget)) hold(function () { focused = false; });
   });
   if ("IntersectionObserver" in window) {
     new IntersectionObserver(function (es) {
