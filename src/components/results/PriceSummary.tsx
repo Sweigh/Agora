@@ -6,7 +6,7 @@
  * search.
  */
 
-import { Show, createMemo, createSignal, onCleanup } from "solid-js";
+import { Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import type { TradeResultItem, UniquePriceLookup } from "../../types";
 import { headline } from "../item/UniquePriceCard";
 import {
@@ -32,6 +32,9 @@ interface PriceSummaryProps {
   query?: unknown;
   /** When GGG answered the search (unix seconds) */
   searchedAt?: number | null;
+  /** SearchResult.fresh_after: the same search was sent too often, so this is
+   *  an earlier answer; a fresh one can be sent from then (unix seconds) */
+  freshAfter?: number | null;
   onAdjustFilters?: () => void;
   /** Run the search again (fresh, no reuse) */
   onSearchAgain?: () => void;
@@ -67,11 +70,23 @@ export function PriceSummary(props: PriceSummaryProps) {
 
   // Age of a reused search (quick price check), kept current
   const [now, setNow] = createSignal(Date.now() / 1000);
-  const timer = window.setInterval(() => setNow(Date.now() / 1000), 15_000);
-  onCleanup(() => window.clearInterval(timer));
+  // Every second while a repeated search waits (its countdown), else every 15 s
+  const [tick, setTick] = createSignal(15_000);
+  createEffect(() => {
+    const ms = tick();
+    const id = window.setInterval(() => setNow(Date.now() / 1000), ms);
+    onCleanup(() => window.clearInterval(id));
+  });
+  createEffect(() => setTick(props.freshAfter && props.freshAfter > Date.now() / 1000 ? 1000 : 15_000));
+  /** Seconds until a repeated search may be sent again (null: it may) */
+  const freshIn = () => {
+    const at = props.freshAfter;
+    return at && at > now() ? Math.ceil(at - now()) : null;
+  };
   const age = () => {
     const at = props.searchedAt;
     if (!at) return null;
+    if (props.freshAfter) return formatSearchAge(at, now());
     return now() - at >= SHOW_AGE_AFTER_SECS ? formatSearchAge(at, now()) : null;
   };
 
@@ -171,13 +186,25 @@ export function PriceSummary(props: PriceSummaryProps) {
         </Show>
         <Show when={age()}>
           {(a) => (
-            <span class="price-summary__age" data-tip="An identical search from the last few minutes was reused (no search spent). The listings and prices shown were fetched just now.">
+            <span
+              class="price-summary__age"
+              data-tip={props.freshAfter
+                ? "The same search was sent several times in a few minutes, so its last answer was reused: the trade site blocks every search for 10 minutes when one request is repeated too often. The listings and prices were fetched again. A search you start may repeat every 30 seconds; one repeated by the quick check key waits longer each time (1, 2, 4, 5 minutes). Changing a filter makes it a new search."
+                : "An identical search from the last few minutes was reused (no search spent). The listings and prices shown were fetched just now."}
+            >
               Search from {a()}
             </span>
           )}
         </Show>
         <span class="price-summary__actions">
-          <Show when={age() && props.onSearchAgain}>
+          <Show when={freshIn()}>
+            {(secs) => (
+              <span class="price-summary__age">
+                Fresh search in {secs() >= 60 ? `${Math.floor(secs() / 60)}:${String(secs() % 60).padStart(2, "0")}` : `${secs()} s`}
+              </span>
+            )}
+          </Show>
+          <Show when={age() && !freshIn() && props.onSearchAgain}>
             <button type="button" class="price-summary__btn" onClick={() => props.onSearchAgain?.()}>
               Search again
             </button>

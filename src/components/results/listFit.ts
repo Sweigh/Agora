@@ -71,8 +71,11 @@ function fitFacts(list: HTMLElement) {
   for (const b of list.querySelectorAll<HTMLElement>(".rc:not(.rc--head) .rc__fact-btn")) {
     const cs = getComputedStyle(b);
     let w = px(cs.paddingLeft) + px(cs.paddingRight);
-    const kids = Array.from(b.children) as HTMLElement[];
-    kids.forEach((k, i) => { w += outerWidth(k) + (i > 0 ? px(cs.columnGap) : 0); });
+    // Only the parts shown, with a gap between them: Compact hides the label
+    // ("AR") in the cell, and counting its gap made every sub-column 6 px too
+    // wide, ×3 for AR / EV / ES (user, Dec 5 2026)
+    const shown = (Array.from(b.children) as HTMLElement[]).map(outerWidth).filter((v) => v > 0);
+    w += shown.reduce((sum, v) => sum + v, 0) + Math.max(0, shown.length - 1) * px(cs.columnGap);
     widest = Math.max(widest, w);
   }
   // Compact: the values side by side, one sub-column each (the labels are in

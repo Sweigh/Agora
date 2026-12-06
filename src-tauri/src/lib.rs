@@ -351,6 +351,8 @@ mod win32 {
         HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
         GetForegroundWindow, GetWindowThreadProcessId,
         SetForegroundWindow, BringWindowToTop, ShowWindow, SW_SHOWNA, FindWindowW,
+        IsIconic, GetWindowPlacement, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
+        SW_SHOWNOACTIVATE, SW_RESTORE,
         SWP_FRAMECHANGED, SWP_NOZORDER,
         DestroyWindow, FindWindowExW, GetCursorPos, GetSystemMetrics, GetWindowRect, SM_SWAPBUTTON,
     };
@@ -454,9 +456,34 @@ mod win32 {
     /// SW_SHOWNA ("in its current state"), NOT SW_SHOWNOACTIVATE: the latter
     /// shows the window RESTORED, which un-maximized a maximized (e.g. pinned on
     /// a second monitor) window on every price check and moved it (Dec 1 2026).
+    ///
+    /// A MINIMIZED window is restored, though: SW_SHOWNA left it minimized, so
+    /// a price check after minimizing Agora (taskbar, Win+Down) showed nothing
+    /// (user report, Dec 5 2026). Restored to normal with SW_SHOWNOACTIVATE (no
+    /// activation); one minimized from maximized needs SW_RESTORE to come back
+    /// maximized, which activates, so the focus is handed back to the window
+    /// that had it (the game).
     pub fn show_no_activate(hwnd: isize) {
         unsafe {
             let handle = HWND(hwnd as *mut core::ffi::c_void);
+            if IsIconic(handle).as_bool() {
+                let mut placement = WINDOWPLACEMENT {
+                    length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+                    ..Default::default()
+                };
+                let to_maximized = GetWindowPlacement(handle, &mut placement).is_ok()
+                    && placement.flags.0 & WPF_RESTORETOMAXIMIZED.0 != 0;
+                if to_maximized {
+                    let previous = GetForegroundWindow();
+                    let _ = ShowWindow(handle, SW_RESTORE);
+                    if !previous.0.is_null() && previous != handle {
+                        let _ = SetForegroundWindow(previous);
+                    }
+                } else {
+                    let _ = ShowWindow(handle, SW_SHOWNOACTIVATE);
+                }
+                return;
+            }
             let _ = ShowWindow(handle, SW_SHOWNA);
         }
     }
@@ -600,7 +627,12 @@ fn show_window_internal(app: &tauri::AppHandle, window: &Window, mode: ShowMode)
     {
         let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
         if mode == ShowMode::NoActivate {
+            // Also brings a minimized Agora back (without taking the focus)
             win32::show_no_activate(hwnd);
+        } else if window.is_minimized().unwrap_or(false) {
+            // A shown-but-minimized window stays minimized through show() /
+            // set_focus(): restore it (back to maximized if it was)
+            let _ = window.unminimize();
         }
         // Show via Tauri to keep tao's VISIBLE state in sync (hide() is a no-op otherwise)
         window.show().map_err(|e| e.to_string())?;
@@ -1770,6 +1802,7 @@ async fn search_trade(
     compare_mod_indices: Option<Vec<usize>>,
     ticket: Option<u64>,
     reuse_recent: Option<bool>,
+    from_hotkey: Option<bool>,
 ) -> Result<trade_api::SearchResult, String> {
     // Ensure filters are loaded for the correct game version
     if filter_service::get_cached_filter_data(is_poe2).is_none() {
@@ -1794,6 +1827,8 @@ async fn search_trade(
             ticket,
             // Quick price check (Ctrl+Shift+D): an identical recent search is reused
             reuse_within: reuse_recent.unwrap_or(false).then_some(trade_api::QUICK_CHECK_REUSE),
+            // A quick check (hotkey): repeats of one search wait longer each time
+            accidental: from_hotkey.unwrap_or(false),
         },
     ).await
 }

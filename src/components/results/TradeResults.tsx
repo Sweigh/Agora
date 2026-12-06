@@ -9,8 +9,8 @@
 
 import { Show, For, createMemo } from "solid-js";
 import type { ResultColumn, TradeResultItem, UniquePriceLookup } from "../../types";
-import { BeatenIcon, TradeResultRow, resultCardId } from "./TradeResultRow";
-import { ResultColumnsHeader } from "./ResultColumnsHeader";
+import { TradeResultRow, resultCardId } from "./TradeResultRow";
+import { MoreSort, ResultColumnsHeader } from "./ResultColumnsHeader";
 import { comparablePrice, factColumns, findBeaten, isCheapestFirst, labelsWithin, sortKeyFor, splitColumns, visibleColumns, type ResultSort } from "../../utils/resultColumns";
 import { createColumnFit, CELL_MIN_PX, COMPACT_CELL_MIN_PX } from "./columnFit";
 import { createListLayout } from "./listLayout";
@@ -54,6 +54,8 @@ interface TradeResultsProps {
   /** The search's GGG query and when it was answered (SearchResult.query / searched_at) */
   query?: unknown;
   searchedAt?: number | null;
+  /** SearchResult.fresh_after: a repeated search was answered from memory */
+  freshAfter?: number | null;
   onAdjustFilters?: () => void;
   onSearchAgain?: () => void;
   /** Seconds the search waits for GGG's rate limit (0 = not waiting) */
@@ -93,7 +95,7 @@ export function TradeResults(props: TradeResultsProps) {
   // the rest are listed under each listing's values
   const columnFit = createColumnFit(() => (resultDensity() === "compact" ? COMPACT_CELL_MIN_PX : CELL_MIN_PX));
   // Item | stats | deal from 560 px, stacked below (listLayout.ts)
-  const layout = createListLayout(() => resultDensity() === "compact", () => facts().length);
+  const layout = createListLayout(() => resultDensity() === "compact", () => facts().length, () => columns().length);
   const split = createMemo(() => splitColumns(columns(), columnFit.fit(), props.sort?.key));
   // The item-stat column: DPS or defences. Compact (one line per listing):
   // weapons only the total DPS, side by side with the defences otherwise,
@@ -112,7 +114,8 @@ export function TradeResults(props: TradeResultsProps) {
     const all = `across all ${props.total ?? props.results.length} listings`;
     if (sort.key === "price") return `Sorted by price, most expensive first, ${all}`;
     const i = columns().findIndex((c) => sortKeyFor(c) === sort.key);
-    const label = i >= 0 ? allLabels()[i] : sort.key;
+    // A searched column's label, else the item-stat column's ("EV"), never the raw key ("ev")
+    const label = i >= 0 ? allLabels()[i] : facts().find((f) => sortKeyFor(f.col) === sort.key)?.short ?? sort.key;
     return `Sorted by ${label}, ${sort.dir === "desc" ? "highest" : "lowest"} first, ${all}`;
   });
   const beaten = createMemo(() =>
@@ -151,6 +154,7 @@ export function TradeResults(props: TradeResultsProps) {
           priceInBase={props.priceInBase}
           query={props.query}
           searchedAt={props.searchedAt}
+          freshAfter={props.freshAfter}
           onAdjustFilters={props.onAdjustFilters}
           onSearchAgain={props.onSearchAgain}
           ninjaPrice={props.ninjaPrice}
@@ -161,17 +165,31 @@ export function TradeResults(props: TradeResultsProps) {
       <Show when={!props.isLoading && props.results.length > 0}>
         <div class="rc-list-wrap" data-guide="trade.results">
           <div class="rc-toolbar">
-          <Show when={beaten().size > 0 || sortNote()}>
+          <Show when={sortNote()}>
             <p class="rc-summary">
-              <Show when={sortNote()}>
-                <span class="rc-summary__sort">{sortNote()}</span>
-              </Show>
-              <Show when={beaten().size > 0}>
-                <span data-tip="Another listing costs the same or less and is at least as good on every searched stat and on the defences / DPS shown on the cards. Unsearched mods aren't compared.">
-                  <span class="rc-summary__beaten"><BeatenIcon /></span>{beaten().size} beaten on price and searched stats
-                </span>
+              <span class="rc-summary__sort">{sortNote()}</span>
+              {/* Back to the default order (Price: cheapest first, 1 search) */}
+              <Show when={props.onSort}>
+                <button
+                  type="button"
+                  class="rc-summary__reset"
+                  disabled={!!props.sortingKey}
+                  onClick={() => props.onSort!(null)}
+                >
+                  Cheapest first
+                </button>
               </Show>
             </p>
+          </Show>
+          {/* The searched stats that aren't columns (Detailed's sort bar lists them all) */}
+          <Show when={resultDensity() !== "detailed" && props.onSort && split().extra.length > 0}>
+            <MoreSort
+              extra={split().extra}
+              allColumns={columns()}
+              isPoe2={props.results[0]?.is_poe2}
+              onSort={(c) => props.onSort!(c)}
+              busy={!!props.sortingKey}
+            />
           </Show>
           <DensitySwitch guide="trade.density" />
           </div>
@@ -179,9 +197,13 @@ export function TradeResults(props: TradeResultsProps) {
             ref={(el) => { layout.ref(el); listFitRef(el); }}
             /* One class string: with `class` AND `classList`, a density change
                rewrote `class` and dropped the classList's rc-list--wide */
-            class={`trade-results__list rc-list rc-list--${resultDensity()}${layout.wide() ? " rc-list--wide" : ""}${layout.buyIcon(columns().length) ? " rc-list--buy-icon" : ""}`}
+            class={`trade-results__list rc-list rc-list--${resultDensity()}${layout.wide() ? " rc-list--wide" : ""}${layout.buyIcon(columns().length) ? " rc-list--buy-icon" : ""}${split().extra.length > 0 ? " rc-list--more" : ""}`}
             /* Compact: the item column gives way to this many columns (--rc-stats-want) */
-            style={{ "--rc-total-cols": String(columns().length) }}
+            style={{
+              "--rc-total-cols": String(columns().length),
+              // Room for Compact's "+N" in the stats' wanted width: only when a stat can fold
+              "--rc-more-room": columns().length > 1 ? "calc(30px * var(--text-scale))" : "0px",
+            }}
           >
             {/* Detailed: no column header (the cards have no summary row to
                 line up with: each card is its detail panel), only the sort */}

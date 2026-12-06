@@ -544,7 +544,7 @@ function AppRefactored() {
   const [isLoadingMore, setIsLoadingMore] = createSignal(false);
   /** The shown search: pagination, trade URL, and its query + answer time for
    *  the "Searched with" line (PriceSummary) */
-  const [searchInfo, setSearchInfo] = createSignal<{ queryId: string; total: number; tradeUrl: string; query?: unknown; searchedAt?: number } | null>(null);
+  const [searchInfo, setSearchInfo] = createSignal<{ queryId: string; total: number; tradeUrl: string; query?: unknown; searchedAt?: number; freshAfter?: number | null } | null>(null);
 
   // Rate limit state
   const [isRateLimited, setIsRateLimited] = createSignal(false);
@@ -1081,7 +1081,7 @@ function AppRefactored() {
       // sees url === webviewNavigatedUrl and takes the resizeTradeWebview() path
       // instead of calling showTradeWebview() again (preventing a double-navigate).
       webviewNavigatedUrl = url;
-      setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: url, query: searchResult.query, searchedAt: searchResult.searched_at });
+      setSearchInfo({ queryId: searchResult.query_id, total: searchResult.total, tradeUrl: url, query: searchResult.query, searchedAt: searchResult.searched_at, freshAfter: searchResult.fresh_after });
       setTradeUrl(url);
       setFiltersChanged(false);
       setHasSearched(true);
@@ -1537,7 +1537,15 @@ function AppRefactored() {
       });
 
       // "Solid until you click elsewhere": the mouse tracker reports the click
-      unlistenClickedOutside = await listen("clicked-outside", () => releaseHold());
+      // A press outside Agora (mouse tracker): ends "solid until you click
+      // elsewhere", and hides Agora like losing the focus does. A price check
+      // shows Agora without the focus, so a click in the game never blurred it
+      // and it stayed over the game (Dec 5 2026). Same rules as the blur.
+      unlistenClickedOutside = await listen("clicked-outside", () => {
+        releaseHold();
+        if (!autoCloseOnBlur() || windowPinned() || guideKeepsWindowOpen()) return;
+        invoke("hide_window").catch((e) => console.error('Failed to hide window on outside click:', e));
+      });
 
       unlistenItemCopied = await listen<ItemCopiedPayload>("item-copied", async (event) => {
         holdSolid(); // a price / map check shows its result: solid until a click elsewhere
@@ -2184,7 +2192,7 @@ function AppRefactored() {
    *  (a real search) instead of reusing an identical recent one */
   const runQuickCheck = async (fresh = false) => {
     const gen = tradeGen;
-    const total = await handleSearch({ quick: !fresh });
+    const total = await handleSearch({ quick: !fresh, fromHotkey: true });
     if (total === 0 && gen === tradeGen && activeTradeTab() === 'results') {
       setActiveTradeTab('filters');
       showToast({
@@ -2712,6 +2720,7 @@ function AppRefactored() {
       tradeUrl: searchResult.trade_url,
       query: searchResult.query,
       searchedAt: searchResult.searched_at,
+      freshAfter: searchResult.fresh_after,
     });
     setAllResultIds(searchResult.result_ids);
     setHasSearched(true);
@@ -3095,7 +3104,7 @@ function AppRefactored() {
    *  check (Ctrl+Shift+D), which may reuse an identical search from the last
    *  few minutes. Resolves to the number of listings found, or null when the
    *  search failed, was superseded or didn't run. */
-  const handleSearch = async (opts?: { quick?: boolean }): Promise<number | null> => {
+  const handleSearch = async (opts?: { quick?: boolean; fromHotkey?: boolean }): Promise<number | null> => {
     const item = parsedItem();
     const sf = statFilters();
     const enabledAdditional = additionalFilters.filter(f => f.enabled);
@@ -3116,6 +3125,9 @@ function AppRefactored() {
         ...args,
         ticket: tradeTicket,
         reuseRecent: opts?.quick === true,
+        // A quick check: repeats of one search wait longer each time (a click
+        // on Search / Search again may repeat every 30 s)
+        fromHotkey: opts?.fromHotkey === true,
       });
       // The search may have waited minutes in the rate limiter: if the user looked
       // up another item / changed league meanwhile, drop it (no tab auto-switch).

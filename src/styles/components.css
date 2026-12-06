@@ -4284,7 +4284,7 @@ input:checked + .toggle-slider::before {
   height: calc(11px * var(--text-scale));
 }
 
-/* The same symbol in the "N beaten" line above the list, so it explains itself */
+/* The beaten symbol inline in text (the guides' tips), so it explains itself */
 .rc-summary__beaten {
   display: inline-flex;
   vertical-align: -2px;
@@ -4411,24 +4411,37 @@ input:checked + .toggle-slider::before {
   grid-area: auto;
 }
 
-/* "Sort by +N more": the searched stats that don't fit as columns */
-/* Never wider than the Item column: a native select is as wide as its longest
-   option (a long stat wording), and at 220 px it ran into the first column's
-   label when the column was narrower */
-.rc-head__more {
-  max-width: min(calc(220px * var(--text-scale)), 100%);
+/* "Sort by +N more" (MoreSort): the searched stats that don't fit as columns,
+   beside the detail level switch above the list (it was in the Item column's
+   header, where it crowded the label in narrow lists: user, Dec 5 2026).
+   Capped: a native select is as wide as its longest option (a long stat
+   wording). As tall as the density switch beside it. */
+.rc-more {
+  flex: 0 1 auto;
+  max-width: min(calc(240px * var(--text-scale)), 100%);
   min-width: 0;
-  padding: 1px 4px;
-  font-size: var(--font-size-xs);
+  height: calc(22px * var(--text-scale) + 4px); /* the switch: 22 px buttons + its padding and border */
+  margin-left: auto;
+  padding: 0 6px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
-  color: var(--color-accent-text);
+  color: var(--accent-text);
   background: var(--surface-2);
   border: 1px solid var(--line-strong);
-  border-radius: calc(3px * var(--radius-scale));
+  border-radius: var(--radius-pill);
   cursor: pointer;
 }
 
-.rc-head__more option {
+.rc-more:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+/* The switch follows it on the right (its own auto margin would split the room) */
+.rc-more + .density-switch {
+  margin-left: 0;
+}
+
+.rc-more option {
   color: var(--text-1);
   font-weight: 400;
 }
@@ -4691,6 +4704,33 @@ input:checked + .toggle-slider::before {
   color: var(--color-accent-text);
 }
 
+/* "Cheapest first": back to the default order, beside the sort note */
+.rc-summary:has(.rc-summary__reset) {
+  align-items: center;
+}
+
+.rc-summary__reset {
+  padding: 1px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-card);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rc-summary__reset:hover:not(:disabled) {
+  border-color: var(--color-accent);
+  background: var(--hover);
+  color: var(--text-1);
+}
+
+.rc-summary__reset:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* Price summary above the results (PriceSummary.tsx): the cheapest / typical
    price and listing count, then what was searched. A solid panel like the
    list (data never sits on the marble). */
@@ -4937,7 +4977,9 @@ input:checked + .toggle-slider::before {
    "Beaten"; the name ends in "…" with the tooltip; was 170, then 140 px:
    still too wide, the stats were squeezed first; user, Dec 5 2026) and 340 px. The stats want
    120 px per searched column (header labels on two lines, "#% LIGHTNING RES"
-   whole), at least two, + the "+N" room. Depends only on the number of
+   whole), + the "+N" room. (At least two until Dec 5 2026: with one stat that
+   cut the names short beside a half-empty stat column; the item column is
+   capped at what its name and tags need anyway, --rc-item-fit.) Depends only on the number of
    searched columns (--rc-total-cols on the list), not on how many are shown,
    so columnFit.ts's measure can't feed back into it. Before: a fixed 34%
    (220-340 px), which cut the header labels with two stats at ~680 px.
@@ -4945,7 +4987,8 @@ input:checked + .toggle-slider::before {
    body's column gap. */
 .rc-list--wide.rc-list--compact .rc__body--cols {
   --rc-item-min: calc(100px * var(--text-scale));
-  --rc-stats-want: calc(max(var(--rc-total-cols, 2), 2) * (120px * var(--text-scale) + 12px) + 30px * var(--text-scale) - 12px);
+  /* (+ the "+N" room, --rc-more-room: only with two or more searched stats) */
+  --rc-stats-want: calc(max(var(--rc-total-cols, 1), 1) * (120px * var(--text-scale) + 12px) + var(--rc-more-room, 0px) - 12px);
   /* (also no wider than its name + tags need: listFit.ts --rc-item-fit) */
   grid-template-columns: clamp(var(--rc-item-min), min(var(--rc-item-fit, 9999px), calc(100% - var(--rc-stats-want) - 14px)), calc(340px * var(--text-scale))) minmax(0, 1fr);
 }
@@ -5060,9 +5103,16 @@ input:checked + .toggle-slider::before {
 }
 
 /* "+N": the searched stats that aren't columns, in the space reserved after
-   the last column (header and rows alike, so the columns stay aligned) */
+   the last column (header and rows alike, so the columns stay aligned).
+   Reserved only while some stat IS folded (`rc-list--more`, TradeResults /
+   LiveView): with one searched stat it was an empty strip before the price
+   (user, Dec 5 2026). No loop with columnFit.ts: folding reserves the room,
+   which can only fold more; unfolding frees it, which can only fit more. */
 .rc-list--compact .rc__cells {
   position: relative;
+}
+
+.rc-list--compact.rc-list--more .rc__cells {
   padding-right: calc(30px * var(--text-scale));
 }
 
@@ -5233,7 +5283,7 @@ input:checked + .toggle-slider::before {
 }
 
 /* Narrow lists put the cells on their own row under name and price: no
-   "Item" or "Price" label there (the "Sort by +N more" menu stays) */
+   "Item" or "Price" label there */
 .rc-head__item {
   display: flex;
   flex-direction: row;

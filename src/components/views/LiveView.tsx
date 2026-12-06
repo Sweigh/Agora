@@ -208,7 +208,7 @@ export function LiveView(props: LiveViewProps) {
   });
   const feedFit = createColumnFit(() => (resultDensity("live") === "compact" ? COMPACT_CELL_MIN_PX : CELL_MIN_PX));
   // Item | stats | deal from 560 px, stacked below (listLayout.ts)
-  const feedLayout = createListLayout(() => resultDensity("live") === "compact");
+  const feedLayout = createListLayout(() => resultDensity("live") === "compact", () => 0, () => feedColumns().length);
   const feedSplit = createMemo(() => splitColumns(feedColumns(), feedFit.fit()));
   const feedMixedCurrencies = createMemo(
     () => new Set(visible().map((e) => e.item.price_currency).filter(Boolean)).size > 1,
@@ -582,8 +582,11 @@ export function LiveView(props: LiveViewProps) {
         >
           <div
             ref={(el) => { feedLayout.ref(el); listFitRef(el); }}
-            class={`rc-list live-feed rc-list--${resultDensity("live")}${feedLayout.wide() ? " rc-list--wide" : ""}${feedLayout.buyIcon(feedColumns().length) ? " rc-list--buy-icon" : ""}`}
-            style={{ "--rc-total-cols": String(feedColumns().length) }}
+            class={`rc-list live-feed rc-list--${resultDensity("live")}${feedLayout.wide() ? " rc-list--wide" : ""}${feedLayout.buyIcon(feedColumns().length) ? " rc-list--buy-icon" : ""}${feedSplit().extra.length > 0 ? " rc-list--more" : ""}`}
+            style={{
+              "--rc-total-cols": String(feedColumns().length),
+              "--rc-more-room": feedColumns().length > 1 ? "calc(30px * var(--text-scale))" : "0px",
+            }}
             aria-live="polite"
             aria-relevant="additions"
           >

@@ -161,7 +161,7 @@ interface TradeViewProps {
   // Pagination props (for results tab)
   hasSearched: boolean;
   loadedCount: number;
-  searchInfo: { queryId: string; total: number; query?: unknown; searchedAt?: number } | null;
+  searchInfo: { queryId: string; total: number; query?: unknown; searchedAt?: number; freshAfter?: number | null } | null;
   /** "Search again" on a reused quick-check search: a fresh search */
   onSearchAgain?: () => void;
   allResultIds: string[];
@@ -881,6 +881,7 @@ export function TradeView(props: TradeViewProps) {
                 isPoe2={props.isPoe2}
                 query={props.searchInfo?.query}
                 searchedAt={props.searchInfo?.searchedAt}
+                freshAfter={props.searchInfo?.freshAfter}
                 onAdjustFilters={() => props.onTabChange('filters')}
                 onSearchAgain={props.onSearchAgain}
                 waitSecs={props.isRateWaiting ? props.rateWaitCountdown : 0}

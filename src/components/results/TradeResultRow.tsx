@@ -623,8 +623,8 @@ function SourceBadges(props: { sources: ModSource[]; isPoe2?: boolean; before?: 
 /** "A listing at least as good costs the same or less": a falling trend
  *  line (this one is the worse deal). The first symbol, an arrow out of a
  *  box, read as a browser's "open in a new tab" (user, Dec 5 2026). On a
- *  beaten card (click: show the better one) and in the "N beaten" line above
- *  the list, so the symbol explains itself. */
+ *  beaten card (click: show the better one) and in the guides' tips, so
+ *  the symbol explains itself. */
 export function BeatenIcon() {
   return (
     <svg class="rc__beaten-icon" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">

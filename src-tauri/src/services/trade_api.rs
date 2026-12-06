@@ -51,6 +51,9 @@ pub struct SearchOptions {
     /// Quick price check: an identical search (same request, game and league)
     /// answered this recently is reused instead of searching again
     pub reuse_within: Option<std::time::Duration>,
+    /// Started by a hotkey (quick price check), not by a click on Search /
+    /// Search again / Run: a repeat waits longer each time (`repeat_wait`)
+    pub accidental: bool,
 }
 
 /// How long a quick price check reuses an identical search's result. The
@@ -67,6 +70,44 @@ struct RecentSearch {
     key: String,
     at: Instant,
     result: SearchResult,
+}
+
+/// When each search (by `recent_search_key`) was sent, for `repeat_wait`
+static SEARCH_SENDS: Lazy<Mutex<std::collections::HashMap<String, Vec<Instant>>>> =
+    Lazy::new(|| Mutex::new(std::collections::HashMap::new()));
+
+/// How often a search the user starts on purpose may repeat (`repeat_wait`)
+const DELIBERATE_REPEAT_GAP: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How far back identical sends are counted
+const REPEAT_WINDOW: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// GGG blocks an IP for 10 minutes (429, code 3, Retry-After 600, and NO
+/// X-Rate-Limit headers) when the same request is sent again and again, while
+/// every published rule still has room (Dec 5 2026, twice in one day: the same
+/// fetch 13 times in 14 s; the same search three times in seven minutes, the
+/// last 92 s after the one before, with GGG's own counters at 2/5, 4/15, 8/30;
+/// six DIFFERENT searches in 30 s earlier that day went through; both repeats
+/// that day came from the quick check hotkey).
+///
+/// A search the user started on purpose (Search, Search again, a saved
+/// search's Run: `accidental` false) may repeat every `DELIBERATE_REPEAT_GAP`
+/// (30 s): high-turnover items need frequent refreshes (user's decision, Dec 5
+/// 2026, knowing GGG's threshold is unknown). A repeat from a hotkey (quick
+/// check pressed again on the same item, or on an item checked a few minutes
+/// ago) waits longer each time within `REPEAT_WINDOW`: 1 min after the first
+/// send, 2 after the second, 4, then 5. Sends of either kind count.
+/// Returns how long it must still wait (None = it can go). Pure.
+fn repeat_wait(sends: &[Instant], now: Instant, accidental: bool) -> Option<std::time::Duration> {
+    let recent: Vec<&Instant> = sends.iter().filter(|t| now.saturating_duration_since(**t) < REPEAT_WINDOW).collect();
+    let last = **recent.iter().max()?;
+    let gap = if accidental {
+        std::time::Duration::from_secs((60u64 << (recent.len() - 1).min(3)).min(300))
+    } else {
+        DELIBERATE_REPEAT_GAP
+    };
+    let since = now.saturating_duration_since(last);
+    (since < gap).then(|| gap - since)
 }
 
 /// Identity of a search for reuse: game, league and the exact request JSON
@@ -1271,6 +1312,9 @@ pub struct SearchResult {
     /// When GGG answered this search (unix seconds). Older than "now" when a
     /// quick price check reused an identical recent search.
     pub searched_at: u64,
+    /// Set when this is a reused answer because the same search was sent too
+    /// often (`repeat_wait`): unix seconds from which it can be sent again
+    pub fresh_after: Option<u64>,
 }
 
 /// Response from trade fetch API (getting item details)
@@ -4011,6 +4055,29 @@ pub async fn send_search_json_with(
     options: SearchOptions,
 ) -> Result<SearchResult, String> {
     let key = recent_search_key(&request_json, is_poe2, league);
+
+    // The same search sent too often: answer with the last one (see repeat_wait)
+    let wait = SEARCH_SENDS
+        .lock()
+        .ok()
+        .and_then(|sends| sends.get(&key).and_then(|t| repeat_wait(t, Instant::now(), options.accidental)));
+    if let Some(wait) = wait {
+        let hit = RECENT_SEARCHES
+            .lock()
+            .ok()
+            .and_then(|entries| find_recent(&entries, &key, Instant::now(), REPEAT_WINDOW));
+        if let Some(mut result) = hit {
+            log_to_file(&format!(
+                "Same search sent again too soon: reusing the one from {}s ago (no request; GGG blocks repeated requests). Fresh in {}s",
+                unix_now().saturating_sub(result.searched_at),
+                wait.as_secs()
+            ));
+            result.fresh_after = Some(unix_now() + wait.as_secs().max(1));
+            set_last_request(request_json, is_poe2);
+            return Ok(result);
+        }
+    }
+
     if let Some(within) = options.reuse_within {
         let hit = RECENT_SEARCHES
             .lock()
@@ -4027,6 +4094,16 @@ pub async fn send_search_json_with(
         }
     }
 
+    let record_send = || {
+        if let Ok(mut sends) = SEARCH_SENDS.lock() {
+            let now = Instant::now();
+            sends.retain(|_, t| {
+                t.retain(|at| now.saturating_duration_since(*at) < REPEAT_WINDOW);
+                !t.is_empty()
+            });
+            sends.entry(key.clone()).or_default().push(now);
+        }
+    };
     let result = match options.ticket {
         Some(ticket) => {
             supersede_searches(ticket);
@@ -4034,9 +4111,18 @@ pub async fn send_search_json_with(
                 return Err(SEARCH_SUPERSEDED.to_string());
             }
             let cancel = move || is_superseded(ticket);
-            post_search_inner(request_json.clone(), is_poe2, league, None, Some(&cancel)).await?
+            let answer = post_search_inner(request_json.clone(), is_poe2, league, None, Some(&cancel)).await;
+            // Sent (answered or refused by GGG); not a search that gave up unsent
+            if !matches!(&answer, Err(e) if e == SEARCH_SUPERSEDED) {
+                record_send();
+            }
+            answer?
         }
-        None => post_search_inner(request_json.clone(), is_poe2, league, None, None).await?,
+        None => {
+            let answer = post_search_inner(request_json.clone(), is_poe2, league, None, None).await;
+            record_send();
+            answer?
+        }
     };
 
     // The shown search, for the purchase flow, re-sorting and result matching.
@@ -4265,6 +4351,7 @@ async fn post_search_inner(
         columns: result_columns(&request_json, is_poe2),
         query: request_json.get("query").cloned().unwrap_or(serde_json::Value::Null),
         searched_at: unix_now(),
+        fresh_after: None,
     })
 }
 
@@ -4355,6 +4442,7 @@ pub async fn search_for_purchase(
         columns: Vec::new(),
         query: serde_json::Value::Null,
         searched_at: unix_now(),
+        fresh_after: None,
     })
 }
 
@@ -7865,8 +7953,46 @@ mod quick_check_tests {
             columns: Vec::new(),
             query: serde_json::Value::Null,
             searched_at: 0,
+            fresh_after: None,
         }
     }
+
+    #[test]
+    fn repeated_identical_searches_wait_longer_each_time() {
+        let t0 = Instant::now();
+        let at = |secs: u64| t0 + Duration::from_secs(secs);
+        let hotkey = |sends: &[Instant], now: Instant| repeat_wait(sends, now, true);
+        // Never sent: it goes
+        assert_eq!(hotkey(&[], at(0)), None);
+        // Sent once: 1 minute
+        assert_eq!(hotkey(&[at(0)], at(4)), Some(Duration::from_secs(56)));
+        assert_eq!(hotkey(&[at(0)], at(60)), None);
+        // The user's Dec 5 2026 18:35 block: Kraken Curtain sent at 0 and 312 s,
+        // then again at 404 s (blocked by GGG): now it waits until 432 s
+        assert_eq!(hotkey(&[at(0), at(312)], at(404)), Some(Duration::from_secs(28)));
+        // Hate Spell sent at 0 and 368 s, pressed again 4 s later: reused
+        assert!(hotkey(&[at(0), at(368)], at(372)).is_some());
+        // Three sends: 4 minutes; four or more: 5 minutes
+        assert_eq!(hotkey(&[at(0), at(60), at(180)], at(300)), Some(Duration::from_secs(120)));
+        assert_eq!(hotkey(&[at(0), at(60), at(180), at(420)], at(540)), Some(Duration::from_secs(180)));
+        // Sends older than 10 minutes don't count
+        assert_eq!(hotkey(&[at(0), at(30)], at(640)), None);
+        assert_eq!(hotkey(&[at(0), at(30), at(620)], at(640)), Some(Duration::from_secs(40)));
+    }
+
+    #[test]
+    fn searches_started_on_purpose_repeat_every_30_seconds() {
+        let t0 = Instant::now();
+        let at = |secs: u64| t0 + Duration::from_secs(secs);
+        let click = |sends: &[Instant], now: Instant| repeat_wait(sends, now, false);
+        // Every 30 s, however many times (a high-turnover item)
+        let sends: Vec<Instant> = (0..12).map(|i| at(i * 30)).collect();
+        assert_eq!(click(&sends, at(360)), None);
+        assert_eq!(click(&sends, at(340)), Some(Duration::from_secs(20)));
+        // A click right after a quick check of the same item waits 30 s, not a minute
+        assert_eq!(click(&[at(0)], at(10)), Some(Duration::from_secs(20)));
+    }
+
 
     #[test]
     fn identical_search_is_reused_only_while_recent() {

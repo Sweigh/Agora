@@ -4,7 +4,8 @@
  * - Non-explicit stats carry their category as a tag ("pseudo", "implicit" ...).
  * - With `onSort`, each name (and Price) re-runs the search sorted by it, so the
  *   order covers every listing of the search, not just the loaded page. The
- *   searched stats that don't fit as columns are sortable from "Sort by +N more".
+ *   searched stats that don't fit as columns are sortable from `MoreSort`
+ *   ("Sort by +N more"), beside the detail level switch above the list.
  */
 
 import { For, Index, Show } from "solid-js";
@@ -14,7 +15,7 @@ import { categoryTag, columnTitle, labelsWithin, sortKeyFor, type FactColumn, ty
 interface ResultColumnsHeaderProps {
   columns: ResultColumn[];
   /** Every searched column (labels are unique across all of them; the ones
-   *  not in `columns` are offered in "Sort by +N more") */
+   *  not in `columns` are offered by `MoreSort`) */
   allColumns?: ResultColumn[];
   isPoe2?: boolean;
   /** Current sort (omit for a header that can't sort, e.g. the live feed) */
@@ -35,8 +36,6 @@ interface ResultColumnsHeaderProps {
 
 export function ResultColumnsHeader(props: ResultColumnsHeaderProps) {
   const labels = () => labelsWithin(props.columns, props.allColumns);
-  const extra = () => (props.allColumns ?? []).filter((c) => !props.columns.includes(c));
-  const extraLabels = () => labelsWithin(extra(), props.allColumns);
   const busy = () => !!props.sortingKey;
   const arrow = (key: string) =>
     props.sortingKey === key ? " …" : props.sort?.key === key ? (props.sort.dir === "desc" ? " ▼" : " ▲") : "";
@@ -58,27 +57,6 @@ export function ResultColumnsHeader(props: ResultColumnsHeaderProps) {
         <div class="rc__body rc__body--cols" classList={{ "rc__body--facts": (props.facts?.length ?? 0) > 0 }}>
           <div class="rc__id rc-head__item">
             <span class="rc-head__item-label">Item</span>
-            <Show when={props.onSort && extra().length > 0}>
-              <select
-                class="rc-head__more"
-                aria-label="Sort by a searched stat that isn't a column"
-                data-tip="These searched stats are listed under each listing's values. Pick one to sort every listing by it (it becomes a column)."
-                disabled={busy()}
-                onChange={(e) => {
-                  const col = extra().find((c) => sortKeyFor(c) === e.currentTarget.value);
-                  e.currentTarget.selectedIndex = 0;
-                  if (col) props.onSort!(col);
-                }}
-              >
-                <option value="" selected hidden>Sort by +{extra().length} more</option>
-                <For each={extra()}>
-                  {(c, i) => {
-                    const tag = categoryTag(c, props.isPoe2);
-                    return <option value={sortKeyFor(c)}>{extraLabels()[i()]}{tag ? ` (${tag})` : ""}</option>;
-                  }}
-                </For>
-              </select>
-            </Show>
           </div>
           {/* Over the item-stat column: what it holds (its values sort) */}
           <Show when={(props.facts?.length ?? 0) > 0}>
@@ -167,5 +145,45 @@ ${props.sort?.key === f.col.key ? "Click to reverse the order" : "Click: sort al
         </Show>
       </div>
     </div>
+  );
+}
+
+/**
+ * "Sort by +N more": the searched stats that don't fit as columns (they're
+ * listed under each listing's values). Picking one re-sorts every listing by
+ * it, which makes it a column. Sits beside the detail level switch above the
+ * list (Dec 5 2026, user's request: in the Item column's header it crowded
+ * the "Item" label in narrow lists).
+ */
+export function MoreSort(props: {
+  /** The searched columns that aren't shown as columns */
+  extra: ResultColumn[];
+  /** Every searched column (labels are unique across all of them) */
+  allColumns: ResultColumn[];
+  isPoe2?: boolean;
+  onSort: (col: ResultColumn) => void;
+  busy?: boolean;
+}) {
+  const labels = () => labelsWithin(props.extra, props.allColumns);
+  return (
+    <select
+      class="rc-more"
+      aria-label="Sort by a searched stat that isn't a column"
+      data-tip="These searched stats are listed under each listing's values. Pick one to sort every listing by it (it becomes a column)."
+      disabled={props.busy}
+      onChange={(e) => {
+        const col = props.extra.find((c) => sortKeyFor(c) === e.currentTarget.value);
+        e.currentTarget.selectedIndex = 0;
+        if (col) props.onSort(col);
+      }}
+    >
+      <option value="" selected hidden>Sort by +{props.extra.length} more</option>
+      <For each={props.extra}>
+        {(c, i) => {
+          const tag = categoryTag(c, props.isPoe2);
+          return <option value={sortKeyFor(c)}>{labels()[i()]}{tag ? ` (${tag})` : ""}</option>;
+        }}
+      </For>
+    </select>
   );
 }

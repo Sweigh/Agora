@@ -9,13 +9,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 #[cfg(windows)]
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetWindowLongPtrW, GetWindowRect, SetWindowLongPtrW,
+    GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, IsWindowVisible, SetWindowLongPtrW,
     GWL_EXSTYLE, WS_EX_LAYERED, WS_EX_TRANSPARENT,
 };
 #[cfg(windows)]
@@ -24,7 +25,15 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, 
 /// While true, a mouse button pressed with the cursor outside the window emits
 /// `clicked-outside` to the main window ("Solid until you click elsewhere":
 /// set by the page through `watch_outside_clicks` only while it holds Agora
-/// solid, so ordinary clicks in the game send nothing).
+/// solid, so ordinary clicks in the game send nothing while Agora is hidden).
+///
+/// It is also emitted for every new press outside while Agora is VISIBLE and
+/// another app is in front ("Hide When You Click the Game"): a price check
+/// shows Agora without the focus, so it never got a blur to hide on and stayed
+/// over the game after a click there (user report, Dec 5 2026). The page
+/// decides (setting, pin, guide). Not when one of Agora's own windows is in
+/// front (the blur covers it, and a dialog of Agora's sits outside its rect),
+/// nor for a press on the quick map check's popup.
 pub static WATCH_OUTSIDE_CLICKS: AtomicBool = AtomicBool::new(false);
 
 /// Mouse tracker that polls cursor position and toggles click-through
@@ -63,7 +72,8 @@ impl MouseTracker {
                 // starts doesn't count.
                 let button_down = Self::any_mouse_button_down();
                 if button_down && !was_button_down && !is_inside
-                    && WATCH_OUTSIDE_CLICKS.load(Ordering::SeqCst)
+                    && (WATCH_OUTSIDE_CLICKS.load(Ordering::SeqCst)
+                        || Self::pressed_beside_visible_agora(&app, hwnd))
                 {
                     let _ = app.emit_to("main", "clicked-outside", ());
                 }
@@ -103,6 +113,40 @@ impl MouseTracker {
     /// Get current click-through state
     pub fn is_click_through(&self) -> bool {
         self.is_click_through.load(Ordering::SeqCst)
+    }
+
+    /// Agora's window is visible, another process's window is in front, and
+    /// the cursor isn't over the quick map check's popup
+    #[cfg(windows)]
+    fn pressed_beside_visible_agora(app: &AppHandle, hwnd: isize) -> bool {
+        unsafe {
+            if !IsWindowVisible(HWND(hwnd as *mut core::ffi::c_void)).as_bool() {
+                return false;
+            }
+            let front = GetForegroundWindow();
+            if !front.0.is_null() {
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(front, Some(&mut pid));
+                if pid == std::process::id() {
+                    return false;
+                }
+            }
+        }
+        if let Some(popup) = app.get_webview_window("mapcheck") {
+            if let Ok(h) = popup.hwnd() {
+                let h = h.0 as isize;
+                let shown = unsafe { IsWindowVisible(HWND(h as *mut core::ffi::c_void)).as_bool() };
+                if shown && Self::is_cursor_in_window(h) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    #[cfg(not(windows))]
+    fn pressed_beside_visible_agora(_app: &AppHandle, _hwnd: isize) -> bool {
+        false
     }
 
     /// Check if cursor is within window bounds

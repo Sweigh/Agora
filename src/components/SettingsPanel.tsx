@@ -633,6 +633,16 @@ export function SettingsPanel(props: Props) {
   // Pinned: "Hide When You Click the Game" doesn't apply (System tab)
   const [pinnedNow, setPinnedNow] = createSignal(false);
   invoke<boolean>('get_window_pinned').then(setPinnedNow).catch(() => {});
+  // Re-read on opening Display / System: the title bar's pin can change it
+  // while Settings is open
+  createEffect(on(activeSection, (s) => {
+    if (s === 'display' || s === 'system') invoke<boolean>('get_window_pinned').then(setPinnedNow).catch(() => {});
+  }, { defer: true }));
+  /** Agora hides on a click in the game (unpinned, "Hide When You Click the
+   *  Game" on), so it's solid for as long as it's seen: Transparency only
+   *  shows while pinned (it's held solid after a check, then the click that
+   *  ends the hold hides it) */
+  const hidesOnGameClick = () => !pinnedNow() && autoCloseOnBlur();
 
   /** A game folder: found / not a game folder / not set, Browse, Find (the
    *  usual places, as at startup), and a reminder that the game files are read
@@ -876,6 +886,10 @@ export function SettingsPanel(props: Props) {
               <SettingRow
                 label="Transparency"
                 for="settings-transparency"
+                class={hidesOnGameClick() ? "settings-row--idle" : undefined}
+                note={hidesOnGameClick()
+                  ? <span class="settings-hint">Only while pinned: Agora hides when you click the game (Settings → System)</span>
+                  : undefined}
                 tip={`Lets the game show through Agora. Slide left to make it more transparent, up to ${UI_TRANSPARENCY_MAX}% so it never disappears completely. Everything fades together: panels, text and icons. The Trade Site tab stays solid.`}
               >
                 {/* Like PoE's map transparency: the bar is full when solid and
