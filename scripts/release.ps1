@@ -25,7 +25,7 @@ param(
     [switch]$Publish,
     [string]$KeyPath = (Join-Path $env:USERPROFILE ".tauri\agora-updater.key"),
     [string]$Repo = "Sweigh/Agora-releases",
-    [string]$PublishDir = "C:\Users\user\projects\New folder\Agora\publish"
+    [string]$PublishDir = (Join-Path $env:USERPROFILE "projects\New folder\Agora\publish")
 )
 
 $ErrorActionPreference = "Stop"
@@ -49,6 +49,12 @@ if (-not $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) {
         [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
 }
 
+# ---- No personal paths in the binary ----
+# rustc writes each crate's source path (e.g. <home>\.cargo\registry\...) into
+# panic messages; remap the home folder so the Windows user name never ships.
+$oldRustFlags = $env:RUSTFLAGS
+$env:RUSTFLAGS = (("--remap-path-prefix=$env:USERPROFILE=~ " + $oldRustFlags).Trim())
+
 try {
     npm run tauri build
     if ($LASTEXITCODE -ne 0) { throw "tauri build failed ($LASTEXITCODE)" }
@@ -56,6 +62,16 @@ try {
 finally {
     Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY -ErrorAction SilentlyContinue
     Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
+    if ($oldRustFlags) { $env:RUSTFLAGS = $oldRustFlags } else { Remove-Item Env:RUSTFLAGS -ErrorAction SilentlyContinue }
+}
+
+$builtExe = Join-Path $root "src-tauri\target\release\agoratauri.exe"
+if (Test-Path $builtExe) {
+    $text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($builtExe))
+    $userDir = "\Users\" + $env:USERNAME + "\"
+    if ($text.IndexOf($userDir, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+        throw "The built exe still contains '$userDir' (a personal path). Not publishing."
+    }
 }
 
 # ---- Artifacts ----

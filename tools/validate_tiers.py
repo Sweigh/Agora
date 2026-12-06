@@ -3,6 +3,7 @@ Validates StatTiers.json tier data against known correct tier assignments.
 Simulates the Rust find_best_tier_in_families() with item-class filtering.
 """
 import json
+import os
 import sys
 import re
 
@@ -146,7 +147,7 @@ base_type_tests = [
 ]
 
 def main():
-    data = load_stat_tiers('C:/Users/user/AppData/Roaming/Agora/Data/StatTiers.json')
+    data = load_stat_tiers(os.path.join(os.environ['APPDATA'], 'Agora', 'Data', 'StatTiers.json'))
     stat_tiers = data.get('stat_tiers', {})
 
     print(f"Loaded {len(stat_tiers)} stat tier keys")

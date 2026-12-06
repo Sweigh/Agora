@@ -17,7 +17,7 @@ You can join the discord server dedicated to the project where you can ask quest
 This library is free, open-source licensed under GNU LGPL v3.  
 
 ### Personal contact
-You can contact me by mail [Agora@gmail.com](mailto:Agora@gmail.com)  
+You can contact me by mail [sweigh@gmail.com](mailto:sweigh@gmail.com)  
 
 ### Acknowledgement
 * [PoeTradeSearch](https://github.com/phiDelPark/PoeTradeSearch) as reference project by [??? phiDelPark](https://github.com/phiDelPark)  

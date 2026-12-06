@@ -2,7 +2,7 @@
 name = "agoratauri"
 version = "0.11.1"
 description = "A bleeding-edge PoE overlay built with Tauri"
-authors = ["user"]
+authors = ["Sweigh"]
 edition = "2021"
 
 [lib]

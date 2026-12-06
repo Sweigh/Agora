@@ -572,7 +572,7 @@ public static class Strings
 
     internal static class Net
     {
-        internal static readonly string UserAgent = "OAuth Agora/" + Common.GetFileVersion() + " (contact: Agora@gmail.com)";
+        internal static readonly string UserAgent = "OAuth Agora/" + Common.GetFileVersion() + " (contact: sweigh@gmail.com)";
         internal const string TencetUrl = "poe.game.qq.com";
         internal const string XrateLimitPolicy = "X-Rate-Limit-Policy";
         internal const string TradeSearchRequestLimit = "trade-search-request-limit";
