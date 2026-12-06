@@ -40,3 +40,6 @@ oo2core.dll
 
 # Personal Claude Code instructions and release status (not shared)
 *.local.md
+
+# The web demo, built by the Pages workflow (npm run build:demo)
+/site/demo/

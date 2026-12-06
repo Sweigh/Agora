@@ -1,0 +1,57 @@
+/* Agora web demo: the notes and pictures the demo adds. Only the app's own
+   theme tokens (src/styles/tokens.css), so they follow its theme. */
+
+.demo-note {
+  position: fixed; left: 50%; bottom: 22px; z-index: 10000;
+  display: flex; align-items: flex-start; gap: 10px;
+  max-width: min(560px, calc(100vw - 40px)); padding: 12px 16px;
+  transform: translate(-50%, 16px); opacity: 0; pointer-events: none;
+  background: var(--surface-solid); color: var(--text-1);
+  border: 1px solid var(--accent-line); border-radius: var(--radius-card);
+  box-shadow: var(--shadow-raised);
+  font: 400 calc(14px * var(--text-scale, 1)) / 1.45 var(--font-ui);
+  transition: opacity 200ms ease, transform 200ms ease;
+}
+.demo-note.is-on { opacity: 1; transform: translate(-50%, 0); }
+.demo-note b { color: var(--accent-text); font-weight: 600; }
+.demo-note__tag {
+  flex: 0 0 auto; margin-top: 1px; padding: 1px 8px; border-radius: var(--radius-pill);
+  background: var(--accent-soft); color: var(--accent-text);
+  font: 600 calc(11px * var(--text-scale, 1)) / 1.5 var(--font-ui); letter-spacing: 0.06em; text-transform: uppercase;
+}
+
+.demo-site {
+  position: fixed; z-index: 50; display: grid; place-items: center; padding: 24px;
+  background: var(--surface-solid); border: 1px solid var(--line); border-radius: var(--radius-panel);
+}
+.demo-site[hidden] { display: none; }
+.demo-site__card { max-width: 520px; text-align: center; color: var(--text-2); font: 400 calc(15px * var(--text-scale, 1)) / 1.55 var(--font-ui); }
+.demo-site__card h2 { margin: 6px 0 12px; color: var(--text-1); font: 600 calc(22px * var(--text-scale, 1)) / 1.25 var(--font-display); }
+.demo-site__eyebrow { margin: 0; color: var(--accent-text); font: 600 calc(12px * var(--text-scale, 1)) / 1.4 var(--font-ui); letter-spacing: 0.12em; text-transform: uppercase; }
+.demo-site__muted { color: var(--text-3); font-size: calc(13px * var(--text-scale, 1)); }
+
+.demo-pic {
+  position: fixed; inset: 0; z-index: 10001; display: grid; place-items: center; padding: 28px;
+  background: var(--scrim);
+}
+.demo-pic[hidden] { display: none; }
+.demo-pic__frame {
+  display: flex; flex-direction: column; gap: 12px; max-width: 100%; max-height: 100%; padding: 16px;
+  background: var(--surface-solid); border: 1px solid var(--accent-line); border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-raised);
+}
+.demo-pic__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.demo-pic__title { margin: 0; color: var(--accent-text); font: 600 calc(18px * var(--text-scale, 1)) / 1.3 var(--font-display); }
+.demo-pic__text { margin: 2px 0 0; color: var(--text-2); font: 400 calc(14px * var(--text-scale, 1)) / 1.45 var(--font-ui); }
+.demo-pic__close {
+  flex: 0 0 auto; width: 32px; height: 32px; padding: 0; cursor: pointer;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-control);
+  background: var(--surface-2); color: var(--text-1); font: 400 calc(20px * var(--text-scale, 1)) / 1 var(--font-ui);
+}
+.demo-pic__close:hover { background: var(--hover); }
+.demo-pic__close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.demo-pic img { display: block; min-height: 0; max-width: 100%; max-height: calc(100vh - 150px); object-fit: contain; border-radius: var(--radius-card); border: 1px solid var(--line); }
+
+@media (prefers-reduced-motion: reduce) {
+  .demo-note { transition: none; }
+}

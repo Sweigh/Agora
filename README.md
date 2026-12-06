@@ -13,6 +13,8 @@
 <p align="center">
   <a href="https://github.com/Sweigh/Agora/releases/latest"><b>Download for Windows</b></a>
   ·
+  <a href="https://sweigh.github.io/Agora/demo/"><b>Try it in your browser</b></a>
+  ·
   <a href="https://sweigh.github.io/Agora/">Website</a>
   ·
   <a href="https://github.com/Sweigh/Agora/discussions">Discussions</a>
@@ -25,6 +27,8 @@
 **Agora sits over the game and tells you what an item is worth.** Hover an item, press <kbd>Ctrl</kbd>+<kbd>D</kbd>, and see the cheapest and typical price from the trade site's live listings. Then search, compare listings and travel to the seller without leaving Path of Exile. Free, open source, for Path of Exile 1 and 2.
 
 <p align="center"><img src="docs/images/screenshots/demo-quick-check.webp" alt="Agora, empty, then Ctrl+D: the cheapest and typical price of a rare ring appear above its listings" width="820"></p>
+
+<p align="center"><a href="https://sweigh.github.io/Agora/demo/"><b>Try Agora in your browser</b></a>: the real interface on sample data, nothing to install.</p>
 
 ## Why Agora
 

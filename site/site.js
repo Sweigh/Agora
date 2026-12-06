@@ -301,3 +301,31 @@
   }
   show(0);
 })();
+
+// ---- The demo: Agora's own frontend on sample data, in an iframe ----
+// The game switch asks the demo for that game's example item; the demo says
+// which game it shows (it switches itself when a PoE1 item is looked up).
+(function () {
+  "use strict";
+  var frame = document.querySelector(".demo__frame");
+  var btns = Array.prototype.slice.call(document.querySelectorAll(".demo__game-btn"));
+  if (!frame || !btns.length) return;
+  var ready = false; // the demo has said which game it shows
+  function mark(game) {
+    btns.forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-game") === game ? "true" : "false"); });
+  }
+  btns.forEach(function (b) {
+    b.addEventListener("click", function () {
+      var game = b.getAttribute("data-game");
+      mark(game);
+      // Before the demo has started, load it on that game instead
+      if (ready && frame.contentWindow) frame.contentWindow.postMessage({ type: "agora-demo-set-game", game: game }, "*");
+      else frame.src = "demo/?game=" + game;
+    });
+  });
+  window.addEventListener("message", function (e) {
+    if (e.source !== frame.contentWindow || !e.data || e.data.type !== "agora-demo-game") return;
+    ready = true;
+    mark(e.data.game === "poe1" ? "poe1" : "poe2");
+  });
+})();

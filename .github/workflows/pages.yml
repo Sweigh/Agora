@@ -4,7 +4,8 @@ name: Project page
 on:
   push:
     branches: [master]
-    paths: ["site/**", "docs/images/screenshots/**", ".github/workflows/pages.yml"]
+    # The demo (site/demo) is Agora's own frontend: it changes with src/ too
+    paths: ["site/**", "docs/images/screenshots/**", "demo/**", "src/**", "public/fonts/**", "package.json", "package-lock.json", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -26,6 +27,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/configure-pages@v6
+      # The web demo: Agora's frontend on sample data, built into site/demo/
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build the demo
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build:demo
       # Screenshots live once, in docs/images/screenshots/ (the README shows them
       # too); the page names the files it shows in site/index.html.
       - name: Add the screenshots

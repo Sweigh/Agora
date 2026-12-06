@@ -15,7 +15,7 @@ Sections kept their headings, so a reference like `see CLAUDE.md "Price History"
 | `features-trade.md` | League Selection · Pseudo-Mod Calculation · Unique Prices from poe.ninja · Trade Filters · Result Cards (columns, beaten marks, Compact / Relaxed / Detailed, Compare) · Quick Price Check · Search Defaults · Saved Searches · Live Search · Listing Availability · Purchase |
 | `features-market.md` | Currency Price Check · Price History · Market Tools · Currency View |
 | `features-maps-stash.md` | PoE1 Stash List · PoE2 Stash View (backlogged) · Tablet Mods · Quick Map Check |
-| `features-app.md` | Settings Panel & Hotkeys · Pinned Window · Window Position Memory · Help: Report a Problem · Guided Tours · Project Page & GitHub Presence · **In-App Updater** (releasing, portable copies) · Transparent Splash Screen |
+| `features-app.md` | Settings Panel & Hotkeys · Pinned Window · Window Position Memory · Help: Report a Problem · Guided Tours · Project Page & GitHub Presence · **Web Demo** · **In-App Updater** (releasing, portable copies) · Transparent Splash Screen |
 | `fixed-trade-and-network.md` | Rate limiter bugs, GGG / Cloudflare / poe.ninja changes, search correctness (P1 audit), sessions, purchase, PoE2 Stash Is Not Available |
 | `fixed-items-and-mods.md` | Item parsing, mod matching and tiers, game-data extraction, the map / waystone pool and stash search |
 | `fixed-app-and-ui.md` | Hotkeys, windows and webviews, config, `cargo test`, installer (Tauri CLI upgrades), CSS / Solid pitfalls, audits, the open-source history rewrites |
@@ -50,6 +50,7 @@ Also: `docs/style-checklist.md` (before any new look), `CONTRIBUTING.md` (buildi
 - **CSS pitfalls:** never `rgba(var(--hex-colour), a)` (invalid, renders black): use `color-mix()` with a token; in a column flex container `flex-basis` is a height; a state must never change a control's size; never measure an element sized by what you're sizing.
 - **Guides:** an element a guide step points at has `data-guide="area.thing"`; run `npm run check:guides` after changing them. A step never starts a rate-limited request on its own.
 - **Texts that name a key** use `hotkeyText(fonction, fallback)`, so they show the user's own keys.
+- **The web demo** (`demo/`, on the project page) runs `src/` on sample data: a command or event a view relies on needs an answer in `demo/mock.js`; check with `npm run demo` (`features-app.md` "Web Demo").
 - Checks: `npx tsc --noEmit`, `npm run check:colours`, `npm run check:guides`.
 
 ## Releases and the project page

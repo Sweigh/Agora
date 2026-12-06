@@ -154,29 +154,47 @@
     </figure>
   </section>
 
-  <!-- ============ The moment: one key, the price ============ -->
+  <!-- ============ Try it: Agora itself, on sample data ============ -->
   <section class="see" id="see" aria-labelledby="see-title">
     <header class="see__head">
-      <p class="eyebrow">One key</p>
+      <p class="eyebrow">Try it</p>
       <h2 id="see-title">Hover. <kbd class="kbd--big">Ctrl</kbd>+<kbd class="kbd--big">D</kbd>. <em>Priced.</em></h2>
-      <p>Agora reads the item under your cursor, searches the trade site with the filters you'd have picked, and shows you the answer in a moment.</p>
+      <p>This is Agora itself, running right here on sample data. An item is already priced, as if you'd just pressed <kbd>Ctrl</kbd>+<kbd>D</kbd> over it in the game. Click anything.</p>
     </header>
 
-    <figure class="stage">
-      <ol class="stage__notes stage__notes--left">
-        <li style="--at:21%"><b>The price at a glance.</b> Cheapest and typical, from live Instant Buyout listings.</li>
-        <li style="--at:38%"><b>The stats you care about.</b> Your mods become columns; sort by any of them.</li>
-      </ol>
-      <div class="stage__window">
-        <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/results.webp">
-          <img src="screenshots/demo-quick-check.webp" width="1100" height="700" alt="Agora, empty, then Ctrl+D: the cheapest and typical price of a rare ring appear above its listings">
-        </picture>
+    <figure class="demo" aria-label="Agora, running on sample data">
+      <div class="demo__bar">
+        <div class="demo__game" role="group" aria-label="Game">
+          <button type="button" class="demo__game-btn" data-game="poe2" aria-pressed="true">Path of Exile 2</button>
+          <button type="button" class="demo__game-btn" data-game="poe1" aria-pressed="false">Path of Exile 1</button>
+        </div>
+        <p class="demo__note">Sample data. Nothing is sent to the trade site.</p>
+        <a class="demo__full" href="demo/" target="_blank" rel="noopener">Full screen <span aria-hidden="true">↗</span></a>
       </div>
-      <ol class="stage__notes stage__notes--right" start="3">
-        <li style="--at:44%"><b>Buy in one click.</b> Purchase sends you to the seller's hideout.</li>
-        <li style="--at:72%"><b>Every listing in full.</b> Click one for its mods, tiers and roll ranges.</li>
-      </ol>
+      <div class="demo__screen">
+        <iframe class="demo__frame" src="demo/" title="Agora, running on sample data" loading="lazy"></iframe>
+      </div>
+      <div class="demo__fallback">
+        <div class="demo__fallback-window">
+          <picture>
+            <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/results.webp">
+            <img src="screenshots/demo-quick-check.webp" width="1100" height="700" alt="Agora, empty, then Ctrl+D: the cheapest and typical price of a rare ring appear above its listings">
+          </picture>
+        </div>
+        <a class="btn btn--ink" href="demo/">Try Agora in your browser <span aria-hidden="true">→</span></a>
+        <p class="demo__fallback-note">Best on a larger screen.</p>
+      </div>
+      <figcaption class="demo__try">
+        <p class="demo__try-title">Things to try</p>
+        <ol>
+          <li><b>Compare</b> three starred listings side by side, or click a listing for its tiers and roll ranges.</li>
+          <li><b>Compact, Relaxed, Detailed:</b> the three buttons above the listings.</li>
+          <li><b>Saved:</b> searches grouped by build. <b>Run</b> one, or turn it <b>Live</b>.</li>
+          <li><b>Live:</b> new listings arrive as they're posted.</li>
+          <li><b>Currency:</b> click any row for its price history; Alerts and Portfolio are next door.</li>
+          <li><b>Mods:</b> a checked map with your Dangerous, Warning and Good marks. On Path of Exile 1, <b>Stash</b> grades your rares.</li>
+        </ol>
+      </figcaption>
     </figure>
   </section>
 
