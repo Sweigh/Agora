@@ -11,6 +11,7 @@ Shown in the README and on the project page (https://sweigh.github.io/Agora/, `s
 | `detailed.webp` | Detailed view: item art with sockets, prefixes / suffixes with tiers |
 | `demo-compare.webp` | Animated: starring listings, then the Compare tab |
 | `compare.webp` | The Compare tab (the still shown when motion is reduced) |
+| `demo-saved.webp` | Animated, the homepage's "Why Agora" and the README: saved searches grouped by build, one run in a click |
 | `saved.webp` | Saved searches in groups |
 | `live.webp` | Live searches and their feed |
 | `currency.webp` | Currency: what changed, a 30-day chart |

@@ -52,6 +52,7 @@
     </a>
     <nav class="nav" aria-label="Sections">
       <a href="#see">See it</a>
+      <a href="#why">Why Agora</a>
       <a href="#features">Features</a>
       <a href="#install">Install</a>
       <a href="#faq">FAQ</a>
@@ -71,7 +72,7 @@
       <h1 class="hero__title">What's it worth, <em>exile?</em></h1>
       <p class="hero__lead">Hover an item, press <kbd>Ctrl</kbd>+<kbd>D</kbd>, and Agora tells you what it really sells for, from the official trade site's live listings. No alt-tab. No guessing. No selling a mirror-tier ring for a chaos.</p>
       <div class="cta">
-        <a class="btn btn--ink" id="download" href="https://github.com/Sweigh/Agora/releases/latest">
+        <a class="btn btn--ink js-download" id="download" href="https://github.com/Sweigh/Agora/releases/latest">
           <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           Download for Windows
         </a>
@@ -118,6 +119,41 @@
     </figure>
   </section>
 
+  <!-- ============ Why Agora: saved searches first ============ -->
+  <section class="why" id="why" aria-labelledby="why-title">
+    <div class="why__lead">
+      <div class="why__text">
+        <p class="eyebrow">Why Agora</p>
+        <h2 id="why-title">The market forgets your searches. <em>Agora doesn't.</em></h2>
+        <p class="why__intro">The in-game market can't save a search. Agora keeps every one you build: the ring your build needs, the chest you're saving up for, the base you craft on.</p>
+        <ul class="ticks">
+          <li><b>Group them by build</b> and run any of them in one click, in the league you're playing.</li>
+          <li><b>Turn one live</b> and hear the moment a match is listed, even mid-map.</li>
+          <li><b>Paste a trade-site link</b> to keep a search someone shared.</li>
+          <li><b>Edit and run again</b> without rebuilding the filters.</li>
+        </ul>
+      </div>
+      <figure class="why__media">
+        <a href="screenshots/demo-saved.webp" class="zoom">
+          <picture>
+            <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/saved.webp">
+            <img src="screenshots/demo-saved.webp" width="1040" height="680" loading="lazy" alt="Saved searches grouped by build; one is run in a click and its listings appear">
+          </picture>
+        </a>
+      </figure>
+    </div>
+
+    <h3 class="why__sub">And everything around the search</h3>
+    <ul class="perks">
+      <li><b>One key, not a form.</b> Agora reads the item and fills the filters for you: its mods by tier, sensible minimums, the right base.</li>
+      <li><b>Listings side by side.</b> The stats you searched become columns you can sort; star a few to compare every mod, tier and open affix.</li>
+      <li><b>Alerts while you play.</b> Live searches play a sound and show a desktop notification while you're in a map.</li>
+      <li><b>The market's memory.</b> Price history, buy and sell signals, price alerts and a portfolio of your trades.</li>
+      <li><b>Maps you can trust.</b> Mark the mods you fear once; every waystone, map and tablet is checked against them.</li>
+      <li><b>Both games, free.</b> Path of Exile 1 and 2 in one app. Open source, no Agora account, no ads.</li>
+    </ul>
+  </section>
+
   <section class="features" id="features" aria-labelledby="features-title">
     <header class="sec-head">
       <p class="eyebrow">What it does</p>
@@ -131,9 +167,9 @@
         <p><kbd>Ctrl</kbd>+<kbd>D</kbd> copies the item under your cursor, searches the trade site with sensible filters and shows the cheapest and typical price. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> opens the filters first, every mod with its tier and roll range. Uniques also show poe.ninja's price.</p>
       </div>
       <figure class="feat__media">
-        <a href="screenshots/price-check.webp"><img src="screenshots/price-check.webp" width="1800" height="1290" loading="lazy" alt="The Filters tab: a rare ring's mods with their tiers, roll ranges and sliders"></a>
+        <a href="screenshots/price-check.webp" class="zoom"><img src="screenshots/price-check.webp" width="1800" height="1290" loading="lazy" alt="The Filters tab: a rare ring's mods with their tiers, roll ranges and sliders"></a>
         <div class="feat__more">
-          <a href="screenshots/demo-price-check.webp"><img src="screenshots/demo-price-check.webp" width="1040" height="900" loading="lazy" alt="Switching a ring's mods on in the filters, then searching"><span>Filters, then search</span></a>
+          <a href="screenshots/demo-price-check.webp" class="zoom"><img src="screenshots/demo-price-check.webp" width="1040" height="900" loading="lazy" alt="Switching a ring's mods on in the filters, then searching"><span>Filters, then search</span></a>
         </div>
       </figure>
     </article>
@@ -145,10 +181,10 @@
         <p>Every filter the trade site offers. Results show the stats you searched as columns you can sort, with the item's art and sockets, every mod's tier and roll range in the detailed view, and Purchase to travel to the seller's hideout.</p>
       </div>
       <figure class="feat__media">
-        <a href="screenshots/results.webp"><img src="screenshots/results.webp" width="1800" height="1290" loading="lazy" alt="Trade results for rare rings: life and resistance columns, prices and Purchase buttons"></a>
+        <a href="screenshots/results.webp" class="zoom"><img src="screenshots/results.webp" width="1800" height="1290" loading="lazy" alt="Trade results for rare rings: life and resistance columns, prices and Purchase buttons"></a>
         <div class="feat__more">
-          <a href="screenshots/detailed.webp"><img src="screenshots/detailed.webp" width="1800" height="1290" loading="lazy" alt="Detailed view: body armours with their art, runes in their sockets, prefixes and suffixes with tiers"><span>Detailed view</span></a>
-          <a href="screenshots/price-check.webp"><img src="screenshots/price-check.webp" width="1800" height="1290" loading="lazy" alt="The Filters tab: a rare ring's mods with tiers, ranges and sliders"><span>Filters</span></a>
+          <a href="screenshots/detailed.webp" class="zoom"><img src="screenshots/detailed.webp" width="1800" height="1290" loading="lazy" alt="Detailed view: body armours with their art, runes in their sockets, prefixes and suffixes with tiers"><span>Detailed view</span></a>
+          <a href="screenshots/price-check.webp" class="zoom"><img src="screenshots/price-check.webp" width="1800" height="1290" loading="lazy" alt="The Filters tab: a rare ring's mods with tiers, ranges and sliders"><span>Filters</span></a>
         </div>
       </figure>
     </article>
@@ -160,7 +196,7 @@
         <p>Star the listings you like and Agora lines them up side by side: price, every searched stat with its tier, open affixes, and every other mod, with the best of each row lit up.</p>
       </div>
       <figure class="feat__media">
-        <a href="screenshots/demo-compare.webp">
+        <a href="screenshots/demo-compare.webp" class="zoom">
           <picture>
             <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/compare.webp">
             <img src="screenshots/demo-compare.webp" width="1040" height="680" loading="lazy" alt="Three listings starred, then the Compare tab showing them side by side">
@@ -176,9 +212,9 @@
         <p>Keep searches in groups, import trade-site links, and turn any search live: a sound and a desktop alert the moment a new listing matches, even while you play.</p>
       </div>
       <figure class="feat__media">
-        <a href="screenshots/live.webp"><img src="screenshots/live.webp" width="1800" height="1290" loading="lazy" alt="Two live searches running, with new listings arriving in the feed"></a>
+        <a href="screenshots/live.webp" class="zoom"><img src="screenshots/live.webp" width="1800" height="1290" loading="lazy" alt="Two live searches running, with new listings arriving in the feed"></a>
         <div class="feat__more">
-          <a href="screenshots/saved.webp"><img src="screenshots/saved.webp" width="1800" height="1110" loading="lazy" alt="Saved searches in groups, each with Run, Live and Edit"><span>Saved searches</span></a>
+          <a href="screenshots/saved.webp" class="zoom"><img src="screenshots/saved.webp" width="1800" height="1110" loading="lazy" alt="Saved searches in groups, each with Run, Live and Edit"><span>Saved searches</span></a>
         </div>
       </figure>
     </article>
@@ -190,10 +226,10 @@
         <p>poe.ninja prices with history charts in every currency, what changed today, buy and sell signals, price alerts, a flip calculator and a portfolio of your trades.</p>
       </div>
       <figure class="feat__media">
-        <a href="screenshots/currency.webp"><img src="screenshots/currency.webp" width="1800" height="1290" loading="lazy" alt="The Currency view: today's risers, fallers and signals, and a 30-day price chart"></a>
+        <a href="screenshots/currency.webp" class="zoom"><img src="screenshots/currency.webp" width="1800" height="1290" loading="lazy" alt="The Currency view: today's risers, fallers and signals, and a 30-day price chart"></a>
         <div class="feat__more">
-          <a href="screenshots/portfolio.webp"><img src="screenshots/portfolio.webp" width="1800" height="1290" loading="lazy" alt="Portfolio: holdings, profit and value over the league"><span>Portfolio</span></a>
-          <a href="screenshots/alerts.webp"><img src="screenshots/alerts.webp" width="1800" height="1000" loading="lazy" alt="Price alerts and how they reach you"><span>Price alerts</span></a>
+          <a href="screenshots/portfolio.webp" class="zoom"><img src="screenshots/portfolio.webp" width="1800" height="1290" loading="lazy" alt="Portfolio: holdings, profit and value over the league"><span>Portfolio</span></a>
+          <a href="screenshots/alerts.webp" class="zoom"><img src="screenshots/alerts.webp" width="1800" height="1000" loading="lazy" alt="Price alerts and how they reach you"><span>Price alerts</span></a>
         </div>
       </figure>
     </article>
@@ -205,15 +241,15 @@
         <p>Mark the mods you fear or want once. <kbd>Ctrl</kbd>+<kbd>X</kbd> shows any map's, waystone's or tablet's mods beside the cursor, coloured by your marks, and one click copies a stash search that highlights them.</p>
       </div>
       <figure class="feat__media">
-        <a href="screenshots/demo-map-marks.webp">
+        <a href="screenshots/demo-map-marks.webp" class="zoom">
           <picture>
             <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/map-check.webp">
             <img src="screenshots/demo-map-marks.webp" width="1040" height="680" loading="lazy" alt="A waystone's mods clicked to Dangerous, Warning and Good, and the stash search they make">
           </picture>
         </a>
         <div class="feat__more">
-          <a href="screenshots/map-popup.webp"><img src="screenshots/map-popup.webp" width="752" height="496" loading="lazy" alt="The quick map check popup with a waystone's marked mods"><span>Quick map check</span></a>
-          <a href="screenshots/tablets.webp"><img src="screenshots/tablets.webp" width="1800" height="1290" loading="lazy" alt="Every tablet mod, with the wanted ones starred and their stash search"><span>Tablets</span></a>
+          <a href="screenshots/map-popup.webp" class="zoom"><img src="screenshots/map-popup.webp" width="752" height="496" loading="lazy" alt="The quick map check popup with a waystone's marked mods"><span>Quick map check</span></a>
+          <a href="screenshots/tablets.webp" class="zoom"><img src="screenshots/tablets.webp" width="1800" height="1290" loading="lazy" alt="Every tablet mod, with the wanted ones starred and their stash search"><span>Tablets</span></a>
         </div>
       </figure>
     </article>
@@ -225,10 +261,10 @@
         <p>Four themes from dark to daylight, see-through when you want it, pinned on a second screen, larger text, guided tours for every part, and updates that install themselves.</p>
       </div>
       <figure class="feat__media">
-        <a href="screenshots/themes.webp"><img src="screenshots/themes.webp" width="1600" height="1258" loading="lazy" alt="The same listings in Agora's four themes: Agora Dark, Agora Light, Obsidian and Scholar's Ledger"></a>
+        <a href="screenshots/themes.webp" class="zoom"><img src="screenshots/themes.webp" width="1600" height="1258" loading="lazy" alt="The same listings in Agora's four themes: Agora Dark, Agora Light, Obsidian and Scholar's Ledger"></a>
         <div class="feat__more">
-          <a href="screenshots/demo-themes.webp"><img src="screenshots/demo-themes.webp" width="1040" height="680" loading="lazy" alt="Switching themes in Settings"><span>Switching themes</span></a>
-          <a href="screenshots/guide.webp"><img src="screenshots/guide.webp" width="1800" height="1170" loading="lazy" alt="The Getting Started guide's first step"><span>Guided tours</span></a>
+          <a href="screenshots/demo-themes.webp" class="zoom"><img src="screenshots/demo-themes.webp" width="1040" height="680" loading="lazy" alt="Switching themes in Settings"><span>Switching themes</span></a>
+          <a href="screenshots/guide.webp" class="zoom"><img src="screenshots/guide.webp" width="1800" height="1170" loading="lazy" alt="The Getting Started guide's first step"><span>Guided tours</span></a>
         </div>
       </figure>
     </article>
@@ -244,7 +280,11 @@
     <ol class="steps">
       <li>
         <h3>Download</h3>
-        <p>Get the installer from the <a href="https://github.com/Sweigh/Agora/releases/latest">latest release</a>: <span class="file">Agora_&lt;version&gt;_x64-setup.exe</span>.</p>
+        <p>One installer for Windows 10 and 11.</p>
+        <a class="btn btn--ink btn--small js-download" href="https://github.com/Sweigh/Agora/releases/latest">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Download for Windows
+        </a>
       </li>
       <li>
         <h3>Install</h3>
@@ -311,5 +351,14 @@
   <p>Agora isn't affiliated with or endorsed by Grinding Gear Games in any way. Path of Exile is a trademark of Grinding Gear Games.</p>
   <p>Fontin by Jos Buivenga, <a href="https://www.exljbris.com">exljbris</a>.</p>
 </footer>
+<dialog class="lightbox" aria-label="Screenshot viewer">
+  <button class="lightbox__btn lightbox__close" type="button" aria-label="Close">×</button>
+  <button class="lightbox__btn lightbox__prev" type="button" aria-label="Previous picture">‹</button>
+  <button class="lightbox__btn lightbox__next" type="button" aria-label="Next picture">›</button>
+  <figure class="lightbox__figure">
+    <img class="lightbox__img" alt="">
+    <figcaption class="lightbox__cap"></figcaption>
+  </figure>
+</dialog>
 </body>
 </html>

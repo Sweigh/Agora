@@ -26,6 +26,17 @@
 
 <p align="center"><img src="docs/images/screenshots/demo-quick-check.webp" alt="Agora, empty, then Ctrl+D: the cheapest and typical price of a rare ring appear above its listings" width="820"></p>
 
+## Why Agora
+
+- **Saved searches.** The in-game market can't save a search. Agora keeps every one you build: group them by build, run one in a click, paste a trade-site link to keep a shared search, or turn it live and hear the moment a match is listed, even mid-map.
+- **One key, not a form.** Agora reads the item and fills the filters for you: its mods by tier, sensible minimums, the right base.
+- **Listings side by side.** The stats you searched become sortable columns; star a few to compare every mod, tier and open affix.
+- **The market's memory.** Price history, buy and sell signals, price alerts and a portfolio of your trades.
+- **Maps you can trust.** Mark the mods you fear once; every waystone, map and tablet is checked against them.
+- **Both games, free.** Path of Exile 1 and 2 in one app. Open source, no Agora account, no ads.
+
+<p align="center"><img src="docs/images/screenshots/demo-saved.webp" alt="Saved searches grouped by build; one is run in a click and its listings appear" width="820"></p>
+
 ## Features
 
 ### Price checks in one key
