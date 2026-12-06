@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agora — Price checker &amp; trade overlay for Path of Exile 1 &amp; 2</title>
 <meta name="description" content="Agora is a free, open-source price checker, trade overlay and market tool for Path of Exile and Path of Exile 2 on Windows. Hover an item, press Ctrl+D, and see what it sells for.">
-<meta name="keywords" content="Path of Exile, Path of Exile 2, PoE, PoE2, price checker, price check, trade overlay, trade tool, poe.ninja, currency, waystones, tablets, overlay">
+<meta name="keywords" content="Path of Exile, Path of Exile 2, PoE, PoE2, price checker, price check, price check macro, trade macro, trade overlay, trade tool, PoE2 trade, live search, saved searches, poe.ninja, currency, currency flipping, map mods, waystone mods, waystones, tablets, stash, overlay">
 <link rel="canonical" href="https://sweigh.github.io/Agora/">
 <meta name="theme-color" content="#f6f2ea">
 <link rel="icon" type="image/png" href="favicon.png">
@@ -22,19 +22,51 @@
 <meta property="og:image:alt" content="Agora: price checker, trade overlay and market tool for Path of Exile 1 and 2">
 <meta name="twitter:card" content="summary_large_image">
 
+<!-- Structured data for search engines and AI tools. The Pages workflow adds
+     softwareVersion (package.json) and an FAQPage built from the FAQ below
+     (scripts/site-seo.mjs), so neither can go stale. -->
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "Agora",
-  "description": "Price checker, trade overlay and market tool for Path of Exile 1 and 2.",
+  "alternateName": "Agora for Path of Exile",
+  "description": "Agora is a free, open-source price checker, trade overlay and market tool for Path of Exile and Path of Exile 2 on Windows. Press Ctrl+D over an item to see its price from the official trade site's live listings.",
   "applicationCategory": "GameApplication",
+  "applicationSubCategory": "Price checker and trade overlay",
   "operatingSystem": "Windows 10, Windows 11",
+  "isAccessibleForFree": true,
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
   "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+  "inLanguage": "en",
   "url": "https://sweigh.github.io/Agora/",
   "downloadUrl": "https://github.com/Sweigh/Agora/releases/latest",
+  "releaseNotes": "https://github.com/Sweigh/Agora/releases",
+  "softwareHelp": "https://sweigh.github.io/Agora/#faq",
   "codeRepository": "https://github.com/Sweigh/Agora",
+  "author": { "@type": "Person", "name": "Sweigh", "url": "https://github.com/Sweigh" },
+  "about": [
+    { "@type": "VideoGame", "name": "Path of Exile", "publisher": { "@type": "Organization", "name": "Grinding Gear Games" } },
+    { "@type": "VideoGame", "name": "Path of Exile 2", "publisher": { "@type": "Organization", "name": "Grinding Gear Games" } }
+  ],
+  "featureList": [
+    "Price check any item with one hotkey (Ctrl+D), from the official trade site's live listings",
+    "Full trade search with every trade-site filter, mod tiers and roll ranges",
+    "Compare listings side by side",
+    "Saved searches grouped by build, importable from trade-site links",
+    "Live searches with a sound and desktop alert for new listings",
+    "Currency prices and history from poe.ninja, buy and sell signals, price alerts, a flip calculator and a trade portfolio",
+    "Map, waystone and tablet mod checks against your own Dangerous, Warning and Good marks, with stash search strings",
+    "Path of Exile 1 stash grading by mod tiers",
+    "Overlay window with themes, transparency, pinning and self-installing updates"
+  ],
+  "screenshot": [
+    "https://sweigh.github.io/Agora/screenshots/results.webp",
+    "https://sweigh.github.io/Agora/screenshots/compare.webp",
+    "https://sweigh.github.io/Agora/screenshots/live.webp",
+    "https://sweigh.github.io/Agora/screenshots/currency.webp",
+    "https://sweigh.github.io/Agora/screenshots/map-check.webp"
+  ],
   "image": "https://sweigh.github.io/Agora/og.png"
 }
 </script>
@@ -70,7 +102,7 @@
     <div class="hero__copy">
       <p class="eyebrow">Path of Exile 1 &amp; 2 <span class="dot" aria-hidden="true">·</span> Free &amp; open source</p>
       <h1 class="hero__title">What's it worth, <em>exile?</em></h1>
-      <p class="hero__lead">Hover an item, press <kbd>Ctrl</kbd>+<kbd>D</kbd>, and Agora tells you what it really sells for, from the official trade site's live listings. No alt-tab. No guessing. No giving away your best drop for loose change.</p>
+      <p class="hero__lead"><strong class="hero__def">Agora is a free, open-source price checker and trade overlay for Path of Exile 1 and 2 on Windows.</strong> Hover an item, press <kbd>Ctrl</kbd>+<kbd>D</kbd>, and it tells you what the item really sells for, from the official trade site's live listings. No alt-tab. No guessing. No giving away your best drop for loose change.</p>
       <div class="cta">
         <a class="btn btn--blue js-download" id="download" href="https://github.com/Sweigh/Agora/releases/latest">
           <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -249,7 +281,7 @@
       <div class="feat__text">
         <span class="feat__num" aria-hidden="true">I</span>
         <h3>Price checks in one key</h3>
-        <p><kbd>Ctrl</kbd>+<kbd>D</kbd> copies the item under your cursor, searches the trade site with sensible filters and shows the cheapest and typical price. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> opens the filters first, every mod with its tier and roll range. Uniques also show poe.ninja's price.</p>
+        <p>The price check macro, built in: <kbd>Ctrl</kbd>+<kbd>D</kbd> copies the item under your cursor, searches the trade site with sensible filters and shows the cheapest and typical price. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> opens the filters first, every mod with its tier and roll range. Uniques also show poe.ninja's price.</p>
       </div>
       <figure class="feat__media">
         <a href="screenshots/price-check.webp" class="zoom"><img src="screenshots/price-check.webp" width="1800" height="1290" loading="lazy" alt="The Filters tab: a rare ring's mods with their tiers, roll ranges and sliders"></a>
@@ -294,7 +326,7 @@
       <div class="feat__text">
         <span class="feat__num" aria-hidden="true">IV</span>
         <h3>Saved &amp; live searches</h3>
-        <p>Keep searches in groups, import trade-site links, and turn any search live: a sound and a desktop alert the moment a new listing matches, even while you play.</p>
+        <p>Keep searches in groups, import trade-site links, and turn any search into a live search: a sound and a desktop alert the moment a new listing matches, even while you play.</p>
       </div>
       <figure class="feat__media">
         <a href="screenshots/live.webp" class="zoom"><img src="screenshots/live.webp" width="1800" height="1290" loading="lazy" alt="Two live searches running, with new listings arriving in the feed"></a>
@@ -308,7 +340,7 @@
       <div class="feat__text">
         <span class="feat__num" aria-hidden="true">V</span>
         <h3>Currency &amp; market</h3>
-        <p>poe.ninja prices with history charts in every currency, what changed today, buy and sell signals, price alerts, a flip calculator and a portfolio of your trades.</p>
+        <p>poe.ninja prices with history charts in every currency, what changed today, buy and sell signals, price alerts, a flip calculator for currency flipping and a portfolio of your trades.</p>
       </div>
       <figure class="feat__media">
         <a href="screenshots/currency.webp" class="zoom"><img src="screenshots/currency.webp" width="1800" height="1290" loading="lazy" alt="The Currency view: today's risers, fallers and signals, and a 30-day price chart"></a>
@@ -323,7 +355,7 @@
       <div class="feat__text">
         <span class="feat__num" aria-hidden="true">VI</span>
         <h3>Maps, waystones &amp; tablets</h3>
-        <p>Mark the mods you fear or want once. <kbd>Ctrl</kbd>+<kbd>X</kbd> shows any map's, waystone's or tablet's mods beside the cursor, coloured by your marks, and one click copies a stash search that highlights them.</p>
+        <p>Mark the map and waystone mods you fear or want once. <kbd>Ctrl</kbd>+<kbd>X</kbd> shows any map's, waystone's or tablet's mods beside the cursor, coloured by your marks, and one click copies a stash search that highlights them.</p>
       </div>
       <figure class="feat__media">
         <a href="screenshots/demo-map-marks.webp" class="zoom">
@@ -363,6 +395,10 @@
       <h2 id="faq-title">Good to know</h2>
     </header>
     <div class="faq__list">
+      <details>
+        <summary>What is Agora?</summary>
+        <p>A free, open-source price checker, trade overlay and market tool for Path of Exile and Path of Exile 2, for Windows 10 and 11. Press <kbd>Ctrl</kbd>+<kbd>D</kbd> over an item to see its cheapest and typical price from the official trade site's live listings. It also does full trade searches, compares listings, saves searches and runs live searches, follows currency prices from poe.ninja, and checks map, waystone and tablet mods against the ones you marked. You can <a href="demo/">try it in your browser</a>.</p>
+      </details>
       <details>
         <summary>Is Agora free?</summary>
         <p>Yes. No ads, no account, no paid tier. It's open source under the GPLv3: anyone can read, build and improve the code.</p>

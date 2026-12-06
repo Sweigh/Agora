@@ -1,0 +1,39 @@
+# Agora
+
+> Agora is a free, open-source price checker, trade overlay and market tool for Path of Exile and Path of Exile 2, for Windows 10 and 11. Press Ctrl+D over an item in the game and Agora shows its cheapest and typical price from the official trade site's live listings, in a window over the game.
+
+Key facts:
+
+- Games: Path of Exile 1 and Path of Exile 2, in one app. Agora follows the game of the item you check and keeps leagues, prices and searches apart for each.
+- Platform: Windows 10 and 11. Installer (updates itself) or portable .zip.
+- Price: free. No ads, no account, no paid tier. Open source under the GPLv3.
+- Not affiliated with or endorsed by Grinding Gear Games.
+- Try it without installing: a live demo of the real interface runs in the browser on sample data: https://sweigh.github.io/Agora/demo/
+
+## What it does
+
+- Price check in one key (Ctrl+D): copies the item under the cursor, searches the official trade site with sensible filters (mods by tier, minimums, base type) and shows the cheapest and typical price. Ctrl+Shift+D opens the filters first. Uniques also show poe.ninja's price.
+- Trade search: every trade-site filter; results show the searched stats as sortable columns, each mod's tier and roll range, item art and sockets, and Purchase to travel to the seller's hideout.
+- Compare: star listings to see them side by side (price, searched stats with tiers, open affixes, every other mod).
+- Saved searches: kept in groups (for example per build), run in one click in the current league, importable from trade-site links. The in-game market can't save a search.
+- Live searches: a sound and a desktop alert when a new listing matches, even while playing.
+- Currency and market: poe.ninja prices with history charts, daily risers and fallers, buy and sell signals, price alerts, a flip calculator for currency flipping, and a portfolio of your trades.
+- Maps, waystones and tablets: mark map mods as Dangerous, Warning or Good once; Ctrl+X checks any map, waystone or tablet against your marks beside the cursor, and Agora copies a stash search that highlights them.
+- Path of Exile 1 stash: grades the rares in your stash tabs by their mod tiers.
+- Made to sit over the game: four themes, transparency, pinning on a second screen, larger text, guided tours, updates that install themselves.
+
+## How it works
+
+- Prices: item prices come from the official trade site (pathofexile.com) when you search; currency and unique prices from poe.ninja.
+- The game: Agora doesn't read or change the game's memory and plays nothing for you. A price check sends the game's own copy keys once and reads the copied item. It reads the game's data files on disk, without changing them, to know every mod's tiers.
+- Logging in: not needed for price checks. Signing in to the trade site inside Agora enables Purchase, live searches and the Path of Exile 1 stash; the session stays on the PC and is sent only to pathofexile.com.
+- Requests to the trade site go through a rate limiter that follows Grinding Gear Games' published limits.
+
+## Links
+
+- [Project page](https://sweigh.github.io/Agora/): features, screenshots, FAQ, download
+- [Live demo](https://sweigh.github.io/Agora/demo/): the real interface on sample data, in the browser
+- [Download the latest release](https://github.com/Sweigh/Agora/releases/latest): installer and portable .zip
+- [Source code and README](https://github.com/Sweigh/Agora)
+- [FAQ](https://sweigh.github.io/Agora/#faq)
+- [Discussions](https://github.com/Sweigh/Agora/discussions) and [issues](https://github.com/Sweigh/Agora/issues)

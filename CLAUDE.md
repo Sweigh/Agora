@@ -57,5 +57,5 @@ Also: `docs/style-checklist.md` (before any new look), `CONTRIBUTING.md` (buildi
 
 - Bump the version in `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` (and `Cargo.lock`), commit, then `scripts/release.ps1 -NotesFile … -Publish` (needs the updater signing key; never commit the key). It publishes to **Sweigh/Agora** (installer, `.sig`, `latest.json`, the portable zip), refuses a private repo, a missing `oo2core.dll`, or an exe containing the home-folder path. Details: `features-app.md` "In-App Updater".
 - Release notes are Markdown in the subset `utils/releaseNotes.ts` renders (headings, bullets, bold, code).
-- The project page `site/` publishes itself on push (`.github/workflows/pages.yml`); screenshots live in `docs/images/screenshots/`. What the page and README claim must stay true: check them when a feature they describe changes (`features-app.md` "Project Page & GitHub Presence").
+- The project page `site/` publishes itself on push (`.github/workflows/pages.yml`); screenshots live in `docs/images/screenshots/`. What the page, `site/llms.txt`, the page's structured data and the README claim must stay true: check them when a feature they describe changes (`features-app.md` "Project Page & GitHub Presence").
 - Agora isn't affiliated with or endorsed by Grinding Gear Games: keep that line wherever Agora is presented.

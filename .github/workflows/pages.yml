@@ -5,7 +5,7 @@ on:
   push:
     branches: [master]
     # The demo (site/demo) is Agora's own frontend: it changes with src/ too
-    paths: ["site/**", "docs/images/screenshots/**", "demo/**", "src/**", "public/fonts/**", "package.json", "package-lock.json", ".github/workflows/pages.yml"]
+    paths: ["site/**", "docs/images/screenshots/**", "demo/**", "src/**", "public/fonts/**", "package.json", "package-lock.json", "scripts/site-seo.mjs", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -36,6 +36,10 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build:demo
+      # Structured data that would go stale by hand: the version, the FAQ as
+      # structured data, the sitemap's date (on this copy of site/ only)
+      - name: Add the structured data
+        run: node scripts/site-seo.mjs
       # Screenshots live once, in docs/images/screenshots/ (the README shows them
       # too); the page names the files it shows in site/index.html.
       - name: Add the screenshots
