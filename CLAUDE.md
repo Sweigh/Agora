@@ -1,5 +1,6 @@
 - always publish new builds to "%USERPROFILE%\projects\New folder\Agora\publish"
 - No personal name anywhere in code, documents, commits or release notes (user's rule, Dec 6 2026): the only personal contact allowed is sweigh@gmail.com; never write the Windows user name or home-folder path (use `%USERPROFILE%` / `$env:USERPROFILE` / `%APPDATA%`). Release builds remap the home folder out of the Rust binary (`--remap-path-prefix` in `scripts/release.ps1`, which refuses to publish if the path is still in the exe): Rust writes each crate's source path (`<home>\.cargo\registry\…`) into panic messages, and 0.3.0–0.11.1 shipped `C:\Users\<name>\` ~1,400 times.
+- No AI co-author credit (user's rule, Dec 6 2026): commit messages and PR descriptions carry no `Co-Authored-By: Claude …` line or "Generated with Claude Code" footer, so Claude isn't listed as a contributor on GitHub. The 139 existing trailers were removed from the history the same day.
 - Do NOT build the application during active development. Only build and publish once the application is ready for deployment.
 - Document the known bug so we can avoid replicating it in the future.
 - Do NOT attempt to kill running processes - ask the user to close the application instead
