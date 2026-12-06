@@ -25,6 +25,7 @@ Agora/
 │   ├── tauri.conf.json
 │   └── src/                  # Rust source
 ├── public/                   # Static assets
+├── site/                     # Project page (GitHub Pages), see "Project Page & GitHub Presence"
 ├── tools/                    # C# data generation tool
 │   ├── Agora.Json/           # Game data JSON generator (AOT compiled)
 │   ├── Agora.Library/        # Shared library used by Agora.Json
@@ -909,6 +910,14 @@ Step-by-step tours that open each part of Agora, point at one element, explain i
   - **Your setup** is a compact two-column list with Copy in its header.
   - Checked by rendering the real HelpView in Chrome with mocked commands at 1100 px and 460 px, 100% / 150% text (nothing overflows; the guide cards first spilled at 150%: grid minimums are `min(100%, …)` now). **Seen by the user in `tauri dev` (Dec 4 2026, wide window): approved ("a solid improvement").** Not yet tried there: the Quick answers' buttons, Copy, the narrow layout.
 - **Adding a step or guide:** put `data-guide="area.thing"` on the element (SettingsGroup takes `guide="…"`; nav items are `nav.<view>`), and run **`npm run check:guides`** (`scripts/check-guide-anchors.mjs`: fails when a step's anchor no longer exists in `src/`). New `GuideHost` needs go in the interface and `AppRefactored`'s registration, not in the step (polish pass added: leagues / setLeague, pinned / setPinned, textScale / setTextScale, transparency / setTransparency, itemName, priceSummary; Dec 5 2026: theme / setTheme; `AppRefactored` keeps `textScalePct` / `transparencyPct` signals for them). Never let a step start a search or other rate-limited request on its own: the user clicks.
+
+### Project Page & GitHub Presence (Dec 6 2026)
+
+- **Repo settings** (`gh repo edit`): description "Price checker, trade overlay and market tool for Path of Exile 1 & 2 (Windows)", website https://sweigh.github.io/Agora/, 19 topics (`pathofexile`, `path-of-exile`, `poe`, `poe2`, `path-of-exile-2`, `pathofexile2`, `poe-trade`, `price-checker`, …; the first ones are what popular PoE tools use), Discussions on, wiki off. The issue chooser (`.github/ISSUE_TEMPLATE/config.yml`) sends questions to Discussions.
+- **Project page** `site/` (static HTML / CSS / JS, Agora Dark colours, Fontin served from `site/fonts/` with the exljbris attribution its free licence asks for), published by `.github/workflows/pages.yml` on every push touching `site/` or `docs/images/screenshots/` (Pages source: GitHub Actions). The download button asks GitHub's API for the latest release's `_x64-setup.exe` (falls back to the releases page). The hero is an illustrated price check (a rare ring, a price band), marked "illustration". SEO: canonical, Open Graph (`site/og.png`), JSON-LD SoftwareApplication, `sitemap.xml` (no robots.txt: it only counts at a domain's root). Checked by rendering it with headless Edge at 1280 px and in a 390 px frame (no horizontal overflow).
+- **Screenshots** live once, in `docs/images/screenshots/` (`README.md` there lists the six file names): the workflow copies them into the page, which shows the names in `site/site.js` and hides the section while none exists; the README has `<!-- SCREENSHOT: … -->` markers where each goes (replace the marker with an `<img>` when the file is added). Hide other players' account names.
+- **Brand images** `tools/brand/` (`banner.html`, `social-preview.html`, `brand.css`): `render.ps1` renders them with headless Edge into `docs/images/banner.png` (README top, 1600×480) and `docs/images/social-preview.png` (1280×640) and copies the latter to `site/og.png`. **The social preview must be uploaded by hand** (GitHub has no API for it): Settings → General → Social preview.
+- **What the page and README claim must stay true:** default hotkeys (Ctrl+D quick check, Ctrl+Shift+D filters, Ctrl+X map check), the installer isn't Authenticode-signed (hence the SmartScreen note; updates are minisign-checked), "What does Agora do with the game" (copy keys once per hotkey, reads the game's data files, no memory access). Check them when those change.
 
 ### In-App Updater (Implemented — Nov 30 2026)
 
