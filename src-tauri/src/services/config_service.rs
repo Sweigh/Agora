@@ -168,6 +168,18 @@ pub struct SearchDefaults {
     /// totals instead of the flat life / resistance lines they replace)
     #[serde(default = "default_life_res_mode")]
     pub life_res_mode: String,
+
+    /// Uniques: an enabled roll's minimum is the item's roll less this percent
+    /// of the roll's RANGE (0 = the exact roll; 0-50). Same idea as Awakened
+    /// PoE Trade / Exiled Exchange 2's "±%" (user, Dec 5 2026): copies rolled
+    /// almost as well count too. A perfect roll is still searched exactly.
+    #[serde(default = "default_unique_roll_tolerance")]
+    pub unique_roll_tolerance: f64,
+
+    /// Uniques: filter every roll, not only when there are 3 or fewer (off by
+    /// default: minimums on 4+ rolls leave little to price against)
+    #[serde(default)]
+    pub unique_filter_all_rolls: bool,
 }
 
 pub const MIN_MODE_TIER_FLOOR: &str = "tier_floor";
@@ -193,6 +205,12 @@ fn default_life_res_mode() -> String {
     LIFE_RES_MODS.to_string()
 }
 
+fn default_unique_roll_tolerance() -> f64 {
+    10.0
+}
+
+pub const UNIQUE_ROLL_TOLERANCE_MAX: f64 = 50.0;
+
 impl Default for SearchDefaults {
     fn default() -> Self {
         Self {
@@ -209,6 +227,8 @@ impl Default for SearchDefaults {
             min_mode: default_min_mode(),
             min_below_pct: default_min_below_pct(),
             life_res_mode: default_life_res_mode(),
+            unique_roll_tolerance: default_unique_roll_tolerance(),
+            unique_filter_all_rolls: false,
         }
     }
 }
@@ -248,6 +268,11 @@ impl SearchDefaults {
         if ![LIFE_RES_MODS, LIFE_RES_TOTALS].contains(&self.life_res_mode.as_str()) {
             self.life_res_mode = default_life_res_mode();
         }
+        self.unique_roll_tolerance = if self.unique_roll_tolerance.is_finite() {
+            self.unique_roll_tolerance.round().clamp(0.0, UNIQUE_ROLL_TOLERANCE_MAX)
+        } else {
+            default_unique_roll_tolerance()
+        };
         self
     }
 }
@@ -1937,6 +1962,23 @@ mod tests {
         let zero: SearchDefaults = serde_json::from_str(r#"{"rare_max_tier": 0, "min_below_pct": 0}"#).unwrap();
         let zero = zero.normalized();
         assert_eq!((zero.rare_max_tier, zero.min_below_pct), (1, 1.0));
+    }
+
+    #[test]
+    fn test_search_defaults_unique_choices() {
+        // Files from before: 10% tolerance, filter all rolls off
+        let old: SearchDefaults = serde_json::from_str(r#"{"include_category": true}"#).unwrap();
+        let old = old.normalized();
+        assert_eq!((old.unique_roll_tolerance, old.unique_filter_all_rolls), (10.0, false));
+        // Kept when valid, 0 = the exact roll
+        let set: SearchDefaults = serde_json::from_str(r#"{"unique_roll_tolerance": 0, "unique_filter_all_rolls": true}"#).unwrap();
+        let set = set.normalized();
+        assert_eq!((set.unique_roll_tolerance, set.unique_filter_all_rolls), (0.0, true));
+        // Repaired when not
+        let bad: SearchDefaults = serde_json::from_str(r#"{"unique_roll_tolerance": 75.6}"#).unwrap();
+        assert_eq!(bad.normalized().unique_roll_tolerance, UNIQUE_ROLL_TOLERANCE_MAX);
+        let neg: SearchDefaults = serde_json::from_str(r#"{"unique_roll_tolerance": -3}"#).unwrap();
+        assert_eq!(neg.normalized().unique_roll_tolerance, 0.0);
     }
 
     #[test]

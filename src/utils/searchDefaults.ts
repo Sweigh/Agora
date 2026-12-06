@@ -33,6 +33,11 @@ export interface SearchDefaults {
   min_below_pct: number;
   /** "mods": each life / resistance line; "totals": GGG's pseudo totals */
   life_res_mode: "mods" | "totals";
+  /** Uniques: an enabled roll's minimum = its roll less this % of the roll
+   *  range (0-50; 0 = exact) */
+  unique_roll_tolerance: number;
+  /** Uniques: filter every roll, not only when there are 3 or fewer */
+  unique_filter_all_rolls: boolean;
 }
 
 export const DEFAULT_SEARCH_DEFAULTS: SearchDefaults = {
@@ -49,6 +54,8 @@ export const DEFAULT_SEARCH_DEFAULTS: SearchDefaults = {
   min_mode: "tier_floor",
   min_below_pct: 10,
   life_res_mode: "mods",
+  unique_roll_tolerance: 10,
+  unique_filter_all_rolls: false,
 };
 
 export const RARE_TIER_OPTIONS: { id: number; label: string }[] = [
@@ -77,6 +84,8 @@ export function smartOptionsFrom(d: Partial<SearchDefaults> | null | undefined):
     minMode: d?.min_mode ?? "tier_floor",
     minBelowPct: d?.min_below_pct ?? 10,
     lifeResTotals: d?.life_res_mode === "totals",
+    uniqueTolerancePct: d?.unique_roll_tolerance ?? 10,
+    uniqueFilterAll: d?.unique_filter_all_rolls ?? false,
   };
 }
 

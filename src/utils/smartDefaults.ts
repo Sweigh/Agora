@@ -22,6 +22,11 @@ export interface SmartDefaultOptions {
   minBelowPct: number;
   /** Search GGG's life / resistance totals instead of the lines they replace */
   lifeResTotals: boolean;
+  /** Uniques: an enabled roll's minimum = its roll less this % of its range
+   *  (0 = exact; Settings → Search "Unique Roll Tolerance") */
+  uniqueTolerancePct: number;
+  /** Uniques: filter every roll, not only when there are 3 or fewer */
+  uniqueFilterAll: boolean;
 }
 
 /** Today's behaviour (and what a config without the settings gets) */
@@ -31,6 +36,8 @@ export const DEFAULT_SMART_OPTIONS: SmartDefaultOptions = {
   minMode: "tier_floor",
   minBelowPct: 10,
   lifeResTotals: false,
+  uniqueTolerancePct: 10,
+  uniqueFilterAll: false,
 };
 
 export interface SmartDefaultResult {
@@ -86,7 +93,7 @@ export function computeSmartDefaults(
   if (item.flag.map || item.flag.waystones) {
     enableAllSearchable(item, searchability, enabled);
   } else if (item.flag.unique) {
-    applyUniqueStrategy(item, searchability, enabled, compare);
+    applyUniqueStrategy(item, searchability, enabled, compare, adjustments, opts);
   } else if (item.flag.flask) {
     enableAllSearchable(item, searchability, enabled);
     applyMinimums(item, enabled, adjustments, opts);
@@ -258,6 +265,8 @@ function applyUniqueStrategy(
   searchability: boolean[],
   enabled: Set<number>,
   compare: Set<number>,
+  adjustments: Map<number, { min?: number; max?: number }>,
+  opts: SmartDefaultOptions,
 ): void {
   // Find variable-roll mods (those with a tier range)
   const variableIndices: number[] = [];
@@ -279,11 +288,16 @@ function applyUniqueStrategy(
     }
   }
 
-  // If 3 or fewer variable mods, enable them all
-  if (variableIndices.length > 0 && variableIndices.length <= 3) {
+  // 3 or fewer variable mods: enable them all (as Awakened PoE Trade and
+  // Exiled Exchange 2 do: `countVisible <= 3`; with more, minimums on every
+  // roll leave few listings, mostly better-rolled ones). "Filter every roll"
+  // (Settings → Search) enables them whatever their number.
+  if (variableIndices.length > 0 && (variableIndices.length <= 3 || opts.uniqueFilterAll)) {
     for (const idx of variableIndices) {
       enabled.add(idx);
       enableContinuations(item, idx, enabled);
+      const bound = uniqueToleranceBound(item.all_mods[idx], opts.uniqueTolerancePct);
+      if (bound) adjustments.set(idx, bound);
     }
   }
   // Always shown as columns, filtered or not
@@ -291,6 +305,48 @@ function applyUniqueStrategy(
     compare.add(idx);
     for (let j = idx + 1; j < item.all_mods.length && item.all_mods[j].is_continuation; j++) compare.add(j);
   }
+}
+
+/**
+ * A unique roll's starting bound with the tolerance: the item's roll less
+ * `pct` percent of the roll's RANGE (as Awakened PoE Trade / Exiled Exchange 2
+ * do: a % of the range, not of the value, so a narrow 10-15 range loosens by
+ * half a point, a 100-200 one by 10), never past the range's weak end, rounded
+ * towards a looser search. Positive rolls get a minimum, negative ones a
+ * maximum (as the slider: first value, display space). None when `pct` is 0,
+ * the range is unknown, or the roll is already perfect (searched exactly then,
+ * like those tools). Pure.
+ */
+export function uniqueToleranceBound(mod: ItemModifier, pct: number): { min?: number; max?: number } | null {
+  const own = mod.values[0];
+  if (pct <= 0 || own == null || !Number.isFinite(own)) return null;
+  const range = rollRange(mod);
+  if (!range) return null;
+  const [lo, hi] = range;
+  const step = (pct / 100) * (hi - lo);
+  const whole = Number.isInteger(own) && Number.isInteger(lo) && Number.isInteger(hi);
+  const scale = whole ? 1 : 100;
+  if (own >= 0) {
+    if (own >= hi) return null; // perfect: exact
+    const min = Math.max(lo, Math.floor((own - step) * scale) / scale);
+    return min < own ? { min } : null;
+  }
+  if (own <= lo) return null; // perfect (most negative): exact
+  const max = Math.min(hi, Math.ceil((own + step) * scale) / scale);
+  return max > own ? { max } : null;
+}
+
+/** A mod's roll range for its first value: the copied range ("95(80-120)"),
+ *  else its tier's; null when constant or unknown */
+function rollRange(mod: ItemModifier): [number, number] | null {
+  if (mod.tier_min != null && mod.tier_max != null && mod.tier_min !== mod.tier_max) {
+    return [Math.min(mod.tier_min, mod.tier_max), Math.max(mod.tier_min, mod.tier_max)];
+  }
+  const t = mod.all_tiers?.find((x) => x.tier === mod.tier);
+  if (t && t.min.length > 0 && t.max.length > 0 && t.min[0] !== t.max[0]) {
+    return [Math.min(t.min[0], t.max[0]), Math.max(t.min[0], t.max[0])];
+  }
+  return null;
 }
 
 /** Check if a mod has a variable roll (not constant). */

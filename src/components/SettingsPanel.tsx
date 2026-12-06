@@ -1194,7 +1194,7 @@ export function SettingsPanel(props: Props) {
                   "Fractured and essence mods on rares are searched",
                   "Implicits of corrupted rares are searched",
                   "A minimum is never stricter than the item's own roll",
-                  "Unique items search by name, with up to 3 of their varying mods",
+                  "Unique items search by name (their rolls: see Uniques below)",
                 ],
               },
             ]}>
@@ -1300,6 +1300,46 @@ export function SettingsPanel(props: Props) {
                     {(o) => <option value={o.id} selected={o.id === searchDefaults().life_res_mode}>{o.label}</option>}
                   </For>
                 </select>
+              </SettingRow>
+            </SettingsGroup>
+
+            {/* Uniques: how their rolls are searched (Dec 5 2026, after
+                comparing with Awakened PoE Trade and Exiled Exchange 2) */}
+            <SettingsGroup title="Uniques" tip={[
+              { text: "How a unique's rolls are searched. A unique always searches by name; every roll is shown as a result column either way, so you can compare and sort by it." },
+            ]}>
+              <SettingRow
+                label="Filter Every Roll"
+                for="settings-unique-filter-all"
+                tip={[
+                  { text: "Off: a unique's rolls are filtered when it has 3 or fewer of them; with more, none are (each must be at least yours, so few listings would be left, mostly better-rolled ones). On: every roll is filtered." },
+                ]}
+              >
+                <Toggle
+                  id="settings-unique-filter-all"
+                  checked={searchDefaults().unique_filter_all_rolls}
+                  onChange={(v) => updateSearchDefaults({ unique_filter_all_rolls: v })}
+                />
+              </SettingRow>
+              <SettingRow
+                label="Roll Tolerance"
+                for="settings-unique-tolerance"
+                tip={[
+                  { text: "How far below your roll a filtered roll's minimum starts, as a share of the roll's whole range, so copies rolled almost as well count too. 10% of Strength 40–50 is 1: a 44 searches 43+. 0% = exactly your roll. A perfect roll is always searched exactly." },
+                ]}
+              >
+                <SettingRange
+                  id="settings-unique-tolerance"
+                  min={0}
+                  max={50}
+                  step={1}
+                  value={searchDefaults().unique_roll_tolerance}
+                  display={searchDefaults().unique_roll_tolerance === 0 ? "Exact" : `${Math.round(searchDefaults().unique_roll_tolerance)}% of range`}
+                  onInput={(v) => setSearchDefaults({ ...searchDefaults(), unique_roll_tolerance: v })}
+                  onChange={(v) => updateSearchDefaults({ unique_roll_tolerance: v })}
+                  onReset={searchDefaults().unique_roll_tolerance !== 10 ? () => updateSearchDefaults({ unique_roll_tolerance: 10 }) : undefined}
+                  resetTip="Reset to 10%"
+                />
               </SettingRow>
             </SettingsGroup>
 
