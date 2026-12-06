@@ -311,7 +311,18 @@ p { margin: 0; color: var(--ink-2); }
 }
 .demo__game-btn:hover { color: var(--ink); }
 .demo__game-btn[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
-.demo__note { flex: 1 1 auto; margin: 0; color: var(--ink-3); font-size: 14px; }
+.demo__sound { flex: 1 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.demo__sound-btn {
+  appearance: none; cursor: pointer; flex: 0 0 auto;
+  display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 999px;
+  border: 1px solid var(--hair-strong); background: #fffdf8; color: var(--ink-2);
+  font: 500 14px/1.2 var(--sans); white-space: nowrap;
+}
+.demo__sound-btn:hover { color: var(--ink); }
+.demo__sound-btn[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.demo__sound-on, .demo__sound-btn[aria-pressed="true"] .demo__sound-off { display: none; }
+.demo__sound-btn[aria-pressed="true"] .demo__sound-on { display: block; }
+.demo__note { margin: 0; color: var(--ink-3); font-size: 14px; }
 .demo__full { font-size: 14px; font-weight: 500; text-decoration: none; }
 .demo__full:hover { text-decoration: underline; }
 .demo__screen, .demo__fallback-window {

@@ -20,6 +20,32 @@ async function waitFor(sel, ms = 15000) {
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const params = new URLSearchParams(location.search);
 
+// ---------------------------------------------------------------- sound
+// Live searches chime when a listing arrives. In the demo the sound starts off
+// (?sound=on, or the project page's button, turns it on): every sound the app
+// makes goes through one gain node per AudioContext, set to 0 while muted.
+let muted = params.get("sound") !== "on";
+const outputs = new Set();
+const RealAudioContext = window.AudioContext || window.webkitAudioContext;
+if (RealAudioContext) {
+  class DemoAudioContext extends RealAudioContext {
+    constructor(...args) {
+      super(...args);
+      this._demoOut = super.createGain();
+      this._demoOut.gain.value = muted ? 0 : 1;
+      this._demoOut.connect(super.destination);
+      outputs.add(this._demoOut);
+    }
+    get destination() { return this._demoOut; }
+  }
+  window.AudioContext = DemoAudioContext;
+  if (window.webkitAudioContext) window.webkitAudioContext = DemoAudioContext;
+}
+function setMuted(m) {
+  muted = m;
+  for (const g of outputs) g.gain.value = m ? 0 : 1;
+}
+
 // ---------------------------------------------------------------- map marks
 // The marks a player would have set: the example map's worst lines Dangerous,
 // some Warning, a few Good.
@@ -209,7 +235,9 @@ function tellParent() {
   if (window.parent !== window) window.parent.postMessage({ type: "agora-demo-game", game }, "*");
 }
 window.addEventListener("message", (e) => {
-  if (e.source !== window.parent || !e.data || e.data.type !== "agora-demo-set-game") return;
+  if (e.source !== window.parent || !e.data) return;
+  if (e.data.type === "agora-demo-sound") { setMuted(!e.data.on); return; }
+  if (e.data.type !== "agora-demo-set-game") return;
   const g = e.data.game === "poe1" ? "poe1" : "poe2";
   if (g === game) return;
   const nav = $('[data-guide="nav.trade"]');

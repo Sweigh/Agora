@@ -311,6 +311,23 @@
   var btns = Array.prototype.slice.call(document.querySelectorAll(".demo__game-btn"));
   if (!frame || !btns.length) return;
   var ready = false; // the demo has said which game it shows
+  var sound = false;  // live-search chimes: off until the visitor turns them on
+  var soundBtn = document.querySelector(".demo__sound-btn");
+  var full = document.querySelector(".demo__full");
+  function query(game) { return "?game=" + game + (sound ? "&sound=on" : ""); }
+  function current() { var b = document.querySelector('.demo__game-btn[aria-pressed="true"]'); return b ? b.getAttribute("data-game") : "poe2"; }
+  function tellSound() {
+    if (ready && frame.contentWindow) frame.contentWindow.postMessage({ type: "agora-demo-sound", on: sound }, "*");
+  }
+  if (soundBtn) {
+    soundBtn.addEventListener("click", function () {
+      sound = !sound;
+      soundBtn.setAttribute("aria-pressed", sound ? "true" : "false");
+      soundBtn.querySelector(".demo__sound-label").textContent = sound ? "Sound on" : "Sound off";
+      if (full) full.href = "demo/" + query(current());
+      tellSound();
+    });
+  }
   function mark(game) {
     btns.forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-game") === game ? "true" : "false"); });
   }
@@ -320,12 +337,16 @@
       mark(game);
       // Before the demo has started, load it on that game instead
       if (ready && frame.contentWindow) frame.contentWindow.postMessage({ type: "agora-demo-set-game", game: game }, "*");
-      else frame.src = "demo/?game=" + game;
+      else frame.src = "demo/" + query(game);
+      if (full) full.href = "demo/" + query(game);
     });
   });
   window.addEventListener("message", function (e) {
     if (e.source !== frame.contentWindow || !e.data || e.data.type !== "agora-demo-game") return;
+    var first = !ready;
     ready = true;
     mark(e.data.game === "poe1" ? "poe1" : "poe2");
+    if (full) full.href = "demo/" + query(current());
+    if (first) tellSound(); // the demo starts muted; say if the visitor already turned sound on
   });
 })();
