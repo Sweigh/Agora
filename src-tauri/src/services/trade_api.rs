@@ -4694,20 +4694,48 @@ fn stat_key(id: &str) -> &str {
 /// non-"not" groups (a "not" stat is one the listing must NOT have).
 pub fn searched_stat_keys(request_json: &serde_json::Value) -> std::collections::HashSet<String> {
     let mut keys = std::collections::HashSet::new();
+    let mut shown_only = std::collections::HashSet::new();
     for g in request_json["query"]["stats"].as_array().into_iter().flatten() {
         if g["disabled"] == true || g["type"] == "not" {
             continue;
         }
+        let compare = is_compare_only_group(g);
         for f in g["filters"].as_array().into_iter().flatten() {
             if f["disabled"] == true {
                 continue;
             }
             if let Some(id) = f["id"].as_str() {
-                keys.insert(stat_key(id).to_string());
+                if compare { shown_only.insert(stat_key(id).to_string()); } else { keys.insert(stat_key(id).to_string()); }
             }
         }
     }
+    // Stats only shown (a unique's rolls in the compare group): kept with a
+    // SHOWN_ONLY prefix, so they're matched for the columns but a listing's
+    // line isn't marked "a stat your search filtered on" (it filtered nothing;
+    // user, Dec 5 2026: the expanded view said so while the Filters tab had
+    // the mod off)
+    for k in shown_only {
+        if !keys.contains(&k) {
+            keys.insert(format!("{SHOWN_ONLY}{k}"));
+        }
+    }
     keys
+}
+
+/// Prefix of a searched stat that only shows (see `searched_stat_keys`)
+pub const SHOWN_ONLY: &str = "~";
+
+/// The compare group (`compare_group`): `count` with min 0 and no max, which
+/// every item matches, so its stats filter nothing
+fn is_compare_only_group(g: &serde_json::Value) -> bool {
+    g["type"] == "count"
+        && g["value"]["min"].as_f64().map_or(false, |m| m <= 0.0)
+        && g["value"]["max"].is_null()
+}
+
+/// The stat is searched: filtered on, or only shown (a result column)
+fn is_searched(keys: &std::collections::HashSet<String>, stat: &str) -> bool {
+    keys.contains(stat) || keys.contains(&format!("{SHOWN_ONLY}{stat}"))
 }
 
 /// A listing's mod line that matches one of the searched stats.
@@ -4741,7 +4769,7 @@ fn matched_mods(item: &serde_json::Value, keys: &std::collections::HashSet<Strin
     let mut out: Vec<MatchedMod> = Vec::new();
     for key in CATEGORIES {
         for l in parse_mod_array(item, key) {
-            if l.stat_id.is_empty() || !keys.contains(stat_key(&l.stat_id)) {
+            if l.stat_id.is_empty() || !is_searched(keys, stat_key(&l.stat_id)) {
                 continue;
             }
             let kind = if !l.domain.is_empty() { l.domain.clone() } else { key.trim_end_matches("Mods").to_string() };
@@ -5185,7 +5213,7 @@ pub const ITEM_STATES: &[&str] = &[
 /// `pseudoMods` ONLY for the pseudo stats named this way (verified Dec 1 2026:
 /// without it the field is absent), so pseudo values never reached the cards.
 fn pseudos_param(searched_keys: &std::collections::HashSet<String>) -> String {
-    let mut keys: Vec<&String> = searched_keys.iter().filter(|k| k.starts_with("pseudo_")).collect();
+    let mut keys: Vec<&str> = searched_keys.iter().map(|k| k.trim_start_matches(SHOWN_ONLY)).filter(|k| k.starts_with("pseudo_")).collect();
     keys.sort();
     keys.iter()
         .map(|k| format!("&pseudos[]={}", urlencoding::encode(&format!("pseudo.{}", k))))
@@ -5656,6 +5684,31 @@ pub fn check_mod_searchability(item: &ItemData) -> Vec<bool> {
 
     log_to_file(&format!("  [Searchability] Result: {:?}", result));
     result
+}
+
+#[cfg(test)]
+mod shown_only_tests {
+    use super::{is_searched, searched_stat_keys, SHOWN_ONLY};
+    use serde_json::json;
+
+    #[test]
+    fn compare_only_stats_are_matched_but_not_marked_filtered() {
+        // A unique's quick check: one rolled mod enabled (a filter), the rest
+        // in the compare group (count, min 0: matches every item)
+        let request = json!({"query": {"stats": [
+            {"type": "and", "filters": [{"id": "explicit.stat_1", "value": {"min": 40}}]},
+            {"type": "count", "value": {"min": 0}, "filters": [{"id": "explicit.stat_2"}, {"id": "implicit.stat_3"}, {"id": "explicit.stat_1"}]},
+            {"type": "count", "value": {"min": 1}, "filters": [{"id": "explicit.stat_4"}]}
+        ]}});
+        let keys = searched_stat_keys(&request);
+        // Filtering: the enabled mod, and a real count group (min 1)
+        assert!(keys.contains("stat_1") && keys.contains("stat_4"));
+        // Shown only: matched for the columns, not marked as filtered
+        assert!(!keys.contains("stat_2") && keys.contains(&format!("{SHOWN_ONLY}stat_2")));
+        assert!(is_searched(&keys, "stat_2") && is_searched(&keys, "stat_3"));
+        // A stat both filtered and in the compare group stays a filter
+        assert!(!keys.contains(&format!("{SHOWN_ONLY}stat_1")));
+    }
 }
 
 #[cfg(test)]

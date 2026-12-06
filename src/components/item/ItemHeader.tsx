@@ -5,12 +5,16 @@
 
 import { Show } from "solid-js";
 import type { ItemData } from "../../types";
+import { InfoTip } from "../InfoTip";
 import { RarityChip } from "./RarityChip";
 import { InfluenceChip } from "./InfluenceChip";
 
 interface ItemHeaderProps {
   item: ItemData;
   mapCheckMode?: boolean;
+  /** Lore behind an "i" by the name (TradeView: a unique's description, any
+   *  item's flavour lines; user, Dec 5 2026) */
+  lore?: string;
 }
 
 export function ItemHeader(props: ItemHeaderProps) {
@@ -64,6 +68,9 @@ export function ItemHeader(props: ItemHeaderProps) {
             <h2 class={`item-header__name ${getRarityClass(item().rarity)}`}>
               {item().name || item().type_line}
             </h2>
+            <Show when={props.lore}>
+              {(l) => <InfoTip label={`${item().name || item().type_line}: lore`} sections={[{ text: l() }]} />}
+            </Show>
             <InfluenceChip flag={item().flag} />
           </div>
           {/* Row 2: Item Class - Base Type - Sockets */}

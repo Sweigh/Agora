@@ -516,13 +516,22 @@ export function TradeView(props: TradeViewProps) {
   // Use item's game version if available, otherwise fall back to prop
   const isPoe2 = () => props.item?.is_poe2 ?? props.isPoe2 ?? false;
 
-  /** Collect description lines: item description/flavor text */
+  /** Lore: a unique's whole description (it's all lore; unquoted lore reads
+   *  as "detail", so the category can't tell it apart) and any item's flavour
+   *  lines. Behind an "i" by the name, not a block under the mods (user,
+   *  Dec 5 2026, as in the Currency view). */
+  const isLore = (line: DescriptionLine) => props.item?.flag.unique === true || line.category === "flavor";
+  const loreText = (): string =>
+    (props.item?.description ?? []).filter((l) => l?.text && isLore(l)).map((l) => l.text).join("\n");
+
+  /** Description lines shown under the mods: what isn't lore (a gem's
+   *  description, a divination card's reward, a currency's effect) */
   const descriptionLines = (): DescriptionLine[] => {
     const lines: DescriptionLine[] = [];
     if (!props.item) return lines;
     if (props.item.description && props.item.description.length > 0) {
       for (const line of props.item.description) {
-        if (line && line.text) lines.push(line);
+        if (line && line.text && !isLore(line)) lines.push(line);
       }
     }
     return lines;
@@ -693,7 +702,7 @@ export function TradeView(props: TradeViewProps) {
               </p>
             </Show>
             <Show when={props.item}>
-              <ItemHeader item={props.item!} />
+              <ItemHeader item={props.item!} lore={loreText() || undefined} />
             </Show>
 
             {/* Uniques: poe.ninja's price right away, before any trade search */}

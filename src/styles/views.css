@@ -3283,6 +3283,13 @@
   margin-bottom: var(--spacing-xs);
 }
 
+/* The lore "i" by the name: a little smaller than the standard one, as in
+   the Currency view */
+.item-header__main-row .info-tip {
+  width: calc(13px * var(--text-scale));
+  height: calc(13px * var(--text-scale));
+}
+
 .item-header__name {
   font-size: var(--font-size-xl);
   font-weight: 600;
