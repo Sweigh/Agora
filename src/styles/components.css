@@ -648,10 +648,6 @@ input:checked + .toggle-slider::before {
   color: var(--text-1);
 }
 
-.mod-row__text--negative {
-  color: var(--poe-corrupted);
-}
-
 .mod-row__range {
   font-size: var(--font-size-sm);
   color: var(--text-3);

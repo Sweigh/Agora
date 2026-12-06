@@ -84,7 +84,7 @@ export function AlertsPanel(props: AlertsPanelProps) {
       </div>
       <p class="market-hint">
         Checked each time poe.ninja publishes new prices (about hourly; Agora looks every 10 minutes), for both games, while Agora runs.
-        To have them always on, turn on Settings → Display → Start with Windows.
+        To have them always on, turn on Settings → System → Start with Windows.
       </p>
       <Show when={marketError()}>
         <p class="market-error" role="alert">{marketError()}</p>

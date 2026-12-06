@@ -521,8 +521,9 @@ function ModsViewRow(props: ModsViewRowProps) {
       {/* Mod Type Badge */}
       <TierBadge mod={props.mod} descriptive={props.descriptiveAffixLabels} />
 
-      {/* Mod Text */}
-      <span class="mod-row__text" classList={{ 'mod-row__text--negative': props.mod.is_negative }}>
+      {/* Mod Text: only the player's marks colour a map line; on a map every mod is a
+          downside, so a negative number says nothing about danger */}
+      <span class="mod-row__text">
         {props.mod.parsed_text || props.mod.raw_text}
       </span>
     </div>
