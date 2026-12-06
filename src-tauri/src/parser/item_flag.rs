@@ -145,6 +145,15 @@ impl ItemFlag {
         // Must run AFTER parse_rarity and detect_special_types so we can override Normal -> Currency
         flag.detect_exchange_type();
 
+        // PoE2 lineage support gems trade on the currency exchange (poe.ninja
+        // "Lineage Gems"), so they go to the Currency view, not a trade search
+        // that finds nothing. Their copy says "Item Class: Support Gems" (the
+        // "lineage support gems" class above no longer matches); "Lineage" is
+        // only in the tag line: "Support, Lineage, Spell" (user, Dec 5 2026).
+        if is_poe2 && flag.gem && has_lineage_tag(&text) {
+            flag.currency = true;
+        }
+
         // Influence detection (PoE1 only)
         if !is_poe2 {
             flag.detect_influences(&text);
@@ -457,9 +466,55 @@ impl ItemFlag {
     }
 }
 
+/// The gem's tag line ("support, lineage, spell": lowercased) names Lineage.
+/// Only a comma-separated list of short words counts, so the word "lineage" in
+/// a description or lore can't trigger it.
+fn has_lineage_tag(text: &str) -> bool {
+    text.lines().any(|line| {
+        let line = line.trim();
+        line.contains(',')
+            && line.chars().all(|c| c.is_ascii_alphabetic() || c == ',' || c == ' ')
+            && line.split(',').map(str::trim).any(|t| t == "lineage")
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn poe2_lineage_support_gems_are_exchange_items() {
+        // The user's copy (Dec 5 2026): a trade search found nothing
+        let clipboard = r#"Item Class: Support Gems
+Rarity: Gem
+Oisín's Oath
+--------
+Support, Lineage, Spell
+Category: Mana Leech
+--------
+Support Requirements: +5 Int
+--------
+Supports Skills which Hit enemies, causing their Mana Leech to recover based on Elemental damage instead of Physical damage.
+--------
+Mana Leech from Supported Skills recovers based on Elemental Damage Types instead of Physical Damage
+--------
+The first Warden of Eaves swore to patrol the border twixt the worlds forevermore, so that the tragedy of Gruthkul's stampede would never recur. In time, his vigil on the edge began to... change him.
+--------
+Place into a Skill's Support Gem socket in the Skills Panel to apply its effects to that Skill. You cannot have multiple Support Gems of the same Category socketed within one Skill."#;
+        let flag = ItemFlag::parse(clipboard, true);
+        assert!(flag.gem && flag.currency, "a lineage support gem goes to the Currency view");
+        // The Currency view finds it by name (poe.ninja's "Oisín's Oath")
+        let item = crate::parser::ItemData::parse(clipboard, true);
+        assert_eq!(item.type_line, "Oisín's Oath");
+        // A plain support gem stays a gem (not exchange-traded)
+        let plain = clipboard.replace("Support, Lineage, Spell", "Support, Spell");
+        assert!(!ItemFlag::parse(&plain, true).currency);
+        // "lineage" in prose doesn't count
+        let prose = plain.replace("In time, his vigil", "His lineage, in time, his vigil");
+        assert!(!ItemFlag::parse(&prose, true).currency);
+        // PoE1 has no lineage gems
+        assert!(!ItemFlag::parse(clipboard, false).currency);
+    }
 
     #[test]
     fn test_rare_item() {

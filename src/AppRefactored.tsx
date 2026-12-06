@@ -623,6 +623,8 @@ function AppRefactored() {
     dataTimestamp: string | null;
     dataSource: string | null;
     fetchTime: string | null;
+    /** The game these prices are for (null: none loaded) */
+    isPoe2: boolean | null;
   }>({
     items: [],
     categories: [],
@@ -631,6 +633,7 @@ function AppRefactored() {
     dataTimestamp: null,
     dataSource: null,
     fetchTime: null,
+    isPoe2: null,
   });
 
   // Derived: filtered pricing items
@@ -807,6 +810,7 @@ function AppRefactored() {
       dataTimestamp: null,
       dataSource: null,
       fetchTime: null,
+      isPoe2: null,
     });
   };
 
@@ -1709,6 +1713,7 @@ function AppRefactored() {
           dataTimestamp: snapshot.data_timestamp,
           dataSource: snapshot.data_source,
           fetchTime: snapshot.fetch_time,
+          isPoe2: snapshotIsPoe2,
         }));
         captureHourlySnapshot(snapshot.items, snapshot.fetch_time);
       });
@@ -1912,7 +1917,7 @@ function AppRefactored() {
 
     // Auto-route currency and divination card items to currency view
     // Exception: temples (Chronicle of Atzoatl) go to trade view for individual pricing
-    if (item && (item.flag.currency || item.flag.divination_card) && !item.flag.temple && !isMapCheckMode) {
+    if (item && isCurrencyLookup(item) && !isMapCheckMode) {
       setCurrentView('currency');
       setCurrencyItem(item);
       focusCurrency(item.type_line);
@@ -3165,6 +3170,30 @@ function AppRefactored() {
   /** A currency price check: select it and narrow the table to its category
    *  (Essences, Runes, …), so it's compared with its peers and the table stays
    *  small. Before prices have loaded, the category is applied when they arrive. */
+  /**
+   * A lookup that belongs in the Currency view: the parser's currency /
+   * divination card flags, or (Dec 5 2026, user: "verify no other currency
+   * items run into the lineage gem issue") an item poe.ninja prices on its
+   * EXCHANGE for this game (`details_id`: not its item lists, which are gear
+   * like PoE1 corpses and maps), by its exact name. Whatever its Item Class
+   * or Rarity line says, so a class the parser doesn't know (PoE2 Reliquary /
+   * Pinnacle Keys, Breachstones, Wombgifts; whatever a new league adds) still
+   * gets its price. Never gear, maps, waystones, tablets or temples: those are
+   * valued by their mods.
+   */
+  const isCurrencyLookup = (item: ItemData): boolean => {
+    const f = item.flag;
+    if (f.temple || f.map || f.waystones || f.tablet) return false;
+    if (f.currency || f.divination_card) return true;
+    // A rare / magic item's name is random or its base (a logbook rolls
+    // mods); a unique may match (PoE2's named Reliquary Keys), and no unique
+    // gear shares a name with an exchange item
+    if (f.rare || f.magic) return false;
+    if (pricingStore.isPoe2 == null || pricingStore.isPoe2 !== item.is_poe2) return false;
+    const name = (item.type_line || item.name || "").toLowerCase();
+    return !!name && pricingStore.items.some((p) => p.details_id && p.name.toLowerCase() === name);
+  };
+
   const focusCurrency = (name: string) => {
     const lower = name.toLowerCase();
     const found = pricingStore.items.find(i => i.name.toLowerCase() === lower);
@@ -3190,6 +3219,7 @@ function AppRefactored() {
       dataTimestamp: snapshot.data_timestamp,
       dataSource: snapshot.data_source,
       fetchTime: snapshot.fetch_time,
+      isPoe2: snapshot.is_poe2 ?? (snapshot.high_tier_currency_name !== "Divine Orb"),
     }));
     captureHourlySnapshot(snapshot.items, snapshot.fetch_time);
     // A currency checked before prices had loaded: apply its category now
@@ -3357,7 +3387,7 @@ function AppRefactored() {
       const item = parsedItem();
       if (!item) return "none";
       if (mapCheckMode()) return "map";
-      if ((item.flag.currency || item.flag.divination_card) && !item.flag.temple) return "currency";
+      if (isCurrencyLookup(item)) return "currency";
       return "trade";
     },
     isExampleItem: () => exampleItem(),
