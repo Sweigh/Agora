@@ -259,7 +259,8 @@ fn move_main_window_to_cursor_screen(app: &tauri::AppHandle) {
     let _ = window.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(x, y)));
 }
 /// What clicking the current toast opens: (toast generation, action): "live"
-/// (the Live searches tab), "currency:<1|2>:<name>" (a price alert's currency)
+/// (the Live searches tab), "currency:<1|2>:<name>" (a price alert's currency),
+/// "leagues:<1|2>" (the window on that game, with its new-league banner)
 /// or GUIDES_TOAST_ACTION (Help → Guides).
 /// Toast action: open Help → Guides (the one-time "guided tours" offer)
 const GUIDES_TOAST_ACTION: &str = "help:guides";
@@ -970,6 +971,10 @@ fn toast_clicked(app: tauri::AppHandle) {
             } else if action == GUIDES_TOAST_ACTION {
                 show_main_window(&app, ShowMode::Focus);
                 let _ = app.emit_to("main", "open-guides", ());
+            } else if let Some(game) = action.strip_prefix("leagues:") {
+                // The window on that game: its banner offers the new leagues
+                show_main_window(&app, ShowMode::Focus);
+                let _ = app.emit_to("main", "open-new-leagues", serde_json::json!({ "is_poe2": game == "2" }));
             } else if let Some(rest) = action.strip_prefix("currency:") {
                 // "<1|2>:<name>": open the Currency view on that currency
                 if let Some((game, name)) = rest.split_once(':') {
@@ -1003,6 +1008,8 @@ struct StartupResults {
     poe1_leagues_error: Option<String>,
     /// Saved leagues GGG no longer lists, replaced at startup ("PoE2", what happened)
     ended_leagues: Vec<(&'static str, league_service::EndedLeague)>,
+    /// Leagues listed for the first time ("PoE2", is_poe2, the leagues), offered in the window
+    new_leagues: Vec<(&'static str, bool, Vec<league_service::LeagueResult>)>,
 
     // Game data results (via Agora.Json.exe)
     poe1_game_updated: bool,
@@ -1114,6 +1121,43 @@ impl StartupResults {
             message: messages.join("\n"),
             notification_type: notification_type.to_string(),
         }
+    }
+
+    /// The startup toast when leagues were listed for the first time: names them and
+    /// opens the window's league banner when clicked ("leagues:<1|2>", the last game
+    /// played first). Replaces `base` unless startup failed (then the banner waits);
+    /// a warning's lines are kept below.
+    fn new_league_notification(&self, base: &StartupNotification, last_game_is_poe2: bool) -> Option<(StartupNotification, String)> {
+        if self.new_leagues.is_empty() || base.notification_type == "error" {
+            return None;
+        }
+        let mut lines: Vec<String> = self
+            .new_leagues
+            .iter()
+            .map(|(game, _, leagues)| {
+                let names: Vec<&str> = leagues.iter().map(|l| l.text.as_str()).collect();
+                format!("{}: {}", game, names.join(", "))
+            })
+            .collect();
+        lines.push("Click to choose one.".to_string());
+        if base.notification_type == "warning" {
+            lines.push(base.message.clone());
+        }
+        let count: usize = self.new_leagues.iter().map(|(_, _, l)| l.len()).sum();
+        let game = self
+            .new_leagues
+            .iter()
+            .find(|(_, is_poe2, _)| *is_poe2 == last_game_is_poe2)
+            .or(self.new_leagues.first())
+            .map(|(_, is_poe2, _)| if *is_poe2 { "2" } else { "1" })?;
+        Some((
+            StartupNotification {
+                title: if count == 1 { "Agora: New league available" } else { "Agora: New leagues available" }.to_string(),
+                message: lines.join("\n"),
+                notification_type: base.notification_type.clone(),
+            },
+            format!("leagues:{}", game),
+        ))
     }
 }
 
@@ -1753,6 +1797,24 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn open_download_page() -> Result<(), String> {
     open::that(services::updater_service::RELEASES_URL).map_err(|e| format!("Couldn't open the browser: {}", e))
+}
+
+/// Tauri command: the last few releases' notes, for Settings → Updates
+#[tauri::command]
+async fn get_release_history() -> Result<Vec<services::updater_service::ReleaseNotesEntry>, String> {
+    services::updater_service::release_history().await
+}
+
+/// Tauri command: new leagues found at startup that the user hasn't answered yet
+#[tauri::command]
+fn get_new_leagues(is_poe2: bool) -> Vec<league_service::LeagueResult> {
+    league_service::get_new_leagues(is_poe2)
+}
+
+/// Tauri command: the user picked a league or dismissed the new-league offer
+#[tauri::command]
+fn dismiss_new_leagues(is_poe2: bool) -> Result<(), String> {
+    league_service::dismiss_new_leagues(is_poe2)
 }
 
 /// Tauri command: progress of the PoE2 listings scan currently running (None if idle)
@@ -4655,6 +4717,13 @@ pub fn run() {
                             println!("[Startup] {} league {} ended: now {}", game, change.ended, change.now);
                             results.ended_leagues.push((game, change));
                         }
+                        // Leagues listed for the first time: announced once, offered
+                        // in the window until answered (see "New League Available")
+                        let new = league_service::note_new_leagues(is_poe2);
+                        if !new.is_empty() {
+                            println!("[Startup] New {} leagues: {}", game, new.iter().map(|l| l.id.as_str()).collect::<Vec<_>>().join(", "));
+                            results.new_leagues.push((game, is_poe2, new));
+                        }
                     }
                 }
                 let _ = app_handle.emit_to("main", "leagues-updated", ());
@@ -4841,11 +4910,16 @@ pub fn run() {
                 // Users from before the guides: offered once, in place of the
                 // "ready" toast (one toast, nothing replaced early); after a
                 // startup problem the problem is shown and the offer waits.
+                let new_league_toast = results.new_league_notification(&notification, config_service::get_last_game_is_poe2());
                 let offer_guides = !start_guide
                     && !started_quietly()
+                    && new_league_toast.is_none()
                     && notification.notification_type == "success"
                     && config_service::should_offer_guides();
-                if offer_guides {
+                if let Some((league_notification, action)) = new_league_toast {
+                    // Once per new league, so a quiet start (with Windows) shows it too
+                    emit_startup_notification_with_action(&app_handle, league_notification, Some(action), 12000);
+                } else if offer_guides {
                     let _ = config_service::mark_guides_offered();
                     emit_startup_notification_with_action(
                         &app_handle,
@@ -5197,6 +5271,9 @@ pub fn run() {
             get_poe2_scan_progress,
             check_for_update,
             get_update_status,
+            get_release_history,
+            get_new_leagues,
+            dismiss_new_leagues,
             install_update,
             open_download_page,
             fetch_poe2_sold_history,
@@ -5209,6 +5286,42 @@ pub fn run() {
 #[cfg(test)]
 mod lib_tests {
     use super::*;
+
+    fn league(id: &str) -> league_service::LeagueResult {
+        league_service::LeagueResult { id: id.to_string(), text: id.to_string() }
+    }
+
+    fn base(kind: &str, message: &str) -> StartupNotification {
+        StartupNotification { title: "Agora".into(), message: message.into(), notification_type: kind.into() }
+    }
+
+    #[test]
+    fn new_league_toast_names_the_leagues_and_opens_the_last_game() {
+        let results = StartupResults {
+            new_leagues: vec![
+                ("PoE2", true, vec![league("Vaal"), league("HC Vaal")]),
+                ("PoE1", false, vec![league("Covens")]),
+            ],
+            ..Default::default()
+        };
+        let (n, action) = results.new_league_notification(&base("success", "Trade filters updated"), false).unwrap();
+        assert_eq!(n.title, "Agora: New leagues available");
+        assert_eq!(n.message, "PoE2: Vaal, HC Vaal\nPoE1: Covens\nClick to choose one.");
+        assert_eq!(n.notification_type, "success");
+        assert_eq!(action, "leagues:1", "the game last played");
+        let (_, action) = results.new_league_notification(&base("success", ""), true).unwrap();
+        assert_eq!(action, "leagues:2");
+
+        // A warning's lines stay; a failed startup keeps its own toast
+        let (n, _) = results.new_league_notification(&base("warning", "Hotkeys not registered: x"), true).unwrap();
+        assert!(n.message.ends_with("Click to choose one.\nHotkeys not registered: x"));
+        assert_eq!(n.notification_type, "warning");
+        assert!(results.new_league_notification(&base("error", "Filters failed"), true).is_none());
+
+        let one = StartupResults { new_leagues: vec![("PoE2", true, vec![league("Vaal")])], ..Default::default() };
+        assert_eq!(one.new_league_notification(&base("success", ""), false).unwrap().0.title, "Agora: New league available");
+        assert!(StartupResults::default().new_league_notification(&base("success", ""), true).is_none());
+    }
 
     #[test]
     fn title_messages_lose_only_their_nonce() {

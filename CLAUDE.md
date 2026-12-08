@@ -12,7 +12,7 @@ Sections kept their headings, so a reference like `see CLAUDE.md "Price History"
 |------|----------------------------------|
 | `architecture.md` | Project Structure · Agora.Json Data Generation Tool · Data Storage Architecture (AppData layout) · Architecture · Key Files · Data Files · Development Commands · Debugging |
 | `styling.md` | Styling Guidelines: CSS variables (`--text-scale`, `--ui-opacity`, transparency), accessibility rules, font roles, tooltips, Classic theme (removed), Agora Light, **Adding a theme**, Design Tokens, opacity with colours |
-| `features-trade.md` | League Selection · Pseudo-Mod Calculation · Unique Prices from poe.ninja · Trade Filters · Result Cards (columns, beaten marks, Compact / Relaxed / Detailed, Compare) · Quick Price Check · Search Defaults · Saved Searches · Live Search · Listing Availability · Purchase |
+| `features-trade.md` | League Selection · New League Available · Pseudo-Mod Calculation · Unique Prices from poe.ninja · Trade Filters · Result Cards (columns, beaten marks, Compact / Relaxed / Detailed, Compare) · Quick Price Check · Search Defaults · Saved Searches · Live Search · Listing Availability · Purchase |
 | `features-market.md` | Currency Price Check · Price History · Market Tools · Currency View |
 | `features-maps-stash.md` | PoE1 Stash List · PoE2 Stash View (backlogged) · Tablet Mods · Quick Map Check |
 | `features-app.md` | Settings Panel & Hotkeys · Pinned Window · Window Position Memory · Help: Report a Problem · Guided Tours · Project Page & GitHub Presence · **Web Demo** · **In-App Updater** (releasing, portable copies) · Transparent Splash Screen |

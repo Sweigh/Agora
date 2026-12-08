@@ -472,6 +472,8 @@ function AppRefactored() {
   // League state
   const [leagues, setLeagues] = createSignal<LeagueResult[]>([]);
   const [selectedLeague, setSelectedLeague] = createSignal("Standard");
+  /** New leagues found at startup for the game on screen, offered in the banner until answered */
+  const [newLeagues, setNewLeagues] = createSignal<LeagueResult[]>([]);
   const [currentGameIsPoe2, setCurrentGameIsPoe2] = createSignal(false);
 
   // Game the active lookup belongs to: the parsed item's game when one is loaded,
@@ -752,6 +754,7 @@ function AppRefactored() {
   let unlistenOpenGuides: UnlistenFn | null = null;
   let unlistenResizeEnded: UnlistenFn | null = null;
   let unlistenOpenCurrency: UnlistenFn | null = null;
+  let unlistenOpenNewLeagues: UnlistenFn | null = null;
   let unlistenCloudflare: UnlistenFn | null = null;
   let unlistenWindowMove: UnlistenFn | null = null;
   let unlistenWindowResize: UnlistenFn | null = null;
@@ -854,11 +857,31 @@ function AppRefactored() {
       ]);
       if (g !== leagueLoadGen || isPoe2 !== currentGameIsPoe2() || list.length === 0) return;
       setLeagues(list);
+      void refreshNewLeagues();
       const target = saved && list.some(l => l.id === saved) ? saved : list[0].id;
       await handleLeagueChange(target); // does nothing when it's already the selected one
     } catch (e) {
       console.error("Failed to reload leagues:", e);
     }
+  };
+
+  /** The new leagues still offered for the game on screen (see "New League Available") */
+  const refreshNewLeagues = async () => {
+    const isPoe2 = currentGameIsPoe2();
+    try {
+      const found = await invoke<LeagueResult[]>("get_new_leagues", { isPoe2 });
+      if (isPoe2 === currentGameIsPoe2()) setNewLeagues(found);
+    } catch (e) {
+      console.error("Failed to read new leagues:", e);
+    }
+  };
+
+  /** The banner's answer: a new league chosen (id) or "stay" (null). Answered once per game. */
+  const answerNewLeagues = async (league: string | null) => {
+    const isPoe2 = currentGameIsPoe2();
+    setNewLeagues([]);
+    invoke("dismiss_new_leagues", { isPoe2 }).catch(e => console.error("Failed to dismiss new leagues:", e));
+    if (league) await handleLeagueChange(league);
   };
 
   const loadLeaguesNow = async (isPoe2: boolean, refreshGameData: boolean) => {
@@ -912,6 +935,9 @@ function AppRefactored() {
       } else {
         resolvedLeague = "Standard";
       }
+      // The banner follows the game on screen
+      setNewLeagues([]);
+      void refreshNewLeagues();
 
       if (pendingGameDataRefresh) {
         pendingGameDataRefresh = false;
@@ -1277,7 +1303,7 @@ function AppRefactored() {
     setActiveTradeTab('browser');
   };
   // The banner changes the content height: keep the native webview aligned
-  createEffect(on([cfState, cfJustPassed], () => { setTimeout(() => void resizeTradeWebview(), 0); }, { defer: true }));
+  createEffect(on([cfState, cfJustPassed, () => newLeagues().length > 0], () => { setTimeout(() => void resizeTradeWebview(), 0); }, { defer: true }));
 
   // React to tab/view changes: show/hide the native webview
   createEffect(() => {
@@ -1615,6 +1641,14 @@ function AppRefactored() {
         focusCurrency(e.payload.name);
       });
 
+      // The "new league available" toast was clicked: the window on that game, whose
+      // banner offers the new leagues
+      unlistenOpenNewLeagues = await listen<{ is_poe2: boolean }>("open-new-leagues", async (e) => {
+        holdSolid();
+        if (e.payload.is_poe2 !== currentGameIsPoe2()) await loadLeagues(e.payload.is_poe2, true);
+        else void refreshNewLeagues();
+      });
+
       // Live searches hotkey / tray item / clicked live alert
       unlistenOpenLive = await listen("open-live", () => {
         holdSolid();
@@ -1893,6 +1927,7 @@ function AppRefactored() {
     unlistenOpenGuides?.();
     unlistenResizeEnded?.();
     unlistenOpenCurrency?.();
+    unlistenOpenNewLeagues?.();
     unlistenCloudflare?.();
     unlistenWindowMove?.();
     unlistenWindowResize?.();
@@ -3626,6 +3661,28 @@ function AppRefactored() {
             Check passed. Agora sends trade requests through the browser view until Cloudflare stops checking.
           </span>
           <button class="cf-banner__btn" aria-label="Dismiss" onClick={() => setCfJustPassed(false)}>OK</button>
+        </div>
+      </Show>
+
+      {/* New leagues found at startup (see answerNewLeagues): pick one, or stay */}
+      <Show when={newLeagues().length > 0}>
+        <div class="cf-banner cf-banner--ok league-banner" role="status">
+          <span class="cf-banner__text">
+            {newLeagues().length === 1 ? "A new league is" : "New leagues are"} available for {currentGameIsPoe2() ? "PoE2" : "PoE1"}.
+            Choose one to search and price in it.
+          </span>
+          <div class="league-banner__choices">
+            <For each={newLeagues()}>
+              {(l) => (
+                <button type="button" class="cf-banner__btn" onClick={() => void answerNewLeagues(l.id)}>
+                  {l.text}
+                </button>
+              )}
+            </For>
+            <button type="button" class="cf-banner__btn cf-banner__btn--quiet" onClick={() => void answerNewLeagues(null)}>
+              Stay in {leagues().find((l) => l.id === selectedLeague())?.text ?? selectedLeague()}
+            </button>
+          </div>
         </div>
       </Show>
 

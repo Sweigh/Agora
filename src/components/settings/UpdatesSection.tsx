@@ -8,7 +8,7 @@
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { UpdateInfo, UpdateProgress, UpdateStatus } from "../../types/update";
+import type { ReleaseNotesEntry, UpdateInfo, UpdateProgress, UpdateStatus } from "../../types/update";
 import { parseReleaseNotes, type InlinePart } from "../../utils/releaseNotes";
 import { SettingsGroup } from "./SettingHelp";
 
@@ -21,24 +21,116 @@ function Inline(p: { parts: InlinePart[] }) {
   );
 }
 
-/** The release notes (Markdown in latest.json) as headings, lists and paragraphs */
-function ReleaseNotes(p: { notes: string; version: string }) {
+/** Release notes (Markdown) as headings, lists and paragraphs; `nested` when they
+ *  sit under a release's own heading (their headings go one level down) */
+function NotesBlocks(p: { notes: string; nested?: boolean }) {
   const blocks = () => parseReleaseNotes(p.notes);
+  return (
+    <For each={blocks()}>
+      {(b) =>
+        b.kind === "heading" ? (
+          p.nested
+            ? <h6 class="updates-notes__heading"><Inline parts={b.parts} /></h6>
+            : <h5 class="updates-notes__heading"><Inline parts={b.parts} /></h5>
+        ) : b.kind === "list" ? (
+          <ul class="updates-notes__list">
+            <For each={b.items}>{(item) => <li><Inline parts={item} /></li>}</For>
+          </ul>
+        ) : (
+          <p class="updates-notes__para"><Inline parts={b.parts} /></p>
+        )
+      }
+    </For>
+  );
+}
+
+/** The available update's notes (Markdown in latest.json) */
+function ReleaseNotes(p: { notes: string; version: string }) {
   return (
     <section class="updates-notes" aria-label={`What's new in Agora ${p.version}`}>
       <h4 class="updates-notes__title">What's new</h4>
-      <For each={blocks()}>
-        {(b) =>
-          b.kind === "heading" ? (
-            <h5 class="updates-notes__heading"><Inline parts={b.parts} /></h5>
-          ) : b.kind === "list" ? (
-            <ul class="updates-notes__list">
-              <For each={b.items}>{(item) => <li><Inline parts={item} /></li>}</For>
-            </ul>
-          ) : (
-            <p class="updates-notes__para"><Inline parts={b.parts} /></p>
-          )
-        }
+      <NotesBlocks notes={p.notes} />
+    </section>
+  );
+}
+
+const formatDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "");
+
+/** The last few releases' notes from GitHub (fetched once a session, by the backend);
+ *  each folds, the newest starts open */
+function ReleaseHistory(p: { installed: string | null }) {
+  const [history, setHistory] = createSignal<ReleaseNotesEntry[] | null>(null);
+  const [error, setError] = createSignal<string | null>(null);
+  const [loading, setLoading] = createSignal(false);
+  const [open, setOpen] = createSignal<Set<string>>(new Set());
+
+  const load = async () => {
+    if (loading()) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const list = await invoke<ReleaseNotesEntry[]>("get_release_history");
+      setHistory(list);
+      setOpen(new Set(list.slice(0, 1).map((r) => r.version)));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setLoading(false);
+    }
+  };
+  onMount(load);
+
+  const toggle = (version: string) => {
+    const next = new Set(open());
+    if (next.has(version)) next.delete(version); else next.add(version);
+    setOpen(next);
+  };
+
+  return (
+    <section class="updates-notes updates-history" aria-label="Release history">
+      <h4 class="updates-notes__title">Release history</h4>
+      <Show when={loading() && !history()}>
+        <p class="settings-hint" role="status">Loading the latest releases…</p>
+      </Show>
+      <Show when={error()}>
+        <p class="settings-hint" role="alert">
+          Couldn't load the release history ({error()}).{" "}
+          <button type="button" class="settings-btn" onClick={load} disabled={loading()}>Try again</button>
+        </p>
+      </Show>
+      <Show when={history()?.length === 0}>
+        <p class="settings-hint">No releases found.</p>
+      </Show>
+      <For each={history() ?? []}>
+        {(r) => {
+          const isOpen = () => open().has(r.version);
+          return (
+            <div class="updates-history__item">
+              <h5 class="updates-history__head">
+                <button
+                  type="button"
+                  class="updates-history__toggle"
+                  aria-expanded={isOpen()}
+                  onClick={() => toggle(r.version)}
+                >
+                  <span class="updates-history__chev" aria-hidden="true">{isOpen() ? "▾" : "▸"}</span>
+                  <span class="updates-history__version">Agora {r.version}</span>
+                  <Show when={r.version === p.installed}>
+                    <span class="updates-history__tag">Installed</span>
+                  </Show>
+                  <span class="updates-history__date">{formatDate(r.date)}</span>
+                </button>
+              </h5>
+              <Show when={isOpen()}>
+                <div class="updates-history__notes">
+                  <Show when={r.notes} fallback={<p class="updates-notes__para">No notes for this release.</p>}>
+                    <NotesBlocks notes={r.notes} nested />
+                  </Show>
+                </div>
+              </Show>
+            </div>
+          );
+        }}
       </For>
     </section>
   );
@@ -229,6 +321,9 @@ export function UpdatesSection(props: Props) {
       <Show when={available()?.notes}>
         {(notes) => <ReleaseNotes notes={notes()} version={available()!.version} />}
       </Show>
+
+      {/* The last few releases, so what changed stays readable after updating */}
+      <ReleaseHistory installed={status()?.current_version ?? null} />
     </div>
   );
 }

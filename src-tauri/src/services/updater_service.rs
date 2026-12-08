@@ -12,7 +12,7 @@
 // updater plugin permissions.
 
 use once_cell::sync::Lazy;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_updater::{Update, UpdaterExt};
@@ -113,6 +113,73 @@ pub async fn status(app: &AppHandle) -> UpdateStatus {
     }
 }
 
+/// Agora's releases on GitHub's API (public, no login; unauthenticated callers get
+/// 60 requests an hour per IP, so the answer is kept for the session)
+const RELEASES_API_URL: &str = "https://api.github.com/repos/Sweigh/Agora/releases?per_page=10";
+/// How many releases Settings → Updates lists
+const RELEASE_HISTORY_KEPT: usize = 5;
+static RELEASE_HISTORY: Lazy<tokio::sync::Mutex<Option<Vec<ReleaseNotesEntry>>>> =
+    Lazy::new(|| tokio::sync::Mutex::new(None));
+
+/// One published release: its version, date and notes (the release's Markdown)
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ReleaseNotesEntry {
+    pub version: String,
+    /// RFC 3339 publish date
+    pub date: Option<String>,
+    pub notes: String,
+}
+
+#[derive(Deserialize)]
+struct GithubRelease {
+    tag_name: String,
+    published_at: Option<String>,
+    body: Option<String>,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
+}
+
+/// The newest published releases (no drafts or pre-releases), newest first
+fn parse_release_history(body: &str) -> Result<Vec<ReleaseNotesEntry>, String> {
+    let releases: Vec<GithubRelease> =
+        serde_json::from_str(body).map_err(|e| format!("Couldn't read the release list: {}", e))?;
+    Ok(releases
+        .into_iter()
+        .filter(|r| !r.draft && !r.prerelease)
+        .take(RELEASE_HISTORY_KEPT)
+        .map(|r| ReleaseNotesEntry {
+            version: r.tag_name.trim_start_matches('v').to_string(),
+            date: r.published_at,
+            notes: r.body.unwrap_or_default().trim().to_string(),
+        })
+        .collect())
+}
+
+/// The last few releases' notes, for Settings → Updates. Fetched once a session
+/// (when the tab first asks); a failure isn't kept, so the next visit tries again.
+pub async fn release_history() -> Result<Vec<ReleaseNotesEntry>, String> {
+    let mut cache = RELEASE_HISTORY.lock().await;
+    if let Some(history) = cache.as_ref() {
+        return Ok(history.clone());
+    }
+    let response = super::http::client()
+        .get(RELEASES_API_URL)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| format!("Couldn't reach GitHub: {}", e))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("GitHub answered {} for the release list", status));
+    }
+    let body = response.text().await.map_err(|e| format!("Couldn't read the release list: {}", e))?;
+    let history = parse_release_history(&body)?;
+    *cache = Some(history.clone());
+    Ok(history)
+}
+
 struct InstallingGuard;
 impl Drop for InstallingGuard {
     fn drop(&mut self) {
@@ -179,6 +246,27 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_history_skips_drafts_and_keeps_the_newest() {
+        let body = r#"[
+            {"tag_name":"v1.1.0","published_at":null,"body":"draft","draft":true,"prerelease":false},
+            {"tag_name":"v1.0.9-beta","published_at":null,"body":"beta","draft":false,"prerelease":true},
+            {"tag_name":"v1.0.6","published_at":"2026-12-10T00:00:00Z","body":"  ## Fixes\n\n- six  ","draft":false,"prerelease":false},
+            {"tag_name":"v1.0.5","published_at":"2026-12-09T00:00:00Z","body":null,"draft":false,"prerelease":false},
+            {"tag_name":"v1.0.4","published_at":null,"body":"4","draft":false,"prerelease":false},
+            {"tag_name":"v1.0.3","published_at":null,"body":"3","draft":false,"prerelease":false},
+            {"tag_name":"v1.0.2","published_at":null,"body":"2","draft":false,"prerelease":false},
+            {"tag_name":"v1.0.1","published_at":null,"body":"1","draft":false,"prerelease":false}
+        ]"#;
+        let history = parse_release_history(body).unwrap();
+        let versions: Vec<&str> = history.iter().map(|r| r.version.as_str()).collect();
+        assert_eq!(versions, ["1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2"]);
+        assert_eq!(history[0].notes, "## Fixes\n\n- six");
+        assert_eq!(history[0].date.as_deref(), Some("2026-12-10T00:00:00Z"));
+        assert_eq!(history[1].notes, "", "a release without notes");
+        assert!(parse_release_history("{\"message\":\"API rate limit exceeded\"}").is_err());
+    }
 
     #[test]
     fn portable_copies_are_recognised_by_their_marker_file() {

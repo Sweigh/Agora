@@ -107,6 +107,24 @@ html[data-resizing="ne"] *, html[data-resizing="sw"] * { cursor: nesw-resize !im
   background: var(--hover);
 }
 
+/* The "stay in my league" answer: a plain outlined button beside the league choices */
+.cf-banner__btn--quiet {
+  background: transparent;
+  color: var(--banner-text);
+  border-color: color-mix(in srgb, var(--banner-text) 55%, transparent);
+}
+
+/* New leagues: the choices wrap under the text in a narrow window */
+.league-banner {
+  flex-wrap: wrap;
+}
+
+.league-banner__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
+}
+
 .app-shell__main {
   display: flex;
   flex: 1;

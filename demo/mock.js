@@ -2,7 +2,10 @@
 // The app talks to Rust through window.__TAURI_INTERNALS__ (invoke, events); this
 // answers every command from sample data (demo/data, Agora's own data shapes) and
 // keeps what the visitor changes (saved searches, marks, live searches) in memory.
-// Nothing here contacts pathofexile.com or any other server.
+// Nothing here contacts pathofexile.com; the one request out is Settings → Updates'
+// release history, read from GitHub's public API (as the project page does).
+
+import { version as APP_VERSION } from "../package.json";
 
 const loaders = import.meta.glob("./data/*/*.json", { import: "default" });
 const cache = new Map();
@@ -182,6 +185,21 @@ async function areaMods(game) {
   return list;
 }
 
+// Settings → Updates' release history: the real one, from GitHub's API (which allows
+// browsers), shaped like the backend's answer (updater_service::release_history)
+let releaseHistoryCache = null;
+async function releaseHistory() {
+  if (!releaseHistoryCache) {
+    const r = await fetch("https://api.github.com/repos/Sweigh/Agora/releases?per_page=10", { headers: { Accept: "application/vnd.github+json" } });
+    if (!r.ok) throw `GitHub answered ${r.status} for the release list`;
+    releaseHistoryCache = (await r.json())
+      .filter((x) => !x.draft && !x.prerelease)
+      .slice(0, 5)
+      .map((x) => ({ version: x.tag_name.replace(/^v/, ""), date: x.published_at, notes: (x.body || "").trim() }));
+  }
+  return releaseHistoryCache;
+}
+
 // ---------------------------------------------------------------- the commands
 async function respond(cmd, a) {
   a = a || {};
@@ -200,7 +218,7 @@ async function respond(cmd, a) {
     case "plugin:window|inner_size": case "plugin:window|outer_size": return { width: innerWidth, height: innerHeight };
     case "plugin:window|inner_position": case "plugin:window|outer_position": return { x: 0, y: 0 };
     case "show_without_focus": return null;
-    case "plugin:app|version": return "1.0.1";
+    case "plugin:app|version": return APP_VERSION;
     case "plugin:app|name": return "Agora";
 
     // ---- settings ----
@@ -227,9 +245,12 @@ async function respond(cmd, a) {
     case "take_pending_guide": return null;
     case "take_window_reveal": return false;
     case "get_cloudflare_check_state": return "native";
-    case "get_update_status": return { current_version: "1.0.1", configured: true, available: null, installing: false, portable: false };
+    case "get_update_status": return { current_version: APP_VERSION, configured: true, available: null, installing: false, portable: false };
     case "check_for_update": return null;
-    case "get_support_info": return { app_version: "1.0.1", os: "Windows 11", webview: "WebView2", debug_build: false, reports_in_app: true };
+    case "get_release_history": return releaseHistory();
+    case "get_new_leagues": return [];
+    case "dismiss_new_leagues": return null;
+    case "get_support_info": return { app_version: APP_VERSION, os: "Windows 11", webview: "WebView2", debug_build: false, reports_in_app: true };
     case "get_poe_session_status": return { trade_site: true, saved: false, account: "DemoExile" };
     case "check_trade_auth": setTimeout(() => emit("trade-auth-status", "TRUE"), 50); return null;
     case "list_alert_sounds": return [];

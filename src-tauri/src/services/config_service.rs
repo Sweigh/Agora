@@ -357,6 +357,13 @@ pub struct AgoraTauriConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selected_league_poe2: Option<String>,
 
+    /// Leagues seen and new leagues not yet answered, per game (see
+    /// `league_service::note_new_leagues`). None until the first league download.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub league_watch_poe1: Option<LeagueWatch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub league_watch_poe2: Option<LeagueWatch>,
+
     /// PoE2 waystone mod highlighting tiers
     #[serde(default)]
     pub poe2_waystone_mods: Vec<TieredModConfig>,
@@ -507,6 +514,8 @@ impl Default for AgoraTauriConfig {
         Self {
             selected_league_poe1: None,
             selected_league_poe2: None,
+            league_watch_poe1: None,
+            league_watch_poe2: None,
             poe2_waystone_mods: Vec::new(),
             poe2_tablet_mods: Vec::new(),
             dangerous_map_mods: Vec::new(),
@@ -846,6 +855,30 @@ pub fn set_selected_league(league: &str, is_poe2: bool) -> Result<(), String> {
         } else {
             config.selected_league_poe1 = Some(league.to_string());
         }
+    })
+}
+
+/// The leagues Agora has seen for a game, and the new ones the user hasn't answered yet
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct LeagueWatch {
+    /// Every league id GGG has listed at a successful download (kept, so a league
+    /// missing from one download isn't announced as new when it comes back)
+    #[serde(default)]
+    pub known: Vec<String>,
+    /// New league ids found, offered in the window until the user picks one or dismisses them
+    #[serde(default)]
+    pub pending: Vec<String>,
+}
+
+pub fn get_league_watch(is_poe2: bool) -> Option<LeagueWatch> {
+    let config = get_config();
+    if is_poe2 { config.league_watch_poe2 } else { config.league_watch_poe1 }
+}
+
+/// Change a game's league watch in one config update (no lost write between read and save)
+pub fn update_league_watch<R>(is_poe2: bool, f: impl FnOnce(&mut Option<LeagueWatch>) -> R) -> Result<R, String> {
+    update_config(|config| {
+        f(if is_poe2 { &mut config.league_watch_poe2 } else { &mut config.league_watch_poe1 })
     })
 }
 

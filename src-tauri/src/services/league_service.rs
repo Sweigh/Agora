@@ -225,6 +225,75 @@ pub fn retire_ended_league(is_poe2: bool) -> Option<EndedLeague> {
     Some(EndedLeague { ended: saved, now })
 }
 
+/// How many league ids `LeagueWatch::known` keeps (oldest dropped first)
+const KNOWN_LEAGUES_KEPT: usize = 200;
+
+/// The watch after a fresh download listing `listed`, and the ids that are new.
+/// The first download only records what's there: nothing is new on a first run.
+/// A pending league GGG no longer lists is dropped (it ended unanswered).
+fn watch_after(prev: Option<&config_service::LeagueWatch>, listed: &[String]) -> (config_service::LeagueWatch, Vec<String>) {
+    let Some(prev) = prev else {
+        return (config_service::LeagueWatch { known: listed.to_vec(), pending: Vec::new() }, Vec::new());
+    };
+    let new: Vec<String> = listed.iter().filter(|id| !prev.known.contains(id)).cloned().collect();
+    let mut known = prev.known.clone();
+    known.extend(new.iter().cloned());
+    if known.len() > KNOWN_LEAGUES_KEPT {
+        known.drain(..known.len() - KNOWN_LEAGUES_KEPT);
+    }
+    let mut pending: Vec<String> = prev.pending.iter().filter(|id| listed.contains(id)).cloned().collect();
+    pending.extend(new.iter().filter(|id| !pending.contains(id)).cloned().collect::<Vec<_>>());
+    (config_service::LeagueWatch { known, pending }, new)
+}
+
+/// The listed leagues among `ids`, in GGG's order, with their display text
+fn listed_leagues(ids: &[String], leagues: &[LeagueResult]) -> Vec<LeagueResult> {
+    leagues.iter().filter(|l| ids.contains(&l.id)).cloned().collect()
+}
+
+/// After a successful league refresh: record the leagues GGG lists and return the
+/// ones never seen before (they're also kept as pending, for the window to offer).
+/// Call only with a freshly downloaded list.
+pub fn note_new_leagues(is_poe2: bool) -> Vec<LeagueResult> {
+    let Ok(leagues) = load_league_data(is_poe2) else { return Vec::new() };
+    let listed: Vec<String> = leagues.result.iter().map(|l| l.id.clone()).collect();
+    let new = config_service::update_league_watch(is_poe2, |watch| {
+        let (next, new) = watch_after(watch.as_ref(), &listed);
+        *watch = Some(next);
+        new
+    });
+    match new {
+        Ok(new) => {
+            if !new.is_empty() {
+                log_to_file(&format!("New leagues: {}", new.join(", ")));
+            }
+            listed_leagues(&new, &leagues.result)
+        }
+        Err(e) => {
+            log_to_file(&format!("Couldn't record the league list: {}", e));
+            Vec::new()
+        }
+    }
+}
+
+/// New leagues the user hasn't answered yet (picked one or dismissed), still listed
+pub fn get_new_leagues(is_poe2: bool) -> Vec<LeagueResult> {
+    let pending = config_service::get_league_watch(is_poe2).map(|w| w.pending).unwrap_or_default();
+    if pending.is_empty() {
+        return Vec::new();
+    }
+    load_league_data(is_poe2).map(|l| listed_leagues(&pending, &l.result)).unwrap_or_default()
+}
+
+/// The user answered the new-league offer (picked a league or dismissed it)
+pub fn dismiss_new_leagues(is_poe2: bool) -> Result<(), String> {
+    config_service::update_league_watch(is_poe2, |watch| {
+        if let Some(w) = watch {
+            w.pending.clear();
+        }
+    })
+}
+
 /// Format a league ID for the trade API URL
 /// PoE2 requires "poe2/" prefix, PoE1 uses league ID directly
 #[allow(dead_code)]
@@ -402,6 +471,49 @@ mod tests {
         // No Standard either: the first listed
         assert_eq!(fallback_league("X", &leagues(&["Covens"])).as_deref(), Some("Covens"));
         assert_eq!(fallback_league("X", &[]), None);
+    }
+
+    fn ids(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn test_first_download_announces_nothing() {
+        let (watch, new) = watch_after(None, &ids(&["Forbidden Rites", "Standard", "Hardcore"]));
+        assert!(new.is_empty());
+        assert_eq!(watch.known, ids(&["Forbidden Rites", "Standard", "Hardcore"]));
+        assert!(watch.pending.is_empty());
+    }
+
+    #[test]
+    fn test_new_leagues_are_found_once_and_kept_until_answered() {
+        let start = config_service::LeagueWatch { known: ids(&["Forbidden Rites", "HC Forbidden Rites", "Standard", "Hardcore"]), pending: vec![] };
+        // Between leagues: nothing new
+        let (between, new) = watch_after(Some(&start), &ids(&["Standard", "Hardcore"]));
+        assert!(new.is_empty());
+        // Launch day: two new leagues, in GGG's order
+        let (launch, new) = watch_after(Some(&between), &ids(&["Vaal", "HC Vaal", "Standard", "Hardcore"]));
+        assert_eq!(new, ids(&["Vaal", "HC Vaal"]));
+        assert_eq!(launch.pending, ids(&["Vaal", "HC Vaal"]));
+        // Next start, not answered yet: still pending, not new again
+        let (later, new) = watch_after(Some(&launch), &ids(&["Vaal", "HC Vaal", "Standard", "Hardcore"]));
+        assert!(new.is_empty());
+        assert_eq!(later.pending, ids(&["Vaal", "HC Vaal"]));
+        // A league missing from one download isn't announced when it comes back
+        let (gap, _) = watch_after(Some(&later), &ids(&["Standard", "Hardcore"]));
+        assert!(gap.pending.is_empty(), "pending leagues GGG no longer lists are dropped");
+        let (_, new) = watch_after(Some(&gap), &ids(&["Vaal", "HC Vaal", "Standard", "Hardcore"]));
+        assert!(new.is_empty());
+    }
+
+    #[test]
+    fn test_known_leagues_are_capped() {
+        let prev = config_service::LeagueWatch { known: (0..KNOWN_LEAGUES_KEPT).map(|i| format!("L{}", i)).collect(), pending: vec![] };
+        let (watch, new) = watch_after(Some(&prev), &ids(&["Next"]));
+        assert_eq!(new, ids(&["Next"]));
+        assert_eq!(watch.known.len(), KNOWN_LEAGUES_KEPT);
+        assert_eq!(watch.known.last().map(String::as_str), Some("Next"));
+        assert_eq!(watch.known.first().map(String::as_str), Some("L1"));
     }
 
     #[test]

@@ -535,6 +535,61 @@
   font-size: 0.95em;
 }
 
+/* Release history: one foldable row per release, its notes under it */
+.updates-history__item + .updates-history__item {
+  border-top: 1px solid var(--line);
+}
+
+.updates-history__head {
+  margin: 0;
+  font: inherit;
+}
+
+.updates-history__toggle {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-sm);
+  width: 100%;
+  padding: 8px 2px;
+  border: none;
+  background: transparent;
+  color: var(--text-1);
+  font-size: var(--font-size-base);
+  text-align: left;
+  cursor: pointer;
+}
+
+.updates-history__toggle:hover .updates-history__version {
+  color: var(--accent-text);
+}
+
+.updates-history__chev {
+  width: calc(12px * var(--text-scale));
+  color: var(--text-2);
+}
+
+.updates-history__version {
+  font-weight: 600;
+}
+
+.updates-history__tag {
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+}
+
+.updates-history__date {
+  margin-left: auto;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.updates-history__notes {
+  padding: 0 2px 10px calc(12px * var(--text-scale) + var(--spacing-sm));
+}
+
 .updates-section__progress {
   margin-top: var(--spacing-sm);
   height: 6px;

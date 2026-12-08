@@ -20,6 +20,15 @@ export interface UpdateStatus {
   installing: boolean;
 }
 
+/** One published release (`get_release_history`, newest first) */
+export interface ReleaseNotesEntry {
+  version: string;
+  /** RFC 3339 publish date */
+  date: string | null;
+  /** the release's Markdown notes ("" when it has none) */
+  notes: string;
+}
+
 /** `update-progress` event payload */
 export interface UpdateProgress {
   downloaded?: number;

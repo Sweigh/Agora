@@ -18,6 +18,8 @@ _Moved from CLAUDE.md on Dec 6 2026; sections unchanged. Index: `CLAUDE.md`._
 
 **When a league ends:** the list is downloaded from GGG at every startup (`refresh_leagues`). If the saved league is no longer listed, `retire_ended_league` saves the league that takes over (hardcore stays hardcore, Ruthless stays Ruthless, else Standard), the startup notice says so, and the window reloads the list on `leagues-updated`. See "Ended League Stayed Selected" in `fixed-trade-and-network.md`.
 
+**When a league starts:** see "New League Available" below.
+
 **Backend Services:**
 - `src-tauri/src/services/league_service.rs` - League data loading from JSON; `get_default_league` (the league to use: the saved one while listed, else the one taking over) for the background price refresh
 - `src-tauri/src/services/config_service.rs` - Config persistence to `AgoraTauri.json`
@@ -30,6 +32,18 @@ _Moved from CLAUDE.md on Dec 6 2026; sections unchanged. Index: `CLAUDE.md`._
 **Trade API URL Format:**
 - PoE2: `https://www.pathofexile.com/api/trade2/search/poe2/{league}`
 - PoE1: `https://www.pathofexile.com/api/trade2/search/{league}`
+
+### New League Available (Dec 7 2026, user's request)
+
+**Why:** a new league never replaces a valid selection (Standard stays valid), so without a word from Agora the user kept pricing in the old league.
+
+- **Found at startup**, right after a **successful** league download (never against a cached or failed list): `league_service::note_new_leagues(is_poe2)` compares GGG's list with `LeagueWatch.known` (config `league_watch_poe1` / `league_watch_poe2`). Ids never seen are new; they're added to `known` and kept in `pending`. The pure part is `watch_after` (tests `test_first_download_announces_nothing`, `test_new_leagues_are_found_once_and_kept_until_answered`, `test_known_leagues_are_capped`).
+- **First run records, never announces:** with no watch yet (a new install, or the first start of a version with this feature) the list is only recorded, so the leagues already running aren't "new".
+- **`known` only grows** (capped at 200 ids): a league missing from one download isn't announced again when it comes back. A pending league GGG no longer lists is dropped.
+- **The toast:** "Agora: New league(s) available", one line per game ("PoE2: Vaal, HC Vaal"), "Click to choose one." (`StartupResults::new_league_notification`, test `new_league_toast_names_the_leagues_and_opens_the_last_game`). It replaces the usual startup toast and the guides offer, keeps a warning's lines below, and is shown even on a quiet start (with Windows): it comes once per new league. After a failed startup the error toast is shown instead and the banner waits. Clicking it (`leagues:<1|2>`, the game last played first) shows the window on that game (`open-new-leagues`).
+- **The banner** (`AppRefactored.tsx`, under the Cloudflare banners, `.league-banner` on the `cf-banner--ok` look): "New leagues are available for PoE2. Choose one to search and price in it.", one button per new league and **Stay in <current league>**. It shows for the game on screen (`get_new_leagues`, read after each league load and after `leagues-updated`) until answered: choosing calls `handleLeagueChange`, both answers call `dismiss_new_leagues` (clears `pending`). It's still there on later starts until answered.
+- **Commands:** `get_new_leagues(is_poe2)` (pending ids still listed, in GGG's order, with their text), `dismiss_new_leagues(is_poe2)`. The demo answers `[]`.
+- **Checked:** `cargo test`, `tsc`, both components through Vite, the banner in the web demo (with two made-up leagues: wording, wrapping at 640 px, choosing saves the league and dismisses, "Stay" dismisses only). **Untested in the app:** a real league launch (the toast, its click, the banner after a restart).
 
 ### Pseudo-Mod Calculation (Implemented — restored Nov 2026)
 
