@@ -285,6 +285,8 @@ GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
 
 **Not done:** GitHub keeps the old commits reachable by their exact hash until its garbage collection runs; GitHub Support can run it on request. **The user decided to leave them (Dec 6 2026): don't suggest it again.**
 
+**`claude` came back in the repo page's Contributors box (Dec 7 2026).** It wasn't there on Dec 6 after the rewrite; the next day the box showed "Contributors 3" with `claude`, with no push in between. Checked: no commit on any branch or tag carries a `Co-Authored-By` line, no author or committer is Claude, and there are no pull-request refs. GitHub still serves the pre-cleanup commits by hash, trailers included (`e217db74`, `2f17e38c`, `f46f208b`: the old tips the force-pushes replaced). The box is a cached background computation; it most likely got rebuilt overnight from data that still includes those old commits (GitHub's internals can't be checked from outside). The REST `contributors` endpoint is no help here: it counts authors only, never co-authors, so its list shows nothing either way. **To avoid it:** never let a trailer into a commit in the first place (`CLAUDE.local.md`; Claude Code's commit reminder asks for one, the user's rule overrides it). Before pushing: `git log origin/master..HEAD -i --grep=co-authored-by` must print nothing.
+
 **Prevention:** the repo's `user.name` is `Sweigh` (the global one isn't); `release.ps1` remaps the home folder out of the Rust exe and refuses to publish one that still contains it.
 
 ### Dropdowns Opened on the Wrong Option / "Move to" Did Nothing (Fixed — Nov 30 2026)
