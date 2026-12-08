@@ -1001,6 +1001,8 @@ struct StartupResults {
     poe2_leagues_error: Option<String>,
     poe1_leagues_loaded: bool,
     poe1_leagues_error: Option<String>,
+    /// Saved leagues GGG no longer lists, replaced at startup ("PoE2", what happened)
+    ended_leagues: Vec<(&'static str, league_service::EndedLeague)>,
 
     // Game data results (via Agora.Json.exe)
     poe1_game_updated: bool,
@@ -1030,6 +1032,13 @@ impl StartupResults {
                 messages.push(format!("Hotkeys not registered: {}", failures.join("; ")));
                 has_warning = true;
             }
+        }
+
+        // The league the user had chosen has ended: prices and searches now use another.
+        // A warning, so even a quiet start (with Windows) says so.
+        for (game, change) in &self.ended_leagues {
+            messages.push(format!("{} league {} has ended: now using {}", game, change.ended, change.now));
+            has_warning = true;
         }
 
         // Filters
@@ -4633,6 +4642,22 @@ pub fn run() {
                         results.poe1_leagues_error = Some(e);
                     }
                 }
+                // A saved league GGG no longer lists has ended: save the league that
+                // takes over (only against a fresh list), before the pricing refresh
+                // below reads it. Then the window, which may have shown the list cached
+                // from the last session, reloads it (see "Ended League Stayed Selected").
+                for (is_poe2, fresh, game) in [
+                    (true, results.poe2_leagues_loaded, "PoE2"),
+                    (false, results.poe1_leagues_loaded, "PoE1"),
+                ] {
+                    if fresh {
+                        if let Some(change) = league_service::retire_ended_league(is_poe2) {
+                            println!("[Startup] {} league {} ended: now {}", game, change.ended, change.now);
+                            results.ended_leagues.push((game, change));
+                        }
+                    }
+                }
+                let _ = app_handle.emit_to("main", "leagues-updated", ());
 
                 // ===== Phase 3: game data regeneration (Agora.Json.exe, has its own timeout) =====
                 let mut any_game_updated = false;
@@ -4878,8 +4903,8 @@ pub fn run() {
                         let full_due = last_full.is_none_or(|t| t.elapsed() >= FULL_EVERY);
                         // Fetch pricing for each game version and capture snapshots
                         for is_poe2 in [true, false] {
-                            let league = config_service::get_selected_league(is_poe2)
-                                .unwrap_or_else(|| league_service::get_default_league(is_poe2));
+                            // The saved league while it's listed, else the one taking over
+                            let league = league_service::get_default_league(is_poe2);
 
                             if league.is_empty() {
                                 continue;

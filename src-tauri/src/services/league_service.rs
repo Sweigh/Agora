@@ -157,30 +157,72 @@ pub fn get_leagues(is_poe2: bool) -> Result<Vec<LeagueResult>, String> {
     Ok(deduped)
 }
 
-/// Get the default league for a game version
-/// Priority:
-/// 1. Saved preference (if still valid)
-/// 2. First league in list (typically the active temp league)
-/// 3. "Standard" as ultimate fallback
+/// The saved league, if one is saved (an empty value counts as none)
+fn saved_league(is_poe2: bool) -> Option<String> {
+    config_service::get_selected_league(is_poe2).filter(|l| !l.is_empty())
+}
+
+/// The permanent league that takes over from a league GGG no longer lists: hardcore
+/// stays hardcore, Ruthless stays Ruthless (`HC Forbidden Rites` → `Hardcore`,
+/// `HCRuthlessCovens` → `HardcoreRuthless`), then Standard, then the first listed.
+fn fallback_league(ended: &str, leagues: &[LeagueResult]) -> Option<String> {
+    let hardcore = ended.starts_with("HC") || ended.to_ascii_lowercase().contains("hardcore");
+    let ruthless = ended.to_ascii_lowercase().contains("ruthless");
+    let wanted = match (hardcore, ruthless) {
+        (true, true) => "HardcoreRuthless",
+        (false, true) => "Ruthless",
+        (true, false) => "Hardcore",
+        (false, false) => "Standard",
+    };
+    [wanted, "Standard"]
+        .into_iter()
+        .find(|id| leagues.iter().any(|l| l.id == *id))
+        .map(str::to_string)
+        .or_else(|| leagues.first().map(|l| l.id.clone()))
+}
+
+/// The league to use for a game version, without changing the saved choice:
+/// 1. the saved league, while GGG still lists it (or when no list could be loaded);
+/// 2. once it has ended, the permanent league that takes over (`fallback_league`);
+/// 3. with nothing saved, the first listed league (typically the current temp league);
+/// 4. "Standard".
 pub fn get_default_league(is_poe2: bool) -> String {
-    // Try to load leagues
+    let saved = saved_league(is_poe2);
     let leagues = match load_league_data(is_poe2) {
         Ok(data) => data,
-        Err(_) => return "Standard".to_string(),
+        Err(_) => return saved.unwrap_or_else(|| "Standard".to_string()),
     };
-
-    // Check saved preference
-    if let Some(saved) = config_service::get_selected_league(is_poe2) {
-        // Verify it still exists in the league list
-        if leagues.result.iter().any(|l| l.id == saved) {
-            return saved;
-        }
+    match saved {
+        Some(saved) if leagues.result.iter().any(|l| l.id == saved) => Some(saved),
+        Some(saved) => fallback_league(&saved, &leagues.result),
+        None => leagues.result.first().map(|l| l.id.clone()),
     }
+    .unwrap_or_else(|| "Standard".to_string())
+}
 
-    // Otherwise use first league (typically the active temp league)
-    leagues.result.first()
-        .map(|l| l.id.clone())
-        .unwrap_or_else(|| "Standard".to_string())
+/// A saved league that had ended, and the league saved in its place
+#[derive(Debug, Clone, PartialEq)]
+pub struct EndedLeague {
+    pub ended: String,
+    pub now: String,
+}
+
+/// After a successful league refresh: if the saved league is no longer listed (the
+/// league ended), save the league that takes over and report the change. Call only
+/// with a freshly downloaded list, so a stale or failed one never changes the choice.
+pub fn retire_ended_league(is_poe2: bool) -> Option<EndedLeague> {
+    let saved = saved_league(is_poe2)?;
+    let leagues = load_league_data(is_poe2).ok()?;
+    if leagues.result.iter().any(|l| l.id == saved) {
+        return None;
+    }
+    let next = fallback_league(&saved, &leagues.result)?;
+    match config_service::set_selected_league(&next, is_poe2) {
+        Ok(()) => log_to_file(&format!("League '{}' ended: saved '{}' in its place", saved, next)),
+        Err(e) => log_to_file(&format!("League '{}' ended, but saving '{}' failed: {}", saved, next, e)),
+    }
+    let now = leagues.result.iter().find(|l| l.id == next).map(|l| l.text.clone()).unwrap_or(next);
+    Some(EndedLeague { ended: saved, now })
 }
 
 /// Format a league ID for the trade API URL
@@ -334,6 +376,32 @@ mod tests {
         assert!(parse_league_response(r#"{"result":[]}"#).is_err());
         let body = format!("\u{feff}{}", r#"{"result":[{"id":"Standard","text":"Standard"}]}"#);
         assert_eq!(parse_league_response(&body).unwrap().result.len(), 1);
+    }
+
+    fn leagues(ids: &[&str]) -> Vec<LeagueResult> {
+        ids.iter().map(|id| LeagueResult { id: id.to_string(), text: id.to_string() }).collect()
+    }
+
+    #[test]
+    fn test_fallback_league_keeps_the_kind_of_league() {
+        let poe2 = leagues(&["Standard", "Hardcore"]);
+        assert_eq!(fallback_league("Forbidden Rites", &poe2).as_deref(), Some("Standard"));
+        assert_eq!(fallback_league("HC Forbidden Rites", &poe2).as_deref(), Some("Hardcore"));
+
+        let poe1 = leagues(&["Covens", "Standard", "Hardcore", "Ruthless", "HardcoreRuthless"]);
+        assert_eq!(fallback_league("Mercenaries", &poe1).as_deref(), Some("Standard"));
+        assert_eq!(fallback_league("HardcoreMercenaries", &poe1).as_deref(), Some("Hardcore"));
+        assert_eq!(fallback_league("RuthlessMercenaries", &poe1).as_deref(), Some("Ruthless"));
+        assert_eq!(fallback_league("HCRuthlessMercenaries", &poe1).as_deref(), Some("HardcoreRuthless"));
+    }
+
+    #[test]
+    fn test_fallback_league_when_the_permanent_one_is_missing() {
+        // No Ruthless leagues listed: Standard, not the first (temp) league
+        assert_eq!(fallback_league("RuthlessX", &leagues(&["Covens", "Standard"])).as_deref(), Some("Standard"));
+        // No Standard either: the first listed
+        assert_eq!(fallback_league("X", &leagues(&["Covens"])).as_deref(), Some("Covens"));
+        assert_eq!(fallback_league("X", &[]), None);
     }
 
     #[test]

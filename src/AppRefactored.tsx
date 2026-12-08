@@ -757,6 +757,7 @@ function AppRefactored() {
   let unlistenWindowResize: UnlistenFn | null = null;
   let unlistenStartupNotification: UnlistenFn | null = null;
   let unlistenAreaModsUpdated: UnlistenFn | null = null;
+  let unlistenLeaguesUpdated: UnlistenFn | null = null;
   let unlistenMapMarksChanged: UnlistenFn | null = null;
   let unlistenMapQuickChecked: UnlistenFn | null = null;
   let unlistenFocusChanged: UnlistenFn | null = null;
@@ -825,9 +826,42 @@ function AppRefactored() {
   // needs fetching. A flag (not a local) so a superseded loadLeagues can't lose it.
   let pendingGameDataRefresh = false;
 
+  // The game whose leagues were last asked for (null until the first load starts), and
+  // that load, so a reload after the startup download waits for it.
+  let leagueGame: boolean | null = null;
+  let leagueLoading: Promise<void> = Promise.resolve();
+
   // Load leagues. refreshGameData=true (game switch from a lookup) also drops the
   // other game's pricing + map-mod pool and refetches them for the new game.
-  const loadLeagues = async (isPoe2: boolean, refreshGameData = false) => {
+  const loadLeagues = (isPoe2: boolean, refreshGameData = false): Promise<void> => {
+    leagueGame = isPoe2;
+    return (leagueLoading = loadLeaguesNow(isPoe2, refreshGameData));
+  };
+
+  // The startup download replaced the league list (and, if the saved league had ended,
+  // the saved league). The window may have loaded the list cached from the last
+  // session before that: show the new one, and switch league if the saved one changed
+  // (see "Ended League Stayed Selected").
+  const reloadLeaguesAfterDownload = async () => {
+    await leagueLoading;
+    const isPoe2 = leagueGame;
+    if (isPoe2 === null) return; // the first load hasn't started: it will read the new list
+    const g = leagueLoadGen;
+    try {
+      const [list, saved] = await Promise.all([
+        invoke<LeagueResult[]>("get_leagues", { isPoe2 }),
+        invoke<string | null>("get_selected_league", { isPoe2 }),
+      ]);
+      if (g !== leagueLoadGen || isPoe2 !== currentGameIsPoe2() || list.length === 0) return;
+      setLeagues(list);
+      const target = saved && list.some(l => l.id === saved) ? saved : list[0].id;
+      await handleLeagueChange(target); // does nothing when it's already the selected one
+    } catch (e) {
+      console.error("Failed to reload leagues:", e);
+    }
+  };
+
+  const loadLeaguesNow = async (isPoe2: boolean, refreshGameData: boolean) => {
     const g = ++leagueLoadGen;
     const stale = () => g !== leagueLoadGen;
     try {
@@ -1506,6 +1540,11 @@ function AppRefactored() {
       } catch (e) {
         // Fallback: default PoE1
       }
+      // Listening before the first load: an earlier signal is then already in the
+      // list that load reads, a later one reloads it
+      unlistenLeaguesUpdated = await listen("leagues-updated", () => {
+        void reloadLeaguesAfterDownload();
+      });
       await loadLeagues(startupIsPoe2);
       // Header rates need prices from the start (not only once the Currency tab
       // opens). Uses the backend's price cache when it's fresh.
@@ -1859,6 +1898,7 @@ function AppRefactored() {
     unlistenWindowResize?.();
     unlistenStartupNotification?.();
     unlistenAreaModsUpdated?.();
+    unlistenLeaguesUpdated?.();
     unlistenMapMarksChanged?.();
     unlistenMapQuickChecked?.();
     unlistenFocusChanged?.();

@@ -8,22 +8,24 @@ _Moved from CLAUDE.md on Dec 6 2026; sections unchanged. Index: `CLAUDE.md`._
 
 **Feature:** Users can select which league to search in (Standard, Hardcore, temp leagues).
 
-**Frontend (`App.tsx`):**
+**Frontend (`AppRefactored.tsx`):**
 - `leagues` signal holds available leagues from API
 - `selectedLeague` signal tracks current selection
-- Dropdown in footer next to Search Trade button
+- Dropdown in the window's title bar (`WindowChrome.tsx`)
 - Persists selection between sessions
 - Automatically switches league list when game version changes (PoE1 <-> PoE2)
+- Agora can't tell which league the player is in (no API gives a character's league); the user picks it.
+
+**When a league ends:** the list is downloaded from GGG at every startup (`refresh_leagues`). If the saved league is no longer listed, `retire_ended_league` saves the league that takes over (hardcore stays hardcore, Ruthless stays Ruthless, else Standard), the startup notice says so, and the window reloads the list on `leagues-updated`. See "Ended League Stayed Selected" in `fixed-trade-and-network.md`.
 
 **Backend Services:**
-- `src-tauri/src/services/league_service.rs` - League data loading from JSON
+- `src-tauri/src/services/league_service.rs` - League data loading from JSON; `get_default_league` (the league to use: the saved one while listed, else the one taking over) for the background price refresh
 - `src-tauri/src/services/config_service.rs` - Config persistence to `AgoraTauri.json`
 
 **Tauri Commands:**
 - `get_leagues(is_poe2: bool)` - Get available leagues for a game version
 - `get_selected_league(is_poe2: bool)` - Get saved league preference
 - `set_selected_league(league, is_poe2)` - Save league preference
-- `get_default_league(is_poe2)` - Get default league (respects saved preference)
 
 **Trade API URL Format:**
 - PoE2: `https://www.pathofexile.com/api/trade2/search/poe2/{league}`
