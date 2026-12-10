@@ -2012,6 +2012,18 @@ fn rename_saved_search_group(from: String, to: String) -> Result<(), String> {
     services::saved_search_service::rename_group(&from, &to)
 }
 
+/// The user's order of the saved-search groups
+#[tauri::command]
+fn get_saved_search_group_order() -> Vec<String> {
+    services::saved_search_service::group_order()
+}
+
+/// Store a new order of the saved-search groups (dragged in the Saved view)
+#[tauri::command]
+fn set_saved_search_group_order(order: Vec<String>) -> Result<Vec<String>, String> {
+    services::saved_search_service::set_group_order(order)
+}
+
 /// Tauri command: start a live search for a trade query (see live_search_service)
 #[tauri::command]
 async fn start_live_search(
@@ -5201,6 +5213,8 @@ pub fn run() {
             save_search,
             delete_saved_search,
             rename_saved_search_group,
+            get_saved_search_group_order,
+            set_saved_search_group_order,
             decode_trade_url,
             update_live_search,
             list_alert_sounds,

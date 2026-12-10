@@ -48,6 +48,8 @@ const COMMANDS: &[&str] = &[
     "save_search",
     "delete_saved_search",
     "rename_saved_search_group",
+    "get_saved_search_group_order",
+    "set_saved_search_group_order",
     "decode_trade_url",
     "update_live_search",
     "list_alert_sounds",

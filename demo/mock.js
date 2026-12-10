@@ -342,9 +342,18 @@ async function respond(cmd, a) {
       return clone(s);
     }
     case "delete_saved_search": S.saved = (await savedSearches()).filter((s) => s.id !== a.id); return null;
-    case "rename_saved_search_group":
-      for (const s of await savedSearches()) if (s.group.toLowerCase() === String(a.from).toLowerCase()) s.group = a.to;
+    case "rename_saved_search_group": {
+      const from = String(a.from).toLowerCase();
+      for (const s of await savedSearches()) if (s.group.toLowerCase() === from) s.group = a.to;
+      const i = (S.groupOrder ?? []).findIndex((g) => g.toLowerCase() === from);
+      if (i >= 0) {
+        if (!a.to || S.groupOrder.some((g, j) => j !== i && g.toLowerCase() === String(a.to).toLowerCase())) S.groupOrder.splice(i, 1);
+        else S.groupOrder[i] = a.to;
+      }
       return null;
+    }
+    case "get_saved_search_group_order": return [...(S.groupOrder ?? [])];
+    case "set_saved_search_group_order": S.groupOrder = a.order.filter((g) => g); return [...S.groupOrder];
 
     // ---- live searches ----
     case "list_live_searches": return clone(await liveInit());

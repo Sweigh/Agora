@@ -20,6 +20,8 @@ const MAX_QUERY_BYTES: usize = 256 * 1024;
 const MAX_NAME_CHARS: usize = 100;
 const MAX_GROUP_CHARS: usize = 60;
 const MAX_SEARCHES: usize = 500;
+/// Groups kept in the user's order (more than there can be in practice)
+const MAX_ORDERED_GROUPS: usize = 200;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SavedSearch {
@@ -45,16 +47,21 @@ pub struct SavedSearch {
 struct SavedSearchFile {
     #[serde(default)]
     searches: Vec<SavedSearch>,
+    /// The user's order of the groups (dragged in the Saved view). Groups not
+    /// listed come after, A–Z; Ungrouped is always last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    group_order: Vec<String>,
 }
 
 struct Store {
     searches: Vec<SavedSearch>,
+    group_order: Vec<String>,
     /// false after an unreadable file could not be backed up: refuse saves
     writable: bool,
     loaded: bool,
 }
 
-static STORE: Lazy<Mutex<Store>> = Lazy::new(|| Mutex::new(Store { searches: Vec::new(), writable: true, loaded: false }));
+static STORE: Lazy<Mutex<Store>> = Lazy::new(|| Mutex::new(Store { searches: Vec::new(), group_order: Vec::new(), writable: true, loaded: false }));
 
 fn file_path() -> Option<PathBuf> {
     dirs::config_dir().map(|p| p.join("Agora").join("SavedSearches.json"))
@@ -85,7 +92,10 @@ fn ensure_loaded(store: &mut Store) {
     let Some(path) = file_path() else { return };
     let Ok(body) = std::fs::read_to_string(&path) else { return }; // no file yet
     match serde_json::from_str::<SavedSearchFile>(body.trim_start_matches('\u{feff}')) {
-        Ok(f) => store.searches = f.searches,
+        Ok(f) => {
+            store.searches = f.searches;
+            store.group_order = normalize_order(f.group_order);
+        }
         Err(e) => {
             eprintln!("[SavedSearches] {:?} is unreadable ({}); starting empty", path, e);
             store.writable = super::fs_util::backup_corrupt_file(&path).is_ok();
@@ -98,7 +108,7 @@ fn persist(store: &Store) -> Result<(), String> {
         return Err("SavedSearches.json was unreadable and could not be backed up; not overwriting it".into());
     }
     let path = file_path().ok_or("no AppData folder")?;
-    let file = SavedSearchFile { searches: store.searches.clone() };
+    let file = SavedSearchFile { searches: store.searches.clone(), group_order: store.group_order.clone() };
     let json = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
     super::fs_util::write_atomic(&path, json.as_bytes()).map_err(|e| format!("Failed to save searches: {}", e))
 }
@@ -174,7 +184,7 @@ pub fn rename_group(from: &str, to: &str) -> Result<(), String> {
         .find(|g| !to.is_empty() && g.eq_ignore_ascii_case(&to) && !g.eq_ignore_ascii_case(&from))
         .unwrap_or(to);
     let now = now_secs();
-    let mut changed = false;
+    let mut changed = rename_in_order(&mut store.group_order, &from, &target);
     for s in store.searches.iter_mut().filter(|s| s.group.eq_ignore_ascii_case(&from)) {
         if s.group != target {
             s.group = target.clone();
@@ -186,6 +196,56 @@ pub fn rename_group(from: &str, to: &str) -> Result<(), String> {
         persist(&store)?;
     }
     Ok(())
+}
+
+/// Group names cleaned for storage: normalised, no empties, no repeats
+/// (case-insensitive, the first one kept), capped.
+fn normalize_order(order: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for g in order.iter().map(|g| normalize_group(g)) {
+        if !g.is_empty() && !out.iter().any(|o| o.eq_ignore_ascii_case(&g)) {
+            out.push(g);
+        }
+        if out.len() == MAX_ORDERED_GROUPS {
+            break;
+        }
+    }
+    out
+}
+
+/// Follow a group rename in the order: the group keeps its place under the
+/// new name; when it merges into a group already placed (or is ungrouped), its
+/// own entry goes. Returns whether the order changed.
+fn rename_in_order(order: &mut Vec<String>, from: &str, to: &str) -> bool {
+    let Some(i) = order.iter().position(|g| g.eq_ignore_ascii_case(from)) else { return false };
+    let merges = to.is_empty() || order.iter().enumerate().any(|(j, g)| j != i && g.eq_ignore_ascii_case(to));
+    if merges {
+        order.remove(i);
+    } else if order[i] == to {
+        return false;
+    } else {
+        order[i] = to.to_string();
+    }
+    true
+}
+
+/// The user's order of the groups (see `SavedSearchFile::group_order`).
+pub fn group_order() -> Vec<String> {
+    let mut store = STORE.lock().unwrap_or_else(|e| e.into_inner());
+    ensure_loaded(&mut store);
+    store.group_order.clone()
+}
+
+/// Store a new order of the groups; returns it as stored.
+pub fn set_group_order(order: Vec<String>) -> Result<Vec<String>, String> {
+    let order = normalize_order(order);
+    let mut store = STORE.lock().unwrap_or_else(|e| e.into_inner());
+    ensure_loaded(&mut store);
+    if store.group_order != order {
+        store.group_order = order.clone();
+        persist(&store)?;
+    }
+    Ok(order)
 }
 
 pub fn delete(id: &str) -> Result<(), String> {
@@ -308,6 +368,34 @@ mod tests {
             r#"{"searches":[{"id":"a","name":"x","is_poe2":true,"query":{}}]}"#,
         ).unwrap();
         assert_eq!(f.searches[0].group, "");
+    }
+
+    #[test]
+    fn group_order_is_cleaned() {
+        let o = normalize_order(vec!["  Lightning   Spear ".into(), "".into(), "lightning spear".into(), "Bow".into()]);
+        assert_eq!(o, vec!["Lightning Spear".to_string(), "Bow".to_string()]);
+        let many: Vec<String> = (0..300).map(|i| format!("G{i}")).collect();
+        assert_eq!(normalize_order(many).len(), MAX_ORDERED_GROUPS);
+        // Files from before the order still load, and an empty order isn't written
+        let f: SavedSearchFile = serde_json::from_str(r#"{"searches":[]}"#).unwrap();
+        assert!(f.group_order.is_empty());
+        assert!(!serde_json::to_string(&f).unwrap().contains("group_order"));
+    }
+
+    #[test]
+    fn group_renames_keep_the_place_in_the_order() {
+        let mut o: Vec<String> = vec!["Bow".into(), "Spear".into(), "Minions".into()];
+        assert!(rename_in_order(&mut o, "spear", "Lightning Spear"));
+        assert_eq!(o, vec!["Bow", "Lightning Spear", "Minions"]);
+        // Merging into a group already placed: that group keeps its place
+        assert!(rename_in_order(&mut o, "Minions", "bow"));
+        assert_eq!(o, vec!["Bow", "Lightning Spear"]);
+        // Ungrouped: the entry goes
+        assert!(rename_in_order(&mut o, "Bow", ""));
+        assert_eq!(o, vec!["Lightning Spear"]);
+        // Not in the order, or the same name: nothing changes
+        assert!(!rename_in_order(&mut o, "Other", "X"));
+        assert!(!rename_in_order(&mut o, "Lightning Spear", "Lightning Spear"));
     }
 
     #[test]

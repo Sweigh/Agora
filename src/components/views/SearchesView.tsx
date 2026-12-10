@@ -1,7 +1,8 @@
 /**
  * SearchesView - saved trade searches, organised in groups (e.g. per build):
  * import a trade-site link, run, edit, rename, move between groups, duplicate,
- * delete; rename or ungroup a whole group. Searches are stored as GGG queries
+ * delete; rename, ungroup or reorder a whole group (drag its name, or ↑ ↓).
+ * Searches are stored as GGG queries
  * (utils/savedSearches.ts, backend saved_search_service.rs).
  */
 
@@ -24,6 +25,10 @@ interface Props {
   onDelete: (s: SavedSearch) => void;
   /** Rename a group; to = "" ungroups its searches */
   onRenameGroup: (from: string, to: string) => void;
+  /** The user's order of the groups; groups not in it follow, A–Z */
+  groupOrder: string[];
+  /** Store a new order (every group, any game) */
+  onReorderGroups: (order: string[]) => void;
   /** Returns an error message, or null on success */
   onImport: (url: string) => Promise<string | null>;
 }
@@ -39,6 +44,8 @@ const MOVE_NEW = "::new";
 const MOVE_NONE = "::none";
 /** Drop zone that creates a new group */
 const DROP_NEW = "::new-group";
+
+const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" });
 
 export function SearchesView(props: Props) {
   const [importUrl, setImportUrl] = createSignal("");
@@ -56,9 +63,33 @@ export function SearchesView(props: Props) {
   /** Group under the pointer while dragging (DROP_NEW = the "New group" zone) */
   const [dropTarget, setDropTarget] = createSignal<string | null>(null);
   const endDrag = () => { setDragging(null); setDropTarget(null); };
+
+  // ---- Reordering groups: drag a group's header (↑ ↓ are the keyboard alternative) ----
+  const [draggingGroup, setDraggingGroup] = createSignal<string | null>(null);
+  /** Where the dragged group would land: before or after this group */
+  const [groupDrop, setGroupDrop] = createSignal<{ group: string; after: boolean } | null>(null);
+  const endGroupDrag = () => { setDraggingGroup(null); setGroupDrop(null); };
+  /** What the pointer went down on, so a drag can't start from a header's buttons */
+  let headerPress: Element | null = null;
+
   /** Drop-target props for a group section / zone ("" = Ungrouped) */
   const dropZone = (group: string) => ({
     onDragOver: (e: DragEvent) => {
+      const moving = draggingGroup();
+      if (moving !== null) {
+        // A group lands between named groups; Ungrouped stays last
+        if (group === "" || group === DROP_NEW || group === moving) {
+          if (groupDrop()?.group === group) setGroupDrop(null);
+          return;
+        }
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+        const after = e.clientY > r.top + r.height / 2;
+        const cur = groupDrop();
+        if (!cur || cur.group !== group || cur.after !== after) setGroupDrop({ group, after });
+        return;
+      }
       const s = dragging();
       if (!s || (group !== DROP_NEW && s.group === group)) return; // already there
       e.preventDefault(); // allow the drop
@@ -70,10 +101,18 @@ export function SearchesView(props: Props) {
       const to = e.relatedTarget as Node | null;
       if (!to || !(e.currentTarget as HTMLElement).contains(to)) {
         if (dropTarget() === group) setDropTarget(null);
+        if (groupDrop()?.group === group) setGroupDrop(null);
       }
     },
     onDrop: (e: DragEvent) => {
       e.preventDefault();
+      const moving = draggingGroup();
+      if (moving !== null) {
+        const at = groupDrop();
+        endGroupDrag();
+        if (at) moveGroup(moving, at.group, at.after);
+        return;
+      }
       const s = dragging();
       endDrag();
       if (!s) return;
@@ -93,12 +132,37 @@ export function SearchesView(props: Props) {
     props.searches.filter((s) => gameFilter() === "all" || s.is_poe2 === props.isPoe2),
   );
 
-  /** All group names (any game), for "Move to" and suggestions */
+  /** Group order: the user's order, then groups not in it A–Z, Ungrouped last */
+  const rank = createMemo(() => new Map(props.groupOrder.map((g, i) => [g.toLowerCase(), i] as const)));
+  const compareGroups = (a: string, b: string): number => {
+    if (a === b) return 0;
+    if (a === "") return 1;
+    if (b === "") return -1;
+    const ra = rank().get(a.toLowerCase());
+    const rb = rank().get(b.toLowerCase());
+    if (ra !== undefined && rb !== undefined) return ra - rb;
+    if (ra !== undefined) return -1;
+    if (rb !== undefined) return 1;
+    return byName(a, b);
+  };
+
+  /** All group names (any game) in order, for "Move to", suggestions and reordering */
   const allGroups = createMemo(() =>
-    [...new Set(props.searches.map((s) => s.group).filter((g) => g))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" })),
+    [...new Set(props.searches.map((s) => s.group).filter((g) => g))].sort(compareGroups),
   );
 
-  /** Visible searches by group: named groups A–Z, then Ungrouped; newest first inside */
+  /** Put group `g` just before (or after) `target`. The whole order is stored,
+   *  the other game's groups included, so they keep their places. */
+  const moveGroup = (g: string, target: string, after: boolean) => {
+    if (g === target) return;
+    const order = allGroups().filter((x) => x !== g);
+    const i = order.indexOf(target);
+    if (i < 0) return;
+    order.splice(after ? i + 1 : i, 0, g);
+    props.onReorderGroups(order);
+  };
+
+  /** Visible searches by group: named groups in order, then Ungrouped; newest first inside */
   const grouped = createMemo(() => {
     const m = new Map<string, SavedSearch[]>();
     for (const s of visible()) {
@@ -107,9 +171,16 @@ export function SearchesView(props: Props) {
       m.set(s.group, list);
     }
     for (const list of m.values()) list.sort((a, b) => b.updated_at - a.updated_at);
-    return [...m.entries()].sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b, undefined, { sensitivity: "base" })));
+    return [...m.entries()].sort(([a], [b]) => compareGroups(a, b));
   });
   const hasNamedGroups = () => grouped().some(([g]) => g !== "");
+  /** The named groups shown, in order (↑ ↓ move past these, not hidden ones) */
+  const shownGroups = createMemo(() => grouped().map(([g]) => g).filter((g) => g !== ""));
+  const moveBy = (g: string, step: -1 | 1) => {
+    const shown = shownGroups();
+    const target = shown[shown.indexOf(g) + step];
+    if (target !== undefined) moveGroup(g, target, step === 1);
+  };
 
   const doImport = async () => {
     const url = importUrl().trim();
@@ -293,11 +364,29 @@ export function SearchesView(props: Props) {
             return (
               <section
                 class="ss-group"
-                classList={{ "ss-group--drop-target": dropTarget() === group }}
+                classList={{
+                  "ss-group--drop-target": dropTarget() === group,
+                  "ss-group--dragging": draggingGroup() === group,
+                  "ss-group--drop-before": groupDrop()?.group === group && !groupDrop()!.after,
+                  "ss-group--drop-after": groupDrop()?.group === group && groupDrop()!.after,
+                }}
                 {...dropZone(group)}
               >
                 <Show when={hasNamedGroups()}>
-                  <div class="ss-group__header">
+                  <div
+                    class="ss-group__header"
+                    classList={{ "ss-group__header--movable": group !== "" }}
+                    draggable={group !== "" && renamingGroup() !== group}
+                    onPointerDown={(e) => { headerPress = e.target as Element; }}
+                    onDragStart={(e) => {
+                      // Not from the Rename / Ungroup / ↑ ↓ buttons or the rename field
+                      if (headerPress?.closest(".ss-group__actions, input")) { e.preventDefault(); return; }
+                      e.dataTransfer?.setData("text/plain", group);
+                      if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+                      setDraggingGroup(group);
+                    }}
+                    onDragEnd={endGroupDrag}
+                  >
                     <Show
                       when={renamingGroup() === group && group !== ""}
                       fallback={
@@ -327,6 +416,26 @@ export function SearchesView(props: Props) {
                     </Show>
                     <Show when={group !== "" && renamingGroup() !== group}>
                       <div class="ss-group__actions">
+                        <Show when={shownGroups().length > 1}>
+                          <button
+                            class="searches-view__btn ss-group__move"
+                            aria-label={`Move the group ${group} up`}
+                            data-tip="Move up (or drag the group by its name)"
+                            disabled={shownGroups()[0] === group}
+                            onClick={() => moveBy(group, -1)}
+                          >
+                            ↑
+                          </button>
+                          <button
+                            class="searches-view__btn ss-group__move"
+                            aria-label={`Move the group ${group} down`}
+                            data-tip="Move down (or drag the group by its name)"
+                            disabled={shownGroups()[shownGroups().length - 1] === group}
+                            onClick={() => moveBy(group, 1)}
+                          >
+                            ↓
+                          </button>
+                        </Show>
                         <button class="searches-view__btn" onClick={() => setRenamingGroup(group)}>Rename</button>
                         <button
                           class="searches-view__btn"

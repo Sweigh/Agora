@@ -3903,6 +3903,36 @@
   background: var(--accent-soft);
 }
 
+/* Reordering groups: the header is the handle; a line shows where it lands */
+.ss-group__header--movable {
+  cursor: grab;
+}
+
+.ss-group__header--movable .ss-group__toggle {
+  cursor: inherit;
+}
+
+.ss-group__header--movable:active {
+  cursor: grabbing;
+}
+
+.ss-group__move {
+  min-width: 26px;
+  padding-inline: 6px;
+}
+
+.ss-group--dragging {
+  opacity: 0.45; /* transient: the group being dragged */
+}
+
+.ss-group--drop-before {
+  box-shadow: 0 -3px 0 0 var(--accent);
+}
+
+.ss-group--drop-after {
+  box-shadow: 0 3px 0 0 var(--accent);
+}
+
 .ss-dropzones {
   display: flex;
   gap: 6px;

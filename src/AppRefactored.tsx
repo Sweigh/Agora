@@ -2882,11 +2882,28 @@ function AppRefactored() {
   const [lastSaveGroup, setLastSaveGroup] = createSignal("");
   const savedSearchGroups = () =>
     [...new Set(savedSearches().map(s => s.group).filter(g => g))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  /** The user's order of the groups (dragged in the Saved view) */
+  const [savedGroupOrder, setSavedGroupOrder] = createSignal<string[]>([]);
   const loadSavedSearches = async () => {
     try {
-      setSavedSearches(await invoke<SavedSearch[]>("list_saved_searches"));
+      const [list, order] = await Promise.all([
+        invoke<SavedSearch[]>("list_saved_searches"),
+        invoke<string[]>("get_saved_search_group_order"),
+      ]);
+      setSavedSearches(list);
+      setSavedGroupOrder(order);
     } catch (e) {
       console.error("Failed to load saved searches:", e);
+    }
+  };
+  /** Store a new order of the groups (shown at once; the stored one replaces it) */
+  const reorderSavedSearchGroups = async (order: string[]) => {
+    setSavedGroupOrder(order);
+    try {
+      setSavedGroupOrder(await invoke<string[]>("set_saved_search_group_order", { order }));
+    } catch (e) {
+      showToast({ title: "Group order not saved", message: String(e), type: "error" });
+      await loadSavedSearches();
     }
   };
   /** A listing price in the game's base unit (PoE2: exalted, PoE1: chaos) from the
@@ -3932,6 +3949,8 @@ function AppRefactored() {
                   onRename={renameSavedSearch}
                   onMove={moveSavedSearch}
                   onRenameGroup={renameSavedSearchGroup}
+                  groupOrder={savedGroupOrder()}
+                  onReorderGroups={reorderSavedSearchGroups}
                   onDuplicate={duplicateSavedSearch}
                   onDelete={deleteSavedSearch}
                   onImport={importSavedSearch}

@@ -46,6 +46,8 @@ permissions = [
   "allow-save-search",
   "allow-delete-saved-search",
   "allow-rename-saved-search-group",
+  "allow-get-saved-search-group-order",
+  "allow-set-saved-search-group-order",
   "allow-decode-trade-url",
   "allow-update-live-search",
   "allow-list-alert-sounds",
