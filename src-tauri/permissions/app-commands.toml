@@ -136,6 +136,8 @@ permissions = [
   "allow-check-for-update",
   "allow-get-update-status",
   "allow-get-release-history",
+  "allow-get-game-data-status",
+  "allow-update-game-data-now",
   "allow-get-new-leagues",
   "allow-dismiss-new-leagues",
   "allow-install-update",

@@ -455,11 +455,19 @@ pub async fn load_map_mod_data(is_poe2: bool) {
 /// Keeps the current data on failure. Returns true when the pool was replaced.
 /// Meant to run in the background after startup, never on the splash path.
 pub async fn refresh_map_mod_data_if_stale(is_poe2: bool) -> bool {
-    let label = if is_poe2 { "PoE2" } else { "PoE1" };
-    let (fetched, validators) = load_cache_meta(is_poe2);
+    let (fetched, _) = load_cache_meta(is_poe2);
     if !is_stale(fetched, now_secs()) {
         return false;
     }
+    recheck_map_mod_data(is_poe2).await
+}
+
+/// Ask RePoE now, however recent the last check (a game update or the user's
+/// "Update game data now"). Still conditional: an unchanged pool costs a 304.
+/// Returns true when the pool was replaced.
+pub async fn recheck_map_mod_data(is_poe2: bool) -> bool {
+    let label = if is_poe2 { "PoE2" } else { "PoE1" };
+    let (_, validators) = load_cache_meta(is_poe2);
     match download_and_process(is_poe2, Some(&validators)).await {
         Ok(Download::NotModified) => {
             touch_cache(is_poe2);

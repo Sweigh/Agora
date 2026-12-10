@@ -220,12 +220,13 @@ fn extract_stat_number(filter_id: &str) -> Option<u64> {
 }
 
 /// Load StatTiers.json and build the fuzzy matching index.
-fn load_stat_tier_data(is_poe2: bool) -> Result<usize, String> {
+fn load_stat_tier_data(is_poe2: bool, reload: bool) -> Result<usize, String> {
     let cache = if is_poe2 { &STAT_TIER_INDEX_POE2 } else { &STAT_TIER_INDEX_POE1 };
     let game_label = if is_poe2 { "PoE2" } else { "PoE1" };
 
-    // Check if already loaded
-    {
+    // Check if already loaded (a reload reads the file again; the new index
+    // replaces the old one only once it's built)
+    if !reload {
         let guard = cache.read().map_err(|e| format!("Lock error: {}", e))?;
         if guard.is_some() {
             return Ok(0);
@@ -1165,12 +1166,26 @@ fn determine_tier_from_values_only(
 
 /// Initialize the stat tier service.
 /// Loads StatTiers.json, builds the filter bridge, and ensures ModTiers.json is loaded.
+/// After the game data was regenerated: read ModTiers and StatTiers again and
+/// rebuild the bridge from scratch (its disk cache is matched by file sizes only,
+/// so it's deleted first). Lookups keep the old tables until the new ones are ready.
+pub fn reload(is_poe2: bool) -> Result<usize, String> {
+    mod_tier_service::reload_tier_data(is_poe2)?;
+    let count = load_stat_tier_data(is_poe2, true)?;
+    if let Some(dir) = get_appdata_path() {
+        let _ = std::fs::remove_file(dir.join(bridge_cache_filename(is_poe2)));
+    }
+    let bridged = build_bridge(is_poe2)?;
+    println!("[StatTierService] Reloaded: {} stat tier patterns, {} stat numbers mapped", count, bridged);
+    Ok(count)
+}
+
 pub fn init(is_poe2: bool) -> Result<usize, String> {
     // Ensure ModTiers.json is loaded for fallback
     let _ = mod_tier_service::load_tier_data(is_poe2);
 
     // Load StatTiers.json
-    let count = load_stat_tier_data(is_poe2)?;
+    let count = load_stat_tier_data(is_poe2, false)?;
 
     // Build bridge from filter stat numbers to StatTiers families
     match build_bridge(is_poe2) {

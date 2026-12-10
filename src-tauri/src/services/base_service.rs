@@ -82,7 +82,7 @@ pub fn load_base_data() -> Result<(), String> {
     let mut any = false;
     let mut errors = Vec::new();
     for (is_poe2, filename) in [(false, "Bases.json"), (true, "BasesTwo.json")] {
-        match load_base_file(is_poe2, filename) {
+        match load_base_file(is_poe2, filename, false) {
             Ok(()) => any = true,
             Err(e) => errors.push(e),
         }
@@ -94,8 +94,15 @@ pub fn load_base_data() -> Result<(), String> {
     }
 }
 
-fn load_base_file(is_poe2: bool, filename: &str) -> Result<(), String> {
-    {
+/// Read one game's base file again after the game data was regenerated. The new
+/// tables replace the old ones once parsed; the trade site's base names
+/// (`api_names`) are kept, so nothing else needs re-downloading.
+pub fn reload_base_data(is_poe2: bool) -> Result<(), String> {
+    load_base_file(is_poe2, if is_poe2 { "BasesTwo.json" } else { "Bases.json" }, true)
+}
+
+fn load_base_file(is_poe2: bool, filename: &str, reload: bool) -> Result<(), String> {
+    if !reload {
         let guard = cache_for(is_poe2).read().map_err(|e| e.to_string())?;
         if guard.data.is_some() {
             return Ok(());

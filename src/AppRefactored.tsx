@@ -755,6 +755,7 @@ function AppRefactored() {
   let unlistenResizeEnded: UnlistenFn | null = null;
   let unlistenOpenCurrency: UnlistenFn | null = null;
   let unlistenOpenNewLeagues: UnlistenFn | null = null;
+  let unlistenGameDataRefreshed: UnlistenFn | null = null;
   let unlistenCloudflare: UnlistenFn | null = null;
   let unlistenWindowMove: UnlistenFn | null = null;
   let unlistenWindowResize: UnlistenFn | null = null;
@@ -1641,6 +1642,14 @@ function AppRefactored() {
         focusCurrency(e.payload.name);
       });
 
+      // The trade site's data or the game files were updated mid-session (a patch,
+      // or Settings → Updates → Update game data now): show the new filters and map mods
+      unlistenGameDataRefreshed = await listen<boolean>("game-data-refreshed", (e) => {
+        if (e.payload !== currentGameIsPoe2()) return;
+        loadFilterDefs();
+        loadAreaMods();
+      });
+
       // The "new league available" toast was clicked: the window on that game, whose
       // banner offers the new leagues
       unlistenOpenNewLeagues = await listen<{ is_poe2: boolean }>("open-new-leagues", async (e) => {
@@ -1928,6 +1937,7 @@ function AppRefactored() {
     unlistenResizeEnded?.();
     unlistenOpenCurrency?.();
     unlistenOpenNewLeagues?.();
+    unlistenGameDataRefreshed?.();
     unlistenCloudflare?.();
     unlistenWindowMove?.();
     unlistenWindowResize?.();

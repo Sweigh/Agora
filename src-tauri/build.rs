@@ -142,6 +142,8 @@ const COMMANDS: &[&str] = &[
     "check_for_update",
     "get_update_status",
     "get_release_history",
+    "get_game_data_status",
+    "update_game_data_now",
     "get_new_leagues",
     "dismiss_new_leagues",
     "install_update",

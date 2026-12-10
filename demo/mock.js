@@ -200,6 +200,25 @@ async function releaseHistory() {
   return releaseHistoryCache;
 }
 
+// Settings → Updates → Game data: PoE2 installed, PoE1 not; the button plays the
+// steps the backend reports (game_data_refresh.rs) without doing anything
+const GAME_DATA = { busy: null, read_at: new Date(Date.now() - 36 * 3600e3).toISOString(), message: null, ok: null };
+function gameData() {
+  const base = { game_running: false, patched: false, waiting_for_close: false };
+  return [
+    { ...base, is_poe2: true, installed: true, ...GAME_DATA },
+    { ...base, is_poe2: false, installed: false, busy: null, read_at: null, message: null, ok: null },
+  ];
+}
+function simulateGameDataUpdate() {
+  const steps = ["Downloading the trade site's stats and filters…", "Reading the game files (about a minute)…", "Loading the new mod tiers…"];
+  steps.forEach((step, i) => setTimeout(() => { GAME_DATA.busy = step; emit("game-data-status", gameData()); }, i * 900));
+  setTimeout(() => {
+    Object.assign(GAME_DATA, { busy: null, read_at: new Date().toISOString(), ok: true, message: "Mods, tiers and item bases now match the game's files." });
+    emit("game-data-status", gameData());
+  }, steps.length * 900);
+}
+
 // ---------------------------------------------------------------- the commands
 async function respond(cmd, a) {
   a = a || {};
@@ -248,6 +267,8 @@ async function respond(cmd, a) {
     case "get_update_status": return { current_version: APP_VERSION, configured: true, available: null, installing: false, portable: false };
     case "check_for_update": return null;
     case "get_release_history": return releaseHistory();
+    case "get_game_data_status": return gameData();
+    case "update_game_data_now": simulateGameDataUpdate(); return null;
     case "get_new_leagues": return [];
     case "dismiss_new_leagues": return null;
     case "get_support_info": return { app_version: APP_VERSION, os: "Windows 11", webview: "WebView2", debug_build: false, reports_in_app: true };

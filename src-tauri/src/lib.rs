@@ -12,6 +12,7 @@ use once_cell::sync::OnceCell;
 // Global hotkey crate - provides proper key suppression (keys don't pass through to game)
 use global_hotkey::{GlobalHotKeyManager, GlobalHotKeyEvent, HotKeyState, hotkey::{HotKey, Modifiers, Code}};
 
+mod game_data_refresh;
 mod map_popup;
 mod overlay;
 mod parser;
@@ -1803,6 +1804,19 @@ fn open_download_page() -> Result<(), String> {
 #[tauri::command]
 async fn get_release_history() -> Result<Vec<services::updater_service::ReleaseNotesEntry>, String> {
     services::updater_service::release_history().await
+}
+
+/// Tauri command: each game's data state for Settings → Updates (also sent as `game-data-status`)
+#[tauri::command]
+fn get_game_data_status() -> Vec<game_data_refresh::GameDataStatus> {
+    game_data_refresh::status()
+}
+
+/// Tauri command: download the trade site's data and read the game files again now
+/// (in the background; progress arrives as `game-data-status`)
+#[tauri::command]
+fn update_game_data_now(app: tauri::AppHandle) -> Result<(), String> {
+    game_data_refresh::update_now(app)
 }
 
 /// Tauri command: new leagues found at startup that the user hasn't answered yet
@@ -4597,8 +4611,9 @@ pub fn run() {
                 }
 
                 // Mod/stat tier data — skipped for a game about to be regenerated
-                // (those loaders cache the first load and cannot be refreshed in place)
-                // or whose filters aren't cached yet (the stat tier bridge needs them)
+                // (the loaders keep their first load; a mid-session reload goes through
+                // stat_tier_service::reload, see game_data_refresh.rs) or whose filters
+                // aren't cached yet (the stat tier bridge needs them)
                 let mut tiers_loaded = [false, false];
                 for (is_poe2, regen) in [(true, poe2_regen), (false, poe1_regen)] {
                     if !regen && filters_cached[is_poe2 as usize] {
@@ -4869,6 +4884,10 @@ pub fn run() {
                         }
                     }
                 });
+
+                // For the rest of the session: a game patch or a league starting or
+                // ending is handled without a restart (features-app.md "Game Data Updates")
+                game_data_refresh::start_watcher(app_handle.clone());
 
                 // Status: Ready
                 emit_splash_status(&app_handle, "Ready!");
@@ -5272,6 +5291,8 @@ pub fn run() {
             check_for_update,
             get_update_status,
             get_release_history,
+            get_game_data_status,
+            update_game_data_now,
             get_new_leagues,
             dismiss_new_leagues,
             install_update,

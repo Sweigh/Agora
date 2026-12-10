@@ -8,7 +8,7 @@
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { ReleaseNotesEntry, UpdateInfo, UpdateProgress, UpdateStatus } from "../../types/update";
+import type { GameDataStatus, ReleaseNotesEntry, UpdateInfo, UpdateProgress, UpdateStatus } from "../../types/update";
 import { parseReleaseNotes, type InlinePart } from "../../utils/releaseNotes";
 import { SettingsGroup } from "./SettingHelp";
 
@@ -133,6 +133,93 @@ function ReleaseHistory(p: { installed: string | null }) {
         }}
       </For>
     </section>
+  );
+}
+
+const formatDateTime = (iso: string) =>
+  new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
+/** One game's line in the Game data card */
+function gameDataLine(s: GameDataStatus): string {
+  const game = s.is_poe2 ? "PoE2" : "PoE1";
+  if (!s.installed) return `${game}: not found on this PC`;
+  if (s.busy) return `${game}: ${s.busy}`;
+  if (s.waiting_for_close) return `${game}: mods and tiers update when you close the game`;
+  if (s.patched) return `${game}: a game update was found; updating shortly`;
+  return s.read_at ? `${game}: up to date (game files read ${formatDateTime(s.read_at)})` : `${game}: up to date`;
+}
+
+/** Settings → Updates → Game data: what each game's data is, and "Update game data now"
+ *  (game_data_refresh.rs: the trade site's stats, filters and leagues, then the game files) */
+function GameDataCard() {
+  const [games, setGames] = createSignal<GameDataStatus[]>([]);
+  const [error, setError] = createSignal<string | null>(null);
+  let unlisten: UnlistenFn | null = null;
+  let disposed = false;
+
+  onMount(async () => {
+    const un = await listen<GameDataStatus[]>("game-data-status", (e) => setGames(e.payload));
+    if (disposed) un(); else unlisten = un;
+    try {
+      setGames(await invoke<GameDataStatus[]>("get_game_data_status"));
+    } catch (e) {
+      setError(String(e));
+    }
+  });
+  onCleanup(() => {
+    disposed = true;
+    unlisten?.();
+  });
+
+  const busy = () => games().some((g) => g.busy);
+  /** Last outcomes worth showing: failures, and what's waiting */
+  const notes = () => games().filter((g) => g.installed && g.message && !g.busy);
+
+  const updateNow = async () => {
+    setError(null);
+    try {
+      await invoke("update_game_data_now");
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  return (
+    <SettingsGroup title="Game data" tip={[{
+      text: "Mods, tiers and item bases come from the game's own files; searchable stats, filters and leagues from the trade site. Agora updates them when it starts, after a game update (the game files once the game is closed), and when a league starts or ends.",
+    }]}>
+      <div class="updates-card">
+        <div class="updates-card__main">
+          <span class="updates-card__icon" aria-hidden="true">{busy() ? "↻" : "✓"}</span>
+          <div class="updates-card__text">
+            <div class="updates-card__title">{busy() ? "Updating game data…" : "Game data"}</div>
+            <For each={games()}>
+              {(g) => <div class="updates-card__sub" role={g.busy ? "status" : undefined}>{gameDataLine(g)}</div>}
+            </For>
+          </div>
+          <div class="updates-card__actions">
+            <button
+              type="button"
+              class="settings-btn"
+              onClick={updateNow}
+              disabled={busy()}
+            >
+              {busy() ? "Updating…" : "Update game data now"}
+            </button>
+          </div>
+        </div>
+        <For each={notes()}>
+          {(g) => (
+            <p class={`${g.ok === false ? "settings-alert" : "settings-hint"} updates-card__msg`} role={g.ok === false ? "alert" : "status"}>
+              {(g.is_poe2 ? "PoE2: " : "PoE1: ") + g.message}
+            </p>
+          )}
+        </For>
+        <Show when={error()}>
+          <p class="settings-alert updates-card__msg" role="alert">{error()}</p>
+        </Show>
+      </div>
+    </SettingsGroup>
   );
 }
 
@@ -316,6 +403,8 @@ export function UpdatesSection(props: Props) {
           </Show>
         </div>
       </SettingsGroup>
+
+      <GameDataCard />
 
       {/* "What's new": below the group, on its own panel (the notes can be long) */}
       <Show when={available()?.notes}>

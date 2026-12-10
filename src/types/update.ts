@@ -29,6 +29,25 @@ export interface ReleaseNotesEntry {
   notes: string;
 }
 
+/** One game's data state (`get_game_data_status`, `game-data-status` event; game_data_refresh.rs) */
+export interface GameDataStatus {
+  is_poe2: boolean;
+  /** the game's files were found */
+  installed: boolean;
+  game_running: boolean;
+  /** the game changed (a patch) since its files were last read */
+  patched: boolean;
+  /** patched or asked for, but the game is running: read when it closes */
+  waiting_for_close: boolean;
+  /** the step running now */
+  busy: string | null;
+  /** when the game files were last read (RFC 3339) */
+  read_at: string | null;
+  /** how the last update ended */
+  message: string | null;
+  ok: boolean | null;
+}
+
 /** `update-progress` event payload */
 export interface UpdateProgress {
   downloaded?: number;

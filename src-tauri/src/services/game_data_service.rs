@@ -206,27 +206,48 @@ pub fn is_game_running(is_poe2: bool, install_path: &str) -> bool {
     false
 }
 
+/// The game's data file, without logging: Content.ggpk (standalone) or
+/// Bundles2/_.index.bin (Steam/Epic). The patch watcher calls this every few minutes.
+fn locate_game_source(install_path: &str) -> Option<PathBuf> {
+    let install_dir = Path::new(install_path);
+    let ggpk_path = install_dir.join("Content.ggpk");
+    if ggpk_path.exists() {
+        return Some(ggpk_path);
+    }
+    let bundle_path = install_dir.join("Bundles2").join("_.index.bin");
+    bundle_path.exists().then_some(bundle_path)
+}
+
 /// Find GGPK or Bundles2 index path
 /// Returns: Content.ggpk path (standalone) or Bundles2/_.index.bin (Steam/Epic)
 pub fn get_ggpk_path(install_path: &str) -> Option<String> {
-    let install_dir = Path::new(install_path);
-
-    // Standalone client: Content.ggpk
-    let ggpk_path = install_dir.join("Content.ggpk");
-    if ggpk_path.exists() {
-        println!("[GameData] Found Content.ggpk at {:?}", ggpk_path);
-        return Some(ggpk_path.to_string_lossy().to_string());
+    match locate_game_source(install_path) {
+        Some(path) => {
+            println!("[GameData] Found game data at {:?}", path);
+            Some(path.to_string_lossy().to_string())
+        }
+        None => {
+            println!("[GameData] No Content.ggpk or Bundles2/_.index.bin found in {}", install_path);
+            None
+        }
     }
+}
 
-    // Steam/Epic client: Bundles2/_.index.bin
-    let bundle_path = install_dir.join("Bundles2").join("_.index.bin");
-    if bundle_path.exists() {
-        println!("[GameData] Found Bundles2/_.index.bin at {:?}", bundle_path);
-        return Some(bundle_path.to_string_lossy().to_string());
+/// Size and modified time of the game's data file: they change when a patch is
+/// installed. None when the game isn't at `install_path`.
+pub fn game_source_stamp(install_path: &str) -> Option<(u64, u64)> {
+    file_size_and_mtime(&locate_game_source(install_path)?)
+}
+
+/// Has the game changed since the last extraction (a patch, or none made yet)?
+/// Compares only the game's data file, quietly (`is_data_up_to_date` logs and
+/// also weighs the extractor and the schema).
+pub fn game_changed_since_extraction(is_poe2: bool, install_path: &str) -> bool {
+    let Some((size, modified_secs)) = game_source_stamp(install_path) else { return false };
+    match load_stored_fingerprint(is_poe2) {
+        Some(fp) => fp.size != size || fp.modified_secs != modified_secs,
+        None => true,
     }
-
-    println!("[GameData] No Content.ggpk or Bundles2/_.index.bin found in {}", install_path);
-    None
 }
 
 /// Read game_version from local JSON file (Bases.json or BasesTwo.json)

@@ -15,7 +15,7 @@ Sections kept their headings, so a reference like `see CLAUDE.md "Price History"
 | `features-trade.md` | League Selection · New League Available · Pseudo-Mod Calculation · Unique Prices from poe.ninja · Trade Filters · Result Cards (columns, beaten marks, Compact / Relaxed / Detailed, Compare) · Quick Price Check · Search Defaults · Saved Searches · Live Search · Listing Availability · Purchase |
 | `features-market.md` | Currency Price Check · Price History · Market Tools · Currency View |
 | `features-maps-stash.md` | PoE1 Stash List · PoE2 Stash View (backlogged) · Tablet Mods · Quick Map Check |
-| `features-app.md` | Settings Panel & Hotkeys · Pinned Window · Window Position Memory · Help: Report a Problem · Guided Tours · Project Page & GitHub Presence · **Web Demo** · **In-App Updater** (releasing, portable copies) · Transparent Splash Screen |
+| `features-app.md` | Settings Panel & Hotkeys · Pinned Window · Window Position Memory · Help: Report a Problem · Guided Tours · Project Page & GitHub Presence · **Web Demo** · **In-App Updater** (releasing, portable copies) · **Game Data Updates** (patch watcher, Update game data now) · Transparent Splash Screen |
 | `fixed-trade-and-network.md` | Rate limiter bugs, GGG / Cloudflare / poe.ninja changes, search correctness (P1 audit), sessions, purchase, PoE2 Stash Is Not Available |
 | `fixed-items-and-mods.md` | Item parsing, mod matching and tiers, game-data extraction, the map / waystone pool and stash search |
 | `fixed-app-and-ui.md` | Hotkeys, windows and webviews, config, `cargo test`, installer (Tauri CLI upgrades), CSS / Solid pitfalls, audits, the open-source history rewrites |

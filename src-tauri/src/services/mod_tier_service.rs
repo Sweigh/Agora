@@ -72,16 +72,26 @@ fn get_filename(is_poe2: bool) -> &'static str {
 /// Load tier data from the JSON file in AppData.
 /// Returns the number of entries loaded.
 pub fn load_tier_data(is_poe2: bool) -> Result<usize, String> {
-    let cache = get_cache(is_poe2);
-    let game_label = if is_poe2 { "PoE2" } else { "PoE1" };
-
     // Check if already loaded
     {
-        let guard = cache.read().map_err(|e| format!("Lock error: {}", e))?;
+        let guard = get_cache(is_poe2).read().map_err(|e| format!("Lock error: {}", e))?;
         if !guard.is_empty() {
             return Ok(guard.len());
         }
     }
+    read_and_store(is_poe2)
+}
+
+/// Read the tier file again after the game data was regenerated: the new table
+/// replaces the old one only once it has been read and parsed (lookups never see
+/// an empty table; a bad file keeps the old one).
+pub fn reload_tier_data(is_poe2: bool) -> Result<usize, String> {
+    read_and_store(is_poe2)
+}
+
+fn read_and_store(is_poe2: bool) -> Result<usize, String> {
+    let cache = get_cache(is_poe2);
+    let game_label = if is_poe2 { "PoE2" } else { "PoE1" };
 
     let appdata_path = get_appdata_path()
         .ok_or_else(|| format!("[ModTierService] Cannot find AppData path for {}", game_label))?;
