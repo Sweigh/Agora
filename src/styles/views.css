@@ -55,6 +55,19 @@
   color: var(--text-3);
 }
 
+/* "New search": a blank editor without an item */
+.trade-view__new-search {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing-sm);
+  margin-top: var(--spacing-lg);
+}
+
+.trade-view__new-search .searches-view__btn {
+  padding: var(--spacing-xs) var(--spacing-lg);
+}
+
 /* =========================================
    TRADE TABS
    ========================================= */

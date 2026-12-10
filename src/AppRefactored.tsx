@@ -3271,6 +3271,13 @@ function AppRefactored() {
     setItemParseKey(k => k + 1);
   };
 
+  /** The empty Trade view's "New search": the editor, blank, on its Filters
+   *  tab, for a search built by hand without an item (outside the game). */
+  const startNewSearch = () => {
+    handleClear();
+    setActiveTradeTab('filters');
+  };
+
   /** A currency price check: select it and narrow the table to its category
    *  (Essences, Runes, …), so it's compared with its peers and the table stays
    *  small. Before prices have loaded, the category is applied when they arrive. */
@@ -3734,6 +3741,7 @@ function AppRefactored() {
                   uniquePriceError={uniquePriceError()}
                   isPoe2={currentGameIsPoe2()}
                   onClear={handleClear}
+                  onNewSearch={startNewSearch}
                   activeTab={activeTradeTab()}
                   onTabChange={handleTradeTabChange}
                   enabledMods={enabledMods()}

@@ -40,6 +40,8 @@ interface TradeViewProps {
   isPoe2?: boolean;
   // Clear all filters and return to blank state
   onClear?: () => void;
+  /** Open the editor blank, without an item (the empty view's "New search") */
+  onNewSearch?: () => void;
 
   // Tab state
   activeTab: TradeTab;
@@ -554,6 +556,19 @@ export function TradeView(props: TradeViewProps) {
           <p class="trade-view__empty-title">No item loaded</p>
           <p class="trade-view__empty-hint">Press {hotkeyText("quickcheck", "Ctrl+D")} in Path of Exile to look up an item</p>
           <p class="trade-view__empty-hint">Press {hotkeyText("mapquickcheck", "Ctrl+X")} to check a map, waystone or tablet</p>
+          <Show when={props.onNewSearch}>
+            <div class="trade-view__new-search">
+              <button
+                type="button"
+                class="searches-view__btn searches-view__btn--primary"
+                data-guide="trade.new-search"
+                onClick={() => props.onNewSearch!()}
+              >
+                New search
+              </button>
+              <p class="trade-view__empty-hint">Or build a search by hand: pick an item type, add stats, then search or save it</p>
+            </div>
+          </Show>
         </div>
       </Show>
 

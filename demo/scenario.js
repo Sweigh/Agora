@@ -249,6 +249,7 @@ async function start() {
   premark();
   await waitFor('[data-guide="nav.trade"]');
   await sleep(500);
+  if (params.has("empty")) return; // ?empty: the Trade view before any lookup
   await lookUp(game);
 }
 start();
