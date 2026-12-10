@@ -2909,7 +2909,9 @@ function AppRefactored() {
   const reorderSavedSearchGroups = async (order: string[]) => {
     setSavedGroupOrder(order);
     try {
-      setSavedGroupOrder(await invoke<string[]>("set_saved_search_group_order", { order }));
+      const stored = await invoke<string[]>("set_saved_search_group_order", { order });
+      // Only when the backend changed it: an equal new list would redraw the groups mid-slide
+      if (stored.length !== order.length || stored.some((g, i) => g !== order[i])) setSavedGroupOrder(stored);
     } catch (e) {
       showToast({ title: "Group order not saved", message: String(e), type: "error" });
       await loadSavedSearches();

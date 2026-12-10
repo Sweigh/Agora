@@ -6,9 +6,13 @@
  * (utils/savedSearches.ts, backend saved_search_service.rs).
  */
 
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, untrack } from "solid-js";
+import type { JSX } from "solid-js";
+import { invoke } from "@tauri-apps/api/core";
+import { InfoTip } from "../InfoTip";
+import { SearchCard } from "./SearchCard";
+import { queryStatIds } from "../../utils/savedSearches";
 import type { SavedSearch } from "../../utils/savedSearches";
-import { relativeTime } from "../../utils/savedSearches";
 import { queryBaseTitle } from "../../utils/querySummary";
 
 interface Props {
@@ -45,6 +49,15 @@ const MOVE_NEW = "::new";
 const MOVE_NONE = "::none";
 /** Drop zone that creates a new group */
 const DROP_NEW = "::new-group";
+
+/** Small line icons, in the nav's style (24-unit grid, currentColor stroke) */
+const Icon = (p: { children: JSX.Element }) => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{p.children}</svg>
+);
+const GripIcon = () => <Icon><path d="M5 7h14M5 12h14M5 17h14" /></Icon>;
+const DuplicateIcon = () => <Icon><rect x="8.5" y="8.5" width="11" height="11" rx="2" /><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5" /></Icon>;
+const TrashIcon = () => <Icon><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5" /></Icon>;
 
 const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" });
 
@@ -83,10 +96,15 @@ export function SearchesView(props: Props) {
           if (groupDrop()?.group === group) setGroupDrop(null);
           return;
         }
-        e.preventDefault();
-        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
         const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
         const after = e.clientY > r.top + r.height / 2;
+        // No line (and no drop) where the group already is: it wouldn't move
+        if (!orderAfterMove(moving, group, after)) {
+          if (groupDrop()?.group === group) setGroupDrop(null);
+          return;
+        }
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
         const cur = groupDrop();
         if (!cur || cur.group !== group || cur.after !== after) setGroupDrop({ group, after });
         return;
@@ -129,6 +147,27 @@ export function SearchesView(props: Props) {
     try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next])); } catch { /* not persisted */ }
   };
 
+  // Stat texts for the ⓘ cards, loaded once per stat id ("poe1:" / "poe2:" + id:
+  // the games' stat lists differ)
+  const [statTexts, setStatTexts] = createSignal<Map<string, string>>(new Map());
+  createEffect(() => {
+    const have = untrack(statTexts);
+    for (const isPoe2 of [false, true]) {
+      const prefix = isPoe2 ? "poe2:" : "poe1:";
+      const ids = [...new Set(props.searches.filter((s) => s.is_poe2 === isPoe2).flatMap((s) => queryStatIds(s.query)))]
+        .filter((id) => !have.has(prefix + id));
+      if (ids.length === 0) continue;
+      invoke<{ id: string; text: string }[]>("get_stat_texts", { ids, isPoe2 })
+        .then((rows) => setStatTexts((m) => {
+          const next = new Map(m);
+          for (const r of rows) next.set(prefix + r.id, r.text);
+          return next;
+        }))
+        .catch(() => { /* the card shows the ids */ });
+    }
+  });
+  const statText = (isPoe2: boolean, id: string) => statTexts().get((isPoe2 ? "poe2:" : "poe1:") + id);
+
   const visible = createMemo(() =>
     props.searches.filter((s) => gameFilter() === "all" || s.is_poe2 === props.isPoe2),
   );
@@ -154,13 +193,22 @@ export function SearchesView(props: Props) {
 
   /** Put group `g` just before (or after) `target`. The whole order is stored,
    *  the other game's groups included, so they keep their places. */
-  const moveGroup = (g: string, target: string, after: boolean) => {
-    if (g === target) return;
+  /** The order after putting `g` before / after `target`; null when the
+   *  groups shown wouldn't change (e.g. dropping a group just above the group
+   *  below it, even with the other game's groups hidden between them). */
+  const orderAfterMove = (g: string, target: string, after: boolean): string[] | null => {
+    if (g === target) return null;
     const order = allGroups().filter((x) => x !== g);
     const i = order.indexOf(target);
-    if (i < 0) return;
+    if (i < 0) return null;
     order.splice(after ? i + 1 : i, 0, g);
-    slideGroups(() => props.onReorderGroups(order));
+    const shown = shownGroups();
+    const shownAfter = order.filter((x) => shown.includes(x));
+    return shownAfter.every((x, j) => x === shown[j]) ? null : order;
+  };
+  const moveGroup = (g: string, target: string, after: boolean) => {
+    const order = orderAfterMove(g, target, after);
+    if (order) slideGroups(() => props.onReorderGroups(order));
   };
 
   let viewEl: HTMLDivElement | undefined;
@@ -210,6 +258,11 @@ export function SearchesView(props: Props) {
     return [...m.entries()].sort(([a], [b]) => compareGroups(a, b));
   });
   const hasNamedGroups = () => grouped().some(([g]) => g !== "");
+  /** The groups' names, which the sections are keyed by: a new list from the
+   *  same names (e.g. the stored order coming back) keeps the same elements,
+   *  so a running slide isn't cut short. */
+  const groupNames = createMemo(() => grouped().map(([g]) => g));
+  const groupLists = createMemo(() => new Map(grouped()));
   /** The named groups shown, in order (↑ ↓ move past these, not hidden ones) */
   const shownGroups = createMemo(() => grouped().map(([g]) => g).filter((g) => g !== ""));
   const moveBy = (g: string, step: -1 | 1) => {
@@ -234,27 +287,44 @@ export function SearchesView(props: Props) {
 
   const SearchItem = (ip: { s: SavedSearch }) => {
     const s = ip.s;
+    let rowEl: HTMLLIElement | undefined;
     return (
       <li
+        ref={rowEl}
         class="saved-search"
         data-guide="saved.row"
         classList={{ "saved-search--editing": props.editingId === s.id, "saved-search--dragging": dragging()?.id === s.id }}
-        draggable={renamingId() !== s.id && newGroupForId() !== s.id}
-        data-tip="Drag onto a group to move it"
-        onDragStart={(e) => {
-          // Don't start a drag from the buttons / inputs inside the row
-          if ((e.target as HTMLElement).closest("button, input, select")) { e.preventDefault(); return; }
-          e.dataTransfer?.setData("text/plain", s.id);
-          if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
-          setDragging(s);
-        }}
-        onDragEnd={endDrag}
       >
+        {/* The drag handle, left of the card (the Move to… menu is the keyboard alternative) */}
+        <span
+          class="saved-search__grip"
+          draggable={renamingId() !== s.id && newGroupForId() !== s.id}
+          data-tip="Drag onto a group to move this search"
+          aria-hidden="true"
+          onDragStart={(e) => {
+            e.dataTransfer?.setData("text/plain", s.id);
+            if (e.dataTransfer) {
+              e.dataTransfer.effectAllowed = "move";
+              if (rowEl) e.dataTransfer.setDragImage(rowEl, 12, 12); // the whole card follows the pointer
+            }
+            setDragging(s);
+          }}
+          onDragEnd={endDrag}
+        >
+          <GripIcon />
+        </span>
         <div class="saved-search__main">
+          <div class="saved-search__title">
+          <span class="saved-search__badge">{s.is_poe2 ? "PoE2" : "PoE1"}</span>
           <Show
             when={renamingId() === s.id}
             fallback={
-              <button class="saved-search__name" title="Run this search" onClick={() => props.onRun(s)}>
+              <button
+                class="saved-search__name"
+                aria-label={`${s.name} (rename)`}
+                data-tip="Click to rename"
+                onClick={() => setRenamingId(s.id)}
+              >
                 {s.name}
               </button>
             }
@@ -272,11 +342,13 @@ export function SearchesView(props: Props) {
               onBlur={(e) => { props.onRename(s, e.currentTarget.value); setRenamingId(null); }}
             />
           </Show>
-          <div class="saved-search__meta">
-            <span class="saved-search__badge">{s.is_poe2 ? "PoE2" : "PoE1"}</span>
+          <Show when={renamingId() !== s.id}>
             <span class="saved-search__base">{queryBaseTitle(s.query, s.is_poe2) ?? "Any item"}</span>
-            <span>· {relativeTime(s.updated_at)}</span>
-            <Show when={props.editingId === s.id}><span class="saved-search__editing">· in the editor</span></Show>
+            <InfoTip label={`What ${s.name} searches for`} popClass="info-tip__pop--card">
+              <SearchCard query={s.query} isPoe2={s.is_poe2} textOf={(id) => statText(s.is_poe2, id)} />
+            </InfoTip>
+          </Show>
+          <Show when={props.editingId === s.id}><span class="saved-search__editing">In the editor</span></Show>
           </div>
         </div>
         <div class="saved-search__actions">
@@ -284,18 +356,18 @@ export function SearchesView(props: Props) {
             when={confirmDeleteId() === s.id}
             fallback={
               <>
-                <button class="searches-view__btn searches-view__btn--primary" data-guide="saved.run" onClick={() => props.onRun(s)}>Run</button>
+                <button class="searches-view__btn searches-view__btn--primary" data-guide="saved.run" data-tip="Search the trade site now, in the selected league" onClick={() => props.onRun(s)}>Run</button>
                 <Show when={props.onLive}>
                   <button class="searches-view__btn" onClick={() => props.onLive!(s)} data-tip="Watch for new listings (Live tab)">⚡ Live</button>
                 </Show>
                 <button class="searches-view__btn" onClick={() => props.onEdit(s)} data-tip="Load into the Trade filters to change it">Edit</button>
-                <button class="searches-view__btn" onClick={() => setRenamingId(s.id)}>Rename</button>
                 <Show
                   when={newGroupForId() === s.id}
                   fallback={
                     <select
                       class="tf-input tf-input--select saved-search__move"
                       aria-label={`Move ${s.name} to a group`}
+                      data-tip="Move to another group" 
                       value={MOVE_PLACEHOLDER}
                       onChange={(e) => {
                         const v = e.currentTarget.value;
@@ -330,8 +402,22 @@ export function SearchesView(props: Props) {
                     onBlur={() => setNewGroupForId(null)}
                   />
                 </Show>
-                <button class="searches-view__btn" onClick={() => props.onDuplicate(s)}>Duplicate</button>
-                <button class="searches-view__btn searches-view__btn--danger" aria-label={`Delete ${s.name}`} onClick={() => setConfirmDeleteId(s.id)}>Delete</button>
+                <button
+                  class="searches-view__btn saved-search__icon-btn"
+                  aria-label={`Clone ${s.name}`}
+                  data-tip="Clone"
+                  onClick={() => props.onDuplicate(s)}
+                >
+                  <DuplicateIcon />
+                </button>
+                <button
+                  class="searches-view__btn saved-search__icon-btn saved-search__icon-btn--danger"
+                  aria-label={`Delete ${s.name}`}
+                  data-tip="Delete"
+                  onClick={() => setConfirmDeleteId(s.id)}
+                >
+                  <TrashIcon />
+                </button>
               </>
             }
           >
@@ -394,8 +480,9 @@ export function SearchesView(props: Props) {
           </div>
         }
       >
-        <For each={grouped()}>
-          {([group, list]) => {
+        <For each={groupNames()}>
+          {(group) => {
+            const list = () => groupLists().get(group) ?? [];
             const isOpen = () => !collapsed().has(group);
             return (
               <section
@@ -430,7 +517,7 @@ export function SearchesView(props: Props) {
                         <button class="ss-group__toggle" aria-expanded={isOpen()} onClick={() => toggleGroup(group)}>
                           <span class="ss-group__chevron" classList={{ "ss-group__chevron--open": isOpen() }} aria-hidden="true">›</span>
                           <span class="ss-group__name">{group || "Ungrouped"}</span>
-                          <span class="ss-group__count">{list.length}</span>
+                          <span class="ss-group__count">{list().length}</span>
                         </button>
                       }
                     >
@@ -487,7 +574,7 @@ export function SearchesView(props: Props) {
                 </Show>
                 <Show when={isOpen() || !hasNamedGroups()}>
                   <ul class="searches-view__list">
-                    <For each={list}>{(s) => <SearchItem s={s} />}</For>
+                    <For each={list()}>{(s) => <SearchItem s={s} />}</For>
                   </ul>
                 </Show>
               </section>

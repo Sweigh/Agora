@@ -3497,6 +3497,10 @@
   flex-direction: column;
   gap: var(--spacing-sm);
   padding: var(--spacing-md);
+  /* Reach into the shell's left padding, so the search cards' drag handles
+     sit in the gutter by the nav while everything stays where it was */
+  margin-left: calc(-1 * var(--spacing-lg));
+  padding-left: calc(var(--spacing-md) + var(--spacing-lg));
   height: 100%;
   overflow-y: auto;
 }
@@ -3588,8 +3592,10 @@
 }
 
 .saved-search {
+  position: relative;
   display: flex;
-  align-items: center;
+  flex-direction: column; /* two rows at any width: name and what it looks for, then the buttons */
+  align-items: stretch;
   gap: var(--spacing-sm);
   padding: 6px 10px;
   border: 1px solid var(--line);
@@ -3604,8 +3610,28 @@
 }
 
 .saved-search__main {
-  flex: 1;
   min-width: 0;
+}
+
+/* Name and what it looks for on one line */
+.saved-search__title {
+  display: flex;
+  flex-wrap: wrap; /* a long name wraps rather than being cut off */
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 2px;
+  min-width: 0;
+}
+
+.saved-search__title .saved-search__name {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.saved-search__title .saved-search__rename {
+  flex: 1;
 }
 
 .saved-search__name {
@@ -3628,40 +3654,102 @@
   color: var(--accent-text);
 }
 
+/* The name is the rename button: a text cursor says "edit me" */
+.saved-search .saved-search__name {
+  cursor: text;
+}
+
 .saved-search__rename {
   width: 100%;
 }
 
-.saved-search__meta {
+/* Drag handle, in the gutter between the nav and the card (the view's left
+   padding, see .searches-view); the only place a drag starts */
+.saved-search__grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -26px;
+  width: 24px;
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 2px;
-  font-size: var(--font-size-sm);
+  align-items: center;
+  justify-content: center;
   color: var(--text-3);
+  cursor: grab;
+}
+
+.saved-search__grip:hover {
+  color: var(--text-1);
+}
+
+.saved-search__grip:active {
+  cursor: grabbing;
 }
 
 /* What the search looks for (base type, else rarity + category) */
 .saved-search__base {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-sm);
   color: var(--text-2);
 }
 
 .saved-search__badge {
+  flex: none;
   padding: 0 5px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-pill);
+  font-size: var(--font-size-sm);
   color: var(--text-3);
 }
 
 .saved-search__editing {
+  flex: none;
+  font-size: var(--font-size-sm);
   color: var(--accent-text);
+}
+
+/* Duplicate / Delete as icons, square at the buttons' height */
+/* Clone / Delete: bare icons (no border or fill until hovered). .searches-view__btn
+   comes later in this file: the double class wins over its padding and border. */
+.searches-view__btn.saved-search__icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(1.4em + 7px);
+  height: calc(1.4em + 7px);
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-2);
+}
+
+.searches-view__btn.saved-search__icon-btn:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--hover);
+  color: var(--text-1);
+}
+
+.saved-search__icon-btn svg {
+  flex: none;
+}
+
+.searches-view__btn.saved-search__icon-btn--danger {
+  color: var(--status-bad);
+}
+
+.searches-view__btn.saved-search__icon-btn--danger:hover:not(:disabled) {
+  border-color: transparent;
+  color: var(--status-bad);
+  background: var(--status-bad-soft);
 }
 
 .saved-search__actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 4px;
 }
 
@@ -3865,7 +3953,9 @@
 }
 
 .saved-search__move {
-  max-width: 150px;
+  /* As wide as "Move to…" (the open list still widens to the longest group name) */
+  field-sizing: content;
+  width: auto;
   height: calc(1.4em + 7px); /* = the buttons' 22 px */
   padding: 0 6px 0 10px;
   border-color: var(--line-strong);
@@ -4717,4 +4807,80 @@
 .stash-status--error,
 .stash-session__error {
   color: var(--status-bad);
+}
+
+/* ⓘ beside a saved search: what it looks for, like an in-game item tooltip
+   (SearchCard.tsx): the item in its rarity's colour, a rule, the item
+   filters, a rule, the stat filters in the mod colour, the listing type. */
+.info-tip__pop--card {
+  min-width: calc(220px * var(--text-scale));
+  padding: 0;
+}
+
+.search-card {
+  font-family: var(--font-family-poe);
+  font-size: var(--font-size-base);
+  text-align: center;
+}
+
+.search-card__head {
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--tip-line);
+}
+
+.search-card__head--unique { color: var(--poe-rarity-unique); }
+.search-card__head--rare { color: var(--poe-rarity-rare); }
+.search-card__head--magic { color: var(--poe-rarity-magic); }
+.search-card__head--normal { color: var(--poe-rarity-normal); }
+
+.search-card__name,
+.search-card__base {
+  font-size: calc(15px * var(--text-scale));
+  line-height: 1.25;
+}
+
+.search-card__rarity {
+  font-size: var(--font-size-sm);
+  color: var(--text-3);
+}
+
+.search-card__block {
+  padding: 6px 14px;
+}
+
+.search-card__block + .search-card__block {
+  border-top: 1px solid var(--tip-line);
+}
+
+.search-card__props {
+  color: var(--text-2);
+}
+
+.search-card__group {
+  margin-top: 4px;
+  font-size: var(--font-size-sm);
+  font-variant: small-caps;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+}
+
+.search-card__group:first-child {
+  margin-top: 0;
+}
+
+.search-card__mod {
+  color: var(--poe-rarity-magic);
+}
+
+.search-card__range {
+  color: var(--text-2);
+}
+
+.search-card__none {
+  color: var(--text-3);
+}
+
+.search-card__status {
+  font-size: var(--font-size-sm);
+  color: var(--text-3);
 }

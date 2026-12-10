@@ -9,6 +9,7 @@
  */
 
 import { Show, For, createSignal, createEffect, onCleanup, createUniqueId } from "solid-js";
+import type { JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 
 export interface InfoSection {
@@ -22,7 +23,13 @@ export interface InfoSection {
 }
 
 interface InfoTipProps {
-  sections: InfoSection[];
+  sections?: InfoSection[];
+  /** Custom content instead of sections (rendered only while open) */
+  children?: JSX.Element;
+  /** Extra class on the popup (e.g. an item-tooltip look) */
+  popClass?: string;
+  /** Called when it opens (e.g. to load what the content shows) */
+  onOpen?: () => void;
   /** Accessible name of the icon (default "Details") */
   label?: string;
   /** Red icon: one of the sections is a warning */
@@ -35,7 +42,11 @@ export function InfoTip(props: InfoTipProps) {
   let iconRef: HTMLButtonElement | undefined;
   let tipRef: HTMLDivElement | undefined;
 
-  const open = () => { if (iconRef) setAnchor(iconRef.getBoundingClientRect()); };
+  const open = () => {
+    if (!iconRef) return;
+    setAnchor(iconRef.getBoundingClientRect());
+    props.onOpen?.();
+  };
   const close = () => setAnchor(null);
 
   // Below the icon, starting at its left edge; flipped above near the bottom
@@ -97,8 +108,9 @@ export function InfoTip(props: InfoTipProps) {
       </button>
       <Show when={anchor()}>
         <Portal>
-          <div class="info-tip__pop" id={id} role="tooltip" ref={tipRef}>
-            <For each={props.sections}>
+          <div class={`info-tip__pop${props.popClass ? ` ${props.popClass}` : ""}`} id={id} role="tooltip" ref={tipRef}>
+            {props.children}
+            <For each={props.sections ?? []}>
               {(s) => (
                 <div class="info-tip__section">
                   <Show when={s.title}>

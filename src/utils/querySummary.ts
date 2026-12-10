@@ -91,6 +91,28 @@ export function queryBaseTitle(query: Json, isPoe2: boolean): string | null {
   return queryTitle({ ...q, name: undefined, type: undefined }, isPoe2) ?? optionOf(q.name);
 }
 
+/** The item part of a query, for an item-tooltip style card: a unique's name,
+ *  the base type (else the category), the rarity id ("unique", "rare", …). */
+export function queryItem(query: Json, isPoe2: boolean): { name: string | null; base: string | null; rarity: string | null } {
+  const q = query && typeof query === "object" ? query : {};
+  const tf = q.filters?.type_filters?.disabled ? {} : q.filters?.type_filters?.filters ?? {};
+  const category = optionOf(tf.category);
+  return {
+    name: optionOf(q.name),
+    base: optionOf(q.type) ?? (category ? getCategoryLabel(category, isPoe2) : null),
+    rarity: optionOf(tf.rarity),
+  };
+}
+
+/** "Instant buyout", "Online sellers", …; null when the query sets none */
+export function queryStatusLabel(query: Json): string | null {
+  const status = optionOf(query?.status);
+  return status ? STATUS[status] ?? pretty(status) : null;
+}
+
+/** "Unique", "Rare", "Any non-unique", … */
+export const rarityLabel = (id: string): string => RARITY[id] ?? pretty(id);
+
 export function summarizeQuery(query: Json, isPoe2: boolean): QuerySummary {
   const q = query && typeof query === "object" ? query : {};
   const parts: string[] = [];

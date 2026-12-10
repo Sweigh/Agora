@@ -326,7 +326,7 @@ export const tradingGuide = defineGuide({
           <GuidePoints
             points={[
               { anchor: "saved.run", title: "Run", text: "Searches it again, now, in the league you're in." },
-              { anchor: "saved.row", title: "Groups", text: "Drag a search onto a group, or use Move to." },
+              { anchor: "saved.row", title: "Groups", text: "Drag a search by its ≡ handle onto a group, or use Move to. Drag a group by its name to reorder." },
               {
                 anchor: "saved.import",
                 title: "Import",

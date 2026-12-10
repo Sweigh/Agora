@@ -376,3 +376,17 @@ The header's API usage / blocked indicator (`RateLimitIndicator.tsx`) had its ow
 **Cause:** `.sg-card__hint` used `var(--font-size-xs)` (10 px), the size kept for tags and badges.
 **Fix:** `var(--font-size-sm)` (11 px), the size of the new Match hint beside it.
 **Prevention:** `--font-size-xs` only for tags and badges; a hint, label or sentence uses `--font-size-sm` or larger. `check:colours` checks contrast, not size, so this has to be looked for by eye. 63 other rules in `src/styles` still use `--font-size-xs`; most look like tags and badges, but they haven't been checked one by one.
+
+### Group Slide Didn't Show in the App (Fixed — Dec 10 2026)
+
+**What happened:** 1.0.5's slide when a saved-search group moves (↑ ↓) ran in the web demo but not in the app: groups jumped to their new places.
+**Cause:** the Saved view re-created its group sections whenever the order list changed (`<For each={grouped()}>` over new `[group, list]` entries each time). A move set the order at once (the slide starts on those sections), then set it again when `set_saved_search_group_order` answered, with an equal but new list; the sections were re-created and the running animations went with them. In the demo the mocked answer came back before the next frame, so the slide started on the final sections; the app's IPC round trip comes back after the slide has started. (Windows' animation effects were on, so it wasn't `prefers-reduced-motion`.)
+**Fix:** the sections are keyed by group name (`<For each={groupNames()}>`, each section reads its searches from `groupLists()`), so a new list with the same names keeps the same elements; and `reorderSavedSearchGroups` only sets the stored order when the backend changed it. Checked in the web demo with the answer delayed by 150 ms: the same elements before and after, still sliding at 200 ms.
+**Prevention:** a list that animates or holds focus is keyed by something stable (an id or name), not by objects a memo rebuilds; and an optimistic update isn't followed by setting an equal value. A demo mock answers instantly: test anything timing-dependent with a delayed answer.
+
+### "≥" Showed as a Blank in the Game Font (Avoided — Dec 10 2026)
+
+**What happened:** the saved-search ⓘ card (Fontin, like an in-game tooltip) showed "Es:   200" and "( 60)" where the ranges said "≥ 200" and "≥ 60".
+**Cause:** Fontin maps "≥" and "≤" to an empty glyph, so the browser draws nothing and never falls back to another font (fallback only happens for characters a font doesn't have at all).
+**Fix:** the card writes ranges in words the game uses: "60+", "up to 10", "70–80" (`gameRange` in `SearchCard.tsx`).
+**Prevention:** text set in `--font-family-poe` must not rely on "≥" / "≤" (or other symbols Fontin may lack); check symbols in Fontin before using them there. The UI font has them.
