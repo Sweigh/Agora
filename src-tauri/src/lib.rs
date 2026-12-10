@@ -1891,6 +1891,7 @@ async fn search_trade(
     fractured_as_explicit_indices: Option<Vec<usize>>,
     filter_selections: Option<trade_api::FilterSelections>,
     stat_groups: Option<Vec<trade_api::StatGroupInput>>,
+    main_stat_group: Option<trade_api::StatGroupInput>,
     compare_mod_indices: Option<Vec<usize>>,
     ticket: Option<u64>,
     reuse_recent: Option<bool>,
@@ -1914,6 +1915,7 @@ async fn search_trade(
         fractured_as_explicit_indices.as_deref(),
         filter_selections.as_ref(),
         stat_groups.as_deref(),
+        main_stat_group.as_ref(),
         compare_mod_indices.as_deref(),
         trade_api::SearchOptions {
             ticket,
@@ -1949,6 +1951,7 @@ async fn build_trade_query(
     fractured_as_explicit_indices: Option<Vec<usize>>,
     filter_selections: Option<trade_api::FilterSelections>,
     stat_groups: Option<Vec<trade_api::StatGroupInput>>,
+    main_stat_group: Option<trade_api::StatGroupInput>,
     compare_mod_indices: Option<Vec<usize>>,
 ) -> Result<serde_json::Value, String> {
     if filter_service::get_cached_filter_data(is_poe2).is_none() {
@@ -1957,7 +1960,8 @@ async fn build_trade_query(
     let request = trade_api::build_full_request(
         item.as_ref(), is_poe2, &league, enabled_mod_indices.as_deref(), mod_adjustments.as_deref(),
         additional_filters.as_deref(), stat_filters.as_ref(), search_toggles.as_ref(),
-        fractured_as_explicit_indices.as_deref(), filter_selections.as_ref(), stat_groups.as_deref(), compare_mod_indices.as_deref(),
+        fractured_as_explicit_indices.as_deref(), filter_selections.as_ref(), stat_groups.as_deref(), main_stat_group.as_ref(),
+        compare_mod_indices.as_deref(),
     );
     Ok(request["query"].clone())
 }

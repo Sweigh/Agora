@@ -61,10 +61,10 @@ import { mapItemClassToCategory } from "./utils/itemCategoryMap";
 import { computeSmartDefaults } from "./utils/smartDefaults";
 import { emptySelections, initialSelections, toApiSelections, typedStatFiltersForSend } from "./utils/tradeFilters";
 import type { FilterGroupDef, FilterSelectionState } from "./utils/tradeFilters";
-import { toApiStatGroups } from "./utils/statGroups";
+import { defaultMainGroup, toApiMainGroup, toApiStatGroups } from "./utils/statGroups";
 import { applyTransparency, clampTransparency, holdSolid, releaseHold, revealWindow, setGuiding, setPointerInside, setResizing, setSolidOnHover, setSolidOnShow } from "./utils/transparency";
 import { DEFAULT_SEARCH_DEFAULTS, defaultBaseType, smartOptionsFrom, withCollapseDefault, type SearchDefaults } from "./utils/searchDefaults";
-import type { StatGroupState } from "./utils/statGroups";
+import type { MainGroupState, StatGroupState } from "./utils/statGroups";
 import { PRICE_SORT, isCheapestFirst, nextSort, type ResultSort } from "./utils/resultColumns";
 import { showResultCard } from "./components/results/TradeResults";
 import type { ItemSearchResult, PseudoKey, PseudoFilterState } from "./types/trade";
@@ -523,6 +523,12 @@ function AppRefactored() {
   const [statGroups, setStatGroups] = createSignal<StatGroupState[]>([]);
   const updateStatGroups = (update: (groups: StatGroupState[]) => StatGroupState[]) => {
     setStatGroups(update);
+    setFiltersChanged(true);
+  };
+  // The main Stat Filters list's type (And / Not / If / Count); reset with each item
+  const [mainStatGroup, setMainStatGroup] = createSignal<MainGroupState>(defaultMainGroup());
+  const updateMainStatGroup = (g: MainGroupState) => {
+    setMainStatGroup(g);
     setFiltersChanged(true);
   };
 
@@ -1136,6 +1142,7 @@ function AppRefactored() {
         fracturedAsExplicitIndices: fracturedOverrides.length > 0 ? fracturedOverrides : null,
         filterSelections: toApiSelections(filterSelections()),
         statGroups: toApiStatGroups(statGroups()),
+        mainStatGroup: toApiMainGroup(mainStatGroup()),
         compareModIndices: compareModIndicesForSend(),
         ticket: tradeTicket,
       });
@@ -2130,6 +2137,7 @@ function AppRefactored() {
     }
     resetFilterSelections(item);
     setStatGroups([]);
+    setMainStatGroup(defaultMainGroup());
     setEditingSaved(null);
     setEditingLive(null);
 
@@ -2776,6 +2784,7 @@ function AppRefactored() {
       fracturedAsExplicitIndices: fracturedOverrides.length > 0 ? fracturedOverrides : null,
       filterSelections: toApiSelections(filterSelections()),
       statGroups: toApiStatGroups(statGroups()),
+      mainStatGroup: toApiMainGroup(mainStatGroup()),
       compareModIndices: compareModIndicesForSend(),
     };
   };
@@ -3092,6 +3101,7 @@ function AppRefactored() {
     setFilterSelections(prev => ({ status: st.status ?? prev.status, name: st.name, groups: st.selections }));
     setAdditionalFilters(reconcile(st.additional));
     setStatGroups(st.groups);
+    setMainStatGroup(st.mainGroup);
     setFiltersChanged(false);
     return st;
   };
@@ -3269,6 +3279,7 @@ function AppRefactored() {
     setInfluenceOff(false);
     resetFilterSelections(null);
     setStatGroups([]);
+    setMainStatGroup(defaultMainGroup());
     setEditingSaved(null);
     setEditingLive(null);
     setEnabledMods(new Set<number>());
@@ -3821,6 +3832,8 @@ function AppRefactored() {
                   onShowAllFiltersChange={setShowAllFilters}
                   statGroups={statGroups()}
                   onStatGroupsChange={updateStatGroups}
+                  mainStatGroup={mainStatGroup()}
+                  onMainStatGroupChange={updateMainStatGroup}
                   priceInBase={priceInBase}
                   defaultSaveName={defaultSaveName()}
                   defaultSaveGroup={lastSaveGroup()}

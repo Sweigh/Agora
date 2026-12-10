@@ -369,3 +369,10 @@ The header's API usage / blocked indicator (`RateLimitIndicator.tsx`) had its ow
 **Fix:** `min-height: calc(260px * var(--text-scale))` (toolbar, header and about three rows); the view, already `overflow-y: auto`, scrolls instead. The detail panel can now also be folded (`features-market.md` "Currency View: The Detail Panel Folds").
 **Prevention:** a `flex: 1` panel in a scrolling column gets a real minimum height, not `min-height: 0`; `min-height: 0` belongs only where the panel scrolls inside itself.
 
+
+### Stat Group Hints Were 10 px (Fixed — Dec 10 2026)
+
+**What happened:** the one-line hint beside each extra stat group's type ("Every stat in this group must match.", …) was 10 px, under the 11 px minimum for text that's read.
+**Cause:** `.sg-card__hint` used `var(--font-size-xs)` (10 px), the size kept for tags and badges.
+**Fix:** `var(--font-size-sm)` (11 px), the size of the new Match hint beside it.
+**Prevention:** `--font-size-xs` only for tags and badges; a hint, label or sentence uses `--font-size-sm` or larger. `check:colours` checks contrast, not size, so this has to be looked for by eye. 63 other rules in `src/styles` still use `--font-size-xs`; most look like tags and badges, but they haven't been checked one by one.

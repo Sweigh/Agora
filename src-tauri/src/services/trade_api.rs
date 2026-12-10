@@ -3921,6 +3921,7 @@ pub async fn search_trade(
     fractured_as_explicit_indices: Option<&[usize]>,
     filter_selections: Option<&FilterSelections>,
     extra_stat_groups: Option<&[StatGroupInput]>,
+    main_stat_group: Option<&StatGroupInput>,
     compare_mod_indices: Option<&[usize]>,
     options: SearchOptions,
 ) -> Result<SearchResult, String> {
@@ -3972,7 +3973,7 @@ pub async fn search_trade(
     let request_json = build_full_request(
         item, is_poe2, league, enabled_mod_indices, mod_adjustments, additional_filters,
         stat_filters, search_toggles, fractured_as_explicit_indices, filter_selections, extra_stat_groups,
-        compare_mod_indices,
+        main_stat_group, compare_mod_indices,
     );
 
     send_search_json_with(request_json, is_poe2, league, options).await
@@ -3993,9 +3994,13 @@ pub fn build_full_request(
     fractured_as_explicit_indices: Option<&[usize]>,
     filter_selections: Option<&FilterSelections>,
     extra_stat_groups: Option<&[StatGroupInput]>,
+    main_stat_group: Option<&StatGroupInput>,
     compare_mod_indices: Option<&[usize]>,
 ) -> serde_json::Value {
     let mut request = build_trade_request(item, is_poe2, league, enabled_mod_indices, mod_adjustments, additional_filters, stat_filters, search_toggles, fractured_as_explicit_indices);
+    if let Some(main) = main_stat_group {
+        apply_main_group_type(&mut request, main);
+    }
     request.selections = filter_selections.cloned();
     let mut groups: Vec<StatGroupInput> = Vec::new();
     if let (Some(item), Some(compare)) = (item, compare_mod_indices.filter(|c| !c.is_empty())) {
@@ -4010,6 +4015,45 @@ pub fn build_full_request(
     groups.extend(extra_stat_groups.map(|g| g.to_vec()).unwrap_or_default());
     request.extra_stat_groups = groups;
     request.to_json()
+}
+
+/// Types the main stat group (the item's mods, pseudo rows and Add Stat
+/// Filters) can take. Weighted sums need a weight per stat, which only the
+/// extra groups have.
+pub const MAIN_GROUP_TYPES: &[&str] = &["and", "not", "if", "count"];
+
+/// The influence pseudos the PoE1 toggles add: "the item has this influence",
+/// so they stay required whatever the main group's type.
+const INFLUENCE_PSEUDOS: &[&str] = &[
+    "pseudo.pseudo_has_shaper_influence", "pseudo.pseudo_has_elder_influence",
+    "pseudo.pseudo_has_crusader_influence", "pseudo.pseudo_has_redeemer_influence",
+    "pseudo.pseudo_has_hunter_influence", "pseudo.pseudo_has_warlord_influence",
+];
+
+/// Give the main "and" group the type the user picked (Not / If / Count, with
+/// Count's min / max). Influence pseudos move to their own "and" group, so a
+/// Count doesn't count them and a Not doesn't exclude the influence asked for.
+fn apply_main_group_type(request: &mut TradeRequest, main: &StatGroupInput) {
+    let t = main.group_type.as_str();
+    if t == "and" || !MAIN_GROUP_TYPES.contains(&t) {
+        return;
+    }
+    let Some(group) = request.query.stats.iter_mut().find(|g| g.group_type == "and") else { return };
+    let (influence, rest): (Vec<StatFilter>, Vec<StatFilter>) =
+        std::mem::take(&mut group.filters).into_iter().partition(|f| INFLUENCE_PSEUDOS.contains(&f.id.as_str()));
+    group.filters = rest;
+    group.group_type = t.to_string();
+    if t == "count" {
+        let min = main.min.filter(|x| x.is_finite());
+        let max = main.max.filter(|x| x.is_finite());
+        group.value = (min.is_some() || max.is_some()).then(|| MinMax { min, max, option: None });
+    }
+    if group.filters.is_empty() {
+        request.query.stats.retain(|g| !g.filters.is_empty());
+    }
+    if !influence.is_empty() {
+        request.query.stats.push(StatGroup { group_type: "and".into(), filters: influence, value: None });
+    }
 }
 
 /// "Compare only" mods (Dec 3 2026): searched in a `count` group with
@@ -6541,6 +6585,49 @@ Item Level: 82
         assert!(v["filters"].as_array().unwrap().iter().all(|f| f.get("value").is_none()), "no values: they must not narrow");
         assert!(compare_group(["explicit.stat_2".to_string()], &["explicit.stat_2".to_string()]).is_none());
         assert!(compare_group(Vec::<String>::new(), &[]).is_none());
+    }
+
+    #[test]
+    fn the_main_group_takes_the_type_picked() {
+        let sf = |id: &str| StatFilter { id: id.into(), value: None, disabled: None };
+        let with_main = |ids: &[&str]| {
+            let mut req = blank_request(false);
+            req.query.stats = vec![StatGroup { group_type: "and".into(), filters: ids.iter().map(|i| sf(i)).collect(), value: None }];
+            req
+        };
+        let main = |t: &str, min: Option<f64>, max: Option<f64>| StatGroupInput { group_type: t.into(), min, max, ..Default::default() };
+
+        // Count with its range; the influence pseudo stays required in its own "and" group
+        let mut req = with_main(&["explicit.stat_1", "pseudo.pseudo_has_shaper_influence", "explicit.stat_2"]);
+        apply_main_group_type(&mut req, &main("count", Some(2.0), None));
+        let stats = req.to_json()["query"]["stats"].clone();
+        assert_eq!(stats[0]["type"], "count");
+        assert_eq!(stats[0]["value"]["min"], 2.0);
+        assert!(stats[0]["value"].get("max").is_none());
+        assert_eq!(stats[0]["filters"].as_array().unwrap().len(), 2);
+        assert_eq!(stats[1]["type"], "and");
+        assert_eq!(stats[1]["filters"][0]["id"], "pseudo.pseudo_has_shaper_influence");
+
+        // Not / If carry no range, even when one was sent
+        let mut req = with_main(&["explicit.stat_1"]);
+        apply_main_group_type(&mut req, &main("not", Some(1.0), Some(3.0)));
+        let stats = req.to_json()["query"]["stats"].clone();
+        assert_eq!(stats[0]["type"], "not");
+        assert!(stats[0].get("value").is_none());
+
+        // And, weighted sums and unknown types leave the group as it is
+        for t in ["and", "weight", "weight2", "or", ""] {
+            let mut req = with_main(&["explicit.stat_1"]);
+            apply_main_group_type(&mut req, &main(t, Some(1.0), None));
+            assert_eq!(req.query.stats[0].group_type, "and", "{t}");
+            assert!(req.query.stats[0].value.is_none(), "{t}");
+        }
+
+        // Only influence pseudos: no empty group is left behind
+        let mut req = with_main(&["pseudo.pseudo_has_elder_influence"]);
+        apply_main_group_type(&mut req, &main("count", Some(1.0), None));
+        assert_eq!(req.query.stats.len(), 1);
+        assert_eq!(req.query.stats[0].group_type, "and");
     }
 
     #[test]

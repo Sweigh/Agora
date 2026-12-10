@@ -3442,7 +3442,7 @@ input:checked + .toggle-slider::before {
 .sg-card__hint {
   flex: 1;
   min-width: 160px;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   color: var(--text-3);
 }
 
@@ -3508,6 +3508,33 @@ input:checked + .toggle-slider::before {
   font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--color-accent-text);
+}
+
+/* "Match": how the main Stat Filters list is searched (And / Not / If / Count) */
+.main-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 6px;
+}
+
+.main-group__label {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.main-group__type {
+  width: auto;
+  min-width: 90px;
+}
+
+.main-group__hint {
+  flex: 1;
+  min-width: 160px;
+  font-size: var(--font-size-sm);
+  color: var(--text-3);
 }
 
 /* Keyboard-selected search result (↑/↓) */

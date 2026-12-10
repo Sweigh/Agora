@@ -4,12 +4,17 @@
  * Renders a list of manually-added stat filters (each with toggle, category badge,
  * mod text, min/max inputs, and remove button), followed by an always-visible fuzzy
  * search input that lets the user add more filters from the filter database.
- * Pseudo stats appear at the top of search results.
+ * Pseudo stats appear at the top of search results. "Match" sets how the main
+ * list (these rows, plus the item's mods when one is loaded) is searched:
+ * And (default) / Not / If / Count, like the in-game Market's group types.
  */
 
 import { createSignal, createEffect, on, For, Show } from "solid-js";
 import type { FilterSearchResult, AdditionalModFilter } from "../../types";
 import { pressable } from "../../utils/a11y";
+import { NumberBox } from "../trade/NumberBox";
+import { MAIN_GROUP_TYPES } from "../../utils/statGroups";
+import type { MainGroupState, MainGroupType } from "../../utils/statGroups";
 
 interface AdditionalModFiltersProps {
   filters: AdditionalModFilter[];
@@ -21,7 +26,19 @@ interface AdditionalModFiltersProps {
   onUpdateMax: (id: string, value: string) => void;
   onSearch: (query: string) => Promise<FilterSearchResult[]>;
   resetKey?: number;
+  /** How the main list matches (And / Not / If / Count) */
+  mainGroup?: MainGroupState;
+  onMainGroupChange?: (g: MainGroupState) => void;
+  /** An item is loaded: its enabled mods are in the main list too */
+  hasItemStats?: boolean;
 }
+
+const MAIN_HINTS: Record<MainGroupType, string> = {
+  and: "Every enabled stat must match.",
+  not: "Excludes items that have any of these stats.",
+  if: "Each stat is optional, but if the item has it, its value must be in range.",
+  count: "At least Min (and at most Max) of these stats must match.",
+};
 
 /** Map category label to a short badge text and CSS class */
 export function categoryBadge(category: string): { text: string; cssClass: string } {
@@ -67,6 +84,35 @@ export function AdditionalModFilters(props: AdditionalModFiltersProps) {
     // Keep focus in the input so the user can add another filter immediately
     inputRef?.focus();
   };
+
+  /** "Match: And / Not / If / Count" for the main list */
+  const MatchControl = () => {
+    const g = () => props.mainGroup!;
+    const set = (patch: Partial<MainGroupState>) => props.onMainGroupChange!({ ...g(), ...patch });
+    return (
+      <div class="main-group" data-guide="trade.stat-match">
+        <span class="main-group__label">Match</span>
+        <select
+          class="tf-input tf-input--select main-group__type"
+          aria-label="How the stat filters match"
+          value={g().type}
+          onChange={(e) => set({ type: e.currentTarget.value as MainGroupType })}
+        >
+          <For each={MAIN_GROUP_TYPES}>{(t) => <option value={t.id} selected={t.id === g().type}>{t.label}</option>}</For>
+        </select>
+        <Show when={g().type === "count"}>
+          <div class="tf-row__controls">
+            <NumberBox value={g().min} placeholder="min" label="Minimum number of matching stats" step={1} onChange={(v) => set({ min: v })} />
+            <NumberBox value={g().max} placeholder="max" label="Maximum number of matching stats" step={1} onChange={(v) => set({ max: v })} />
+          </div>
+        </Show>
+        <span class="main-group__hint">
+          {MAIN_HINTS[g().type]}{props.hasItemStats ? " Includes the item's mods above." : ""}
+        </span>
+      </div>
+    );
+  };
+  const showMatch = () => !!props.mainGroup && !!props.onMainGroupChange;
 
   const handleWheel = (
     e: WheelEvent,
@@ -119,6 +165,9 @@ export function AdditionalModFilters(props: AdditionalModFiltersProps) {
             </div>
           </div>
         </div>
+        <Show when={showMatch()}>
+          <MatchControl />
+        </Show>
         <div class="mod-list__items">
           <For each={props.filters}>
             {(filter) => {
@@ -179,6 +228,11 @@ export function AdditionalModFilters(props: AdditionalModFiltersProps) {
             }}
           </For>
         </div>
+      </Show>
+
+      {/* No added rows, but the item's mods form the list: its Match here */}
+      <Show when={showMatch() && props.filters.length === 0 && props.hasItemStats}>
+        <MatchControl />
       </Show>
 
       {/* Search section header */}

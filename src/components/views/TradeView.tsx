@@ -16,7 +16,7 @@ import type { CategoryEntry } from "../../utils/itemCategoryMap";
 import { TradeFilterSections } from "../trade/TradeFilterSections";
 import { StatGroupsEditor } from "../trade/StatGroupsEditor";
 import { SaveSearchButton } from "../trade/SaveSearchButton";
-import type { StatGroupState } from "../../utils/statGroups";
+import type { MainGroupState, StatGroupState } from "../../utils/statGroups";
 import type { FilterGroupDef, FilterSelectionState } from "../../utils/tradeFilters";
 import type { ResultSort } from "../../utils/resultColumns";
 import { hotkeyText } from "../../utils/guides";
@@ -160,6 +160,9 @@ interface TradeViewProps {
   // Extra stat groups (Not / If / Count / Weighted Sum)
   statGroups: StatGroupState[];
   onStatGroupsChange: (update: (groups: StatGroupState[]) => StatGroupState[]) => void;
+  /** How the main Stat Filters list matches (And / Not / If / Count) */
+  mainStatGroup: MainGroupState;
+  onMainStatGroupChange: (g: MainGroupState) => void;
   // Pagination props (for results tab)
   hasSearched: boolean;
   loadedCount: number;
@@ -845,6 +848,9 @@ export function TradeView(props: TradeViewProps) {
               onUpdateMin={props.onUpdateAdditionalMin}
               onUpdateMax={props.onUpdateAdditionalMax}
               onSearch={props.onSearchFilters}
+              mainGroup={props.mainStatGroup}
+              onMainGroupChange={props.onMainStatGroupChange}
+              hasItemStats={!!props.item}
             />
 
             {/* Extra stat groups: Not / If / Count / Weighted Sum (in-game group types) */}

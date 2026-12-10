@@ -9,6 +9,7 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { SavedSearch } from "../../utils/savedSearches";
 import { relativeTime } from "../../utils/savedSearches";
+import { queryBaseTitle } from "../../utils/querySummary";
 
 interface Props {
   searches: SavedSearch[];
@@ -159,7 +160,42 @@ export function SearchesView(props: Props) {
     const i = order.indexOf(target);
     if (i < 0) return;
     order.splice(after ? i + 1 : i, 0, g);
-    props.onReorderGroups(order);
+    slideGroups(() => props.onReorderGroups(order));
+  };
+
+  let viewEl: HTMLDivElement | undefined;
+  /** Run a reorder, then slide each group from its old place to its new one
+   *  (FLIP: measure, move, animate the difference away). The sections are
+   *  re-created, so keyboard focus goes back to the ↑ / ↓ that was pressed
+   *  (or the group's other arrow, once that one is disabled at the end). */
+  const slideGroups = (reorder: () => void) => {
+    const sections = () => [...(viewEl?.querySelectorAll<HTMLElement>(".ss-group[data-group]") ?? [])];
+    const before = new Map(sections().map((el) => [el.dataset.group!, el.getBoundingClientRect().top]));
+    const active = document.activeElement as HTMLElement | null;
+    const focusLabel = active?.classList.contains("ss-group__move") ? active.getAttribute("aria-label") : null;
+    const focusGroup = active?.closest<HTMLElement>(".ss-group")?.dataset.group;
+    reorder();
+    requestAnimationFrame(() => {
+      if (focusLabel) {
+        const same = viewEl?.querySelector<HTMLButtonElement>(`button[aria-label="${CSS.escape(focusLabel)}"]`);
+        const other = [...(viewEl?.querySelectorAll<HTMLElement>(".ss-group[data-group]") ?? [])]
+          .find((el) => el.dataset.group === focusGroup)
+          ?.querySelector<HTMLButtonElement>(".ss-group__move:not(:disabled)");
+        (same && !same.disabled ? same : other)?.focus();
+      }
+      if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+      const scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--motion-scale")) || 1;
+      for (const el of sections()) {
+        const old = before.get(el.dataset.group!);
+        if (old === undefined) continue;
+        const dy = old - el.getBoundingClientRect().top;
+        if (Math.abs(dy) < 1) continue;
+        el.animate(
+          [{ transform: `translateY(${dy}px)` }, { transform: "translateY(0)" }],
+          { duration: 260 * scale, easing: "cubic-bezier(0.2, 0, 0, 1)" },
+        );
+      }
+    });
   };
 
   /** Visible searches by group: named groups in order, then Ungrouped; newest first inside */
@@ -238,7 +274,7 @@ export function SearchesView(props: Props) {
           </Show>
           <div class="saved-search__meta">
             <span class="saved-search__badge">{s.is_poe2 ? "PoE2" : "PoE1"}</span>
-            <Show when={s.league}><span>{s.league}</span></Show>
+            <span class="saved-search__base">{queryBaseTitle(s.query, s.is_poe2) ?? "Any item"}</span>
             <span>· {relativeTime(s.updated_at)}</span>
             <Show when={props.editingId === s.id}><span class="saved-search__editing">· in the editor</span></Show>
           </div>
@@ -309,7 +345,7 @@ export function SearchesView(props: Props) {
   };
 
   return (
-    <div class="searches-view" data-guide="saved.view">
+    <div class="searches-view" data-guide="saved.view" ref={viewEl}>
       <div class="searches-view__header">
         <h2 class="searches-view__title">Saved Searches</h2>
         <div class="searches-view__filter" role="group" aria-label="Show searches for">
@@ -364,6 +400,7 @@ export function SearchesView(props: Props) {
             return (
               <section
                 class="ss-group"
+                data-group={group}
                 classList={{
                   "ss-group--drop-target": dropTarget() === group,
                   "ss-group--dragging": draggingGroup() === group,

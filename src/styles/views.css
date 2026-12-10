@@ -3641,6 +3641,11 @@
   color: var(--text-3);
 }
 
+/* What the search looks for (base type, else rarity + category) */
+.saved-search__base {
+  color: var(--text-2);
+}
+
 .saved-search__badge {
   padding: 0 5px;
   border: 1px solid var(--line-strong);

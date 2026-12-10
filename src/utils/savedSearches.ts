@@ -8,8 +8,8 @@
 import type { AdditionalModFilter, FilterSearchResult, StatFilters } from "../types";
 import { bindingFor, emptyGenericValue, SOCKET_COLOURS } from "./tradeFilters";
 import type { FilterSelectionState, GenericFilterValue } from "./tradeFilters";
-import { STAT_GROUP_TYPES, newStatGroup } from "./statGroups";
-import type { StatGroupState, StatGroupType } from "./statGroups";
+import { MAIN_GROUP_TYPES, STAT_GROUP_TYPES, defaultMainGroup, newStatGroup } from "./statGroups";
+import type { MainGroupState, MainGroupType, StatGroupState, StatGroupType } from "./statGroups";
 
 export interface SavedSearch {
   id: string;
@@ -57,6 +57,8 @@ export interface EditorState {
   stats: Partial<Record<keyof StatFilters, { enabled: boolean; min: number | null; max: number | null }>>;
   selections: FilterSelectionState["groups"];
   additional: AdditionalModFilter[];
+  /** The main list's type (And / Not / If / Count) */
+  mainGroup: MainGroupState;
   groups: StatGroupState[];
   /** Parts of the query the editor can't show (they are not kept when editing) */
   unmapped: string[];
@@ -76,6 +78,7 @@ export function queryToEditorState(
     stats: {},
     selections: {},
     additional: [],
+    mainGroup: defaultMainGroup(),
     groups: [],
     unmapped: [],
   };
@@ -112,8 +115,10 @@ export function queryToEditorState(
     }
   }
 
-  // stats: the first "and" group → Add Stat Filters; the rest → extra stat groups
+  // stats: the first And / Not / If / Count group → Add Stat Filters (with its
+  // type); the rest → extra stat groups
   const known = new Set(STAT_GROUP_TYPES.map((t) => t.id as string));
+  const mainTypes = new Set(MAIN_GROUP_TYPES.map((t) => t.id as string));
   let mainUsed = false;
   for (const gval of Array.isArray(query.stats) ? query.stats : []) {
     const g = obj(gval);
@@ -121,8 +126,13 @@ export function queryToEditorState(
     const type = str(g.type) ?? "and";
     const filters = (Array.isArray(g.filters) ? g.filters : []).map((f) => obj(f)).filter((f): f is Json => !!f && !!str(f.id));
     if (!known.has(type)) { out.unmapped.push(`"${type}" stat group`); continue; }
-    if (type === "and" && !mainUsed && g.disabled !== true) {
+    if (mainTypes.has(type) && !mainUsed && g.disabled !== true) {
       mainUsed = true;
+      out.mainGroup = {
+        type: type as MainGroupType,
+        min: type === "count" ? num(obj(g.value)?.min) : null,
+        max: type === "count" ? num(obj(g.value)?.max) : null,
+      };
       for (const f of filters) {
         const id = str(f.id)!;
         const v = obj(f.value) ?? {};

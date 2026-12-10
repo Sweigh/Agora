@@ -21,6 +21,26 @@ export const STAT_GROUP_TYPES: { id: StatGroupType; label: string; hint: string 
 ];
 
 export const isWeighted = (t: StatGroupType) => t === "weight" || t === "weight2";
+
+/** Types the main Stat Filters list can take (the item's mods, pseudo rows and
+ *  Add Stat Filters). Weighted sums need a weight on every stat: extra groups only. */
+export type MainGroupType = "and" | "not" | "if" | "count";
+export const MAIN_GROUP_TYPES = STAT_GROUP_TYPES.filter((t): t is { id: MainGroupType; label: string; hint: string } =>
+  t.id === "and" || t.id === "not" || t.id === "if" || t.id === "count");
+
+export interface MainGroupState {
+  type: MainGroupType;
+  /** Count only: how many of the stats must match */
+  min: number | null;
+  max: number | null;
+}
+export const defaultMainGroup = (): MainGroupState => ({ type: "and", min: null, max: null });
+
+/** Payload for search_trade's `mainStatGroup`: null for And (the default) */
+export function toApiMainGroup(g: MainGroupState) {
+  if (g.type === "and") return null;
+  return { type: g.type, min: g.type === "count" ? g.min : null, max: g.type === "count" ? g.max : null, disabled: false, filters: [] };
+}
 export const hasGroupRange = (t: StatGroupType) => t === "count" || isWeighted(t);
 
 export interface StatGroupFilterState {

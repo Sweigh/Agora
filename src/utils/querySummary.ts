@@ -80,6 +80,17 @@ export function queryTitle(query: Json, isPoe2: boolean): string | null {
   return rarityLabel ? `${rarityLabel} items` : null;
 }
 
+/** The item kind a query looks for, without a unique's name: its base type
+ *  ("Dueling Wand"), else rarity + category ("Rare Wand"), else a unique's
+ *  name; null when it sets none of these. Shown on saved searches, whose own name is often the item's. */
+export function queryBaseTitle(query: Json, isPoe2: boolean): string | null {
+  const q = query && typeof query === "object" ? query : {};
+  const type = optionOf(q.type);
+  if (type) return type;
+  // A unique searched by name alone: its name
+  return queryTitle({ ...q, name: undefined, type: undefined }, isPoe2) ?? optionOf(q.name);
+}
+
 export function summarizeQuery(query: Json, isPoe2: boolean): QuerySummary {
   const q = query && typeof query === "object" ? query : {};
   const parts: string[] = [];
