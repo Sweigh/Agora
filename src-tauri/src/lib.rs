@@ -3461,7 +3461,7 @@ fn detect_active_game() -> Option<u8> {
     game_state.get_active_game()
 }
 
-/// Tauri command: Fetch currency pricing from poe.ninja / Poe2Scout
+/// Tauri command: Fetch currency pricing from poe.ninja
 #[tauri::command]
 async fn fetch_currency_pricing(
     app: tauri::AppHandle,

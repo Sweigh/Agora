@@ -1,6 +1,6 @@
-// Ninja Pricing Service - fetches currency pricing from poe.ninja and Poe2Scout
+// Ninja Pricing Service - fetches currency pricing from poe.ninja
 // PoE1: poe.ninja Exchange API (unified endpoint for all currency/item types)
-// PoE2: poe.ninja undocumented PoE2 API (primary), Poe2Scout (fallback)
+// PoE2: poe.ninja's PoE2 Exchange API (no fallback: Poe2Scout's API is gone)
 //
 // Uses Moka for lock-free TTL-based caching (60 minute default).
 // Has its own HTTP client separate from the trade API rate limiter.
@@ -52,7 +52,7 @@ fn normalize_category_for_merge(category: &str, item_name: &str, existing_catego
         }
         "Oils & Extractor" => "Oils".to_string(),
         "Expedition Currency" => "Expedition".to_string(),
-        // PoE2 scout fallback mappings
+        // PoE2 trade-site labels → poe.ninja categories
         "Ritual" if existing_categories.contains("Omens") => "Omens".to_string(),
         "Ultimatum" if existing_categories.contains("Soul Cores") => "Soul Cores".to_string(),
         // PoE2 "Vaal" (Temple of Atziri currency): poe.ninja prices it under
@@ -751,20 +751,7 @@ fn build_poe1_exchange_types() -> Vec<(String, String)> {
     result
 }
 
-/// PoE2 types to query from Poe2Scout fallback API.
-const POE2_SCOUT_TYPES: &[(&str, &str)] = &[
-    ("Currency", "Currency"),
-    ("Fragments", "Fragments"),
-    ("Runes", "Runes"),
-    ("Essences", "Essences"),
-    ("Talismans", "Talismans"),
-    ("Ultimatum", "Soul Cores"),
-    ("Ritual", "Omens"),
-    ("Expedition", "Expedition"),
-    ("Breach", "Breach"),
-    ("Delirium", "Delirium"),
-    ("UncutGems", "Uncut Gems"),
-];
+
 
 // ============================================================================
 // poe.ninja Exchange API response types (PoE1)
@@ -832,30 +819,6 @@ struct NinjaExchangeItem {
 }
 
 // ============================================================================
-// Poe2Scout API response types
-// ============================================================================
-
-#[derive(Debug, Deserialize)]
-struct Poe2ScoutItemsResponse {
-    #[serde(default)]
-    items: Vec<Poe2ScoutItem>,
-    #[serde(default)]
-    pages: i32,
-}
-
-#[derive(Debug, Deserialize)]
-struct Poe2ScoutItem {
-    #[serde(default)]
-    text: Option<String>,
-    #[serde(rename = "apiId", default)]
-    api_id: Option<String>,
-    #[serde(rename = "iconUrl", default)]
-    icon_url: Option<String>,
-    #[serde(rename = "currentPrice", default)]
-    current_price: Option<f64>,
-}
-
-// ============================================================================
 // Public API
 // ============================================================================
 
@@ -891,18 +854,22 @@ pub async fn fetch_pricing_with_progress(league: &str, is_poe2: bool, progress: 
     // Fetch fresh data from API
     let mut snapshot = if is_poe2 {
         if let Some(ref p) = progress { p("Fetching PoE2 currency data..."); }
-        fetch_poe2_pricing(league).await?
+        fetch_poe2_ninja(league).await?
     } else {
         fetch_poe1_pricing(league, progress.as_ref()).await?
     };
     snapshot.league = league.to_string();
     snapshot.is_poe2 = is_poe2;
 
-    // Cache successful results (memory + disk) — never cache degraded data
+    // Cache successful results (memory + disk). The rest are kept 5 minutes in
+    // memory only: a partial snapshot (a category failed), and a league poe.ninja
+    // has no prices for yet. That one used to be kept nowhere, so every view
+    // that asked for prices on a launch day re-asked poe.ninja for every category
+    // (Dec 11 2026). A real failure is an Err above and isn't kept at all.
     if is_cacheable_snapshot(&snapshot) {
         PRICING_CACHE.insert(cache_key, snapshot.clone()).await;
         save_snapshot_to_disk(league, is_poe2, &snapshot);
-    } else if has_real_prices(&snapshot) {
+    } else {
         DEGRADED_CACHE.insert(cache_key, snapshot.clone()).await;
     }
 
@@ -1138,7 +1105,7 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
             items: Vec::new(),
             high_tier_currency_name: "Divine Orb".to_string(),
             categories,
-            error_message: Some(format!("No currency data available for league \"{}\". The league may not be supported.", league)),
+            error_message: Some(no_prices_yet_message(league)),
             data_timestamp: None,
             data_source: Some("poe.ninja".to_string()),
             fetch_time: now,
@@ -1192,6 +1159,15 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
         league: String::new(), // stamped in fetch_pricing_with_progress
         is_poe2: false,
     })
+}
+
+/// Shown when poe.ninja answered but has no prices for the league (both games):
+/// a league that just started, or one poe.ninja doesn't track
+fn no_prices_yet_message(league: &str) -> String {
+    format!(
+        "poe.ninja has no prices for {} yet. A new league's prices appear a few hours after it starts; Agora checks again by itself.",
+        league
+    )
 }
 
 /// Exchange category without which a snapshot is useless (no divine/exalted
@@ -1406,27 +1382,12 @@ fn item_rows(lines: Vec<NinjaItemLine>, display_name: &str) -> Vec<PricingItem> 
 }
 
 // ============================================================================
-// PoE2 — poe.ninja undocumented API (primary) + Poe2Scout (fallback)
+// PoE2 — poe.ninja's Exchange API. (Poe2Scout was the fallback until Dec 11
+// 2026: its API answered with its website's HTML since at least Dec 2, so it
+// priced nothing, cost 11 requests per load, and its made-up exalted rate put
+// "1 c = 33.3 ex" in the header. See "Made-Up Exalted Rate …" in
+// fixed-trade-and-network.md.)
 // ============================================================================
-
-async fn fetch_poe2_pricing(league: &str) -> Result<PricingSnapshot, String> {
-    // Try poe.ninja PoE2 API first (faster, single request)
-    match fetch_poe2_ninja(league).await {
-        Ok(snapshot) if !snapshot.items.is_empty() => {
-            println!("[NinjaPricing] PoE2 poe.ninja: {} items", snapshot.items.len());
-            return Ok(snapshot);
-        }
-        Ok(_) => {
-            println!("[NinjaPricing] PoE2 poe.ninja returned empty, falling back to Poe2Scout");
-        }
-        Err(e) => {
-            println!("[NinjaPricing] PoE2 poe.ninja failed: {}, falling back to Poe2Scout", e);
-        }
-    }
-
-    // Fallback to Poe2Scout
-    fetch_poe2_scout(league).await
-}
 
 /// poe.ninja PoE2 Exchange API types (verified against the live API Nov 2026;
 /// unknown types return an empty list). (api type, display category)
@@ -1464,8 +1425,8 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
     // chaos per Exalted Orb, from core.rates of the Currency response
     let mut exalted_chaos: Option<f64> = None;
 
-    // poe.ninja categories: today's discovered list, else every candidate
-    // (kept for a day, like PoE1)
+    // poe.ninja categories: the discovered list while it's trusted, else every
+    // candidate (like PoE1; see ninja_types_recheck_secs)
     let known = load_ninja_types(league, true);
     let discovering = known.is_none();
     let types = match known {
@@ -1498,7 +1459,7 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
                 items.extend(cat_items);
             }
             // Without the Currency category the snapshot is useless (no exalted rate,
-            // no core currencies) — fail so the caller can fall back / not cache it.
+            // no core currencies): fail, so nothing is cached and the window says so.
             Err(e) if is_required_category(api_name) => {
                 return Err(format!("Currency category failed: {}", e));
             }
@@ -1511,6 +1472,10 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
     if discovering {
         save_discovered_types(league, true, found, Vec::new());
     }
+
+    // poe.ninja answered (Currency didn't fail) but priced nothing: a league that
+    // just started. No exalted rate exists, so none is made up
+    let league_has_prices = items.iter().any(|i| i.chaos_value > 0.0);
 
     // Ensure Chaos Orb is present with value 1
     if !items.iter().any(|i| i.name.eq_ignore_ascii_case("Chaos Orb")) {
@@ -1529,6 +1494,10 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
             max_volume_rate: None,
             sparkline_data: None,
         });
+    }
+
+    if !league_has_prices {
+        return Ok(poe2_no_prices_snapshot(league, items, now));
     }
 
     // Exalted Orb value in chaos (PoE2 high-tier display currency)
@@ -1566,104 +1535,30 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
     })
 }
 
-async fn fetch_poe2_scout(league: &str) -> Result<PricingSnapshot, String> {
-    let mut all_items: Vec<PricingItem> = Vec::new();
-    let mut populated_categories: Vec<String> = Vec::new();
-    let mut seen_names = std::collections::HashSet::new();
-    let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
-
-    for &(api_name, display_name) in POE2_SCOUT_TYPES {
-        match fetch_poe2_scout_category(league, api_name, display_name).await {
-            Ok(items) => {
-                let mut added_any = false;
-                for item in items {
-                    if seen_names.insert(item.name.clone()) {
-                        all_items.push(item);
-                        added_any = true;
-                    }
-                }
-                if added_any {
-                    populated_categories.push(display_name.to_string());
-                }
-            }
-            Err(e) => {
-                eprintln!("[NinjaPricing] Poe2Scout {} failed: {}", api_name, e);
-            }
-        }
-
-        // Small delay between categories
-        tokio::time::sleep(Duration::from_millis(600)).await;
+/// The snapshot for a league poe.ninja answered for but priced nothing in (a
+/// league that just started): Chaos Orb (1 chaos by definition) and the trade
+/// site's currencies unpriced, **no exalted rate** (high_tier_value 0, so the
+/// header shows no rate), and a message saying so. Not cached for long (no real
+/// prices): kept 5 minutes, then asked again.
+fn poe2_no_prices_snapshot(league: &str, mut items: Vec<PricingItem>, now: String) -> PricingSnapshot {
+    for item in &mut items {
+        item.high_tier_value = 0.0;
     }
-
-    // Ensure Chaos Orb is present
-    if !all_items.iter().any(|i| i.name.eq_ignore_ascii_case("Chaos Orb")) {
-        all_items.push(PricingItem {
-            id: "chaos".to_string(),
-            name: "Chaos Orb".to_string(),
-            icon: currency_service::get_icon_url("Chaos Orb", true),
-            category: "Currency".to_string(),
-            chaos_value: 1.0,
-            high_tier_value: 0.0,
-            change_7d: None,
-            ninja_api_type: None,
-            details_id: None,
-            volume: None,
-            max_volume_currency: None,
-            max_volume_rate: None,
-            sparkline_data: None,
-        });
-    }
-
-    // Calculate Exalted values
-    let exalted_chaos = all_items.iter()
-        .find(|i| i.name.eq_ignore_ascii_case("Exalted Orb"))
-        .map(|i| i.chaos_value)
-        .unwrap_or(0.03);
-
-    if exalted_chaos > 0.0 {
-        for item in &mut all_items {
-            item.high_tier_value = item.chaos_value / exalted_chaos;
-        }
-    }
-
-    // Merge unpriced currencies from trade API static data
-    merge_unpriced_currencies(&mut all_items, true);
-
-    // Sort: priced items first (descending), unpriced last (alphabetical)
-    sort_pricing_items(&mut all_items);
-
-    // Rebuild categories from all items (including newly merged unpriced ones)
-    let categories = priced_categories(&all_items);
-
-    if all_items.is_empty() {
-        return Ok(PricingSnapshot {
-            items: Vec::new(),
-            high_tier_currency_name: "Exalted Orb".to_string(),
-            categories,
-            error_message: Some(format!("No currency data available for league \"{}\". Poe2Scout may not have data yet.", league)),
-            data_timestamp: None,
-            data_source: Some("poe2scout".to_string()),
-            fetch_time: now,
-            data_unchanged: false,
-            league: String::new(), // stamped in fetch_pricing_with_progress
-            is_poe2: false,
-        });
-    }
-
-    println!("[NinjaPricing] Poe2Scout total: {} items", all_items.len());
-
-    Ok(PricingSnapshot {
-        items: all_items,
+    merge_unpriced_currencies(&mut items, true);
+    sort_pricing_items(&mut items);
+    let categories = priced_categories(&items);
+    PricingSnapshot {
+        items,
         high_tier_currency_name: "Exalted Orb".to_string(),
         categories,
-        error_message: None,
+        error_message: Some(no_prices_yet_message(league)),
         data_timestamp: None,
-        data_source: Some("poe2scout".to_string()),
+        data_source: Some("poe.ninja Exchange".to_string()),
         fetch_time: now,
         data_unchanged: false,
         league: String::new(), // stamped in fetch_pricing_with_progress
         is_poe2: false,
-    })
+    }
 }
 
 // ============================================================================
@@ -2100,81 +1995,6 @@ mod poe2_history_tests {
     }
 }
 
-// ============================================================================
-// Poe2Scout (fallback for PoE2)
-// ============================================================================
-
-async fn fetch_poe2_scout_category(league: &str, api_name: &str, display_name: &str) -> Result<Vec<PricingItem>, String> {
-    let mut all_items = Vec::new();
-    let mut page = 1;
-    let mut total_pages;
-
-    loop {
-        let url = format!(
-            "https://poe2scout.com/api/items/currency/{}?league={}&referenceCurrency=chaos&perPage=100&page={}",
-            api_name,
-            urlencoding::encode(league),
-            page
-        );
-
-        let resp = pricing_client().get(&url).send().await
-            .map_err(|e| format!("HTTP error: {}", e))?;
-
-        if !resp.status().is_success() {
-            return Err(format!("HTTP {}", resp.status()));
-        }
-
-        let data: Poe2ScoutItemsResponse = resp.json().await
-            .map_err(|e| format!("JSON parse error: {}", e))?;
-
-        if data.items.is_empty() {
-            break;
-        }
-
-        total_pages = data.pages;
-
-        for item in &data.items {
-            let name = match &item.text {
-                Some(t) if !t.is_empty() => t.clone(),
-                _ => continue,
-            };
-
-            let chaos_value = item.current_price.unwrap_or(0.0);
-            if chaos_value <= 0.0 {
-                continue;
-            }
-
-            let icon = item.icon_url.clone()
-                .or_else(|| currency_service::get_icon_url(&name, true));
-
-            all_items.push(PricingItem {
-                id: item.api_id.clone().unwrap_or_else(|| name.to_lowercase().replace(' ', "-")),
-                name,
-                icon,
-                category: display_name.to_string(),
-                chaos_value,
-                high_tier_value: 0.0, // calculated later
-                change_7d: None, // Poe2Scout doesn't provide sparklines
-                ninja_api_type: None,
-                details_id: None,
-                volume: None, // Poe2Scout doesn't provide volume data
-                max_volume_currency: None,
-                max_volume_rate: None,
-                sparkline_data: None,
-            });
-        }
-
-        page += 1;
-        if page > total_pages {
-            break;
-        }
-
-        // Respect Poe2Scout rate limits
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
-
-    Ok(all_items)
-}
 
 #[cfg(test)]
 mod tests {
@@ -2413,6 +2233,26 @@ mod category_discovery_tests {
         assert!(ninja_types_fresh(&types(&["Currency", "Runes"], Some(NINJA_TYPES_RECHECK_SECS)), now));
         // An empty list is never trusted
         assert!(!ninja_types_fresh(&types(&[], Some(NINJA_TYPES_RECHECK_SECS)), now));
+    }
+
+    fn chaos_row() -> PricingItem {
+        PricingItem {
+            id: "chaos".into(), name: "Chaos Orb".into(), icon: None, category: "Currency".into(),
+            chaos_value: 1.0, high_tier_value: 33.3, change_7d: None, ninja_api_type: None, details_id: None,
+            volume: None, max_volume_currency: None, max_volume_rate: None, sparkline_data: None,
+        }
+    }
+
+    #[test]
+    fn a_league_without_prices_gets_no_made_up_exalted_rate() {
+        // Dec 11 2026: poe.ninja empty for Conquerors of Wraeclast, Poe2Scout's
+        // 0.03 chaos per exalted put "1 c = 33.3 ex" in the header
+        let s = poe2_no_prices_snapshot("Conquerors of Wraeclast", vec![chaos_row()], "now".into());
+        assert!(s.items.iter().all(|i| i.high_tier_value == 0.0), "no exalted rate: the header shows none");
+        let msg = s.error_message.clone().expect("says why there are no prices");
+        assert!(msg.contains("poe.ninja has no prices for Conquerors of Wraeclast yet"), "{}", msg);
+        assert_eq!(s.data_source.as_deref(), Some("poe.ninja Exchange"), "not credited to a fallback");
+        assert!(!is_cacheable_snapshot(&s), "not kept for an hour (only the 5-minute cache)");
     }
 
     #[test]

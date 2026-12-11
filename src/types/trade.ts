@@ -275,7 +275,7 @@ export interface ModWithTier {
 // Currency Exchange & Pricing Types
 // =============================================================================
 
-/** Currency pricing snapshot from poe.ninja / Poe2Scout */
+/** Currency pricing snapshot from poe.ninja */
 export interface PricingSnapshot {
   items: PricingItem[];
   high_tier_currency_name: string;

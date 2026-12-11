@@ -3512,7 +3512,7 @@ function AppRefactored() {
     }
   };
 
-  // Fetch currency pricing from poe.ninja / Poe2Scout.
+  // Fetch currency pricing from poe.ninja.
   // force=true is the manual refresh (clears the table and bypasses the cache).
   // Each fetch takes a new pricingGen; a response is dropped if a newer fetch or a
   // league/game change happened meanwhile (it would be for the wrong league/game).
