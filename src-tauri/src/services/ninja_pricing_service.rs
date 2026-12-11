@@ -540,15 +540,52 @@ fn label_guesses_as(labels: &[String], singular: bool) -> Vec<(String, String)> 
     out
 }
 
-/// Which poe.ninja categories answered with prices for a league (re-checked daily)
+/// Which poe.ninja categories answered with prices for a league (re-checked
+/// daily, hourly while a league is still filling: see `ninja_types_recheck_secs`)
 #[derive(Serialize, Deserialize, Default)]
 struct NinjaTypeCache {
     checked: u64,
     exchange: Vec<(String, String)>,
     item: Vec<(String, String)>,
+    /// How long this list is trusted; absent in files saved before Dec 11 2026
+    /// (judged by their content, `ninja_types_ttl`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    recheck_secs: Option<u64>,
 }
 
 const NINJA_TYPES_RECHECK_SECS: u64 = 24 * 3600;
+/// A league with no prices yet, or one whose list is still growing (launch day)
+const NINJA_TYPES_EARLY_RECHECK_SECS: u64 = 3600;
+
+/// Categories in a list besides the required one (Currency is kept even when
+/// empty, so it says nothing about whether the league has prices)
+fn priced_count(c: &NinjaTypeCache) -> usize {
+    c.exchange.iter().filter(|(t, _)| !is_required_category(t)).count() + c.item.len()
+}
+
+/// How long a newly discovered list is trusted. Dec 11 2026 (PoE2 1.0 launch):
+/// discovery ran while poe.ninja had nothing for the new league, kept only
+/// Currency, and that list was trusted for a day: no Essences, Runes, Verisium …
+/// prices in the new league until the next morning. A list is kept for the day
+/// only once it stopped changing: no prices yet, a first look (the league may be
+/// hours old) or a list longer than the last one is checked again in an hour.
+fn ninja_types_recheck_secs(previous_priced: Option<usize>, priced: usize) -> u64 {
+    match previous_priced {
+        _ if priced == 0 => NINJA_TYPES_EARLY_RECHECK_SECS,
+        Some(prev) if priced <= prev => NINJA_TYPES_RECHECK_SECS,
+        _ => NINJA_TYPES_EARLY_RECHECK_SECS,
+    }
+}
+
+/// How long a saved list is trusted (an older file without `recheck_secs`:
+/// a day, unless it holds no priced category)
+fn ninja_types_ttl(c: &NinjaTypeCache) -> u64 {
+    c.recheck_secs.unwrap_or(if priced_count(c) == 0 { NINJA_TYPES_EARLY_RECHECK_SECS } else { NINJA_TYPES_RECHECK_SECS })
+}
+
+fn ninja_types_fresh(c: &NinjaTypeCache, now: u64) -> bool {
+    now.saturating_sub(c.checked) < ninja_types_ttl(c) && !c.exchange.is_empty()
+}
 
 fn ninja_types_path(league: &str, is_poe2: bool) -> Option<std::path::PathBuf> {
     let safe: String = league.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
@@ -556,11 +593,35 @@ fn ninja_types_path(league: &str, is_poe2: bool) -> Option<std::path::PathBuf> {
     dirs::config_dir().map(|p| p.join("Agora").join("Data").join(format!("NinjaTypes_{}_{}.json", safe, game)))
 }
 
-fn load_ninja_types(league: &str, is_poe2: bool) -> Option<NinjaTypeCache> {
+/// The saved list, however old
+fn read_ninja_types(league: &str, is_poe2: bool) -> Option<NinjaTypeCache> {
     let text = std::fs::read_to_string(ninja_types_path(league, is_poe2)?).ok()?;
-    let c: NinjaTypeCache = serde_json::from_str(&text).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// The saved list while it's trusted, else None (discover again)
+fn load_ninja_types(league: &str, is_poe2: bool) -> Option<NinjaTypeCache> {
+    let c = read_ninja_types(league, is_poe2)?;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
-    (now.saturating_sub(c.checked) < NINJA_TYPES_RECHECK_SECS && !c.exchange.is_empty()).then_some(c)
+    ninja_types_fresh(&c, now).then_some(c)
+}
+
+/// Saves a newly discovered list, trusted for as long as `ninja_types_recheck_secs`
+/// says (compared with the list it replaces)
+fn save_discovered_types(league: &str, is_poe2: bool, exchange: Vec<(String, String)>, item: Vec<(String, String)>) {
+    let checked = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let previous = read_ninja_types(league, is_poe2).map(|c| priced_count(&c));
+    let mut cache = NinjaTypeCache { checked, exchange, item, recheck_secs: None };
+    let recheck = ninja_types_recheck_secs(previous, priced_count(&cache));
+    cache.recheck_secs = Some(recheck);
+    println!(
+        "[NinjaPricing] {} categories with prices: {:?} / item lists {:?} (checked again in {} h)",
+        if is_poe2 { "PoE2" } else { "PoE1" },
+        cache.exchange.iter().map(|x| &x.0).collect::<Vec<_>>(),
+        cache.item.iter().map(|x| &x.0).collect::<Vec<_>>(),
+        recheck / 3600
+    );
+    save_ninja_types(league, is_poe2, &cache);
 }
 
 fn save_ninja_types(league: &str, is_poe2: bool, cache: &NinjaTypeCache) {
@@ -1059,13 +1120,7 @@ async fn fetch_poe1_pricing(league: &str, progress: Option<&ProgressFn>) -> Resu
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
     if discovering {
-        let checked = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        println!(
-            "[NinjaPricing] PoE1 categories with prices: {:?} / item lists {:?}",
-            found_exchange.iter().map(|x| &x.0).collect::<Vec<_>>(),
-            found_item.iter().map(|x| &x.0).collect::<Vec<_>>()
-        );
-        save_ninja_types(league, false, &NinjaTypeCache { checked, exchange: found_exchange, item: found_item });
+        save_discovered_types(league, false, found_exchange, found_item);
     }
 
     // (Scouting Reports used to come from poe.ninja's old CurrencyOverview API,
@@ -1454,9 +1509,7 @@ async fn fetch_poe2_ninja(league: &str) -> Result<PricingSnapshot, String> {
         }
     }
     if discovering {
-        let checked = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        println!("[NinjaPricing] PoE2 categories with prices: {:?}", found.iter().map(|x| &x.0).collect::<Vec<_>>());
-        save_ninja_types(league, true, &NinjaTypeCache { checked, exchange: found, item: Vec::new() });
+        save_discovered_types(league, true, found, Vec::new());
     }
 
     // Ensure Chaos Orb is present with value 1
@@ -2315,6 +2368,60 @@ mod category_discovery_tests {
         assert_eq!(rows[0].chaos_value, 500.0, "the most-listed level");
         assert_eq!(rows[0].category, "Wombgifts");
         assert!(rows[0].ninja_api_type.is_none(), "no exchange history for item lists");
+    }
+
+    fn types(exchange: &[&str], recheck_secs: Option<u64>) -> NinjaTypeCache {
+        NinjaTypeCache {
+            checked: 1_000_000,
+            exchange: exchange.iter().map(|t| (t.to_string(), t.to_string())).collect(),
+            item: Vec::new(),
+            recheck_secs,
+        }
+    }
+
+    #[test]
+    fn a_league_launch_is_checked_again_hourly_until_its_list_settles() {
+        // 7:43 on launch day: poe.ninja has nothing yet, only Currency is kept
+        assert_eq!(ninja_types_recheck_secs(None, 0), NINJA_TYPES_EARLY_RECHECK_SECS);
+        // An hour later, the first categories
+        assert_eq!(ninja_types_recheck_secs(Some(0), 6), NINJA_TYPES_EARLY_RECHECK_SECS);
+        // Still growing
+        assert_eq!(ninja_types_recheck_secs(Some(6), 13), NINJA_TYPES_EARLY_RECHECK_SECS);
+        // Same list as last time: kept for the day
+        assert_eq!(ninja_types_recheck_secs(Some(13), 13), NINJA_TYPES_RECHECK_SECS);
+        // A category gone quiet doesn't bring back hourly checks
+        assert_eq!(ninja_types_recheck_secs(Some(13), 12), NINJA_TYPES_RECHECK_SECS);
+        // A first look may be a league a few hours old: once more in an hour
+        assert_eq!(ninja_types_recheck_secs(None, 13), NINJA_TYPES_EARLY_RECHECK_SECS);
+    }
+
+    #[test]
+    fn currency_alone_doesnt_count_as_a_league_with_prices() {
+        assert_eq!(priced_count(&types(&["Currency"], None)), 0);
+        assert_eq!(priced_count(&types(&["Currency", "Runes", "Essences"], None)), 2);
+    }
+
+    #[test]
+    fn a_list_saved_before_the_fix_is_judged_by_its_content() {
+        let now = 1_000_000 + 2 * 3600;
+        // The Dec 11 launch-day file: Currency only, no recheck_secs -> stale after an hour
+        assert!(!ninja_types_fresh(&types(&["Currency"], None), now));
+        // An older full list: still a day
+        assert!(ninja_types_fresh(&types(&["Currency", "Runes"], None), now));
+        // A new file follows its own recheck_secs
+        assert!(!ninja_types_fresh(&types(&["Currency", "Runes"], Some(NINJA_TYPES_EARLY_RECHECK_SECS)), now));
+        assert!(ninja_types_fresh(&types(&["Currency", "Runes"], Some(NINJA_TYPES_RECHECK_SECS)), now));
+        // An empty list is never trusted
+        assert!(!ninja_types_fresh(&types(&[], Some(NINJA_TYPES_RECHECK_SECS)), now));
+    }
+
+    #[test]
+    fn a_saved_list_reads_back_with_its_recheck_time_and_old_files_still_parse() {
+        let old: NinjaTypeCache = serde_json::from_str(r#"{"checked":1796996631,"exchange":[["Currency","Currency"]],"item":[]}"#).unwrap();
+        assert_eq!(old.recheck_secs, None);
+        let json = serde_json::to_string(&types(&["Currency"], Some(3600))).unwrap();
+        let back: NinjaTypeCache = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.recheck_secs, Some(3600));
     }
 }
 
