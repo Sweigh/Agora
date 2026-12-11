@@ -225,7 +225,7 @@ input, textarea, select {
    RARITY COLORS (PoE-accurate)
    ========================================= */
 
-.rarity-unique { color: var(--poe-rarity-unique); }
+.rarity-unique { color: var(--poe-unique-text); } /* text: the readable shade of the game colour */
 .rarity-rare { color: var(--poe-rarity-rare); }
 .rarity-magic { color: var(--poe-rarity-magic); }
 .rarity-normal { color: var(--poe-rarity-normal); }

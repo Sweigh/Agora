@@ -78,6 +78,9 @@ export function getTierBadgeClass(tierLabel: string): string {
  *  Runeforged) carry a frame value Agora doesn't know; their `rarity` is right.
  *  Gem / currency checks keep using `frame_type` (4 = gem, 5 = currency). */
 export function itemFrame(item: TradeResultItem): number {
+  // Gems, currency and divination cards: their own frames, whatever the rarity
+  // field says (GGG may send none, or a generic one)
+  if (item.frame_type === 4 || item.frame_type === 5 || item.frame_type === 6) return item.frame_type;
   switch (item.rarity?.toLowerCase()) {
     case 'normal': return 0;
     case 'magic': return 1;
@@ -87,12 +90,17 @@ export function itemFrame(item: TradeResultItem): number {
   }
 }
 
-/** Get frame type CSS class for item name coloring */
+/** Get frame type CSS class for item name coloring: the game's colour of each
+ *  frame (GGG frameType: 0 normal, 1 magic, 2 rare, 3 unique, 4 gem,
+ *  5 currency, 6 divination card, 9 foil / relic unique) */
 export function getFrameTypeClass(frameType: number): string {
   switch (frameType) {
-    case 3: return 'trade-result-row__name--unique';
+    case 3: case 9: return 'trade-result-row__name--unique';
     case 2: return 'trade-result-row__name--rare';
     case 1: return 'trade-result-row__name--magic';
+    case 4: return 'trade-result-row__name--gem';
+    case 5: return 'trade-result-row__name--currency';
+    case 6: return 'trade-result-row__name--divination';
     default: return 'trade-result-row__name--normal';
   }
 }
@@ -118,6 +126,22 @@ export function countMods(item: TradeResultItem, type: 'explicit' | 'implicit' |
 // ---------------------------------------------------------------------------
 
 /** Trade API price currency ids → currency names in Agora's pricing data. */
+/** A listing's price in its game's base currency (PoE2 exalted, PoE1 chaos), to
+ *  compare listings priced in different currencies; null when it can't be. A
+ *  price already in the base currency is its own value: `priceInBase` returns
+ *  null for it (it's for showing an equivalent), and treating that as "unknown"
+ *  dropped base-priced listings from the Live feed's Max price and Cheapest
+ *  sort and from "beaten" (fixed Dec 11 2026). */
+export function priceValueInBase(
+  item: { price_amount?: number | null; price_currency?: string | null; is_poe2?: boolean },
+  priceInBase?: (amount: number, currency: string) => { value: number; unit: string } | null,
+): number | null {
+  if (item.price_amount == null || !item.price_currency) return null;
+  const cur = item.price_currency.toLowerCase();
+  if (cur === (item.is_poe2 ? "exalted" : "chaos")) return item.price_amount;
+  return priceInBase?.(item.price_amount, item.price_currency)?.value ?? null;
+}
+
 export const CURRENCY_NAMES: Record<string, string> = {
   chaos: "Chaos Orb", divine: "Divine Orb", exalted: "Exalted Orb", mirror: "Mirror of Kalandra",
   alch: "Orb of Alchemy", alchemy: "Orb of Alchemy", annul: "Orb of Annulment", annulment: "Orb of Annulment",

@@ -167,6 +167,8 @@
 
   /* Status (as text, dots and outlines): >= 4.5:1 on every surface */
   --status-ok: #6fcf6f;      /* connected, a deal, success */
+  --alert-new-bg: var(--status-ok);   /* "N unseen" on a live search: a filled badge */
+  --alert-new-ink: var(--on-accent);
   --status-warn: #e0b050;    /* connecting, waiting */
   --status-bad: #ff7b7b;     /* error, stopped by a failure, delete */
   --status-ok-soft: rgba(76, 175, 80, 0.14);
@@ -196,6 +198,7 @@
 
   /* ===== Game colours (--poe-*): as in game, readable on the dark surfaces ===== */
   --poe-rarity-unique: #af6025;
+  --poe-unique-text: #d3742d;  /* unique NAMES: the game's colour (hue 25), lifted to 4.5:1 here (the game's #af6025 is 3.4:1 on this ground) */
   --poe-rarity-rare: #ffff77;
   --poe-rarity-magic: #8888ff;
   --poe-rarity-normal: #c8c8c8;
@@ -351,6 +354,8 @@
   --toggle-knob: #ffffff;
 
   --status-ok: #09672e;      /* 5.7:1 on a card */
+  --alert-new-bg: var(--status-ok);   /* "N unseen" on a live search: a filled badge */
+  --alert-new-ink: #ffffff;
   --status-warn: #874a0e;    /* 4.7:1 on the darkest tan, 5.6:1 on a card */
   --status-bad: #a92321;     /* 5.8:1 */
   --status-ok-soft: rgba(30, 140, 40, 0.12);
@@ -372,6 +377,7 @@
   /* Game colours: the same hue as in the game, deep enough for cream (each
      >= 4.6:1 on the darkest light surface, #e0d3bb); badge fills pale tints */
   --poe-rarity-unique: #85440e;
+  --poe-unique-text: #85440e;  /* unique NAMES (the game's colour, readable here) */
   --poe-rarity-rare: #6b570f;
   --poe-rarity-magic: #4e41c1;
   --poe-rarity-normal: #35302a;
@@ -532,6 +538,8 @@
   --toggle-off: #d6c8ab;
   --toggle-knob: #fffcf3;
   --status-ok: #066512;
+  --alert-new-bg: var(--status-ok);   /* "N unseen" on a live search: a filled badge */
+  --alert-new-ink: var(--on-accent);
   --status-warn: #715204;
   --status-bad: #ac162b;
   --status-ok-soft: rgba(30, 140, 40, 0.12);
@@ -548,6 +556,7 @@
   --banner-ok-bg: rgba(199, 232, 203, 0.92);
   --banner-text: #2b241b;
   --poe-rarity-unique: #8c4402;
+  --poe-unique-text: #8c4402;  /* unique NAMES (the game's colour, readable here) */
   --poe-rarity-rare: #5a5900;
   --poe-rarity-magic: #4e41c1;
   --poe-rarity-normal: #585858;
@@ -705,6 +714,8 @@
   --toggle-off: #2b2b31;
   --toggle-knob: #e6e2d8;
   --status-ok: #6fcf6f;
+  --alert-new-bg: var(--status-ok);   /* "N unseen" on a live search: a filled badge */
+  --alert-new-ink: var(--on-accent);
   --status-warn: #e0b050;
   --status-bad: #ff7b7b;
   --status-ok-soft: rgba(76, 175, 80, 0.12);
@@ -721,6 +732,7 @@
   --banner-ok-bg: rgba(30, 90, 45, 0.92);
   --banner-text: #fff4e0;
   --poe-rarity-unique: #c6753c;
+  --poe-unique-text: #c6753c;  /* unique NAMES (the game's colour, readable here) */
   --poe-rarity-rare: #ffff77;
   --poe-rarity-magic: #8888ff;
   --poe-rarity-normal: #c8c8c8;

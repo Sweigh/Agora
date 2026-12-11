@@ -58,6 +58,8 @@ interface TradeResultDetailProps {
   columns?: ResultColumn[];
   /** Re-check that the listing is still listed (and its current price) */
   onRefresh?: (item: TradeResultItem) => void;
+  /** Add this listing's mods to the stat filters (each at its rolled value) */
+  onAddMods?: (item: TradeResultItem) => void;
   checking?: boolean;
   /** Detailed density: this panel is the listing's card (user, Dec 5 2026:
    *  the summary row above it repeated what the panel shows). `title` leads
@@ -302,6 +304,21 @@ export function TradeResultDetail(props: TradeResultDetailProps) {
           onClick={(e) => { e.stopPropagation(); if (!props.checking) props.onRefresh!(props.item); }}
         >
           <span class="rd__check-icon" classList={{ "rd__check-icon--busy": props.checking }} aria-hidden="true">↻</span>
+        </button>
+      </Show>
+      {/* Under ↻: this listing's mods into the stat filters, to narrow a broad search */}
+      <Show when={props.onAddMods && ((props.item.mod_details ?? []).some((m) => m.stat_id) || (props.item.states ?? []).length > 0)}>
+        <button
+          type="button"
+          class="rd__check rd__add-mods"
+          aria-label="Add this listing's mods and item states to the filters"
+          data-tip="Add this listing's mods to the search's stat filters (each with its rolled value as the minimum) and its item states (Corrupted, Mirrored, …) as Yes, to narrow it"
+          onClick={(e) => { e.stopPropagation(); props.onAddMods!(props.item); }}
+        >
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3.5 5h17l-6.5 7.5v6l-4 2v-8z" />
+          </svg>
         </button>
       </Show>
 

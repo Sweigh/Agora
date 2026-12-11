@@ -11,7 +11,7 @@ import { Show, For, createMemo } from "solid-js";
 import type { ResultColumn, TradeResultItem, UniquePriceLookup } from "../../types";
 import { TradeResultRow, resultCardId } from "./TradeResultRow";
 import { MoreSort, ResultColumnsHeader } from "./ResultColumnsHeader";
-import { comparablePrice, factColumns, findBeaten, isCheapestFirst, labelsWithin, sortKeyFor, splitColumns, visibleColumns, type ResultSort } from "../../utils/resultColumns";
+import { comparablePrice, listFacts, findBeaten, isCheapestFirst, labelsWithin, sortKeyFor, splitColumns, visibleColumns, type ResultSort } from "../../utils/resultColumns";
 import { createColumnFit, CELL_MIN_PX, COMPACT_CELL_MIN_PX } from "./columnFit";
 import { createListLayout } from "./listLayout";
 import { listFitRef } from "./listFit";
@@ -34,6 +34,10 @@ interface TradeResultsProps {
   onPurchaseClick?: (result: TradeResultItem) => void;
   /** ↻ on a card: re-check that the listing is still listed */
   onRefreshListing?: (result: TradeResultItem) => void;
+  /** A card's listing mods → the stat filters */
+  onAddModsToFilters?: (result: TradeResultItem) => void;
+  /** The unique the search names (unidentified listings show it) */
+  searchedUnique?: string | null;
   purchaseStates?: Map<string, 'idle' | 'loading' | 'success' | 'error'>;
   isTradeAuthed?: boolean | null;
   /** Price in the game's base unit from live rates (result cards) */
@@ -97,14 +101,8 @@ export function TradeResults(props: TradeResultsProps) {
   // Item | stats | deal from 560 px, stacked below (listLayout.ts)
   const layout = createListLayout(() => resultDensity() === "compact", () => facts().length, () => columns().length);
   const split = createMemo(() => splitColumns(columns(), columnFit.fit(), props.sort?.key));
-  // The item-stat column: DPS or defences. Compact (one line per listing):
-  // weapons only the total DPS, side by side with the defences otherwise,
-  // one sub-column each (user, Dec 5 2026: the name took the room)
-  const facts = createMemo(() => {
-    const all = factColumns(props.results, columns());
-    if (resultDensity() !== "compact") return all;
-    return all.some((f) => f.col.key === "dps") ? all.filter((f) => f.col.key === "dps") : all.filter((f) => !f.col.key.endsWith("dps"));
-  });
+  // The item-stat column: DPS or defences (listFacts)
+  const facts = createMemo(() => listFacts(props.results, columns(), resultDensity() === "compact"));
   const allLabels = createMemo(() => labelsWithin(columns(), columns()));
   const cheapestFirst = () => isCheapestFirst(props.sort);
   /** What the results are sorted by, said above the list (null = the default, cheapest first) */
@@ -242,6 +240,8 @@ export function TradeResults(props: TradeResultsProps) {
                   onToggleStar={props.onToggleStar}
                   onPurchaseClick={props.onPurchaseClick}
                   onRefresh={props.onRefreshListing}
+                  onAddMods={props.onAddModsToFilters}
+                  searchedUnique={props.searchedUnique}
                   purchaseState={props.purchaseStates?.get(result.id) ?? 'idle'}
                   purchaseBlocked={purchasePending() && props.purchaseStates?.get(result.id) !== 'loading'}
                   isTradeAuthed={props.isTradeAuthed}

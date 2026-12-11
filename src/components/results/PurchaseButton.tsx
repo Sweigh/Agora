@@ -19,6 +19,9 @@ interface PurchaseButtonProps {
   blocked?: boolean;
   /** Trade-site login: null = still checking */
   isTradeAuthed?: boolean | null;
+  /** First line of the tip (Live feed: "Listed 25s ago"; user, Dec 11 2026:
+   *  the age took a line above every card, useful only now and then) */
+  note?: string;
 }
 
 /** Short labels, so the button fits beside the price (Dec 3 2026: "Purchase
@@ -46,6 +49,10 @@ function purchaseTip(isAuthed: boolean | null | undefined, state: PurchaseState 
 export function PurchaseButton(props: PurchaseButtonProps) {
   const gone = () => isListingGone(props.result.id) && props.state !== 'loading';
   const disabled = () => gone() || props.state === 'loading' || !!props.blocked || props.isTradeAuthed === null;
+  const tip = () => {
+    const main = gone() ? "No longer listed: sold or taken down" : purchaseTip(props.isTradeAuthed, props.state);
+    return props.note ? `${props.note}\n${main}` : main;
+  };
   return (
     <button
       class="trade-result-row__purchase-btn"
@@ -62,7 +69,10 @@ export function PurchaseButton(props: PurchaseButtonProps) {
         if (!disabled()) props.onPurchase(props.result);
       }}
       disabled={disabled()}
-      title={gone() ? "No longer listed: sold or taken down" : purchaseTip(props.isTradeAuthed, props.state)}
+      // The in-app tip while it can be clicked; a disabled button gets no
+      // pointer events in WebView2, so then the native title
+      data-tip={disabled() ? undefined : tip()}
+      title={disabled() ? tip() : undefined}
     >
       {/* Compact lists short of room show only the icon (rc-list--buy-icon);
           the label stays for screen readers */}

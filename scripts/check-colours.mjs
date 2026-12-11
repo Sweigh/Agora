@@ -120,7 +120,7 @@ const TEXT = /^--(text-\d|color-text-|accent-text|color-accent-text|color-accent
 /** Text colours allowed under 4.5:1, per scheme, and why */
 const ALLOW = {
   dark: {
-    "--poe-rarity-unique": "the game's unique colour, kept as in game (CLAUDE.md); readable text uses --hue-amber / --color-accent-text",
+    "--poe-rarity-unique": "the game's unique colour, kept as in game (CLAUDE.md); readable text uses --poe-unique-text",
     "--poe-corrupted": "the game's corrupted red, kept as in game; chips use --status-bad",
     "--poe-socket-r": "the game's red socket colour (a socket letter), as in game",
   },
@@ -133,6 +133,7 @@ const PAIRS = [
   ["--poe-tier-crafted-ink", "--poe-tier-crafted-bg"],
   ["--banner-text", "--banner-warn-bg"],
   ["--banner-text", "--banner-ok-bg"],
+  ["--alert-new-ink", "--alert-new-bg"],
 ];
 
 const lowest = {};

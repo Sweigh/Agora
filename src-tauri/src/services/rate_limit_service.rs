@@ -80,10 +80,14 @@ pub const BACKGROUND_RESERVE_FRACTION: f64 = 0.4;
 /// got 429 + Retry-After 600 (code 3) with NO X-Rate-Limit headers while every
 /// published rule had room (Nov 30 2026 twice, scans; Dec 5 2026: a repeated
 /// quick check, 13 fetches in ~14 s, GGG's own state 11/16 per 12 s and 4/12
-/// per 4 s). Staying ~40% under the published fetch rules (16/12 s -> 9,
-/// 12/4 s -> 7, 50/300 s -> 30) keeps far from it; a price check needs one
-/// fetch, so normal use never waits. Searches keep the published limits.
-pub const FOREGROUND_FETCH_RESERVE_FRACTION: f64 = 0.4;
+/// per 4 s). It was 40% (16/12 s -> 9, 12/4 s -> 7, 100/300 s -> 60), which
+/// held a busy live search to ~12 listings a minute; the user's decision (Dec
+/// 10 2026): use up to ~90% of the published rules (16/12 s -> 14, 12/4 s ->
+/// 10, 6/4 s -> 5, 100/300 s -> 90) and watch for the unpublished limit during
+/// the 1.0 league (a 429 with Retry-After 600 lands in rate_limit_log.txt).
+/// Background fetches keep their larger margin. Searches keep the published
+/// limits.
+pub const FOREGROUND_FETCH_RESERVE_FRACTION: f64 = 0.1;
 
 /// Background fetches leave more still, so a scan or a live search's
 /// re-checks can't use the room price checks need.
@@ -1787,23 +1791,24 @@ mod tests {
     }
 
     #[test]
-    fn foreground_fetches_stay_well_under_the_published_rules() {
-        // Dec 5 2026: a repeated quick check sent ~1 fetch a second; GGG
-        // reported 11/16 per 12 s and then blocked for 600 s with no rule
-        // headers. Fetches now keep ~40% of each rule free, also in the
-        // foreground: 16/12 s -> at most 9, 12/4 s -> at most 7.
+    fn foreground_fetches_stay_under_the_published_rules() {
+        // Foreground fetches keep ~10% of each rule free (user's decision,
+        // Dec 10 2026; it was 40% after the Dec 5 unpublished-limit block):
+        // 16/12 s -> at most 14, 12/4 s -> at most 10.
         let mut rl = RateLimiter::new();
         let now = Instant::now();
         rl.endpoint_rules.insert(EndpointType::TradeFetch, vec![rule(12, 4, 0, now), rule(16, 12, 0, now)]);
         rl.endpoint_rules.insert(EndpointType::TradeSearch, vec![rule(16, 12, 0, now)]);
-        for i in 1..=8u64 {
-            rl.record_hit(EndpointType::TradeFetch, now - Duration::from_millis(1400 * i));
-            rl.record_hit(EndpointType::TradeSearch, now - Duration::from_millis(1400 * i));
+        for i in 1..=13u64 {
+            rl.record_hit(EndpointType::TradeFetch, now - Duration::from_millis(850 * i));
+            rl.record_hit(EndpointType::TradeSearch, now - Duration::from_millis(850 * i));
         }
-        assert_eq!(rl.get_wait_ms(EndpointType::TradeFetch, Priority::Foreground), 0, "the 9th fetch in 12 s may go");
+        assert_eq!(rl.get_wait_ms(EndpointType::TradeFetch, Priority::Foreground), 0, "the 14th fetch in 12 s may go");
         rl.record_hit(EndpointType::TradeFetch, now);
         rl.record_hit(EndpointType::TradeSearch, now);
-        assert!(rl.get_wait_ms(EndpointType::TradeFetch, Priority::Foreground) > 0, "the 10th fetch in 12 s waits");
+        assert!(rl.get_wait_ms(EndpointType::TradeFetch, Priority::Foreground) > 0, "the 15th fetch in 12 s waits");
+        // 100 per 5 min -> 90 (89 already sent, then one more)
+        assert_eq!(allowed_active(100, WAIT_HEADROOM, Priority::Foreground.reserve_fraction(EndpointType::TradeFetch)), 89);
         // Searches keep the published limit (one slot of headroom)
         assert_eq!(rl.get_wait_ms(EndpointType::TradeSearch, Priority::Foreground), 0);
         // Background fetches leave more room than foreground ones

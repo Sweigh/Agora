@@ -97,6 +97,13 @@ async function listings(game, kind) {
   const items = clone(await data(game, `${kind}_items`)) || clone(await data(game, "ring_items"));
   // Listed a few minutes to a few hours ago, newest last in price order doesn't matter
   items.forEach((it, i) => { it.listed_time = new Date((now() - (240 + i * 1730)) * 1000).toISOString(); });
+  // The sample listings predate mod_details.stat_id (the full trade id the app
+  // now sends): rebuild it from the line's category and stat key
+  for (const it of items) {
+    for (const m of it.mod_details ?? []) {
+      if (!m.stat_id && m.stat) m.stat_id = `${m.domain || (m.section === "utility" ? "explicit" : m.section)}.${m.stat}`;
+    }
+  }
   return items;
 }
 
@@ -159,15 +166,17 @@ async function market(game) {
 
 // ---------------------------------------------------------------- stat search
 async function searchFilters(game, query) {
-  const q = String(query || "").toLowerCase().trim();
-  if (q.length < 2) return [];
+  // As the app (filter_service::search_filter_entries): every typed word starts
+  // a word of the stat; GGG's order (the sample file's)
+  const words = (s) => s.toLowerCase().split(/[^\p{L}\p{N}']+/u).filter(Boolean);
+  const q = words(String(query || ""));
+  if (q.length === 0) return [];
   const stats = await data(game, "stats");
-  const words = q.split(/\s+/);
   const out = [];
   for (const [id, text, category] of stats) {
-    const t = text.toLowerCase();
-    if (words.every((w) => t.includes(w))) out.push({ id, text, category });
-    if (out.length >= 40) break;
+    const t = [...words(text), ...words(category), id.split(".")[0].toLowerCase()];
+    if (q.every((w) => t.some((x) => x.startsWith(w)))) out.push({ id, text, category });
+    if (out.length >= 300) break;
   }
   return out;
 }

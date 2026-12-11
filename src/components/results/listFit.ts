@@ -7,8 +7,11 @@
  * - `--rc-facts-fit`: the item-stat column = the widest "label value"
  *   ("pDPS 114") + its padding and divider (user: 84 px was much too wide);
  * - `--rc-item-fit` (Relaxed / Detailed wide lists): the item column = the
- *   widest name or tag line, within 110-300 px × text scale, so all the
- *   rest goes to the searched stats (user: "only as wide as needed").
+ *   widest name or tag line, within 110-200 px × text scale, so all the
+ *   rest goes to the searched stats (user: "only as wide as needed"; the cap
+ *   was 300 px until Dec 11 2026: a magic item's long name took the room
+ *   from the stats, "item names are rarely important"; a cut name shows in
+ *   full in its tooltip).
  *
  * **Only elements sized by their own content are measured**, never one sized
  * by the column being fitted, **and never with an auto margin** (the header's
@@ -20,6 +23,9 @@
 import { onCleanup } from "solid-js";
 
 const px = (v: string) => parseFloat(v) || 0;
+
+/** The item column's widest (× text scale): the stats matter, names rarely */
+const ITEM_MAX_PX = 200;
 
 /** Outer width of an element (margins included); 0 when not shown */
 function outerWidth(el: Element): number {
@@ -113,7 +119,7 @@ function fitItem(list: HTMLElement) {
   if (list.classList.contains("rc-list--compact")) {
     const need = Math.max(0, ...ids.map((id) => Number(id.dataset.need) || 0));
     if (need <= 0) return;
-    const w = Math.min(340 * s, Math.max(100 * s, need + chrome(ids[0]) + 2));
+    const w = Math.min(ITEM_MAX_PX * s, Math.max(100 * s, need + chrome(ids[0]) + 2));
     list.style.setProperty("--rc-item-fit", `${Math.ceil(w)}px`);
     return;
   }
@@ -139,7 +145,7 @@ function fitItem(list: HTMLElement) {
       widest = Math.max(widest, el.getBoundingClientRect().width, el.scrollWidth);
     }
   }
-  const w = Math.min(300 * s, Math.max(110 * s, widest + chrome(ids[0]) + 2));
+  const w = Math.min(ITEM_MAX_PX * s, Math.max(110 * s, widest + chrome(ids[0]) + 2));
   list.style.setProperty("--rc-item-fit", `${Math.ceil(w)}px`);
 }
 

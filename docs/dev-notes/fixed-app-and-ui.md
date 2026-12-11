@@ -390,3 +390,31 @@ The header's API usage / blocked indicator (`RateLimitIndicator.tsx`) had its ow
 **Cause:** Fontin maps "≥" and "≤" to an empty glyph, so the browser draws nothing and never falls back to another font (fallback only happens for characters a font doesn't have at all).
 **Fix:** the card writes ranges in words the game uses: "60+", "up to 10", "70–80" (`gameRange` in `SearchCard.tsx`).
 **Prevention:** text set in `--font-family-poe` must not rely on "≥" / "≤" (or other symbols Fontin may lack); check symbols in Fontin before using them there. The UI font has them.
+
+### Stat Search: No Keys, a Stuck "No Results", Only 20 Matches (Fixed — Dec 10 2026)
+
+**What happened:** in Add Stat Filters, ↑ / ↓ / Enter did nothing; after clicking away with words typed, a "No results" box stayed open; "fire dam" didn't list "Adds # to # Fire Damage to Attacks" until more words were typed. The Search Items / Item Category chips only took focus on the value's own box, not the label.
+**Cause:** Add Stat Filters had its own search, older than the stat groups' keyboard-ready one; its blur cleared the results, and "No results" showed whenever words were typed and there were no results, focused or not. `search_filters` returned 20 matches, sorted pseudo first then alphabetically, so a common phrase filled the 20 before the one wanted. The chips' labels were plain spans.
+**Fix:** one `StatSearchInput` everywhere (keys, Esc clears, list only while focused, "No results" only after a search); up to 300 matches in a scrolling list; a mousedown anywhere on a chip focuses its field. See "Trade Filters" in `features-trade.md`.
+**Prevention:** a search box with a result list gets the same keyboard and focus behaviour everywhere: reuse `StatSearchInput` (stats) or its pattern, don't write another. A result cap must be far above what a two-word query can match. When Agora mirrors a site's list (the trade site's stat search), compare the two with the same query before inventing a ranking: the trade site keeps GGG's order and matches word starts (see "Trade Filters").
+
+### Save Form Drawn Under the Filter Chips (Fixed — Dec 10 2026)
+
+**What happened:** the Save search form (Trade tab bar → 🔖 Save) looked see-through: the Search Items chip's outline, label and × showed through it, the × even over the form's checkbox.
+**Cause:** not transparency (the form is `--surface-solid`) but stacking. `.trade-tabs` has `backdrop-filter` (the glass look), which makes it a stacking context, so the form's `z-index: 50` only ranks it inside the tab bar; the bar itself had no z-index, and the filter chips below it (`position: relative`, later in the page) were painted over it.
+**Fix:** `.trade-tabs { position: relative; z-index: var(--z-dropdown) }`. Checked in the web demo with the form placed over the Search Items chip: covered at 30 of 180 points without the fix, none with it.
+**Prevention:** an element with `backdrop-filter`, `filter`, `transform`, `opacity` < 1 or `isolation` is a stacking context: a popup inside it can't rise above later content unless the element itself has a z-index. Give such bars a z-index when they hold popups.
+
+### Evasion Not Under Its Header Without Searched Stats (Fixed — Dec 10 2026)
+
+**What happened:** a search with no stat filters (a unique by name, e.g. Alpha's Howl) listed each card's Evasion in the middle of the card, under the name, while the header showed "EV" in its own narrow column at the left with "No stats searched" beside it.
+**Cause:** a card used the column grid (`rc__body--cols`: item | item stats | searched stats) only when there were searched-stat columns; the header always uses it. With only the item-stat column (AR / EV / ES, DPS), the card fell back to the stacked one-column grid, so `.rc__facts` spanned the card and centred its value.
+**Fix:** `TradeResultRow`: `rc__body--cols` also when the card has item stats (`hasColumns() || hasFacts()`). Checked in the web demo with Evasion added to the listings: with the old class the value spanned 171–885 px, with the fix it sits at 315–380 px, exactly under the header's EV.
+**Prevention:** a list header and its rows must pick their grid with the same condition; when one side always uses a layout, the other must too (or both derive it from one function).
+
+### Live View Crashed: a Memo Read Before It Was Defined (Fixed Before Release — Dec 11 2026)
+
+**What happened:** while adding Score to the Live feed, the Live view stopped rendering: `ReferenceError: Cannot access 'feedScoring' before initialization`.
+**Cause:** a Solid `createMemo` runs its function as soon as it's created. `visible` (the sorted feed) read `feedScoring()`, declared further down, and `mixedFeed` read `visible()` before it was declared: both in the `const` temporal dead zone. `tsc` doesn't catch it (the names are in scope); only running the component does.
+**Fix:** `filtered` (the feed after its filters) → `feedSearched` → `feedScoring` → `feedColumns` → `visible` (sorted), in that order; `mixedFeed` reads `filtered`.
+**Prevention:** declare memos in dependency order; when a new memo is read by an existing one, check where both are declared. Load the changed view in the web demo (or the app) after such a change, not just `tsc` / the Vite transform.

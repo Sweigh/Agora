@@ -86,7 +86,8 @@
 .cmp__group-btn,
 .rc-head__col,
 .rc-head__item,
-.rc-head__price {
+.rc-head__price,
+.rc-head__facts-label {
   font-family: var(--font-label);
   font-variant: var(--label-variant);
   font-size: calc(10.5px * var(--text-scale));

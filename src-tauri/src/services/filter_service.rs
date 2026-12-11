@@ -450,70 +450,73 @@ pub struct FilterSearchResult {
     pub category: String, // "Explicit", "Implicit", "Pseudo", etc.
 }
 
-/// Search filter entries using word-based fuzzy matching.
-/// Splits query into words; an entry matches if it contains ALL words (any order).
-/// Results sorted: Pseudo category first, then by match quality (phrase > ordered words > any words), then alphabetically.
+/// The words of a stat text or a query: lower-case runs of letters / digits
+/// (an apostrophe inside a word stays: "you've"); "#", "+", "%" and brackets go.
+fn search_words(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .split(|c: char| !(c.is_alphanumeric() || c == '\''))
+        .map(|w| w.trim_matches('\''))
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// Search the stat list as the trade site does: a stat matches when every word
+/// typed starts one of its words ("fire dam" → "Adds # to # Fire Damage",
+/// "Damage Penetrates #% Fire Resistance"), in any order, or its category's
+/// name or id ("fire dam frac" → the Fractured ones; "rune" finds Augment's,
+/// whose ids are `rune.…`; user's request Dec 10 2026); the results keep
+/// GGG's order: its categories in turn (Pseudo, Explicit, Implicit, …), each
+/// category's stats in the order of its list (roughly the most used first).
+/// Checked Dec 10 2026 against the trade site: the same first stats, in the
+/// same order. (Before, results were ranked by phrase match and then sorted
+/// alphabetically, which put every "#% …" stat before "Adds …".)
 /// Returns up to `limit` results.
 pub fn search_filter_entries(query: &str, is_poe2: bool, limit: usize) -> Vec<FilterSearchResult> {
-    if query.trim().is_empty() {
+    let words = search_words(query);
+    if words.is_empty() {
         return Vec::new();
     }
-    let query_lower = query.to_lowercase();
-    let words: Vec<&str> = query_lower.split_whitespace().collect();
     let data = match get_cached_filter_data(is_poe2) {
         Some(d) => d,
         None => return Vec::new(),
     };
-
-    // Score tuple: (not_pseudo: bool, match_quality: u8, text: String)
-    // not_pseudo=false sorts Pseudo to the top; quality 0=phrase, 1=words in order, 2=words any order
-    let mut scored: Vec<(bool, u8, FilterSearchResult)> = Vec::new();
-
+    let mut out = Vec::new();
     for category in &data.result {
+        let label_words = search_words(&category.label);
         for entry in &category.entries {
-            let text_lower = entry.text.to_lowercase();
-
-            // Must contain all query words somewhere in the text
-            if !words.iter().all(|w| text_lower.contains(w)) {
-                continue;
-            }
-
-            let quality = if text_lower.contains(&query_lower) {
-                0u8 // full phrase match (best)
-            } else if words_in_order(&text_lower, &words) {
-                1u8 // all words present in original order
-            } else {
-                2u8 // all words present, any order
+            let text_words = search_words(&entry.text);
+            let id_kind = entry.id.split('.').next().unwrap_or("").to_lowercase();
+            let starts = |w: &str| {
+                text_words.iter().any(|t| t.starts_with(w))
+                    || label_words.iter().any(|t| t.starts_with(w))
+                    || id_kind.starts_with(w)
             };
-
-            let is_pseudo = category.label == "Pseudo";
-            scored.push((!is_pseudo, quality, FilterSearchResult {
-                id: entry.id.clone(),
-                text: entry.text.clone(),
-                category: category.label.clone(),
-            }));
+            if words.iter().all(|w| starts(w)) {
+                out.push(FilterSearchResult {
+                    id: entry.id.clone(),
+                    text: entry.text.clone(),
+                    category: category.label.clone(),
+                });
+                if out.len() == limit {
+                    return out;
+                }
+            }
         }
     }
-
-    // Sort: pseudo first, then quality, then alphabetically within each group
-    scored.sort_by(|a, b| {
-        a.0.cmp(&b.0)
-            .then(a.1.cmp(&b.1))
-            .then(a.2.text.cmp(&b.2.text))
-    });
-
-    scored.into_iter().take(limit).map(|(_, _, r)| r).collect()
+    out
 }
 
-fn words_in_order(text: &str, words: &[&str]) -> bool {
-    let mut pos = 0;
-    for word in words {
-        match text[pos..].find(word) {
-            Some(i) => pos += i + word.len(),
-            None => return false,
-        }
-    }
-    true
+/// The stat whose text is exactly `text` (case-insensitive), if any.
+pub fn find_entry_by_text(text: &str, is_poe2: bool) -> Option<FilterSearchResult> {
+    let data = get_cached_filter_data(is_poe2)?;
+    data.result.iter().find_map(|category| {
+        category.entries.iter().find(|e| e.text.eq_ignore_ascii_case(text)).map(|e| FilterSearchResult {
+            id: e.id.clone(),
+            text: e.text.clone(),
+            category: category.label.clone(),
+        })
+    })
 }
 
 /// Look up filter entries by normalized mod text (lowercased, with # placeholders)
@@ -575,6 +578,43 @@ mod tests {
         )
         .unwrap();
         assert_eq!(ok.result[0].entries.len(), 1);
+    }
+
+    #[test]
+    fn stat_search_keeps_ggg_order_and_matches_word_starts() {
+        let _guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = |id: &str, text: &str| FilterResultEntrie { id: id.into(), text: text.into(), entry_type: String::new(), part: None, option: None };
+        let cat = |label: &str, entries: Vec<FilterResultEntrie>| FilterResult { label: label.into(), entries };
+        install_test_filter_data(FilterData { result: vec![
+            cat("Explicit", vec![
+                entry("explicit.stat_2", "Adds # to # Fire damage to Attacks"),
+                entry("explicit.stat_1", "Adds # to # Fire Damage"),
+                entry("explicit.stat_3", "#% increased Fire Damage"),
+                entry("explicit.stat_4", "Damage Penetrates #% Fire Resistance"),
+                entry("explicit.stat_5", "#% increased Spire Damage"),
+            ]),
+            cat("Fractured", vec![entry("fractured.stat_1", "Adds # to # Fire Damage")]),
+            cat("Augment", vec![entry("rune.stat_1", "Adds # to # Fire Damage")]),
+        ] }, true);
+        let ids = |q: &str| search_filter_entries(q, true, 300).into_iter().map(|r| r.id).collect::<Vec<_>>();
+        // GGG's order: categories in turn, each in its list's order; "Spire" doesn't start with "fire"
+        assert_eq!(ids("fire dam"), ["explicit.stat_2", "explicit.stat_1", "explicit.stat_3", "explicit.stat_4", "fractured.stat_1", "rune.stat_1"]);
+        // Any word order; symbols typed are ignored; a mid-word fragment doesn't match
+        assert_eq!(ids("dam +#% fire").len(), 6);
+        assert!(ids("ire").is_empty());
+        assert!(ids("#%").is_empty());
+        // The limit
+        assert_eq!(ids("fire").len(), 6);
+        assert_eq!(search_filter_entries("fire", true, 2).len(), 2);
+        // A category's name or id kind narrows to it
+        assert_eq!(ids("fire dam frac"), ["fractured.stat_1"]);
+        assert_eq!(ids("fire aug"), ["rune.stat_1"]);
+        assert_eq!(ids("rune fire"), ["rune.stat_1"]);
+        assert_eq!(ids("explicit penetrates"), ["explicit.stat_4"]);
+        // Exact text lookup (temple rooms)
+        assert_eq!(find_entry_by_text("adds # to # fire damage", true).map(|r| r.id).as_deref(), Some("explicit.stat_1"));
+        assert!(find_entry_by_text("Adds # to #", true).is_none());
+        clear_cache(true);
     }
 
     #[test]

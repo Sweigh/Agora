@@ -3,13 +3,16 @@
 //! Protocol (as the trade site and community clients use it, Dec 2026):
 //! - `wss://www.pathofexile.com/api/trade2/live/<league>/<query id>` (PoE2
 //!   leagues are "poe2/<name>"); PoE1 uses `/api/trade/live/...`. The query id
-//!   comes from a normal search POST.
+//!   is the query itself, gzipped ("H4sI…", `encode_query_id`), as the trade
+//!   site does (observed Dec 11 2026); only a very long query still gets a
+//!   short id from a normal search POST.
 //! - Handshake with the account's `POESESSID` cookie and the trade site's
 //!   Origin. Live search needs a logged-in account.
-//! - Server messages: `{"auth": true}` once accepted, `{"new": ["<listing id>", ...]}`
-//!   for new listings, `{"error": {"message": ...}}`. New ids are fetched with the
-//!   normal fetch endpoint (`/fetch/<ids>?query=<query id>`, 10 at a time),
-//!   through the rate limiter like any fetch.
+//! - Server messages: `{"auth": true}` once accepted; new listings as
+//!   `{"result": "<JWT>", "count": n}` (PoE2: one token per message, valid ~10 s)
+//!   or `{"new": ["<listing id>", ...]}`; `{"error": {"message": ...}}`. Tokens are
+//!   fetched one per request (`/fetch/<token>?query=<query id>`, logged in), ids
+//!   up to 10 at a time, through the rate limiter like any fetch.
 //! - Agora sends NO websocket pings (the server closes with 1008 on a client
 //!   ping); server pings are answered automatically. A dropped
 //!   connection reconnects with exponential backoff (2 s … 60 s, 8 tries).
@@ -39,13 +42,50 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_RECONNECTS: u32 = 8;
 /// Ids taken from one "new" message (a burst beyond this is ignored)
 const MAX_IDS_PER_MESSAGE: usize = 50;
-/// Listings a live search may have waiting to be fetched. A search matching
-/// faster than they can be loaded is too broad: its extra listings are dropped
-/// (and the user told) rather than queueing for minutes.
-const MAX_QUEUED: usize = 40;
+/// Listings a live search may have waiting to be fetched. A listing's token is
+/// valid for only ~10 s (observed Dec 11 2026), and GGG's account fetch rule
+/// (6 per 4 s; Agora uses 5) allows ~12 in that time, so more would only wait
+/// to expire. Past this the oldest go (`push_newest`) and the user is told.
+/// Was 40.
+const MAX_QUEUED: usize = 12;
+
+/// Longest self-contained query id (`encode_query_id`) used for a live search:
+/// it goes in the websocket URL and in every fetch URL. A larger query gets a
+/// short id from a search instead (as before Dec 11 2026).
+const MAX_INLINE_ID: usize = 2000;
+
+/// The id a live search connects and fetches with: the query itself, gzipped
+/// (as the trade site does: no search request), unless it's too long for URLs.
+fn inline_query_id(query: &serde_json::Value) -> Option<String> {
+    let id = crate::services::saved_search_service::encode_query_id(query);
+    (id.len() <= MAX_INLINE_ID).then_some(id)
+}
+
+/// What a live search needs to run: its query id, the trade site link, the
+/// columns. From the query alone when it fits (`inline_query_id`), else from
+/// one search, logged in (`post_search_as`). The listing count is only known
+/// after a search.
+async fn live_query(
+    app: &AppHandle,
+    request: &serde_json::Value,
+    query: &serde_json::Value,
+    is_poe2: bool,
+    league: &str,
+) -> Result<(String, String, Vec<trade_api::ResultColumn>, Option<String>), String> {
+    if let Some(id) = inline_query_id(query) {
+        let base = if is_poe2 { "trade2" } else { "trade" };
+        let url = format!("https://www.pathofexile.com/{}/search/{}/{}", base, league, id);
+        return Ok((id, url, trade_api::result_columns(request, is_poe2), None));
+    }
+    let session = session_candidates(app).await.into_iter().next();
+    let r = trade_api::post_search_as(request.clone(), is_poe2, league, session.as_deref()).await?;
+    Ok((r.query_id, r.trade_url, r.columns, Some(r.total.to_string())))
+}
 /// Whether several tokens can be fetched in one request
-/// (`fetch/<t1>,<t2>?query=`): 0 = not known yet, 1 = yes, 2 = no
-static TOKEN_BATCH: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// (`fetch/<t1>,<t2>?query=`): 0 = not known yet, 1 = yes, 2 = no.
+/// Starts at "no": GGG rejected it every time it was tried (400 "Token is
+/// invalid", Dec 2 and Dec 10 2026), and the probe cost a request each session.
+static TOKEN_BATCH: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
 
 #[derive(Clone, Debug, Serialize)]
 pub struct LiveSearchInfo {
@@ -96,6 +136,29 @@ static LIVE: Lazy<Mutex<HashMap<String, Entry>>> = Lazy::new(|| Mutex::new(HashM
 /// listing (`{"result": "<JWT>"}`, Dec 1 2026), instead of a listing id
 fn is_token(s: &str) -> bool {
     s.split('.').count() == 3
+}
+
+/// A token's expiry (its `exp` claim, Unix seconds), if it can be read. A
+/// listing announced as a token can only be fetched until then: one that
+/// waited too long in the queue (a broad search beyond GGG's fetch limit) is
+/// skipped instead of spending a request on a 400 "Token is invalid".
+fn token_expiry(token: &str) -> Option<u64> {
+    use base64::Engine;
+    let payload = token.split('.').nth(1)?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload.trim_end_matches('='))
+        .ok()?;
+    serde_json::from_slice::<serde_json::Value>(&bytes).ok()?.get("exp")?.as_u64()
+}
+
+/// Add new listings to a search's queue; past `max`, the OLDEST go (returned
+/// count): the newest listing is the one worth seeing (an old one is likelier
+/// sold, and its token closer to expiring). Was: the new ones were dropped.
+fn push_newest(queue: &mut Vec<String>, ids: Vec<String>, max: usize) -> usize {
+    queue.extend(ids);
+    let over = queue.len().saturating_sub(max);
+    queue.drain(..over);
+    over
 }
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -185,10 +248,8 @@ pub async fn start(
         return Err(format!("At most {} live searches can run at once. Stop one first.", MAX_LIVE_SEARCHES));
     }
 
-    // Created logged in, as the trade site does (an anonymous search may not
-    // get live notifications)
-    let session = session_candidates(&app).await.into_iter().next();
-    let result = trade_api::post_search_as(request.clone(), is_poe2, &league, session.as_deref()).await?;
+    // The query as its own id (no search request), else one search, logged in
+    let (query_id, trade_url, columns, total) = live_query(&app, &request, &query, is_poe2, &league).await?;
     let id = format!("live-{}", NEXT_ID.fetch_add(1, Ordering::SeqCst));
     let name = {
         let n = name.trim();
@@ -199,20 +260,20 @@ pub async fn start(
         name,
         is_poe2,
         league,
-        trade_url: result.trade_url,
+        trade_url,
         saved_search_id,
         status: "connecting".into(),
         message: None,
         started_at: now_secs(),
         item_count: 0,
         query: query.clone(),
-        columns: result.columns.clone(),
+        columns,
     };
-    log(&format!("start {} \"{}\" ({} existing listings)", id, info.name, result.total));
+    log(&format!("start {} \"{}\" ({})", id, info.name, total.map(|t| format!("{} existing listings", t)).unwrap_or_else(|| "no search: the query is its own id".into())));
     let searched_keys = trade_api::searched_stat_keys(&request);
     LIVE.lock()
         .map_err(|_| "Live search state unavailable".to_string())?
-        .insert(id.clone(), Entry { info: info.clone(), request, query_id: result.query_id, searched_keys, task: None, queue: Vec::new(), draining: false, session: None });
+        .insert(id.clone(), Entry { info: info.clone(), request, query_id, searched_keys, task: None, queue: Vec::new(), draining: false, session: None });
     spawn(app, &id);
     Ok(info)
 }
@@ -230,7 +291,8 @@ fn spawn(app: AppHandle, id: &str) {
 }
 
 /// Replace a live search's query (Edit in the Live tab: the filters were changed
-/// in the editor). Searches again (1 search), keeps the id and its listings,
+/// in the editor). Takes the new query's id (`live_query`: no search unless the
+/// query is too long), keeps the id and its listings,
 /// and reconnects with the new query.
 pub async fn update(app: AppHandle, id: &str, name: Option<String>, query: serde_json::Value) -> Result<LiveSearchInfo, String> {
     if !query.is_object() {
@@ -242,23 +304,22 @@ pub async fn update(app: AppHandle, id: &str, name: Option<String>, query: serde
         .and_then(|m| m.get(id).map(|e| (e.info.is_poe2, e.info.league.clone())))
         .ok_or("No such live search")?;
     let request = request_for(&query);
-    let session = session_candidates(&app).await.into_iter().next();
-    let result = trade_api::post_search_as(request.clone(), is_poe2, &league, session.as_deref()).await?;
+    let (query_id, trade_url, columns, total) = live_query(&app, &request, &query, is_poe2, &league).await?;
     {
         let mut m = LIVE.lock().map_err(|_| "Live search state unavailable".to_string())?;
         let e = m.get_mut(id).ok_or("No such live search")?;
         e.searched_keys = trade_api::searched_stat_keys(&request);
         e.request = request;
-        e.query_id = result.query_id;
+        e.query_id = query_id;
         e.queue.clear();
         e.info.query = query;
-        e.info.trade_url = result.trade_url;
-        e.info.columns = result.columns;
+        e.info.trade_url = trade_url;
+        e.info.columns = columns;
         if let Some(n) = name.map(|n| n.trim().chars().take(100).collect::<String>()).filter(|n| !n.is_empty()) {
             e.info.name = n;
         }
     }
-    log(&format!("update {} ({} existing listings)", id, result.total));
+    log(&format!("update {} ({})", id, total.map(|t| format!("{} existing listings", t)).unwrap_or_else(|| "no search: the query is its own id".into())));
     restart(app, id)
 }
 
@@ -692,9 +753,7 @@ fn dropped(authed: bool, why: String) -> Outcome {
 fn enqueue(app: &AppHandle, id: &str, ids: Vec<String>) {
     let Some((start, dropped)) = LIVE.lock().ok().and_then(|mut m| {
         m.get_mut(id).map(|e| {
-            let room = MAX_QUEUED.saturating_sub(e.queue.len());
-            let dropped = ids.len().saturating_sub(room);
-            e.queue.extend(ids.into_iter().take(room));
+            let dropped = push_newest(&mut e.queue, ids, MAX_QUEUED);
             let start = !e.draining && !e.queue.is_empty();
             if start {
                 e.draining = true;
@@ -705,9 +764,9 @@ fn enqueue(app: &AppHandle, id: &str, ids: Vec<String>) {
         return;
     };
     if dropped > 0 {
-        log(&format!("{}: {} new listings dropped (queue full)", id, dropped));
+        log(&format!("{}: {} older waiting listings dropped (queue full)", id, dropped));
         update_status(app, id, "live", Some(format!(
-            "Listings arrive faster than they can be loaded within the rate limit; {} were skipped. Narrow the search to see them all.",
+            "Listings arrive faster than GGG lets Agora load them (about 20 a minute); {} older ones were skipped to show the newest. Narrow the search to see them all.",
             dropped
         )));
     }
@@ -778,7 +837,10 @@ async fn fetch_batch(app: &AppHandle, id: &str, batch: Vec<String>) {
     let mut items = Vec::new();
     let mut error: Option<String> = None;
     let batch_len = batch.len();
-    let one_by_one = tokens && batch_len > 1 && TOKEN_BATCH.load(Ordering::Relaxed) == 2;
+    let mut expired = 0usize;
+    let mut failed = 0usize;
+    // Tokens one at a time (GGG takes one per request), each checked for expiry first
+    let one_by_one = tokens && TOKEN_BATCH.load(Ordering::Relaxed) == 2;
     if !one_by_one {
         match fetch(batch.clone()).await {
             Ok(found) => {
@@ -797,9 +859,15 @@ async fn fetch_batch(app: &AppHandle, id: &str, batch: Vec<String>) {
         }
     } else {
         for t in batch {
+            // Expired while it waited: skip it rather than spend a request on a 400
+            if token_expiry(&t).is_some_and(|exp| exp <= now_secs()) {
+                expired += 1;
+                continue;
+            }
             match fetch(vec![t]).await {
                 Ok(found) => items.extend(found),
                 Err(e) => {
+                    failed += 1;
                     let stop = e.contains("Rate limited");
                     error = Some(e);
                     if stop {
@@ -821,11 +889,23 @@ async fn fetch_batch(app: &AppHandle, id: &str, batch: Vec<String>) {
         let _ = app.emit_to("main", "live-search-items", LiveItemsEvent { search_id: id.to_string(), items });
         let _ = app.emit_to("main", "live-search-status", &info);
     }
-    if let Some(e) = error {
-        log(&format!("{}: fetching {} new listing(s) failed: {}", id, batch_len, e));
+    if expired > 0 {
+        log(&format!("{}: {} listing(s) expired while waiting (fetch limit)", id, expired));
         let still_live = LIVE.lock().ok().and_then(|m| m.get(id).map(|en| en.info.status == "live")).unwrap_or(false);
         if still_live {
-            update_status(app, id, "live", Some(format!("Couldn't load {} new listing(s): {}", batch_len, e)));
+            update_status(app, id, "live", Some(format!(
+                "{} listing(s) expired before they could be loaded: they arrive faster than GGG lets Agora load them (about 20 a minute). Narrow the search to see them all.",
+                expired
+            )));
+        }
+    }
+    if let Some(e) = error {
+        // The count that failed (a whole batch, or the single fetches that did)
+        let n = if failed > 0 { failed } else { batch_len };
+        log(&format!("{}: fetching {} new listing(s) failed: {}", id, n, e));
+        let still_live = LIVE.lock().ok().and_then(|m| m.get(id).map(|en| en.info.status == "live")).unwrap_or(false);
+        if still_live {
+            update_status(app, id, "live", Some(format!("Couldn't load {} new listing(s): {}", n, e)));
         }
     }
 }
@@ -872,6 +952,39 @@ pub async fn refresh(app: &AppHandle, id: &str, ids: Vec<String>, background: bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_live_search_uses_its_query_as_the_id() {
+        let q = serde_json::json!({"status": {"option": "securable"}, "filters": {"type_filters": {"filters": {"category": {"option": "accessory.ring"}}}}});
+        let id = inline_query_id(&q).expect("a small query is its own id");
+        assert!(id.starts_with("H4sI"));
+        assert_eq!(crate::services::saved_search_service::decode_query_id(&id).unwrap(), q);
+        // Too large for URLs: a search gives the id instead
+        let big: Vec<serde_json::Value> = (0..400).map(|i| serde_json::json!({"id": format!("explicit.stat_{}", 1_000_000_007u64 * i % 4_294_967_291), "value": {"min": i}})).collect();
+        assert!(inline_query_id(&serde_json::json!({"stats": [{"type": "count", "filters": big}]})).is_none());
+    }
+
+    #[test]
+    fn token_expiry_is_read_from_the_claims() {
+        use base64::Engine;
+        let enc = |v: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v);
+        let token = format!("{}.{}.sig", enc(r#"{"alg":"HS256"}"#), enc(r#"{"d":"x","exp":1796948300,"iss":"q"}"#));
+        assert_eq!(token_expiry(&token), Some(1796948300));
+        assert_eq!(token_expiry("not.a-token.at-all"), None);
+        assert_eq!(token_expiry("a1b2c3"), None);
+    }
+
+    #[test]
+    fn a_full_queue_keeps_the_newest_listings() {
+        let mut q: Vec<String> = (0..38).map(|i| format!("old{i}")).collect();
+        let dropped = push_newest(&mut q, vec!["new1".into(), "new2".into(), "new3".into(), "new4".into()], 40);
+        assert_eq!(dropped, 2);
+        assert_eq!(q.len(), 40);
+        assert_eq!(q.first().map(String::as_str), Some("old2"));
+        assert_eq!(q.last().map(String::as_str), Some("new4"));
+        let mut q = Vec::new();
+        assert_eq!(push_newest(&mut q, vec!["a".into()], 40), 0);
+    }
 
     #[test]
     fn live_urls() {

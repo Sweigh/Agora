@@ -59,13 +59,13 @@ import { ModHighlightTier } from "./types";
 // Utils
 import { mapItemClassToCategory } from "./utils/itemCategoryMap";
 import { computeSmartDefaults } from "./utils/smartDefaults";
-import { emptySelections, initialSelections, toApiSelections, typedStatFiltersForSend } from "./utils/tradeFilters";
+import { emptyGenericValue, emptySelections, initialSelections, toApiSelections, typedStatFiltersForSend } from "./utils/tradeFilters";
 import type { FilterGroupDef, FilterSelectionState } from "./utils/tradeFilters";
 import { defaultMainGroup, toApiMainGroup, toApiStatGroups } from "./utils/statGroups";
 import { applyTransparency, clampTransparency, holdSolid, releaseHold, revealWindow, setGuiding, setPointerInside, setResizing, setSolidOnHover, setSolidOnShow } from "./utils/transparency";
 import { DEFAULT_SEARCH_DEFAULTS, defaultBaseType, smartOptionsFrom, withCollapseDefault, type SearchDefaults } from "./utils/searchDefaults";
 import type { MainGroupState, StatGroupState } from "./utils/statGroups";
-import { PRICE_SORT, isCheapestFirst, nextSort, type ResultSort } from "./utils/resultColumns";
+import { PRICE_SORT, isCheapestFirst, nextSort, rollColumns, type ResultSort } from "./utils/resultColumns";
 import { showResultCard } from "./components/results/TradeResults";
 import type { ItemSearchResult, PseudoKey, PseudoFilterState } from "./types/trade";
 import { PSEUDO_ROWS } from "./components/mods/PseudoModList";
@@ -538,6 +538,9 @@ function AppRefactored() {
   const [tradeResults, setTradeResults] = createSignal<TradeResultItem[]>([]);
   /** What the current results' search filtered on: the result list's columns */
   const [resultColumns, setResultColumns] = createSignal<ResultColumn[]>([]);
+  /** The list's columns: the searched stats, else (a unique searched by name
+   *  alone) its rolls found on the listings (rollColumns) */
+  const shownColumns = createMemo(() => resultColumns().length > 0 ? resultColumns() : rollColumns(tradeResults()));
   /** How the results are sorted (a column header re-runs the search sorted by it) */
   const [resultSort, setResultSort] = createSignal<ResultSort>(PRICE_SORT);
   /** Sort key of a re-sort in progress (header shows "…", other headers wait) */
@@ -549,6 +552,11 @@ function AppRefactored() {
   const [hasSearched, setHasSearched] = createSignal(false);
   const [hasSearchedResults, setHasSearchedResults] = createSignal(false);
   const [filtersChanged, setFiltersChanged] = createSignal(false);
+  /** The saved search being edited has filter changes not saved yet. Apart
+   *  from filtersChanged, which a search resets: this one only clears when a
+   *  saved search is loaded or saved (Saved view: "Editing · unsaved changes"). */
+  const [editDirty, setEditDirty] = createSignal(false);
+  createEffect(on(filtersChanged, (changed) => { if (changed) setEditDirty(true); }, { defer: true }));
   const [isLoadingMore, setIsLoadingMore] = createSignal(false);
   /** The shown search: pagination, trade URL, and its query + answer time for
    *  the "Searched with" line (PriceSummary) */
@@ -1434,6 +1442,103 @@ function AppRefactored() {
   };
 
   // "Check if still listed" in a result's details: is it still listed? (1 fetch)
+  /** A result's mods into the stat filters (its ⏷ under ↻), to narrow a broad
+   *  search from a listing that's close to what's wanted: each mod line with a
+   *  trade stat, with its rolled value as the minimum (the average for "Adds #
+   *  to #", as the trade site compares them); a line whose wording differs from
+   *  the stat's ("reduced" vs "increased": sign unknown) gets no minimum. A stat
+   *  already in the list isn't added twice. The listing's item states (Corrupted,
+   *  Mirrored, …) set their filters to Yes (user, Dec 10 2026); its base type
+   *  and item level are left out on purpose (a broad search stays broad). The
+   *  Filters tab opens to show them. */
+  const addListingModsToFilters = async (result: TradeResultItem) => {
+    const isPoe2 = activeIsPoe2();
+    const statesSet = copyListingStates(result, isPoe2);
+    const lines = (result.mod_details ?? []).filter((m) => m.stat_id && m.section !== 'veiled');
+    if (lines.length === 0) {
+      setActiveTradeTab('filters');
+      showToast({
+        title: statesSet.length > 0 ? `Set ${statesSet.join(", ")} to Yes` : "Nothing to add",
+        message: "This listing has no mods the trade site can search.",
+        type: statesSet.length > 0 ? "success" : "warning",
+        duration: 3000,
+      });
+      return;
+    }
+    let known = new Map<string, FilterSearchResult>();
+    try {
+      const rows = await invoke<FilterSearchResult[]>("get_stat_texts", { ids: [...new Set(lines.map((l) => l.stat_id!))], isPoe2 });
+      known = new Map(rows.map((r) => [r.id, r]));
+    } catch (e) {
+      console.error("Failed to look up stat texts:", e);
+    }
+    let added = 0;
+    let already = 0;
+    let unknown = 0;
+    for (const l of lines) {
+      const st = known.get(l.stat_id!);
+      if (!st) { unknown++; continue; }
+      if (additionalFilters.some((f) => f.id === st.id)) { already++; continue; }
+      const vals = l.template && l.values && l.values.length > 0 ? l.values : [];
+      const min = vals.length > 0 ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100 : null;
+      setAdditionalFilters(additionalFilters.length, { id: st.id, text: st.text, category: st.category, enabled: true, min, max: null });
+      added++;
+    }
+    if (added > 0) setFiltersChanged(true);
+    setActiveTradeTab('filters');
+    const notes = [
+      statesSet.length > 0 ? `${statesSet.join(", ")} set to Yes` : "",
+      already > 0 ? `${already} already there` : "",
+      unknown > 0 ? `${unknown} not searchable` : "",
+    ].filter(Boolean).join(", ");
+    showToast({
+      title: added > 0 ? `${added} mod${added === 1 ? "" : "s"} added to the stat filters` : statesSet.length > 0 ? "Item states copied" : "No new mods to add",
+      message: notes ? `${notes}. Adjust the values, then search again.` : "Adjust the values, then search again.",
+      type: added > 0 ? "success" : "warning",
+      duration: 3500,
+    });
+  };
+
+  /** A listing's item states (TradeResultItem.states, GGG's flags) as filters
+   *  set to Yes: Corrupted and Mirrored ("duplicated") in both games; PoE1's
+   *  Split, Foulborn ("mutated"), Fractured, Synthesised, Searing, Tangled item
+   *  toggles; PoE2's Sanctified (misc_filters). States the listing doesn't have
+   *  are left as they are (not set to No). Returns the names set. */
+  const copyListingStates = (result: TradeResultItem, isPoe2: boolean): string[] => {
+    const states = new Set(result.states ?? []);
+    const toggles: Record<string, string> = {};
+    const names: string[] = [];
+    const TOGGLES: [state: string, toggle: string, name: string, poe1Only: boolean][] = [
+      ["corrupted", "corrupted", "Corrupted", false],
+      ["duplicated", "mirrored", "Mirrored", false],
+      ["split", "split", "Split", true],
+      ["mutated", "foulborn", "Foulborn", true],
+      ["fractured", "fractured", "Fractured", true],
+      ["synthesised", "synthesised", "Synthesised", true],
+      ["searing", "searing", "Searing", true],
+      ["tangled", "tangled", "Tangled", true],
+    ];
+    for (const [state, toggle, name, poe1Only] of TOGGLES) {
+      if (states.has(state) && !(poe1Only && isPoe2)) { toggles[toggle] = "true"; names.push(name); }
+    }
+    if (names.length > 0) setSearchToggles((prev) => ({ ...prev, ...toggles }));
+    if (isPoe2 && states.has("sanctified")) {
+      updateFilterSelections((prev) => {
+        const g = prev.groups.misc_filters ?? { disabled: false, filters: {} };
+        return {
+          ...prev,
+          groups: {
+            ...prev.groups,
+            misc_filters: { ...g, disabled: false, filters: { ...g.filters, sanctified: { ...emptyGenericValue(), ...g.filters.sanctified, option: "true" } } },
+          },
+        };
+      });
+      names.push("Sanctified");
+    }
+    if (names.length > 0) setFiltersChanged(true);
+    return names;
+  };
+
   const handleRefreshListing = async (result: TradeResultItem) => {
     const info = searchInfo();
     if (!info) return;
@@ -2594,9 +2699,27 @@ function AppRefactored() {
   };
 
   // Additional stat filter actions
-  const addAdditionalFilter = (result: FilterSearchResult) => {
+  const addAdditionalFilter = (result: FilterSearchResult, query?: string) => {
     if (additionalFilters.some(f => f.id === result.id)) return; // no duplicates
-    setAdditionalFilters(additionalFilters.length, { id: result.id, text: result.text, category: result.category, enabled: true, min: null, max: null });
+    setAdditionalFilters(additionalFilters.length, { id: result.id, text: result.text, category: result.category, enabled: true, min: null, max: null, ...(query ? { query } : {}) });
+    setFiltersChanged(true);
+  };
+
+  /** Change an added stat to another in its place (its text clicked, as on the
+   *  trade site). Its min / max go: they were for the old stat. When the new
+   *  stat is already in the list, the old row just goes. */
+  const replaceAdditionalFilter = (oldId: string, result: FilterSearchResult, query: string) => {
+    const idx = additionalFilters.findIndex(f => f.id === oldId);
+    if (idx === -1) return;
+    if (additionalFilters.some(f => f.id === result.id)) {
+      removeAdditionalFilter(oldId);
+      return;
+    }
+    const old = additionalFilters[idx];
+    setAdditionalFilters(idx, reconcile({
+      id: result.id, text: result.text, category: result.category, enabled: old.enabled,
+      min: null, max: null, ...(query ? { query } : {}),
+    }));
     setFiltersChanged(true);
   };
 
@@ -2867,7 +2990,13 @@ function AppRefactored() {
     setSearchError(null);
     try {
       const league = formatLeagueForApi();
-      const res = await invoke<SearchResult>("resort_last_search", { sortKey: next.key, direction: next.dir, isPoe2, league });
+      // Columns found on the listings (a unique's rolls) aren't in the search:
+      // they go in first, as a count group with min 0 (it doesn't narrow)
+      const compareIds = shownColumns().filter((c) => c.fromListings).map((c) => c.id);
+      const res = await invoke<SearchResult>("resort_last_search", {
+        sortKey: next.key, direction: next.dir, isPoe2, league,
+        compareIds: compareIds.length > 0 ? compareIds : null,
+      });
       if (stale()) return;
       setExpandedResultId(null);
       setResultSort(next);
@@ -2940,6 +3069,18 @@ function AppRefactored() {
 
   /** Edit: load a live search's filters into the Trade editor; "Update live
    *  search" there applies them to it */
+  /** A live listing's funnel: its mods (and item states) into the live search's
+   *  own filters, to narrow it (user, Dec 11 2026): the live search is loaded
+   *  into the Trade filters as Edit does, unless it's already there (then its
+   *  edits so far are kept), then the listing's mods are added. "Update live
+   *  search" in the tab bar applies the narrower search to the running one. */
+  const addLiveListingModsToFilters = async (result: TradeResultItem, s: LiveSearchInfo) => {
+    if (editingLive()?.id !== s.id) await editLiveSearch(s);
+    if (editingLive()?.id !== s.id) return; // loading it failed (already said)
+    setCurrentView('trade');
+    await addListingModsToFilters(result);
+  };
+
   const editLiveSearch = async (s: LiveSearchInfo) => {
     try {
       const st = await loadQueryIntoEditor({ query: s.query as Record<string, unknown>, is_poe2: s.is_poe2 });
@@ -3068,6 +3209,7 @@ function AppRefactored() {
         },
       });
       setEditingSaved({ id: saved.id, name: saved.name, group: saved.group });
+      setEditDirty(false);
       setLastSaveGroup(saved.group);
       await loadSavedSearches();
       noteGuideEvent("trade.saved");
@@ -3105,6 +3247,7 @@ function AppRefactored() {
     setStatGroups(st.groups);
     setMainStatGroup(st.mainGroup);
     setFiltersChanged(false);
+    setEditDirty(false);
     return st;
   };
 
@@ -3785,6 +3928,7 @@ function AppRefactored() {
                   additionalFilterResetKey={itemParseKey()}
                   onAddAdditionalFilter={addAdditionalFilter}
                   onRemoveAdditionalFilter={removeAdditionalFilter}
+                  onReplaceAdditionalFilter={replaceAdditionalFilter}
                   onToggleAdditionalFilter={toggleAdditionalFilter}
                   onToggleAllAdditionalFilters={toggleAllAdditionalFilters}
                   onUpdateAdditionalMin={updateAdditionalFilterMin}
@@ -3794,7 +3938,7 @@ function AppRefactored() {
                   isSearching={isSearching()}
                   searchError={searchError()}
                   tradeResults={tradeResults()}
-                  resultColumns={resultColumns()}
+                  resultColumns={shownColumns()}
                   onShowResult={(id) => {
                     // Straight to the Search tab (no re-search), the listing
                     // expanded, then scrolled to the top once its details have rendered
@@ -3870,6 +4014,7 @@ function AppRefactored() {
                   rateWaitCountdown={rateWaitCountdown()}
                   onPurchaseClick={handlePurchaseClick}
                   onRefreshListing={handleRefreshListing}
+                  onAddModsToFilters={addListingModsToFilters}
                   purchaseStates={purchaseStates()}
                   isTradeAuthed={isTradeAuthed()}
                   isExampleItem={exampleItem()}
@@ -3946,6 +4091,7 @@ function AppRefactored() {
                 <LiveView
                   onPurchaseClick={handlePurchaseClick}
                   onEdit={editLiveSearch}
+                  onAddModsToFilters={addLiveListingModsToFilters}
                   purchaseStates={purchaseStates()}
                   isTradeAuthed={isTradeAuthed()}
                   priceInBase={priceInBase}
@@ -3958,6 +4104,8 @@ function AppRefactored() {
                   searches={savedSearches()}
                   isPoe2={currentGameIsPoe2()}
                   editingId={editingSaved()?.id ?? null}
+                  editingDirty={editDirty()}
+                  onOpenEditor={() => { setCurrentView('trade'); setActiveTradeTab('filters'); }}
                   onRun={runSavedSearch}
                   onLive={goLiveWithSavedSearch}
                   onEdit={editSavedSearch}

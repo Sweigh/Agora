@@ -62,9 +62,16 @@ export function ResultColumnsHeader(props: ResultColumnsHeaderProps) {
           <Show when={(props.facts?.length ?? 0) > 0}>
             <div
               class="rc__facts rc-head__facts"
-              data-tip="Click a value on a listing to sort all listings by it"
+              data-tip={props.onSort ? "Click a value on a listing to sort all listings by it" : undefined}
             >
-              <span class="rc-head__facts-label">{props.facts!.some((f) => f.col.key.endsWith("dps")) ? "DPS" : "Defences"}</span>
+              {/* "Def": the header label must not set the column's width ("DEFENCES"
+                  spread each "EV … 298" apart; user, Dec 11 2026) */}
+              <span
+                class="rc-head__facts-label"
+                data-tip={props.facts!.some((f) => f.col.key.endsWith("dps")) ? undefined : "Defences: armour, evasion, energy shield"}
+              >
+                {props.facts!.some((f) => f.col.key.endsWith("dps")) ? "DPS" : "Def"}
+              </span>
               {/* Compact: the values side by side, a label (and sort) over each */}
               <span class="rc-head__fact-keys">
                 <For each={props.facts}>
@@ -76,7 +83,7 @@ export function ResultColumnsHeader(props: ResultColumnsHeaderProps) {
                       disabled={!props.onSort || busy()}
                       aria-label={`Sort by ${f.col.text}`}
                       aria-pressed={props.sort?.key === f.col.key}
-                      data-tip={`${f.col.text}
+                      data-tip={!props.onSort ? f.col.text : `${f.col.text}
 ${props.sort?.key === f.col.key ? "Click to reverse the order" : "Click: sort all listings by this, highest first"}`}
                       onClick={() => props.onSort?.(f.col)}
                     >

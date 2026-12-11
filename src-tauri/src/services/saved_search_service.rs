@@ -304,6 +304,20 @@ fn percent_decode(s: &str) -> String {
 }
 
 /// base64url(gzip(query JSON)) → query
+/// A query as the trade site's self-contained id: base64url(gzip(query JSON)),
+/// "H4sI…" (the inverse of `decode_query_id`). The site uses it for live
+/// searches (connection and fetches) instead of a search id (observed Dec 11
+/// 2026), so going live needs no search request.
+pub fn encode_query_id(query: &Value) -> String {
+    use base64::Engine;
+    use std::io::Write;
+    let json = serde_json::to_vec(query).unwrap_or_default();
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    let _ = gz.write_all(&json);
+    let bytes = gz.finish().unwrap_or_default();
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
 pub fn decode_query_id(id: &str) -> Result<Value, String> {
     use base64::Engine;
     use std::io::Read;
@@ -396,6 +410,19 @@ mod tests {
         // Not in the order, or the same name: nothing changes
         assert!(!rename_in_order(&mut o, "Other", "X"));
         assert!(!rename_in_order(&mut o, "Lightning Spear", "Lightning Spear"));
+    }
+
+    #[test]
+    fn query_ids_round_trip() {
+        let q = serde_json::json!({"status": {"option": "securable"}, "stats": [{"type": "and", "filters": []}],
+            "filters": {"type_filters": {"filters": {"category": {"option": "accessory.ring"}}}}});
+        let id = encode_query_id(&q);
+        assert!(id.starts_with("H4sI"), "{id}");
+        assert!(id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'), "URL-safe: {id}");
+        assert_eq!(decode_query_id(&id).unwrap(), q);
+        // The trade site's own id for the same query decodes to the same query
+        let site = "H4sIAAAAAAAAA1WNQQqAMBAD_5Jz8QF-RUTWukqhtNLdHqT071a91JySTCAFoqRZMBbEU10MGCFsc6LVM6p5ecNTgV4nN0phg8HuvHJ6wFznLn6zpcudtaR8xHT93shaFmntkFw4UB_dvwVUbpcAAAA";
+        assert_eq!(decode_query_id(site).unwrap(), q);
     }
 
     #[test]

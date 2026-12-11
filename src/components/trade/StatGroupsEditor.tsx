@@ -1,15 +1,18 @@
 /**
  * StatGroupsEditor - extra stat groups below "Add Stat Filters", like the
  * in-game Market's Stat Filters group types (And / Not / If / Count /
- * Weighted Sum / Weighted Sum v2). Each group: on/off, type, Min/Max for
- * Count and Weighted groups, its stats (with weights for Weighted groups),
- * and a stat search to add more.
+ * Weighted Sum / Weighted Sum v2). Each group is laid out exactly as the main
+ * Stat Filters list (AdditionalModFilters): header with ON / OFF, a Match row
+ * (type, Min / Max for Count and Weighted groups), stat rows (weights for
+ * Weighted groups), and the stat search.
  */
 
-import { For, Index, Show, createSignal, onCleanup } from "solid-js";
+import { For, Index, Show, createSignal } from "solid-js";
 import type { FilterSearchResult } from "../../types";
 import { categoryBadge } from "../mods/AdditionalModFilters";
+import { pressable } from "../../utils/a11y";
 import { NumberBox } from "./NumberBox";
+import { StatSearchInput } from "./StatSearchInput";
 import {
   STAT_GROUP_TYPES, hasGroupRange, isWeighted, newGroupFilter, newStatGroup,
 } from "../../utils/statGroups";
@@ -21,79 +24,11 @@ interface Props {
   onSearch: (query: string) => Promise<FilterSearchResult[]>;
 }
 
-/** Stat search with a keyboard-navigable result list (↑/↓, Enter, Esc). */
-function StatSearch(p: { onSearch: Props["onSearch"]; onPick: (r: FilterSearchResult) => void; label: string }) {
-  const [query, setQuery] = createSignal("");
-  const [results, setResults] = createSignal<FilterSearchResult[]>([]);
-  const [active, setActive] = createSignal(0);
-  let seq = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => clearTimeout(timer));
-
-  const run = (q: string) => {
-    clearTimeout(timer);
-    if (!q.trim()) { setResults([]); return; }
-    const mine = ++seq;
-    timer = setTimeout(async () => {
-      try {
-        const r = await p.onSearch(q);
-        if (mine === seq) { setResults(r); setActive(0); } // ignore out-of-order answers
-      } catch {
-        if (mine === seq) setResults([]);
-      }
-    }, 120);
-  };
-
-  const pick = (r: FilterSearchResult) => {
-    p.onPick(r);
-    setQuery("");
-    setResults([]);
-  };
-
-  return (
-    <div class="stat-filter-search sg-search">
-      <input
-        class="stat-filter-search__input"
-        type="text"
-        placeholder="Add a stat to this group..."
-        aria-label={p.label}
-        value={query()}
-        onInput={(e) => { setQuery(e.currentTarget.value); run(e.currentTarget.value); }}
-        onKeyDown={(e) => {
-          const n = results().length;
-          if (e.key === "ArrowDown" && n) { e.preventDefault(); setActive((a) => (a + 1) % n); }
-          else if (e.key === "ArrowUp" && n) { e.preventDefault(); setActive((a) => (a - 1 + n) % n); }
-          else if (e.key === "Enter" && n) { e.preventDefault(); pick(results()[active()]); }
-          else if (e.key === "Escape") { setResults([]); }
-        }}
-        onBlur={() => setTimeout(() => setResults([]), 150)}
-      />
-      <Show when={results().length > 0}>
-        <div class="stat-filter-search__results" role="listbox">
-          <For each={results()}>
-            {(r, i) => (
-              <div
-                class="stat-filter-search__result-item"
-                classList={{ "stat-filter-search__result-item--active": i() === active() }}
-                role="option"
-                aria-selected={i() === active()}
-                onMouseDown={(e) => { e.preventDefault(); pick(r); }}
-                onMouseEnter={() => setActive(i())}
-              >
-                <span class={`tier-badge ${categoryBadge(r.category).cssClass}`} data-tip={r.category}>
-                  {categoryBadge(r.category).text}
-                </span>
-                <span class="stat-filter-search__result-text">{r.text}</span>
-              </div>
-            )}
-          </For>
-        </div>
-      </Show>
-    </div>
-  );
-}
-
 export function StatGroupsEditor(props: Props) {
+  /** The stat being changed: "group key:index" (its text became a search) */
+  const [changing, setChanging] = createSignal<string | null>(null);
+  const wordsOf = (text: string) => text.replace(/[#+%]/g, " ").replace(/\s+/g, " ").trim();
+
   const updateGroup = (key: number, patch: (g: StatGroupState) => StatGroupState) =>
     props.onChange((gs) => gs.map((g) => (g.key === key ? patch(g) : g)));
 
@@ -102,22 +37,59 @@ export function StatGroupsEditor(props: Props) {
 
   const typeInfo = (t: StatGroupType) => STAT_GROUP_TYPES.find((x) => x.id === t)!;
 
+  /** The ON / OFF switch of the main Stat Filters list (search-mode-toggle) */
+  const OnOff = (p: { on: boolean; label: string; onToggle: () => void }) => (
+    <div
+      class="search-mode-toggle"
+      onClick={() => p.onToggle()}
+      {...pressable(() => p.onToggle(), "switch")}
+      aria-checked={p.on}
+      aria-label={p.label}
+      data-tip={p.on ? "Turn this stat group off (it stays, unused)" : "Use this stat group"}
+    >
+      <span class="search-mode-toggle__option" classList={{ "search-mode-toggle__option--active": p.on }}>On</span>
+      <span class="search-mode-toggle__option" classList={{ "search-mode-toggle__option--active": !p.on }}>Off</span>
+      <span class="search-mode-toggle__indicator" classList={{ "search-mode-toggle__indicator--right": !p.on }} />
+    </div>
+  );
+
   return (
     <div class="sg" data-guide="trade.stat-groups">
+      {/* Each group is laid out as the main Stat Filters list: a header with its
+          count and ON / OFF, a Match row, stat rows (badge, text: click to
+          change, min – max, switch, ×), and the stat search */}
       <Index each={props.groups}>
-        {(g) => (
-          <div class="sg-card" classList={{ "sg-card--off": !g().enabled }}>
-            <div class="sg-card__header">
-              <input
-                type="checkbox"
-                class="tf-row__check"
-                checked={g().enabled}
-                aria-label="Use this stat group"
-                onChange={(e) => updateGroup(g().key, (x) => ({ ...x, enabled: e.currentTarget.checked }))}
-              />
+        {(g, gi) => (
+          <div class="mod-list sg-list" classList={{ "sg-list--off": !g().enabled }}>
+            <div class="mod-list__header">
+              <div class="mod-list__header-left">
+                <span class="mod-list__title">
+                  Stat Group {gi + 1} ({g().filters.filter((f) => f.enabled).length}/{g().filters.length})
+                </span>
+              </div>
+              <div class="mod-list__header-right">
+                <OnOff
+                  on={g().enabled}
+                  label={`Use stat group ${gi + 1}`}
+                  onToggle={() => updateGroup(g().key, (x) => ({ ...x, enabled: !x.enabled }))}
+                />
+                <button
+                  class="stat-filter-search__remove-btn"
+                  aria-label={`Remove stat group ${gi + 1}`}
+                  data-tip="Remove this stat group"
+                  onClick={() => props.onChange((gs) => gs.filter((x) => x.key !== g().key))}
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+
+            {/* Match: the group's type, as the main list's Match row */}
+            <div class="main-group">
+              <span class="main-group__label">Match</span>
               <select
-                class="tf-input tf-input--select sg-card__type"
-                aria-label="Stat group type"
+                class="tf-input tf-input--select main-group__type"
+                aria-label={`How stat group ${gi + 1} matches`}
                 value={g().type}
                 onChange={(e) => {
                   const type = e.currentTarget.value as StatGroupType;
@@ -126,7 +98,6 @@ export function StatGroupsEditor(props: Props) {
               >
                 <For each={STAT_GROUP_TYPES}>{(t) => <option value={t.id} selected={t.id === g().type}>{t.label}</option>}</For>
               </select>
-              <span class="sg-card__hint">{typeInfo(g().type).hint}</span>
               <Show when={hasGroupRange(g().type)}>
                 <div class="tf-row__controls">
                   <NumberBox
@@ -147,59 +118,91 @@ export function StatGroupsEditor(props: Props) {
                   />
                 </div>
               </Show>
-              <button
-                class="sg-card__remove"
-                aria-label="Remove this stat group"
-                data-tip="Remove this stat group"
-                onClick={() => props.onChange((gs) => gs.filter((x) => x.key !== g().key))}
-              >
-                ×
-              </button>
+              <span class="main-group__hint">{typeInfo(g().type).hint}</span>
             </div>
 
-            <Index each={g().filters}>
-              {(f, i) => (
-                <div class="sg-stat" classList={{ "sg-stat--off": !f().enabled }}>
-                  <input
-                    type="checkbox"
-                    class="tf-row__check"
-                    checked={f().enabled}
-                    aria-label={`Use ${f().text}`}
-                    onChange={(e) => updateFilter(g().key, i, { enabled: e.currentTarget.checked })}
-                  />
-                  <span class={`tier-badge ${categoryBadge(f().category).cssClass}`} data-tip={f().category}>
-                    {categoryBadge(f().category).text}
-                  </span>
-                  <span class="sg-stat__text" data-tip-overflow data-tip={f().text}>{f().text}</span>
-                  <div class="tf-row__controls">
-                    <Show when={isWeighted(g().type)}>
-                      <span class="sg-stat__weight-label">×</span>
-                      <NumberBox
-                        value={f().weight}
-                        placeholder="1"
-                        label={`Weight of ${f().text}`}
-                        step={0.1}
-                        allowNegative
-                        onChange={(v) => updateFilter(g().key, i, { weight: v })}
+            <div class="mod-list__items">
+              <Index each={g().filters}>
+                {(f, i) => (
+                  <div class="mod-row" classList={{ "mod-row--disabled": !f().enabled }}>
+                    <span class={`tier-badge ${categoryBadge(f().category).cssClass}`} data-tip={f().category}>
+                      {categoryBadge(f().category).text}
+                    </span>
+                    <Show
+                      when={changing() === `${g().key}:${i}`}
+                      fallback={
+                        <button
+                          class="mod-row__text mod-row__text--change"
+                          data-tip="Click to change this stat"
+                          aria-label={`${f().text} (change)`}
+                          onClick={() => setChanging(`${g().key}:${i}`)}
+                        >
+                          {f().text}
+                        </button>
+                      }
+                    >
+                      <StatSearchInput
+                        class="mod-row__change"
+                        placeholder="Search for another stat..."
+                        label={`Change ${f().text}`}
+                        initialQuery={wordsOf(f().text)}
+                        autoFocus
+                        onSearch={props.onSearch}
+                        onPick={(r) => {
+                          setChanging(null);
+                          // Another stat in its place (its own min / max; a weight stays)
+                          updateGroup(g().key, (x) => x.filters.some((o, j) => j !== i && o.id === r.id)
+                            ? { ...x, filters: x.filters.filter((_, j) => j !== i) }
+                            : { ...x, filters: x.filters.map((o, j) => (j === i ? { ...newGroupFilter(r), enabled: o.enabled, weight: o.weight } : o)) });
+                        }}
+                        onCancel={() => setChanging(null)}
                       />
                     </Show>
-                    <NumberBox value={f().min} placeholder="min" label={`${f().text} minimum`} step={1} allowNegative onChange={(v) => updateFilter(g().key, i, { min: v })} />
-                    <NumberBox value={f().max} placeholder="max" label={`${f().text} maximum`} step={1} allowNegative onChange={(v) => updateFilter(g().key, i, { max: v })} />
+
+                    <div class="mod-row__inputs">
+                      <Show when={isWeighted(g().type)}>
+                        <span class="mod-row__inputs-separator" aria-hidden="true">×</span>
+                        <NumberBox
+                          class="mod-value-input"
+                          value={f().weight}
+                          placeholder="1"
+                          label={`Weight of ${f().text}`}
+                          step={0.1}
+                          allowNegative
+                          onChange={(v) => updateFilter(g().key, i, { weight: v })}
+                        />
+                      </Show>
+                      <NumberBox class="mod-value-input" value={f().min} placeholder="min" label={`${f().text} minimum`} step={1} allowNegative onChange={(v) => updateFilter(g().key, i, { min: v })} />
+                      <span class="mod-row__inputs-separator">-</span>
+                      <NumberBox class="mod-value-input" value={f().max} placeholder="max" label={`${f().text} maximum`} step={1} allowNegative onChange={(v) => updateFilter(g().key, i, { max: v })} />
+                    </div>
+
+                    <label class="toggle-switch">
+                      <input
+                        type="checkbox"
+                        checked={f().enabled}
+                        aria-label={`Use ${f().text}`}
+                        onChange={(e) => updateFilter(g().key, i, { enabled: e.currentTarget.checked })}
+                      />
+                      <span class="toggle-slider"></span>
+                    </label>
+
                     <button
-                      class="sg-card__remove"
+                      class="stat-filter-search__remove-btn"
                       aria-label={`Remove ${f().text}`}
-                      data-tip="Remove stat"
+                      data-tip="Remove filter"
                       onClick={() => updateGroup(g().key, (x) => ({ ...x, filters: x.filters.filter((_, j) => j !== i) }))}
                     >
                       ×
                     </button>
                   </div>
-                </div>
-              )}
-            </Index>
+                )}
+              </Index>
+            </div>
 
-            <StatSearch
-              label={`Add a stat to the ${typeInfo(g().type).label} group`}
+            <StatSearchInput
+              placeholder="Search for a stat filter..."
+              label={`Add a stat to stat group ${gi + 1}`}
               onSearch={props.onSearch}
               onPick={(r) => updateGroup(g().key, (x) =>
                 x.filters.some((f) => f.id === r.id) ? x : { ...x, filters: [...x.filters, newGroupFilter(r)] })}

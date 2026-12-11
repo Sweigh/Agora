@@ -11,6 +11,7 @@ import { ItemHeader, UniquePriceCard } from "../item";
 import { ModList, AdditionalModFilters, PseudoModList } from "../mods";
 import { TradeResults, ComparisonPanel } from "../results";
 import { visibleColumns } from "../../utils/resultColumns";
+import { queryUniqueName } from "../../utils/querySummary";
 import { searchCategories, getCategoryLabel } from "../../utils/itemCategoryMap";
 import type { CategoryEntry } from "../../utils/itemCategoryMap";
 import { TradeFilterSections } from "../trade/TradeFilterSections";
@@ -60,7 +61,9 @@ interface TradeViewProps {
   // Additional (manually-added) stat filters
   additionalFilters: AdditionalModFilter[];
   additionalFilterResetKey?: number;
-  onAddAdditionalFilter: (result: FilterSearchResult) => void;
+  onAddAdditionalFilter: (result: FilterSearchResult, query?: string) => void;
+  /** Change an added stat to another in its place */
+  onReplaceAdditionalFilter?: (oldId: string, result: FilterSearchResult, query: string) => void;
   onRemoveAdditionalFilter: (id: string) => void;
   onToggleAdditionalFilter: (id: string) => void;
   onToggleAllAdditionalFilters: () => void;
@@ -199,13 +202,23 @@ interface TradeViewProps {
   onPurchaseClick?: (result: TradeResultItem) => void;
   /** "Check if still listed" in a result's details: is the listing still listed? */
   onRefreshListing?: (result: TradeResultItem) => void;
+  /** A result's mods → the stat filters (to narrow the search) */
+  onAddModsToFilters?: (result: TradeResultItem) => void;
   purchaseStates?: Map<string, 'idle' | 'loading' | 'success' | 'error'>;
   isTradeAuthed?: boolean | null;
   /** The item is the guides' example item (Getting Started), not one copied in game */
   isExampleItem?: boolean;
 }
 
-/** Category selector with dropdown autocomplete */
+/** A click anywhere on a chip (its label, the padding) focuses its field,
+ *  except on the field itself, its clear button or its list. */
+const focusChipField = (e: MouseEvent, input: HTMLInputElement | undefined) => {
+  if ((e.target as HTMLElement).closest("input, button, ul")) return;
+  e.preventDefault(); // keep the focus where it lands
+  input?.focus();
+};
+
+/** Category selector with dropdown autocomplete (↑ / ↓, Enter, Esc) */
 function CategorySelector(chipProps: {
   value: string;
   isPoe2: boolean;
@@ -214,6 +227,16 @@ function CategorySelector(chipProps: {
   const [query, setQuery] = createSignal("");
   const [open, setOpen] = createSignal(false);
   const [focused, setFocused] = createSignal(false);
+  const [active, setActive] = createSignal(0);
+  let inputEl: HTMLInputElement | undefined;
+  let listEl: HTMLUListElement | undefined;
+  /** Typed in since it got focus: only then does Tab complete (tabbing through doesn't pick) */
+  let typed = false;
+  const moveTo = (i: number) => {
+    setOpen(true);
+    setActive(i);
+    queueMicrotask(() => listEl?.children[i]?.scrollIntoView({ block: "nearest" }));
+  };
 
   // Sync query input with external value changes (e.g., item loaded)
   createEffect(() => {
@@ -240,28 +263,46 @@ function CategorySelector(chipProps: {
   };
 
   return (
-    <div class={`item-search-chip item-search-chip--category${hasValue() ? " item-search-chip--active" : ""}`}>
+    <div
+      class={`item-search-chip item-search-chip--category${hasValue() ? " item-search-chip--active" : ""}`}
+      onMouseDown={(e) => focusChipField(e, inputEl)}
+    >
       <span class="search-toggle__label">Item Category</span>
       <div class="item-search-chip__input-wrap">
         <input
+          ref={inputEl}
           type="text"
           class="item-search-chip__input"
           value={query()}
           placeholder="Any category"
-          onInput={(e) => { setQuery(e.currentTarget.value); setOpen(true); }}
-          onFocus={() => { setFocused(true); setOpen(true); }}
+          aria-label="Item category"
+          onInput={(e) => { typed = true; setQuery(e.currentTarget.value); setOpen(true); setActive(0); }}
+          onFocus={() => { typed = false; setFocused(true); setOpen(true); setActive(0); }}
           onBlur={() => { setTimeout(() => { setFocused(false); setOpen(false); }, 150); }}
+          onKeyDown={(e) => {
+            const n = results().length;
+            if (e.key === "ArrowDown" && n) { e.preventDefault(); moveTo(open() ? (active() + 1) % n : 0); }
+            else if (e.key === "ArrowUp" && n) { e.preventDefault(); moveTo((active() - 1 + n) % n); }
+            else if (e.key === "Enter" && open() && n) { e.preventDefault(); select(results()[active()]); }
+            // Tab completes: picks the highlighted suggestion, then moves on as usual
+            else if (e.key === "Tab" && !e.shiftKey && typed && open() && n) { select(results()[active()]); }
+            else if (e.key === "Escape") { setOpen(false); }
+          }}
         />
         <Show when={hasValue()}>
           <button class="item-search-chip__clear" onClick={clear} aria-label="Clear category" data-tip="Clear category">×</button>
         </Show>
       </div>
       <Show when={open() && results().length > 0}>
-        <ul class="item-search-chip__dropdown">
-          <For each={results()}>{(entry) => (
+        <ul class="item-search-chip__dropdown" role="listbox" ref={listEl}>
+          <For each={results()}>{(entry, i) => (
             <li
-              class={`item-search-chip__option${entry.value === chipProps.value ? " item-search-chip__option--selected" : ""}`}
+              class="item-search-chip__option"
+              classList={{ "item-search-chip__option--selected": i() === active() }}
+              role="option"
+              aria-selected={i() === active()}
               onMouseDown={(e) => { e.preventDefault(); select(entry); }}
+              onMouseEnter={() => setActive(i())}
             >
               {entry.label}
             </li>
@@ -291,6 +332,9 @@ function ItemSearch(chipProps: {
   const [active, setActive] = createSignal(0);
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
   let seq = 0;
+  let inputEl: HTMLInputElement | undefined;
+  /** Typed in since it got focus: only then does Tab complete */
+  let typed = false;
 
   // Sync with external changes (item loaded, cleared) while not typing
   createEffect(() => {
@@ -336,23 +380,27 @@ function ItemSearch(chipProps: {
     <div
       class={`item-search-chip item-search-chip--base${chipProps.name || chipProps.baseType ? " item-search-chip--active" : ""}`}
       data-guide="trade.item-search"
+      onMouseDown={(e) => focusChipField(e, inputEl)}
     >
       <span class="search-toggle__label">Search Items</span>
       <div class="item-search-chip__input-wrap">
         <input
+          ref={inputEl}
           type="text"
           class="item-search-chip__input"
           value={query()}
           placeholder="Unique name or base type"
           aria-label="Search items: unique name or base type"
-          onInput={(e) => { setQuery(e.currentTarget.value); setFocused(true); runSearch(e.currentTarget.value); }}
-          onFocus={() => { setFocused(true); runSearch(query()); }}
+          onInput={(e) => { typed = true; setQuery(e.currentTarget.value); setFocused(true); runSearch(e.currentTarget.value); }}
+          onFocus={() => { typed = false; setFocused(true); runSearch(query()); }}
           onBlur={() => { setTimeout(() => { setFocused(false); setOpen(false); }, 150); }}
           onKeyDown={(e) => {
             const n = results().length;
             if (e.key === "ArrowDown" && n) { e.preventDefault(); setOpen(true); setActive((x) => (x + 1) % n); }
             else if (e.key === "ArrowUp" && n) { e.preventDefault(); setOpen(true); setActive((x) => (x - 1 + n) % n); }
             else if (e.key === "Enter" && open() && n) { e.preventDefault(); select(results()[active()]); }
+            // Tab completes: picks the highlighted suggestion, then moves on as usual
+            else if (e.key === "Tab" && !e.shiftKey && typed && open() && n) { select(results()[active()]); }
             else if (e.key === "Escape") { setOpen(false); }
           }}
         />
@@ -753,17 +801,15 @@ export function TradeView(props: TradeViewProps) {
               onShowAllChange={props.onShowAllFiltersChange}
               typeExtrasActive={props.searchToggles.base_type_value || props.filterSelections.name ? 1 : 0}
               typeExtras={
-                <>
-                  <ItemSearch
-                    name={props.filterSelections.name}
-                    baseType={props.searchToggles.base_type_value}
-                    categoryFilter={props.searchToggles.category_value}
-                    onSelect={props.onSelectItem}
-                    onSearch={props.onSearchItems}
-                  />
-                  <CategorySelector value={props.searchToggles.category_value} isPoe2={isPoe2()} onSelect={props.onSetCategory} />
-                </>
+                <ItemSearch
+                  name={props.filterSelections.name}
+                  baseType={props.searchToggles.base_type_value}
+                  categoryFilter={props.searchToggles.category_value}
+                  onSelect={props.onSelectItem}
+                  onSearch={props.onSearchItems}
+                />
               }
+              typeCategory={<CategorySelector value={props.searchToggles.category_value} isPoe2={isPoe2()} onSelect={props.onSetCategory} />}
             />
 
             <div class="filter-sections">
@@ -843,6 +889,7 @@ export function TradeView(props: TradeViewProps) {
               resetKey={props.additionalFilterResetKey}
               onAdd={props.onAddAdditionalFilter}
               onRemove={props.onRemoveAdditionalFilter}
+              onReplace={props.onReplaceAdditionalFilter}
               onToggle={props.onToggleAdditionalFilter}
               onToggleAll={props.onToggleAllAdditionalFilters}
               onUpdateMin={props.onUpdateAdditionalMin}
@@ -913,6 +960,8 @@ export function TradeView(props: TradeViewProps) {
                 onToggleExpand={props.onToggleExpand}
                 onPurchaseClick={props.onPurchaseClick}
                 onRefreshListing={props.onRefreshListing}
+                onAddModsToFilters={props.onAddModsToFilters}
+                searchedUnique={queryUniqueName(props.searchInfo?.query)}
                 purchaseStates={props.purchaseStates}
                 isTradeAuthed={props.isTradeAuthed}
               />

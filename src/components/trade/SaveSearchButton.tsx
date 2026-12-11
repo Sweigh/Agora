@@ -5,7 +5,76 @@
  * copy. Enter saves, Esc cancels.
  */
 
-import { For, Show, createSignal } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
+
+/** The Group field: a text field with Agora's own suggestion list (it was a
+ *  native <datalist>, whose list the app can't style; user, Dec 10 2026).
+ *  The list shows while the field has focus, filtered by what's typed. Keys as
+ *  in the other type-ahead fields: ↑ / ↓ move, Enter picks the highlighted group
+ *  (with none highlighted, Enter saves the form, so a new group's name can be
+ *  typed and saved), Tab completes once typed in, Esc closes the list. */
+function GroupField(p: { value: string; groups: string[]; onChange: (v: string) => void }) {
+  const [focused, setFocused] = createSignal(false);
+  const [active, setActive] = createSignal(-1);
+  let typed = false;
+  let listEl: HTMLDivElement | undefined;
+  const matches = createMemo(() => {
+    const q = p.value.trim().toLowerCase();
+    return p.groups.filter((g) => !q || g.toLowerCase().includes(q));
+  });
+  const open = () => focused() && matches().length > 0;
+  const moveTo = (i: number) => {
+    setActive(i);
+    queueMicrotask(() => listEl?.querySelector(`[data-index="${i}"]`)?.scrollIntoView({ block: "nearest" }));
+  };
+  const pick = (g: string) => { p.onChange(g); setActive(-1); typed = false; setFocused(false); };
+  return (
+    <div class="stat-filter-search save-search__group">
+      <input
+        id="save-search-group"
+        type="text"
+        class="tf-input tf-input--text"
+        maxLength={60}
+        placeholder="No group"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={open()}
+        value={p.value}
+        onFocus={() => { typed = false; setActive(-1); setFocused(true); }}
+        onBlur={() => setFocused(false)}
+        onInput={(e) => { typed = true; setActive(-1); setFocused(true); p.onChange(e.currentTarget.value); }}
+        onKeyDown={(e) => {
+          const n = matches().length;
+          if (e.key === "ArrowDown" && n) { e.preventDefault(); setFocused(true); moveTo((active() + 1) % n); }
+          else if (e.key === "ArrowUp" && n) { e.preventDefault(); setFocused(true); moveTo((active() - 1 + n) % n); }
+          else if (e.key === "Enter" && open() && active() >= 0) { e.preventDefault(); pick(matches()[active()]); }
+          else if (e.key === "Tab" && !e.shiftKey && open() && (active() >= 0 || typed)) { pick(matches()[Math.max(0, active())]); }
+          else if (e.key === "Escape" && open()) { e.stopPropagation(); setFocused(false); }
+        }}
+      />
+      <Show when={open()}>
+        <div class="stat-filter-search__results" role="listbox" ref={listEl}>
+          <For each={matches()}>
+            {(g, i) => (
+              <div
+                class="stat-filter-search__result-item"
+                classList={{ "stat-filter-search__result-item--active": i() === active() }}
+                role="option"
+                aria-selected={i() === active()}
+                data-index={i()}
+                // mousedown: picks before the field loses focus
+                onMouseDown={(e) => { e.preventDefault(); pick(g); }}
+                onMouseEnter={() => setActive(i())}
+              >
+                <span class="stat-filter-search__result-text">{g}</span>
+              </div>
+            )}
+          </For>
+        </div>
+      </Show>
+    </div>
+  );
+}
 
 interface Props {
   /** Name suggested for a new search (item name / base type) */
@@ -79,19 +148,7 @@ export function SaveSearchButton(props: Props) {
             onInput={(e) => { setName(e.currentTarget.value); setError(null); }}
           />
           <label class="save-search__label" for="save-search-group">Group <span class="save-search__optional">(optional, e.g. a build)</span></label>
-          <input
-            id="save-search-group"
-            type="text"
-            class="tf-input tf-input--text"
-            maxLength={60}
-            list="save-search-groups"
-            placeholder="No group"
-            value={group()}
-            onInput={(e) => setGroup(e.currentTarget.value)}
-          />
-          <datalist id="save-search-groups">
-            <For each={props.groups}>{(g) => <option value={g} />}</For>
-          </datalist>
+          <GroupField value={group()} groups={props.groups} onChange={setGroup} />
           <Show when={props.editing}>
             <label class="save-search__asnew">
               <input type="checkbox" checked={asNew()} onChange={(e) => setAsNew(e.currentTarget.checked)} />

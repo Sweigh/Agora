@@ -1990,8 +1990,9 @@ async fn resort_last_search(
     direction: String,
     is_poe2: bool,
     league: String,
+    compare_ids: Option<Vec<String>>,
 ) -> Result<trade_api::SearchResult, String> {
-    trade_api::resort_last_search(&sort_key, &direction, is_poe2, &league).await
+    trade_api::resort_last_search(&sort_key, &direction, is_poe2, &league, compare_ids.as_deref()).await
 }
 
 /// Tauri command: saved searches
@@ -2175,13 +2176,16 @@ fn check_mod_value_kinds(item: ItemData) -> Vec<bool> {
 }
 
 /// Tauri command: Search the filter database for stat mods matching a query string.
-/// Returns up to 20 results sorted by relevance, with Pseudo stats shown first.
+/// Returns up to 300 results in GGG's order, as the trade site lists them
+/// (`filter_service::search_filter_entries`): every match, in a scrolling list
+/// (it was 20, which hid e.g. "Adds # to # Fire Damage to Attacks" behind 20
+/// other "fire dam" matches until more words were typed).
 #[tauri::command]
 async fn search_filters(query: String, is_poe2: bool) -> Result<Vec<filter_service::FilterSearchResult>, String> {
     if filter_service::get_cached_filter_data(is_poe2).is_none() {
         filter_service::load_filter_data(is_poe2).await?;
     }
-    Ok(filter_service::search_filter_entries(&query, is_poe2, 20))
+    Ok(filter_service::search_filter_entries(&query, is_poe2, 300))
 }
 
 /// Tauri command: Resolve temple room names to trade API filter IDs.
@@ -2194,13 +2198,10 @@ async fn resolve_temple_rooms(rooms: Vec<String>, is_poe2: bool) -> Result<Vec<f
     }
     let mut results = Vec::new();
     for room in &rooms {
-        let query = format!("Has Room: {}", room);
-        let matches = filter_service::search_filter_entries(&query, is_poe2, 1);
-        if let Some(first) = matches.into_iter().next() {
-            // Verify it's an exact match (the search is fuzzy, so check the text matches)
-            if first.text.eq_ignore_ascii_case(&query) {
-                results.push(first);
-            }
+        // The room's own stat, by its exact text (not the word search, whose order
+        // is GGG's list order: its first match needn't be this room)
+        if let Some(entry) = filter_service::find_entry_by_text(&format!("Has Room: {}", room), is_poe2) {
+            results.push(entry);
         }
     }
     Ok(results)

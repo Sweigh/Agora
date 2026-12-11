@@ -38,6 +38,7 @@ import {
   formatPrice,
   getCurrencyAbbrev,
   getFrameTypeClass,
+  getTierBadgeClass,
   itemFrame,
 } from "../../utils/tradeResultUtils";
 import {
@@ -55,6 +56,7 @@ import {
   type ModSource,
   type FactColumn,
   type ResultSort,
+  rollQuality,
   withSourceBadge,
 } from "../../utils/resultColumns";
 
@@ -86,11 +88,17 @@ interface TradeResultRowProps {
   showEquiv?: boolean;
   /** Re-check whether the listing is still listed (↻); omitted = no button */
   onRefresh?: (result: TradeResultItem) => void;
+  /** The unique the search names: an unidentified listing of it shows this name */
+  searchedUnique?: string | null;
+  /** Add the listing's mods to the stat filters; omitted = no button */
+  onAddMods?: (result: TradeResultItem) => void;
   /** Detail level of the list (default relaxed); detailed = the mod list always open */
   density?: ResultDensity;
-  /** Shown first on the card's meta line (Live feed, Compact: the search's name,
-   *  age and deal badge, which otherwise sit on a line above the card) */
+  /** Shown first on the card's meta line (Live feed, Compact, a mixed feed: the
+   *  search's name, which otherwise sits on a line above the card) */
   metaLead?: JSX.Element;
+  /** First line of the Purchase button's tip (Live feed: the listing's age) */
+  purchaseNote?: string;
   /** The item-stat column (pDPS / eDPS / DPS or AR / EV / ES; Relaxed and
    *  Detailed): each value sorts the whole search by it */
   facts?: FactColumn[];
@@ -104,8 +112,33 @@ interface TradeResultRowProps {
 /** DOM id of a result card (the "beaten by" link scrolls to it) */
 export const resultCardId = (id: string) => `rc-${id}`;
 
+/** A listing's name, shown up to this many characters (then "…") */
+const NAME_MAX = 20;
+
 export function TradeResultRow(props: TradeResultRowProps) {
-  const displayName = () => props.result.name || props.result.type_line;
+  // An unidentified unique comes without a name: when the search was for one
+  // unique by name, it is that unique (user, Dec 11 2026: "Armoured Cap" didn't
+  // say it was the Alpha's Howl searched for); its "Unidentified" tag stays
+  const displayName = () =>
+    props.result.name
+    || (props.searchedUnique && props.result.identified === false && itemFrame(props.result) === 3 ? props.searchedUnique : "")
+    || props.result.type_line;
+
+  /** The name as shown: at most NAME_MAX characters, then "…" (user, Dec 11
+   *  2026: a magic item's long name still stretched the item column; the
+   *  stats matter, the name rarely). The full name is in its tooltip. */
+  const shortName = () => {
+    const n = displayName();
+    return n.length > NAME_MAX ? `${n.slice(0, NAME_MAX).trimEnd()}…` : n;
+  };
+  const nameCut = () => shortName() !== displayName();
+  /** The name's content: the short form, the full one for screen readers */
+  const nameText = () => (
+    <Show when={nameCut()} fallback={displayName()}>
+      <span aria-hidden="true">{shortName()}</span>
+      <span class="rc-sr">{displayName()}</span>
+    </Show>
+  );
 
   const detailed = () => props.density === "detailed";
   const compact = () => props.density === "compact";
@@ -131,7 +164,13 @@ export function TradeResultRow(props: TradeResultRowProps) {
   const cells = () => {
     const cols = props.columns ?? [];
     const labels = labelsWithin(cols, props.allColumns);
-    return cols.map((c, i) => ({ label: labels[i], tag: categoryTag(c, props.result.is_poe2), cell: cellFor(props.result, c, nums()) }));
+    return cols.map((c, i) => {
+      const cell = cellFor(props.result, c, nums());
+      // A unique's roll in its own range (0..1), drawn as a bar under the value
+      const q = cell.value == null ? null : rollQuality(props.result, c);
+      const roll = q == null ? "" : `\nRoll: ${Math.round(q * 100)}% of its range`;
+      return { label: labels[i], tag: categoryTag(c, props.result.is_poe2), cell: { ...cell, title: cell.title + roll }, q };
+    });
   };
   /** The stats that aren't columns, as "+40% Fire Res" (only those the listing has) */
   const extras = () => {
@@ -308,6 +347,7 @@ export function TradeResultRow(props: TradeResultRowProps) {
           state={props.purchaseState}
           blocked={props.purchaseBlocked}
           isTradeAuthed={props.isTradeAuthed}
+          note={props.purchaseNote}
         />
       </Show>
       </div>
@@ -380,7 +420,11 @@ export function TradeResultRow(props: TradeResultRowProps) {
           </Show>
         </div>
 
-        <div class="rc__body" classList={{ 'rc__body--cols': hasColumns(), 'rc__body--facts': hasFacts() }}>
+        {/* The column grid also with only the item-stat column (AR / EV / ES, DPS):
+            the header always uses it, so without it a search with no stat
+            filters (a unique by name) put the value under the name, centred,
+            far from its header (user, Dec 10 2026) */}
+        <div class="rc__body" classList={{ 'rc__body--cols': hasColumns() || hasFacts(), 'rc__body--facts': hasFacts() }}>
           <div class="rc__id" ref={observeId}>
             <div class="rc__title" ref={(el) => (titleEl = el)}>
               {/* The name's tooltip: the name, the base (Compact hides it) and
@@ -388,10 +432,10 @@ export function TradeResultRow(props: TradeResultRowProps) {
                   shows when the name is cut off */}
               <span
                 class={`rc__name ${getFrameTypeClass(itemFrame(props.result))}`}
-                data-tip-overflow={nameTip().length === 1 ? "" : undefined}
+                data-tip-overflow={nameTip().length === 1 && !nameCut() ? "" : undefined}
                 data-tip={nameTip().join("\n")}
               >
-                {displayName()}
+                {nameText()}
               </span>
               <Show when={tipFacts().length > 0}>
                 <span class="rc-sr">, {tipFacts().map((f) => `${f.title} ${f.display}`).join(", ")}</span>
@@ -473,9 +517,9 @@ export function TradeResultRow(props: TradeResultRowProps) {
                       class="rc__fact-btn"
                       classList={{ "rc__fact-btn--active": active(), "rc__fact-btn--none": !n() }}
                       disabled={!props.onSort || !!props.sortingKey}
-                      data-tip={`${f.col.text}${n() ? `: ${n()!.display}` : ": none"}${breakdown()}
-${active() ? "Click to reverse the order" : "Click: sort all listings by this, highest first"}`}
-                      aria-label={`${f.col.text} ${n()?.display ?? "none"}${breakdown().replace(/\n/, ", ").replace(/ · /g, ", ")}. Sort all listings by ${f.col.text}`}
+                      data-tip={`${f.col.text}${n() ? `: ${n()!.display}` : ": none"}${breakdown()}${!props.onSort ? "" : `
+${active() ? "Click to reverse the order" : "Click: sort all listings by this, highest first"}`}`}
+                      aria-label={`${f.col.text} ${n()?.display ?? "none"}${breakdown().replace(/\n/, ", ").replace(/ · /g, ", ")}${props.onSort ? `. Sort all listings by ${f.col.text}` : ""}`}
                       aria-pressed={active()}
                       onClick={(e) => { e.stopPropagation(); props.onSort?.(f.col); }}
                     >
@@ -508,10 +552,11 @@ ${active() ? "Click to reverse the order" : "Click: sort all listings by this, h
             <div class="rc__values">
             <div class="rc__cells" style={{ "--rc-ncols": String(cells().length) }}>
               <For each={cells()}>
-                {({ label, tag, cell }) => (
+                {({ label, tag, cell, q }) => (
                   <div
                     class="rc__cell"
-                    classList={{ 'rc__cell--none': cell.value == null, 'rc__cell--multi': cell.multi }}
+                    classList={{ 'rc__cell--none': cell.value == null, 'rc__cell--multi': cell.multi, 'rc__cell--q': q != null }}
+                    style={q != null ? { "--q": String(q) } : undefined}
                     data-tip={cell.title}
                   >
                     <span class="rc-sr">{tag ? `${tag} ` : ""}{label}: </span>
@@ -521,6 +566,10 @@ ${active() ? "Click to reverse the order" : "Click: sort all listings by this, h
                         down the column */}
                     <SourceBadges sources={cell.sources} isPoe2={props.result.is_poe2} before />
                     <span class={cell.source ? `rc__val rc__val--src rc__val--${cell.source}` : "rc__val"}>{cell.display}</span>
+                    {/* The line's tier, coloured as in the item details */}
+                    <Show when={cell.tier}>
+                      {(t) => <span class={`tier-badge rc__tier ${getTierBadgeClass(t())}`}>{t()}</span>}
+                    </Show>
                     <Show when={cell.multi}><span class="rc__cell-mark" aria-hidden="true">Σ</span></Show>
                   </div>
                 )}
@@ -592,6 +641,7 @@ ${active() ? "Click to reverse the order" : "Click: sort all listings by this, h
           item={props.result}
           columns={props.columns}
           onRefresh={props.onRefresh}
+          onAddMods={props.onAddMods}
           checking={checking()}
           lead={detailed() ? starButton() : undefined}
           deal={detailed() ? dealContent() : undefined}
@@ -599,10 +649,10 @@ ${active() ? "Click to reverse the order" : "Click: sort all listings by this, h
             <>
               <span
                 class={`rd__name ${getFrameTypeClass(itemFrame(props.result))}`}
-                data-tip-overflow={nameTip().length === 1 ? "" : undefined}
+                data-tip-overflow={nameTip().length === 1 && !nameCut() ? "" : undefined}
                 data-tip={nameTip().join("\n")}
               >
-                {displayName()}
+                {nameText()}
               </span>
               {/* The states that lock the item, right after the name (user) */}
               <For each={lockChips(props.result)}>

@@ -97,6 +97,10 @@ async function feed(searchId, count) {
     const it = clone(pool[cursor[searchId]]);
     it.id = `${it.id.slice(0, 40)}-${++n}`;
     it.listed_time = new Date().toISOString();
+    // (the samples predate mod_details.stat_id: rebuilt as the mock's listings() does)
+    for (const m of it.mod_details ?? []) {
+      if (!m.stat_id && m.stat) m.stat_id = `${m.domain || (m.section === "utility" ? "explicit" : m.section)}.${m.stat}`;
+    }
     items.push(it);
   }
   emit("live-search-items", { search_id: searchId, items });

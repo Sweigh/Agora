@@ -20,6 +20,10 @@ interface Props {
   isPoe2: boolean;
   /** Id of the search currently loaded in the Trade editor (highlighted) */
   editingId: string | null;
+  /** It has filter changes in the Trade tab that aren't saved yet */
+  editingDirty?: boolean;
+  /** Show the Trade tab's filters (where it's being edited) */
+  onOpenEditor?: () => void;
   onRun: (s: SavedSearch) => void;
   /** Start a live search for it */
   onLive?: (s: SavedSearch) => void;
@@ -348,7 +352,18 @@ export function SearchesView(props: Props) {
               <SearchCard query={s.query} isPoe2={s.is_poe2} textOf={(id) => statText(s.is_poe2, id)} />
             </InfoTip>
           </Show>
-          <Show when={props.editingId === s.id}><span class="saved-search__editing">In the editor</span></Show>
+          <Show when={props.editingId === s.id}>
+            <button
+              class="saved-search__editing"
+              classList={{ "saved-search__editing--dirty": props.editingDirty }}
+              data-tip={props.editingDirty
+                ? "Changed in the Trade filters and not saved: Save there updates this search. Click to open them."
+                : "Loaded in the Trade filters: Save there updates this search. Click to open them."}
+              onClick={() => props.onOpenEditor?.()}
+            >
+              {props.editingDirty ? "Editing · unsaved changes" : "Editing"}
+            </button>
+          </Show>
           </div>
         </div>
         <div class="saved-search__actions">

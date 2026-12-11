@@ -9,16 +9,20 @@
  * And (default) / Not / If / Count, like the in-game Market's group types.
  */
 
-import { createSignal, createEffect, on, For, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import type { FilterSearchResult, AdditionalModFilter } from "../../types";
 import { pressable } from "../../utils/a11y";
 import { NumberBox } from "../trade/NumberBox";
+import { StatSearchInput } from "../trade/StatSearchInput";
 import { MAIN_GROUP_TYPES } from "../../utils/statGroups";
 import type { MainGroupState, MainGroupType } from "../../utils/statGroups";
 
 interface AdditionalModFiltersProps {
   filters: AdditionalModFilter[];
-  onAdd: (result: FilterSearchResult) => void;
+  /** `query`: the words it was found with (offered again when changing it) */
+  onAdd: (result: FilterSearchResult, query: string) => void;
+  /** Change an added stat to another (click its text), keeping its place */
+  onReplace?: (oldId: string, result: FilterSearchResult, query: string) => void;
   onRemove: (id: string) => void;
   onToggle: (id: string) => void;
   onToggleAll: () => void;
@@ -40,50 +44,38 @@ const MAIN_HINTS: Record<MainGroupType, string> = {
   count: "At least Min (and at most Max) of these stats must match.",
 };
 
-/** Map category label to a short badge text and CSS class */
+/** Map category label to a short badge text and CSS class. Every category the
+ *  trade site's stat list has (both games) gets its own text: one that fell
+ *  through to "Exp" made e.g. a rune's "Adds # to # Fire Damage" look like a
+ *  duplicate of the explicit one. The full name is the badge's tip. */
 export function categoryBadge(category: string): { text: string; cssClass: string } {
   const cat = category.toLowerCase();
   if (cat === 'pseudo') return { text: 'Pseudo', cssClass: 'tier-badge--pseudo' };
+  if (cat === 'explicit') return { text: 'Exp', cssClass: 'tier-badge--explicit' };
   if (cat === 'implicit') return { text: 'Imp', cssClass: 'tier-badge--implicit' };
   if (cat === 'crafted') return { text: 'Craft', cssClass: 'tier-badge--crafted' };
   if (cat === 'fractured') return { text: 'Frac', cssClass: 'tier-badge--fractured' };
   if (cat === 'enchant') return { text: 'Ench', cssClass: 'tier-badge--enchant' };
-  if (cat === 'monster') return { text: 'Mon', cssClass: 'tier-badge--implicit' };
-  if (cat === 'delve') return { text: 'Delve', cssClass: 'tier-badge--implicit' };
   if (cat === 'scourge') return { text: 'Scourge', cssClass: 'tier-badge--scourge' };
-  return { text: 'Exp', cssClass: 'tier-badge--explicit' };
+  // PoE2: augments are runes / soul cores / talismans socketed in the item
+  if (cat === 'augment' || cat === 'rune') return { text: 'Rune', cssClass: 'tier-badge--rune' };
+  if (cat === 'desecrated') return { text: 'Desec', cssClass: 'tier-badge--desecrated' };
+  if (cat === 'veiled') return { text: 'Veiled', cssClass: 'tier-badge--veiled' };
+  // The rest (neutral look, own text)
+  const other: Record<string, string> = {
+    monster: 'Mon', delve: 'Delve', imbued: 'Imbued', mercenary: 'Merc', ultimatum: 'Ultim',
+    sanctum: 'Sanct', crucible: 'Cruc', skill: 'Skill',
+  };
+  if (other[cat]) return { text: other[cat], cssClass: 'tier-badge--implicit' };
+  return { text: category.slice(0, 6) || 'Exp', cssClass: 'tier-badge--implicit' };
 }
 
 export function AdditionalModFilters(props: AdditionalModFiltersProps) {
-  const [searchQuery, setSearchQuery] = createSignal('');
-  const [searchResults, setSearchResults] = createSignal<FilterSearchResult[]>([]);
-  let inputRef: HTMLInputElement | undefined;
-
-  // Clear search state when a new item is looked up
-  createEffect(on(() => props.resetKey, () => {
-    setSearchQuery('');
-    setSearchResults([]);
-  }, { defer: true }));
-
-  const handleInput = async (query: string) => {
-    setSearchQuery(query);
-
-    if (!query.trim()) {
-      setSearchResults([]);
-      return;
-    }
-
-    const results = await props.onSearch(query);
-    setSearchResults(results);
-  };
-
-  const handleSelect = (result: FilterSearchResult) => {
-    props.onAdd(result);
-    setSearchQuery('');
-    setSearchResults([]);
-    // Keep focus in the input so the user can add another filter immediately
-    inputRef?.focus();
-  };
+  /** The added stat being changed (its text became a search, as on the trade site) */
+  const [changingId, setChangingId] = createSignal<string | null>(null);
+  /** A stat's text as search words: "#% increased Global Physical Damage" →
+   *  "increased Global Physical Damage" (for stats added without a search) */
+  const wordsOf = (text: string) => text.replace(/[#+%]/g, " ").replace(/\s+/g, " ").trim();
 
   /** "Match: And / Not / If / Count" for the main list */
   const MatchControl = () => {
@@ -181,7 +173,32 @@ export function AdditionalModFilters(props: AdditionalModFiltersProps) {
                     {badge.text}
                   </span>
 
-                  <span class="mod-row__text">{filter.text}</span>
+                  <Show
+                    when={changingId() === filter.id && props.onReplace}
+                    fallback={
+                      <Show when={props.onReplace} fallback={<span class="mod-row__text">{filter.text}</span>}>
+                        <button
+                          class="mod-row__text mod-row__text--change"
+                          data-tip="Click to change this stat"
+                          aria-label={`${filter.text} (change)`}
+                          onClick={() => setChangingId(filter.id)}
+                        >
+                          {filter.text}
+                        </button>
+                      </Show>
+                    }
+                  >
+                    <StatSearchInput
+                      class="mod-row__change"
+                      placeholder="Search for another stat..."
+                      label={`Change ${filter.text}`}
+                      initialQuery={filter.query || wordsOf(filter.text)}
+                      autoFocus
+                      onSearch={props.onSearch}
+                      onPick={(r, q) => { setChangingId(null); if (r.id !== filter.id) props.onReplace!(filter.id, r, q); }}
+                      onCancel={() => setChangingId(null)}
+                    />
+                  </Show>
 
                   <div class="mod-row__inputs">
                     <input
@@ -230,8 +247,8 @@ export function AdditionalModFilters(props: AdditionalModFiltersProps) {
         </div>
       </Show>
 
-      {/* No added rows, but the item's mods form the list: its Match here */}
-      <Show when={showMatch() && props.filters.length === 0 && props.hasItemStats}>
+      {/* No added rows yet: Match here, so it can be set before the first stat */}
+      <Show when={showMatch() && props.filters.length === 0}>
         <MatchControl />
       </Show>
 
@@ -240,55 +257,17 @@ export function AdditionalModFilters(props: AdditionalModFiltersProps) {
         <span class="mod-list__title">Add Stat Filters</span>
       </div>
 
-      {/* Always-visible search input */}
-      <div class="stat-filter-search">
-        <input
-          ref={inputRef}
-          class="stat-filter-search__input"
-          type="text"
-          placeholder="Search for a stat filter..."
-          value={searchQuery()}
-          onInput={(e) => handleInput(e.currentTarget.value)}
-          onBlur={() => {
-            // Delay clearing results to allow click on a result to register
-            setTimeout(() => setSearchResults([]), 150);
-          }}
-          onFocus={() => {
-            if (searchQuery().trim()) {
-              // Re-run search on re-focus if query is still there
-              handleInput(searchQuery());
-            }
-          }}
-        />
-
-        <Show when={searchResults().length > 0}>
-          <div class="stat-filter-search__results">
-            <For each={searchResults()}>
-              {(result) => (
-                <div
-                  class="stat-filter-search__result-item"
-                  onMouseDown={(e) => {
-                    // Use mousedown (fires before blur) to prevent blur from clearing results first
-                    e.preventDefault();
-                    handleSelect(result);
-                  }}
-                >
-                  <span class={`tier-badge ${categoryBadge(result.category).cssClass}`} data-tip={result.category}>
-                    {categoryBadge(result.category).text}
-                  </span>
-                  <span class="stat-filter-search__result-text">{result.text}</span>
-                </div>
-              )}
-            </For>
-          </div>
-        </Show>
-
-        <Show when={searchQuery().trim().length > 0 && searchResults().length === 0}>
-          <div class="stat-filter-search__results">
-            <div class="stat-filter-search__empty">No results</div>
-          </div>
-        </Show>
-      </div>
+      {/* Always-visible search (↑ ↓ Enter, Esc clears); a new item starts it empty */}
+      <For each={[props.resetKey ?? 0]}>
+        {() => (
+          <StatSearchInput
+            placeholder="Search for a stat filter..."
+            label="Search for a stat filter"
+            onSearch={props.onSearch}
+            onPick={(r, q) => props.onAdd(r, q)}
+          />
+        )}
+      </For>
     </div>
   );
 }

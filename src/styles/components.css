@@ -430,7 +430,7 @@ input:checked + .toggle-slider::before {
 .rarity-chip--unique {
   background: color-mix(in srgb, var(--poe-rarity-unique) 30%, transparent);
   border: 1px solid var(--poe-rarity-unique);
-  color: var(--poe-rarity-unique);
+  color: var(--poe-unique-text);
 }
 
 .rarity-chip--rare {
@@ -646,6 +646,26 @@ input:checked + .toggle-slider::before {
   font-size: var(--font-size-base);
   font-family: var(--font-family-poe);
   color: var(--text-1);
+}
+
+/* An added stat's text is a button: click to change the stat (as on the trade site) */
+.mod-row__text--change {
+  padding: 0;
+  border: none;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mod-row__text--change:hover {
+  color: var(--accent-text);
+}
+
+/* ...which becomes a search in its place */
+.mod-row__change {
+  flex: 1;
+  min-width: 0;
+  margin-top: 0;
 }
 
 .mod-row__range {
@@ -1438,10 +1458,14 @@ input:checked + .toggle-slider::before {
 }
 
 /* Brighter rarity colors for better contrast */
-.trade-result-row__name--unique { color: var(--color-accent-light); }
-.trade-result-row__name--rare { color: var(--hue-yellow); }
+/* The game's unique colour (user, Dec 11 2026: the gold accent wasn't it), lifted where needed to be readable */
+.trade-result-row__name--unique { color: var(--poe-unique-text); }
+.trade-result-row__name--rare { color: var(--poe-rarity-rare); } /* the game's rare yellow (was a generic yellow, --hue-yellow) */
 .trade-result-row__name--magic { color: var(--poe-rarity-magic); }
 .trade-result-row__name--normal { color: var(--poe-rarity-normal); }
+.trade-result-row__name--gem { color: var(--poe-rarity-gem); }
+.trade-result-row__name--currency { color: var(--poe-rarity-currency); }
+.trade-result-row__name--divination { color: var(--poe-rarity-divination); }
 
 .trade-result-row__price {
   display: flex;
@@ -1830,7 +1854,7 @@ input:checked + .toggle-slider::before {
 .rarity-chip--magic                         { border-color: color-mix(in srgb, var(--poe-rarity-magic) 45%, transparent); }
 .rarity-chip--rare .search-toggle__value    { color: var(--poe-rarity-rare); }
 .rarity-chip--rare                          { border-color: color-mix(in srgb, var(--poe-rarity-rare) 45%, transparent); }
-.rarity-chip--unique .search-toggle__value  { color: var(--poe-rarity-unique); }
+.rarity-chip--unique .search-toggle__value  { color: var(--poe-unique-text); }
 .rarity-chip--unique                        { border-color: color-mix(in srgb, var(--poe-rarity-unique) 55%, transparent); }
 .rarity-chip--foil .search-toggle__value    { color: var(--hue-teal); }
 .rarity-chip--foil                          { border-color: color-mix(in srgb, var(--hue-teal) 45%, transparent); }
@@ -1845,6 +1869,7 @@ input:checked + .toggle-slider::before {
   display: flex;
   align-items: center;
   gap: 6px;
+  cursor: text; /* a click anywhere on it types in its field (focusChipField) */
   padding: 3px 8px;
   background: var(--surface-2);
   border: 1px solid var(--line-strong);
@@ -2103,7 +2128,7 @@ input:checked + .toggle-slider::before {
   background: var(--surface-solid);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-md);
-  max-height: 200px;
+  max-height: calc(300px * var(--text-scale)); /* every match: it scrolls */
   overflow-y: auto;
   margin-top: 2px;
   box-shadow: var(--shadow-raised);
@@ -2143,6 +2168,25 @@ input:checked + .toggle-slider::before {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A category's heading in the stat search (as on the trade site) */
+.stat-filter-search__group {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 3px var(--spacing-sm);
+  /* the raised tint over the list's solid colour: rows scroll under it */
+  background: linear-gradient(var(--surface-3), var(--surface-3)), var(--surface-solid);
+  border-bottom: 1px solid var(--line);
+  line-height: 1.4;
+}
+
+/* The typed words where they start a word */
+.stat-filter-search__hit {
+  background: none;
+  color: var(--accent-text);
+  font-weight: 600;
 }
 
 .stat-filter-search__empty {
@@ -3310,6 +3354,16 @@ input:checked + .toggle-slider::before {
   background: transparent;
 }
 
+/* Search Items fills its row; Item Category fills its cell beside Item Rarity,
+   as tall as that row */
+.tf-row--extras > .item-search-chip {
+  flex: 1;
+}
+
+.tf-row--category {
+  align-items: stretch;
+}
+
 /* A filter in use: filled with the theme's accent tint, not only outlined
    (user, Dec 5 2026: so used filters stand out from the rest; every theme
    sets --accent-soft / --accent-line) */
@@ -3411,91 +3465,15 @@ input:checked + .toggle-slider::before {
   margin-top: var(--spacing-sm);
 }
 
-.sg-card {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 6px 8px;
-  border: 1px solid var(--line);
-  border-radius: calc(4px * var(--radius-scale));
-  background: var(--surface-1);
+/* A stat group: laid out as the main Stat Filters list, set apart by a rule */
+.sg-list {
+  padding-top: var(--spacing-sm);
+  border-top: 1px solid var(--line);
 }
 
-.sg-card--off .sg-stat,
-.sg-card--off .sg-search {
-  opacity: 0.5;
-}
-
-.sg-card__header {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.sg-card__type {
-  font-family: var(--font-family-poe);
-  font-variant: small-caps;
-  color: var(--accent-text);
-}
-
-.sg-card__hint {
-  flex: 1;
-  min-width: 160px;
-  font-size: var(--font-size-sm);
-  color: var(--text-3);
-}
-
-.sg-card__remove {
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-3);
-  font-size: calc(15px * var(--text-scale));
-  line-height: 1;
-  cursor: pointer;
-}
-
-.sg-card__remove:hover {
-  color: var(--status-bad);
-  border-color: color-mix(in srgb, var(--status-bad) 40%, transparent);
-}
-
-.sg-stat {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 3px 6px;
-  border: 1px solid var(--line);
-  border-radius: calc(3px * var(--radius-scale));
-  background: var(--surface-2);
-}
-
-.sg-stat--off .sg-stat__text {
-  color: var(--text-3);
-}
-
-.sg-stat__text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-family-poe);
-  font-size: var(--font-size-base);
-  color: var(--text-1);
-}
-
-.sg-stat__weight-label {
-  color: var(--text-3);
-  font-size: var(--font-size-sm);
-}
-
-.sg-search {
-  margin-top: 2px;
+/* OFF: its stats read as disabled rows (muted text, no opacity fade) */
+.sg-list--off .mod-row__text {
+  color: var(--text-2);
 }
 
 .sg-add {
@@ -3676,6 +3654,12 @@ input:checked + .toggle-slider::before {
    the narrow lead: one-line rows, no art. */
 .rc-list:not(.rc-list--compact) .rc {
   --rc-lead-w: calc(66px * var(--text-scale));
+}
+
+/* No compare star (the Live feed): the lead only as wide as the art, so the
+   name sits by it (user, Dec 11 2026: the empty star space went to nothing) */
+.rc-list:not(.rc-list--compact):not(:has(.trade-result-row__star-btn)) .rc {
+  --rc-lead-w: calc(38px * var(--text-scale));
 }
 
 /* The star at the left, the art against the name (space-between: a narrow
@@ -3877,6 +3861,11 @@ input:checked + .toggle-slider::before {
   cursor: pointer;
 }
 
+/* Under ↻: add the listing's mods to the stat filters */
+.rd__check.rd__add-mods {
+  top: calc(22px + 22px * var(--text-scale));
+}
+
 .rd__check:hover:not([aria-busy="true"]) {
   border-color: var(--color-accent);
   background: var(--accent-soft);
@@ -4040,7 +4029,7 @@ input:checked + .toggle-slider::before {
      --rc-item-fit, Relaxed / Detailed), everything else to the stats; the
      clamp until measured (was clamp(170px, 32%, 300px) before the base type
      left the card, Dec 5 2026) */
-  grid-template-columns: var(--rc-item-fit, clamp(150px, 28%, 260px)) minmax(0, 1fr);
+  grid-template-columns: var(--rc-item-fit, clamp(150px, 28%, calc(200px * var(--text-scale)))) minmax(0, 1fr);
   align-items: stretch;
   align-content: stretch;
 }
@@ -4084,14 +4073,17 @@ input:checked + .toggle-slider::before {
 }
 
 .rc-list--wide .rc__body--cols.rc__body--facts {
-  grid-template-columns: var(--rc-item-fit, clamp(150px, 28%, 260px)) var(--rc-facts-w) minmax(0, 1fr);
+  grid-template-columns: var(--rc-item-fit, clamp(150px, 28%, calc(200px * var(--text-scale)))) var(--rc-facts-w) minmax(0, 1fr);
 }
 
 /* Wide lists: a divider down its right edge over the card's full height,
    like the item column's (item | stats | searched stats) */
 .rc-list--wide .rc__body--facts > .rc__facts {
-  margin: calc(-1 * var(--rc-pad-y)) 0;
-  padding: var(--rc-pad-y) 10px var(--rc-pad-y) 0;
+  /* (-10px left: into the 14 px column gap after the item column's divider,
+     so "AR" sits 7 px from it, was 17; listFit.ts counts the margin, so the
+     track shrinks by as much; user, Dec 11 2026) */
+  margin: calc(-1 * var(--rc-pad-y)) 0 calc(-1 * var(--rc-pad-y)) -10px;
+  padding: var(--rc-pad-y) 4px var(--rc-pad-y) 0;
   border-right: 1px solid var(--line-strong);
 }
 
@@ -4140,8 +4132,8 @@ input:checked + .toggle-slider::before {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  gap: 6px;
-  padding: 0 4px;
+  gap: 4px;
+  padding: 0 3px;
   border: none;
   border-radius: calc(3px * var(--radius-scale));
   background: none;
@@ -4326,6 +4318,45 @@ input:checked + .toggle-slider::before {
   min-width: 0;
   /* No cap (Dec 5 2026): the columns share all the width left, none goes
      empty before the price (was max(columns, 2) × 130 px) */
+}
+
+/* A unique's roll in its own range (rollQuality): a bar under the value, its
+   length from none (the range's minimum) to the cell's width (its maximum),
+   over a faint track. A bar, not a fill behind the number: a fill dropped the
+   coloured values (fractured, desecrated, Foulborn) under 4.5:1, and a length
+   compares at a glance without telling colours apart. */
+.rc__cell--q {
+  /* (in the line's own bottom space: digits have no descenders, and a padding
+     would make cells with a bar taller than those without) */
+  background-image:
+    linear-gradient(var(--status-ok), var(--status-ok)),
+    linear-gradient(var(--line), var(--line));
+  background-repeat: no-repeat;
+  background-position: left bottom, left bottom;
+  background-size: calc(var(--q) * 100%) 3px, 100% 3px;
+}
+
+/* A value's tier (P1, S2), after the number, coloured as in the item details */
+.rc__cell .rc__tier {
+  min-width: 0;
+  height: calc(16px * var(--text-scale));
+  margin-left: var(--spacing-xs);
+  padding: 0 calc(3px * var(--text-scale));
+  font-size: var(--font-size-xs);
+  vertical-align: middle;
+}
+
+/* A source letter (D, F) and a tier in one cell: both drawn tighter, so the
+   value and its tier fit the column ("D 13–22…" cut the tier and the value;
+   user, Dec 11 2026) */
+.rc__cell:has(.rc__tier) .rc__src--before {
+  margin-right: 2px;
+  padding: 0 2px;
+}
+
+.rc__cell:has(.rc__src--before) .rc__tier {
+  margin-left: 2px;
+  padding: 0 2px;
 }
 
 /* Numbers right-aligned (digits line up, magnitudes compare at a glance) */
@@ -5013,13 +5044,13 @@ input:checked + .toggle-slider::before {
   /* (+ the "+N" room, --rc-more-room: only with two or more searched stats) */
   --rc-stats-want: calc(max(var(--rc-total-cols, 1), 1) * (120px * var(--text-scale) + 12px) + var(--rc-more-room, 0px) - 12px);
   /* (also no wider than its name + tags need: listFit.ts --rc-item-fit) */
-  grid-template-columns: clamp(var(--rc-item-min), min(var(--rc-item-fit, 9999px), calc(100% - var(--rc-stats-want) - 14px)), calc(340px * var(--text-scale))) minmax(0, 1fr);
+  grid-template-columns: clamp(var(--rc-item-min), min(var(--rc-item-fit, 9999px), calc(100% - var(--rc-stats-want) - 14px)), calc(200px * var(--text-scale))) minmax(0, 1fr);
 }
 
 /* With the item-stat columns (total DPS, or AR / EV / ES) between them */
 .rc-list--wide.rc-list--compact .rc__body--cols.rc__body--facts {
   grid-template-columns:
-    clamp(var(--rc-item-min), min(var(--rc-item-fit, 9999px), calc(100% - var(--rc-stats-want) - var(--rc-facts-w) - 28px)), calc(340px * var(--text-scale)))
+    clamp(var(--rc-item-min), min(var(--rc-item-fit, 9999px), calc(100% - var(--rc-stats-want) - var(--rc-facts-w) - 28px)), calc(200px * var(--text-scale)))
     var(--rc-facts-w)
     minmax(0, 1fr);
 }
@@ -5227,14 +5258,6 @@ input:checked + .toggle-slider::before {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-/* Live feed: the search's name is capped so it can't crowd out the tags */
-.rc-list--compact .live-feed__label--inline {
-  max-width: calc(9em * var(--text-scale));
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .rc-list--compact .rc__price-amount {

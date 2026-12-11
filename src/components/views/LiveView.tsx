@@ -3,9 +3,9 @@
  * State lives in utils/liveSearch.ts; the backend owns the websockets.
  */
 
-import { createMemo, createResource, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
-import { formatRange, summarizeQuery } from "../../utils/querySummary";
+import { formatRange, queryUniqueName, summarizeQuery } from "../../utils/querySummary";
 import type { LiveSearchInfo, TradeResultItem } from "../../types";
 import { TradeResultRow } from "../results/TradeResultRow";
 import { ResultColumnsHeader } from "../results/ResultColumnsHeader";
@@ -13,7 +13,8 @@ import { DensitySwitch } from "../results/DensitySwitch";
 import { createListLayout } from "../results/listLayout";
 import { listFitRef } from "../results/listFit";
 import { resultDensity } from "../../utils/resultDensity";
-import { splitColumns, visibleColumns } from "../../utils/resultColumns";
+import { listFacts, rollColumns, splitColumns, visibleColumns } from "../../utils/resultColumns";
+import { priceValueInBase } from "../../utils/tradeResultUtils";
 import { createColumnFit, CELL_MIN_PX, COMPACT_CELL_MIN_PX } from "../results/columnFit";
 import {
   clearLiveFeed,
@@ -58,6 +59,8 @@ interface LiveViewProps {
   onPurchaseClick: (result: TradeResultItem, search: LiveSearchInfo) => void;
   /** Load the search's filters into the Trade editor (Update live search there) */
   onEdit: (search: LiveSearchInfo) => void;
+  /** A listing's mods → the live search's filters (loaded into the editor) */
+  onAddModsToFilters?: (result: TradeResultItem, search: LiveSearchInfo) => void;
   purchaseStates: Map<string, "idle" | "loading" | "success" | "error">;
   isTradeAuthed: boolean | null;
   priceInBase?: (amount: number, currency: string) => { value: number; unit: string } | null;
@@ -92,10 +95,8 @@ function PreviewButton(p: { key: string; sound: () => AlertSound | null; label: 
 
 type FeedSort = "newest" | "cheapest" | "tiers";
 const SORT_KEY = "agora.live.feedSort";
-/** A listing this far below its search's median (in this feed) is a "deal" */
-const DEAL_THRESHOLD = 0.25;
-/** Priced listings a search needs in the feed before its median means anything */
-const DEAL_MIN_SAMPLE = 5;
+/** Set once the user has picked a live search to show (the hint then goes) */
+const PICKED_KEY = "agora.live.pickedSearch";
 
 function ago(ms: number, now: number): string {
   const s = Math.max(0, Math.round((now - ms) / 1000));
@@ -113,10 +114,37 @@ export function LiveView(props: LiveViewProps) {
   onCleanup(() => clearInterval(timer));
 
   const byId = createMemo(() => new Map(liveSearches().map((s) => [s.id, s])));
-  const shown = createMemo(() => {
+  /** The one live search whose listings the feed shows: the one picked (a
+   *  click on its card), else the first. The feed never mixes searches (user,
+   *  Dec 11 2026: a search's name above each card was confusing when several
+   *  searches found listings in quick succession). */
+  const activeId = createMemo(() => {
     const f = filterId();
-    return f ? liveFeed().filter((e) => e.searchId === f) : liveFeed();
+    if (f && byId().has(f)) return f;
+    return liveSearches()[0]?.id ?? null;
   });
+  const shown = createMemo(() => {
+    const id = activeId();
+    return id ? liveFeed().filter((e) => e.searchId === id) : [];
+  });
+  /** When each search's listings were last on screen: the others count what
+   *  arrived since ("3 unseen" on their card) */
+  const [seenAt, setSeenAt] = createSignal<Record<string, number>>({});
+  createEffect(on(activeId, (id, prev) => {
+    const t = Date.now();
+    setSeenAt((m) => ({ ...m, ...(prev ? { [prev]: t } : {}), ...(id ? { [id]: t } : {}) }));
+  }));
+  /** Showing a search's listings; the first pick ends the hint over the feed */
+  const [picked, setPicked] = createSignal(localStorage.getItem(PICKED_KEY) === "1");
+  const pick = (id: string) => {
+    setFilterId(id);
+    if (!picked()) {
+      setPicked(true);
+      localStorage.setItem(PICKED_KEY, "1");
+    }
+  };
+  const unseen = (id: string) =>
+    id === activeId() ? 0 : liveFeed().filter((e) => e.searchId === id && e.receivedAt > (seenAt()[id] ?? 0)).length;
   // ---- Sort / filter the feed (best-of-the-best) ----
   const storedSort = localStorage.getItem(SORT_KEY);
   const [sortBy, setSortByRaw] = createSignal<FeedSort>(
@@ -128,57 +156,53 @@ export function LiveView(props: LiveViewProps) {
   };
   const [maxPrice, setMaxPrice] = createSignal<number | null>(null);
   const [minT1, setMinT1] = createSignal(0);
-  const [dealsOnly, setDealsOnly] = createSignal(false);
   let maxPriceInput: HTMLInputElement | undefined;
   /** Price in the game's base unit (ex / c), or null if unpriced / unknown rate */
-  const baseValue = (item: TradeResultItem): number | null =>
-    item.price_amount != null && item.price_currency
-      ? props.priceInBase?.(item.price_amount, item.price_currency)?.value ?? null
-      : null;
+  const baseValue = (item: TradeResultItem): number | null => priceValueInBase(item, props.priceInBase);
   const unit = () => props.priceInBase?.(1, "chaos")?.unit ?? "";
-  /** Median base price per search over the listings in the feed */
-  const medians = createMemo(() => {
-    const bySearch = new Map<string, number[]>();
-    for (const e of liveFeed()) {
-      const v = baseValue(e.item);
-      if (v == null || v <= 0) continue;
-      const list = bySearch.get(e.searchId) ?? [];
-      list.push(v);
-      bySearch.set(e.searchId, list);
-    }
-    const out = new Map<string, number>();
-    for (const [id, vals] of bySearch) {
-      if (vals.length < DEAL_MIN_SAMPLE) continue;
-      vals.sort((a, b) => a - b);
-      const mid = Math.floor(vals.length / 2);
-      out.set(id, vals.length % 2 ? vals[mid] : (vals[mid - 1] + vals[mid]) / 2);
-    }
-    return out;
-  });
-  /** How far below its search's median a listing is (0.35 = 35%), if a deal */
-  const dealOf = (e: { searchId: string; item: TradeResultItem }): number | null => {
-    const m = medians().get(e.searchId);
-    const v = baseValue(e.item);
-    if (!m || v == null || v <= 0) return null;
-    const d = 1 - v / m;
-    return d >= DEAL_THRESHOLD ? d : null;
-  };
-  const filtersActive = () => maxPrice() != null || minT1() > 0 || dealsOnly();
+  const filtersActive = () => maxPrice() != null || minT1() > 0;
   const resetFilters = () => {
     setMaxPrice(null);
     setMinT1(0);
-    setDealsOnly(false);
     if (maxPriceInput) maxPriceInput.value = "";
   };
-  const visible = createMemo(() => {
+  /** The feed after its filters, in arrival order (scored before sorting) */
+  const filtered = createMemo(() => {
     const max = maxPrice();
-    let list = shown().filter((e) => {
+    return shown().filter((e) => {
       const v = baseValue(e.item);
       if (max != null && (v == null || v > max)) return false;
       if (minT1() > 0 && (e.item.tier_t1_count ?? 0) < minT1()) return false;
-      if (dealsOnly() && dealOf(e) == null) return false;
       return true;
     });
+  });
+
+  const purchasePending = () => {
+    for (const s of props.purchaseStates.values()) if (s === "loading") return true;
+    return false;
+  };
+
+  // Columns only when the feed shows one search: different searches filter on
+  // different stats (a mixed feed lists the searched lines as text instead)
+  /** The feed shows listings of more than one live search: each listing's label
+   *  then names its search (user, Dec 11 2026: with one search the name only
+   *  repeated the item's, e.g. "Alpha's Howl" twice; the age always stays) */
+
+  /** The searched columns of the feed (one live search shown), before Score */
+  const feedSearched = createMemo(() => {
+    const list = filtered();
+    const ids = new Set(list.map((e) => e.searchId));
+    if (ids.size !== 1) return [];
+    const items = list.map((e) => e.item);
+    const cols = byId().get(list[0].searchId)?.columns ?? [];
+    // No stats searched (a unique by name): its rolls, from the listings
+    // (rollColumns, as in the Trade results)
+    return visibleColumns(cols.length > 0 ? cols : rollColumns(items), items);
+  });
+  const feedColumns = feedSearched;
+
+  const visible = createMemo(() => {
+    let list = filtered();
     const price = (e: { item: TradeResultItem }) => baseValue(e.item) ?? Number.POSITIVE_INFINITY;
     if (sortBy() === "cheapest") {
       list = [...list].sort((a, b) => price(a) - price(b));
@@ -192,23 +216,12 @@ export function LiveView(props: LiveViewProps) {
     }
     return list;
   });
-
-  const purchasePending = () => {
-    for (const s of props.purchaseStates.values()) if (s === "loading") return true;
-    return false;
-  };
-
-  // Columns only when the feed shows one search: different searches filter on
-  // different stats (a mixed feed lists the searched lines as text instead)
-  const feedColumns = createMemo(() => {
-    const list = visible();
-    const ids = new Set(list.map((e) => e.searchId));
-    if (ids.size !== 1) return [];
-    return visibleColumns(byId().get(list[0].searchId)?.columns, list.map((e) => e.item));
-  });
   const feedFit = createColumnFit(() => (resultDensity("live") === "compact" ? COMPACT_CELL_MIN_PX : CELL_MIN_PX));
   // Item | stats | deal from 560 px, stacked below (listLayout.ts)
-  const feedLayout = createListLayout(() => resultDensity("live") === "compact", () => 0, () => feedColumns().length);
+  // The item-stat column, as in the Trade results: DPS or defences (user, Dec
+  // 11 2026). Labels only here: the feed can't re-sort GGG's search
+  const feedFacts = createMemo(() => listFacts(visible().map((e) => e.item), feedColumns(), resultDensity("live") === "compact"));
+  const feedLayout = createListLayout(() => resultDensity("live") === "compact", () => feedFacts().length, () => feedColumns().length);
   const feedSplit = createMemo(() => splitColumns(feedColumns(), feedFit.fit()));
   const feedMixedCurrencies = createMemo(
     () => new Set(visible().map((e) => e.item.price_currency).filter(Boolean)).size > 1,
@@ -262,17 +275,40 @@ export function LiveView(props: LiveViewProps) {
   };
 
   const SearchRow = (s: LiveSearchInfo) => (
-    <li class="live-search" classList={{ "live-search--filtered": filterId() === s.id }}>
+    <li
+      class="live-search"
+      classList={{ "live-search--filtered": liveSearches().length > 1 && activeId() === s.id, "live-search--pickable": liveSearches().length > 1 }}
+      // Anywhere on the card picks it, except its own controls
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest("button, select, a, input, details, .live-search__details")) return;
+        pick(s.id);
+      }}
+      // (a whole-card hint: the card isn't a control itself)
+      title={liveSearches().length > 1 && activeId() !== s.id ? "Click to show this search's listings below" : undefined}
+    >
       <span class={`live-dot live-dot--${s.status}`} aria-hidden="true" />
       <div class="live-search__main">
-        <button
-          class="live-search__name"
-          aria-pressed={filterId() === s.id}
-          data-tip={filterId() === s.id ? "Show listings from every live search" : "Show only this search's listings"}
-          onClick={() => setFilterId((f) => (f === s.id ? null : s.id))}
-        >
-          {s.name}
-        </button>
+        {/* The name, then (several searches) which one the listings below
+            belong to, or how many arrived for the others: so a first-time
+            user sees the cards pick what the feed shows (user, Dec 11 2026) */}
+        <div class="live-search__head">
+          <button
+            class="live-search__name"
+            aria-pressed={activeId() === s.id}
+            data-tip={liveSearches().length > 1 && activeId() !== s.id ? "Show this search's listings below" : undefined}
+            onClick={() => pick(s.id)}
+          >
+            {s.name}
+          </button>
+          <Show when={liveSearches().length > 1 && activeId() === s.id}>
+            <span class="live-search__showing">Shown below ▾</span>
+          </Show>
+          <Show when={unseen(s.id) > 0}>
+            <span class="live-search__unseen" data-tip="Listings that arrived since you last looked at this search: click the search to see them">
+              {unseen(s.id)} unseen
+            </span>
+          </Show>
+        </div>
         <div class="live-search__summary">
           <span>{summarizeQuery(s.query, s.is_poe2).line}</span>
           <button
@@ -290,7 +326,9 @@ export function LiveView(props: LiveViewProps) {
           <span class="saved-search__badge">{s.is_poe2 ? "PoE2" : "PoE1"}</span>
           <span>{leagueName(s.league)}</span>
           <span class={`live-search__status live-search__status--${s.status}`}>{STATUS_LABEL[s.status]}</span>
-          <span>· {s.item_count} new</span>
+          {/* "found", not "new": beside "N unseen" the two read as the same
+              count (user, Dec 11 2026) */}
+          <span data-tip="Listings this search has found since it started">· {s.item_count} found</span>
           <span class="live-search__sound">
             <select
               class="tf-input tf-input--select live-search__sound-select"
@@ -352,7 +390,6 @@ export function LiveView(props: LiveViewProps) {
           aria-label={`Remove ${s.name} and its listings`}
           data-tip="Remove (and its listings)"
           onClick={() => {
-            if (filterId() === s.id) setFilterId(null);
             void act("remove the live search", () => removeLiveSearch(s.id));
           }}
         >
@@ -503,14 +540,15 @@ export function LiveView(props: LiveViewProps) {
         <div class="live-feed__header">
           <h3 class="live-feed__title">
             New listings
-            <Show when={byId().get(filterId() ?? "")}>
+            <Show when={liveSearches().length > 1 && byId().get(activeId() ?? "")}>
               {(s) => <span class="live-feed__filter"> · {s().name}</span>}
             </Show>
           </h3>
-          <Show when={filterId()}>
-            <button class="searches-view__btn" onClick={() => setFilterId(null)}>Show all</button>
+          {/* Until the user has switched once: how to see the other searches */}
+          <Show when={liveSearches().length > 1 && !picked()}>
+            <span class="live-feed__hint">One search at a time: click another search above to see its listings</span>
           </Show>
-          <button class="searches-view__btn" disabled={shown().length === 0} onClick={() => clearLiveFeed(filterId())}>
+          <button class="searches-view__btn" disabled={shown().length === 0} onClick={() => clearLiveFeed(activeId())}>
             Clear
           </button>
         </div>
@@ -549,13 +587,6 @@ export function LiveView(props: LiveViewProps) {
               <option value="3" selected={minT1() === 3}>3+</option>
             </select>
           </label>
-          <label
-            class="live-feed__tool"
-            data-tip={`Listings at least ${DEAL_THRESHOLD * 100}% below the median price of the same search's listings in this feed (once it has ${DEAL_MIN_SAMPLE} priced listings)`}
-          >
-            <input type="checkbox" checked={dealsOnly()} onChange={(e) => setDealsOnly(e.currentTarget.checked)} />
-            Deals only
-          </label>
           <Show when={filtersActive()}>
             <button class="searches-view__btn" onClick={resetFilters}>Reset</button>
           </Show>
@@ -590,46 +621,29 @@ export function LiveView(props: LiveViewProps) {
             aria-live="polite"
             aria-relevant="additions"
           >
-            <Show when={feedColumns().length > 0}>
+            <Show when={feedColumns().length > 0 || feedFacts().length > 0}>
               <ResultColumnsHeader
                 columns={feedSplit().main}
                 allColumns={feedColumns()}
                 isPoe2={visible()[0]?.item.is_poe2}
                 cellsRef={feedFit.ref}
+                facts={feedFacts()}
               />
             </Show>
             <For each={visible()}>
               {(entry) => {
                 const search = () => byId().get(entry.searchId);
-                const compact = () => resultDensity("live") === "compact";
-                // Which search found it, when, and a deal badge: a line above the
-                // card, or (Compact, one line per listing) first on its meta line
-                const label = (inline: boolean) => (
-                  <span class="live-feed__label" classList={{ "live-feed__label--inline": inline }}>
-                    <span class="live-feed__source">{search()?.name ?? "Removed search"}</span>
-                    <span>· {ago(entry.receivedAt, now())}</span>
-                    <Show when={dealOf(entry)}>
-                      {(d) => (
-                        <span
-                          class="live-feed__deal"
-                          data-tip="Price compared with the median of this search's listings in the feed"
-                        >
-                          −{Math.round(d() * 100)}% vs. median
-                        </span>
-                      )}
-                    </Show>
-                  </span>
-                );
                 return (
                   <div class="live-feed__entry">
-                    <Show when={!compact()}>{label(false)}</Show>
                     <TradeResultRow
                       density={resultDensity("live")}
-                      metaLead={compact() ? label(true) : undefined}
+                      purchaseNote={`Listed ${ago(entry.receivedAt, now())}`}
                       result={entry.item}
+                      searchedUnique={queryUniqueName(search()?.query)}
                       isExpanded={expandedKey() === entry.key}
                       onToggleExpand={() => setExpandedKey((k) => (k === entry.key ? null : entry.key))}
                       onPurchaseClick={search() ? (r) => props.onPurchaseClick(r, search()!) : undefined}
+                      onAddMods={search() && props.onAddModsToFilters ? (r) => props.onAddModsToFilters!(r, search()!) : undefined}
                       purchaseState={props.purchaseStates.get(entry.item.id) ?? "idle"}
                       purchaseBlocked={purchasePending() && props.purchaseStates.get(entry.item.id) !== "loading"}
                       isTradeAuthed={props.isTradeAuthed}
@@ -637,6 +651,7 @@ export function LiveView(props: LiveViewProps) {
                       columns={feedColumns().length > 0 ? feedSplit().main : undefined}
                       extraColumns={feedSplit().extra}
                       allColumns={feedColumns()}
+                      facts={feedFacts()}
                       showEquiv={feedMixedCurrencies()}
                       onRefresh={search() ? (r) => void act("check the listing", () => refreshLiveListing(entry.searchId, r)) : undefined}
                     />

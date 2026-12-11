@@ -4194,7 +4194,7 @@ pub fn valid_sort_key(key: &str) -> bool {
 }
 
 /// Re-run the last search (the one whose results are shown) with another sort.
-pub async fn resort_last_search(sort_key: &str, direction: &str, is_poe2: bool, league: &str) -> Result<SearchResult, String> {
+pub async fn resort_last_search(sort_key: &str, direction: &str, is_poe2: bool, league: &str, compare_ids: Option<&[String]>) -> Result<SearchResult, String> {
     if !valid_sort_key(sort_key) || !matches!(direction, "asc" | "desc") {
         return Err(format!("Invalid sort: {} {}", sort_key, direction));
     }
@@ -4205,8 +4205,37 @@ pub async fn resort_last_search(sort_key: &str, direction: &str, is_poe2: bool, 
         .filter(|(_, p2)| *p2 == is_poe2)
         .map(|(r, _)| r.clone())
         .ok_or("No search to sort: search first")?;
+    if let Some(ids) = compare_ids {
+        add_compare_group(&mut request, ids);
+    }
     request["sort"] = serde_json::json!({ sort_key: direction });
     send_search_json(request, is_poe2, league).await
+}
+
+/// Stats the result list shows without having searched them (a unique's rolls
+/// found on its listings) go into the request as a `count` group with min 0:
+/// every listing still matches, but the trade site can sort by them and the
+/// list gets them as columns (result_columns). Stats already searched and
+/// ids that aren't stat ids are left out; nothing to add, nothing changes.
+fn add_compare_group(request: &mut serde_json::Value, ids: &[String]) {
+    // A unique has a handful of rolls; the cap keeps a list of mixed items
+    // (or anything unexpected) from sending an oversized query
+    const MAX_COMPARE: usize = 30;
+    let ids: Vec<String> = ids.iter().filter(|id| is_stat_id(id)).take(MAX_COMPARE).cloned().collect();
+    let searched: Vec<String> = request["query"]["stats"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|g| g["filters"].as_array().into_iter().flatten())
+        .filter_map(|f| f["id"].as_str().map(str::to_string))
+        .collect();
+    let Some(group) = compare_group(ids, &searched).and_then(|g| g.to_json()) else { return };
+    if !request["query"]["stats"].is_array() {
+        request["query"]["stats"] = serde_json::json!([]);
+    }
+    if let Some(stats) = request["query"]["stats"].as_array_mut() {
+        stats.push(group);
+    }
 }
 
 /// One trade API response (from either transport)
@@ -4959,6 +4988,10 @@ pub struct ModDetail {
     /// of different listings with the same stat line up in the comparison
     #[serde(skip_serializing_if = "String::is_empty")]
     pub stat: String,
+    /// The full trade stat id ("fractured.stat_123"), "" if unknown: a listing's
+    /// mods can be added to the stat filters as they are (result "Add mods")
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub stat_id: String,
     /// The line's values (numbers at the template's "#" positions; see template_values)
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub values: Vec<f64>,
@@ -5028,6 +5061,7 @@ fn mod_details(item: &serde_json::Value, keys: &std::collections::HashSet<String
                 ranges: checked_ranges(&l.text, &l.ranges),
                 searched: !l.stat_id.is_empty() && keys.contains(stat_key(&l.stat_id)),
                 stat: stat_key(&l.stat_id).to_string(),
+                stat_id: l.stat_id.clone(),
                 values,
                 template: template.unwrap_or_default(),
                 mutated: l.mutated,
@@ -6567,6 +6601,27 @@ Item Level: 82
             let want = if is_poe2 { "explicit.stat_3372524247" } else { "crafted.stat_3372524247" };
             find_stat(&switched, want);
         }
+    }
+
+    #[test]
+    fn listing_rolls_go_into_the_search_before_sorting() {
+        // A name-only search: no stats yet; the rolls are added as count min 0
+        let mut req = serde_json::json!({"query": {"name": "Alpha's Howl", "type": "Armoured Cap"}});
+        add_compare_group(&mut req, &["explicit.stat_1".to_string(), "explicit.stat_2".to_string(), "bad id!".to_string()]);
+        let g = &req["query"]["stats"][0];
+        assert_eq!(g["type"], "count");
+        assert_eq!(g["value"]["min"], 0.0);
+        let ids: Vec<&str> = g["filters"].as_array().unwrap().iter().map(|f| f["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["explicit.stat_1", "explicit.stat_2"]);
+        // At most 30
+        let many: Vec<String> = (0..50).map(|i| format!("explicit.stat_{i}")).collect();
+        let mut req = serde_json::json!({"query": {}});
+        add_compare_group(&mut req, &many);
+        assert_eq!(req["query"]["stats"][0]["filters"].as_array().unwrap().len(), 30);
+        // Already searched stats aren't added again; nothing left: no group
+        let mut req = serde_json::json!({"query": {"stats": [{"type": "and", "filters": [{"id": "explicit.stat_1"}]}]}});
+        add_compare_group(&mut req, &["explicit.stat_1".to_string()]);
+        assert_eq!(req["query"]["stats"].as_array().unwrap().len(), 1);
     }
 
     #[test]

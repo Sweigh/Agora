@@ -366,11 +366,11 @@ export const tradingGuide = defineGuide({
       body: () => (
         <GuidePoints
           points={[
-            { anchor: "live.list", title: "Your live searches", text: "Stop, restart or edit each one. Click one to see only its listings." },
+            { anchor: "live.list", title: "Your live searches", text: "Stop, restart or edit each one. The listings below are one search's at a time: click a search to see its own (the others count what arrived meanwhile)." },
             {
               anchor: "live.feed-tools",
               title: "The feed",
-              text: "Newest, cheapest or best tiers first; a price cap; Deals only (well under the others). Sold listings are crossed out.",
+              text: "Newest, cheapest or best tiers first; a price cap; a minimum of T1 mods. Sold listings are crossed out.",
             },
             {
               anchor: "live.alerts",

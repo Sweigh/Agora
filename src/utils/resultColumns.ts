@@ -18,7 +18,7 @@
  */
 
 import type { MatchedMod, ModDetail, ResultColumn, TradeResultItem } from "../types";
-import { getQuality, itemFrame, stripMarkup } from "./tradeResultUtils";
+import { getQuality, itemFrame, priceValueInBase, stripMarkup } from "./tradeResultUtils";
 
 // ---------------------------------------------------------------------------
 // Property values (prop columns and the card's facts)
@@ -150,6 +150,16 @@ export function factColumns(items: TradeResultItem[], columns: ResultColumn[] | 
     .map(([key, short, text]) => ({ short, col: { kind: "prop", key, id: key, text, min: null, max: null } }));
 }
 
+/** The item-stat column of a list (Trade results, Live feed): `factColumns`;
+ *  Compact (one line per listing): weapons only the total DPS, the defences
+ *  side by side otherwise, one sub-column each (user, Dec 5 2026: the name
+ *  took the room) */
+export function listFacts(items: TradeResultItem[], columns: ResultColumn[] | undefined, compact: boolean): FactColumn[] {
+  const all = factColumns(items, columns);
+  if (!compact) return all;
+  return all.some((f) => f.col.key === "dps") ? all.filter((f) => f.col.key === "dps") : all.filter((f) => !f.col.key.endsWith("dps"));
+}
+
 export function cardFacts(item: TradeResultItem, columns: ResultColumn[] | undefined): CardFact[] {
   const nums = itemNumbers(item);
   const asColumn = new Set((columns ?? []).filter((c) => c.kind === "prop").map((c) => c.key));
@@ -186,6 +196,10 @@ export interface Cell {
   /** Every mechanic the value's lines come from (distinct, in line order),
    *  shown as letter badges beside the value (sourceShort); also when mixed */
   sources: ModSource[];
+  /** The line's tier ("P1", "S2", a hybrid's "P4 + P2"), shown as a badge
+   *  beside the value, coloured as in the item details; null: no tier (a sum
+   *  of several lines, a pseudo stat, a property, an essence's "P0") */
+  tier: string | null;
 }
 
 /** Mechanics a stat value can come from, shown on the value (Dec 3 2026: the
@@ -234,7 +248,7 @@ function fmtNum(v: number): string {
   return v.toFixed(2).replace(/\.?0+$/, "");
 }
 
-const EMPTY: Cell = { value: null, display: "—", title: "Not on this listing", multi: false, parts: [], source: null, sources: [] };
+const EMPTY: Cell = { value: null, display: "—", title: "Not on this listing", multi: false, parts: [], source: null, sources: [], tier: null };
 
 /** Which mod slot a stat category's lines sit in (same rule as the backend's
  *  `line_family`): explicit, desecrated, fractured and crafted are sources of
@@ -254,10 +268,59 @@ const categoryOf = (id: string) => id.split(".")[0];
 export function columnLines(item: TradeResultItem, col: ResultColumn): MatchedMod[] {
   if (col.kind !== "stat") return [];
   const others = col.others ?? [];
-  const lines = (item.matched_mods ?? []).filter((m) =>
-    m.stat === col.key && m.values.length > 0 && !others.includes(lineFamily(categoryOf(m.id))));
+  // The searched lines (matched_mods); for a column the search didn't have (a
+  // unique's roll, rollColumns) the listing's own mod lines of that stat
+  const matched = (item.matched_mods ?? []).filter((m) => m.stat === col.key);
+  const pool: MatchedMod[] = matched.length > 0 || !col.fromListings
+    ? matched
+    : (item.mod_details ?? [])
+        .filter((m) => m.stat === col.key && m.stat_id && (m.values?.length ?? 0) > 0)
+        .map((m) => ({ text: m.text, tier: m.tier, kind: m.domain || m.section, id: m.stat_id!, stat: m.stat!, values: m.values!, mutated: m.mutated }));
+  const lines = pool.filter((m) => m.values.length > 0 && !others.includes(lineFamily(categoryOf(m.id))));
   const own = lines.filter((m) => categoryOf(m.id) === categoryOf(col.id));
   return own.length > 0 ? own : lines;
+}
+
+/**
+ * A unique searched by its name alone filters on no stats, so its listings
+ * weren't compared on their rolls (user, Dec 10 2026: "there's never a point
+ * to searching an item by name"). When every listing is the same unique, its
+ * rolls (mod lines whose roll range varies, from `mod_details.ranges`) become
+ * columns, in the order the listings show them, one per line family + stat
+ * (as result_columns). Their values come from each listing's own lines
+ * (`columnLines`); sorting by one adds them to the search first (count, min 0:
+ * it doesn't narrow), so the order covers every listing.
+ */
+export function rollColumns(items: TradeResultItem[]): ResultColumn[] {
+  if (items.length === 0) return [];
+  // frame 3: unique; 9: foil (relic) unique. An unidentified one has no name
+  // (GGG sends none) and no mods: it doesn't count against "the same unique".
+  const isUnique = (i: TradeResultItem) => i.frame_type === 3 || i.frame_type === 9;
+  const named = items.filter((i) => i.name);
+  const name = named[0]?.name;
+  if (!name || items.some((i) => !isUnique(i) || (i.name && i.name !== name))) return [];
+  const cols: ResultColumn[] = [];
+  const seen = new Set<string>();
+  for (const item of items) {
+    for (const m of item.mod_details ?? []) {
+      if (!m.stat || !m.stat_id || !(m.values?.length) || !m.ranges?.some(([lo, hi]) => hi > lo)) continue;
+      const k = `${lineFamily(categoryOf(m.stat_id))}:${m.stat}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      cols.push({ kind: "stat", key: m.stat, id: m.stat_id, text: m.template || m.text, min: null, max: null, fromListings: true });
+    }
+  }
+  // One stat in two families (an explicit roll and a corruption enchant of
+  // "#% increased Evasion Rating"): each column ignores the other's lines, or
+  // a listing without the enchant showed its explicit value under ENCHANT too
+  // (user, Dec 10 2026). result_columns sets `others` the same way.
+  for (const c of cols) {
+    const others = cols
+      .filter((o) => o !== c && o.key === c.key)
+      .map((o) => lineFamily(categoryOf(o.id)));
+    if (others.length > 0) c.others = others;
+  }
+  return cols;
 }
 
 /** This listing's value for a column (`columnLines`). Several lines are summed
@@ -265,7 +328,7 @@ export function columnLines(item: TradeResultItem, col: ResultColumn): MatchedMo
 export function cellFor(item: TradeResultItem, col: ResultColumn, nums?: Map<string, PropNumber>): Cell {
   if (col.kind === "prop") {
     const n = (nums ?? itemNumbers(item)).get(col.key);
-    return n ? { value: n.value, display: n.display, title: `${col.text}: ${n.display}`, multi: false, parts: [n.display], source: null, sources: [] } : EMPTY;
+    return n ? { value: n.value, display: n.display, title: `${col.text}: ${n.display}`, multi: false, parts: [n.display], source: null, sources: [], tier: null } : EMPTY;
   }
   const use = columnLines(item, col);
   if (use.length === 0) return EMPTY;
@@ -286,7 +349,36 @@ export function cellFor(item: TradeResultItem, col: ResultColumn, nums?: Map<str
     ? `Sum of ${same.length} lines:\n${same.map((m, i) => withSourceBadge(m.text, sources[i], item.is_poe2)).join("\n")}`
     : withSourceBadge(same[0].text + (same[0].tier ? ` (${same[0].tier})` : ""), sources[0], item.is_poe2);
   const distinct = sources.filter((x, i): x is ModSource => x != null && sources.indexOf(x) === i);
-  return { value, display, title, multi, parts: sums.map(fmtNum), source, sources: distinct };
+  // A single line's tier (a sum of lines: their tiers are in the tooltip);
+  // an essence's / crafted "P0" isn't a tier
+  const tier = !multi && same[0].tier && !/^[PS]0$/.test(same[0].tier.trim()) ? same[0].tier.trim() : null;
+  return { value, display, title, multi, parts: sums.map(fmtNum), source, sources: distinct, tier };
+}
+
+const isUniqueItem = (i: TradeResultItem) => itemFrame(i) === 3 || i.frame_type === 9;
+
+/**
+ * A unique's roll against its own range (0..1), drawn as a bar under the value:
+ * GGG sends each line's range (`mod_details.ranges`, as in "80% increased
+ * Evasion Rating [80–100]"), so 99% of 80–100 is 0.95, whatever else is listed.
+ * Only for a unique: a rare's range is only its tier's; a rare's value shows its
+ * tier instead (`Cell.tier`). A Score and a bar relative to the listings shown
+ * were tried and dropped (user, Dec 11 2026: players read tiers and pseudo
+ * values; a Score "means nothing to them" without context). null: not a
+ * unique, no such line, several lines (a sum), or no range that varies.
+ */
+export function rollQuality(item: TradeResultItem, col: ResultColumn): number | null {
+  if (col.kind !== "stat" || !isUniqueItem(item)) return null;
+  const all = (item.mod_details ?? []).filter((m) => m.stat === col.key && m.stat_id && (m.values?.length ?? 0) > 0);
+  const own = all.filter((m) => categoryOf(m.stat_id!) === categoryOf(col.id));
+  const lines = own.length > 0 ? own : all.filter((m) => lineFamily(categoryOf(m.stat_id!)) === lineFamily(categoryOf(col.id)));
+  if (lines.length !== 1) return null;
+  const { values, ranges } = lines[0];
+  if (!values || !ranges || ranges.length !== values.length) return null;
+  const qs = ranges
+    .map(([lo, hi], k) => (hi > lo ? Math.min(1, Math.max(0, (values[k] - lo) / (hi - lo))) : null))
+    .filter((q): q is number => q != null);
+  return qs.length > 0 ? qs.reduce((a, b) => a + b, 0) / qs.length : null;
 }
 
 /** Columns that at least one listing has a value for (a searched stat no loaded
@@ -369,13 +461,20 @@ const ABBREVIATIONS: [RegExp, string][] = [
 /** A short header for a stat in the trade site's own "#" notation, so it reads
  *  like the stat filters players already know: "#% increased Critical Hit
  *  Chance" → "#% inc Crit Chance", "+#% to Fire Resistance" → "+#% Fire Res",
- *  "+# to maximum Energy Shield" → "+# max ES". The "#" form also keeps
+ *  "+# to maximum Energy Shield" → "+# max ES", "Adds # to # Cold Damage to
+ *  Attacks" → "Cold Dmg". The "#" form also keeps
  *  "% increased" and "flat" versions of a stat apart. Full wording in the tooltip. */
 export function shortLabel(col: ResultColumn): string {
   if (col.kind === "prop") return col.text;
   let t = stripMarkup(col.text).split("\n")[0];
   t = t.replace(/\s*\([A-Za-z ]+\)\s*$/, ""); // "(Local)", "(Staves)"
   t = t.replace(/^([+-]?#%?)\s+to\s+/i, "$1 "); // "+#% to X" → "+#% X"
+  // Flat added damage: the element is what tells the columns apart, and the
+  // shared "Adds # to #" pushed it past the header's width ("ADDS # TO # PHYS
+  // DMG TO…"; user, Dec 11 2026). The value ("11–18") shows it's flat; the
+  // "%" forms keep their "#%". "to Spells" stays apart: "Spell Fire Dmg".
+  t = t.replace(/^Adds\s+#\s+to\s+#\s+(.+?)\s+to\s+Spells$/i, "Spell $1");
+  t = t.replace(/^Adds\s+#\s+to\s+#\s+(.+?)(?:\s+to\s+Attacks)?$/i, "$1");
   for (const [re, rep] of ABBREVIATIONS) t = t.replace(re, rep);
   t = t.replace(/\s+/g, " ").trim();
   return t || stripMarkup(col.text);
@@ -435,8 +534,8 @@ export function comparablePrice(
   const currencies = new Set(items.filter((i) => i.price_currency).map((i) => i.price_currency));
   return (item) => {
     if (item.price_amount == null || !item.price_currency) return null;
-    const base = priceInBase?.(item.price_amount, item.price_currency);
-    if (base) return base.value;
+    const base = priceValueInBase(item, priceInBase);
+    if (base != null) return base;
     return currencies.size === 1 ? item.price_amount : null;
   };
 }

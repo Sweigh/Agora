@@ -46,6 +46,8 @@ interface Props {
 
   /** Rendered at the top of Type Filters (Agora's base type / category search) */
   typeExtras?: JSX.Element;
+  /** Agora's Item Category field: a cell beside Item Rarity (which then isn't full width) */
+  typeCategory?: JSX.Element;
   /** Active filters inside typeExtras, added to the Type Filters count */
   typeExtrasActive?: number;
 }
@@ -314,7 +316,8 @@ export function TradeFilterSections(props: Props) {
       <div
         class="tf-row"
         classList={{
-          "tf-row--full": !!f.fullSpan || (b.kind === "generic" && !!f.minMax && options.length > 0),
+          "tf-row--full": (!!f.fullSpan && !(gid === "type_filters" && f.id === "rarity" && props.typeCategory))
+            || (b.kind === "generic" && !!f.minMax && options.length > 0),
           "tf-row--active": isActive(gid, f),
           "tf-row--check": b.kind === "stat" || (b.kind === "generic" && !!f.minMax),
         }}
@@ -419,6 +422,10 @@ export function TradeFilterSections(props: Props) {
                     </Show>
                     <Show when={g.id === "type_filters" && props.typeExtras}>
                       <div class="tf-row tf-row--full tf-row--extras">{props.typeExtras}</div>
+                    </Show>
+                    {/* Item Category, then Item Rarity (the next row) beside it */}
+                    <Show when={g.id === "type_filters" && props.typeCategory}>
+                      <div class="tf-row tf-row--extras tf-row--category">{props.typeCategory}</div>
                     </Show>
                     <For each={visibleFilters(g)}>{(f) => <Row g={g} f={f} />}</For>
                   </div>

@@ -89,7 +89,7 @@ body {
 .mc-name--normal { color: var(--poe-rarity-normal); }
 .mc-name--magic { color: var(--poe-rarity-magic); }
 .mc-name--rare { color: var(--poe-rarity-rare); }
-.mc-name--unique { color: var(--poe-rarity-unique); }
+.mc-name--unique { color: var(--poe-unique-text); }
 
 .mc-maptier {
   font-size: var(--mc-sm);

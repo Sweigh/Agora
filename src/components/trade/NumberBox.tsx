@@ -22,6 +22,8 @@ export function NumberBox(p: {
   step: number;
   /** Stat values can be negative ("-10% to Fire Resistance"); filter values can't */
   allowNegative?: boolean;
+  /** Its class (default the filter field's); "mod-value-input" = a stat row's small box */
+  class?: string;
   onChange: (v: number | null) => void;
 }) {
   let el!: HTMLInputElement;
@@ -43,7 +45,7 @@ export function NumberBox(p: {
     <input
       ref={el}
       type="number"
-      class="tf-input tf-input--num"
+      class={p.class ?? "tf-input tf-input--num"}
       placeholder={p.placeholder}
       aria-label={p.label}
       step={p.step}

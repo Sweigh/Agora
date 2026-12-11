@@ -104,6 +104,13 @@ export function queryItem(query: Json, isPoe2: boolean): { name: string | null; 
   };
 }
 
+/** The unique a query searches for by name ("Alpha's Howl"), or null. Every
+ *  listing of such a search is that unique, so an unidentified one (GGG sends
+ *  it without a name) can be shown under it. */
+export function queryUniqueName(query: Json): string | null {
+  return optionOf(query?.name);
+}
+
 /** "Instant buyout", "Online sellers", …; null when the query sets none */
 export function queryStatusLabel(query: Json): string | null {
   const status = optionOf(query?.status);

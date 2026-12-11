@@ -112,6 +112,9 @@ export interface ResultColumn {
    *  explicit column when a unique has both): their lines are never this
    *  column's (see `lineFamily`) */
   others?: string[];
+  /** A unique's roll found on the listings (`rollColumns`), not in the search:
+   *  sorting by it first adds the rolls to the search (count, min 0) */
+  fromListings?: boolean;
 }
 
 /** A listing's line matching a searched stat */
@@ -148,6 +151,8 @@ export interface ModDetail {
   searched: boolean;
   /** Stat key without category ("stat_123"): lines up the same stat across listings */
   stat?: string;
+  /** The full trade stat id ("fractured.stat_123"): "Add mods to filters" uses it as is */
+  stat_id?: string;
   /** The line's values: numbers at the template's "#" positions (fixed numbers in the wording excluded) */
   values?: number[];
   /** Trade-site template when the line matches it ("#% chance ... fire 2 additional Projectiles") */
@@ -427,6 +432,8 @@ export interface AdditionalModFilter {
   min: number | null;
   max: number | null;
   option?: string;  // e.g., "1" for Open Room (temple filters)
+  /** The words it was found with (Add Stat Filters), offered again when changing it */
+  query?: string;
 }
 
 /** A live search (backend live_search_service::LiveSearchInfo) */
