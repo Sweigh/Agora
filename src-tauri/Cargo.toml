@@ -1,6 +1,6 @@
 [package]
 name = "agoratauri"
-version = "1.0.6"
+version = "1.0.7"
 description = "A bleeding-edge PoE overlay built with Tauri"
 authors = ["Sweigh"]
 edition = "2021"
