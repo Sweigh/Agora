@@ -2083,6 +2083,14 @@ function AppRefactored() {
    *  the same item again searches afresh (runQuickCheck) */
   let lastLookupText = "";
 
+  /** A currency / exchange item's lookup: the Currency view on its row, window shown */
+  const openCurrencyLookup = (item: ItemData) => {
+    setCurrentView('currency');
+    setCurrencyItem(item);
+    focusCurrency(item.type_line);
+    invoke("show_without_focus").catch(e => console.error("Failed to show window:", e));
+  };
+
   const handleItemCopied = async (payload: ItemCopiedPayload) => {
     const { clipboard_text: _clipboard_text, game_version, hotkey, item } = payload;
     const isPoe2 = game_version === 1;
@@ -2097,6 +2105,18 @@ function AppRefactored() {
       if (!item || (!item.flag.map && !item.flag.waystones && !(item.flag.tablet && isPoe2))) {
         return;
       }
+    }
+
+    // A currency / exchange item in the game already shown only opens the
+    // Currency view: the Trade tab keeps its item, filters and results, and its
+    // searches carry on (user, Dec 12 2026: a currency check used to load the
+    // currency into Trade and reset the search there). After a game switch the
+    // Trade tab's item belongs to the other game, so that case takes the full
+    // path below. See fixed-app-and-ui.md "Currency Lookup Reset the Trade Tab".
+    if (!isMapCheckMode && item && isPoe2 === currentGameIsPoe2() && isCurrencyLookup(item)) {
+      lastLookupText = item.raw_text ?? "";
+      openCurrencyLookup(item);
+      return;
     }
 
     // This lookup supersedes any older one still awaiting IPC: the older handler
@@ -2129,14 +2149,11 @@ function AppRefactored() {
 
     // Auto-route currency and divination card items to currency view
     // Exception: temples (Chronicle of Atzoatl) go to trade view for individual pricing
+    // (Only after a game switch here: see the early return above.)
     if (item && isCurrencyLookup(item) && !isMapCheckMode) {
-      setCurrentView('currency');
-      setCurrencyItem(item);
-      focusCurrency(item.type_line);
       // The price is all a currency check needs: show it now instead of after
-      // the trade-filter setup below (which only matters if the user switches
-      // to Trade). Showing again at the end is harmless.
-      invoke("show_without_focus").catch(e => console.error("Failed to show window:", e));
+      // the trade-filter setup below. Showing again at the end is harmless.
+      openCurrencyLookup(item);
     } else {
       setCurrentView(isMapCheckMode ? 'mods' : 'trade');
       setCurrencyItem(null);
