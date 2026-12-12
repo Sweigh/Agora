@@ -1198,6 +1198,25 @@ fn partial_failure_warning(failed_categories: &[String]) -> Option<String> {
     }
 }
 
+/// The icon for an item in poe.ninja's Exchange API. Until PoE2 1.0 (Dec 11 2026)
+/// poe.ninja gave GGG's relative image paths (`/gen/image/…`, served from
+/// web.poecdn.com); for PoE2's new league it gives its own copies instead
+/// (`https://assets.poe.ninja/…webp`), which the window's CSP blocked: every
+/// priced item showed a broken image. GGG's art (`ggg_art`: the trade site's
+/// currency list) comes first, so icons match the trade site and the rest of
+/// Agora; poe.ninja's copy only for an item that list has no art for (Lineage
+/// gems). Any other host is dropped: the CSP allows only these two.
+/// See fixed-trade-and-network.md "Currency Icons Broken After PoE2 1.0".
+fn exchange_icon_url(image: &str, ggg_art: impl FnOnce() -> Option<String>) -> Option<String> {
+    if image.starts_with('/') && !image.starts_with("//") {
+        return Some(format!("https://web.poecdn.com{}", image));
+    }
+    if image.starts_with("https://web.poecdn.com/") {
+        return Some(image.to_string());
+    }
+    ggg_art().or_else(|| image.starts_with("https://assets.poe.ninja/").then(|| image.to_string()))
+}
+
 /// Fetch a single category from poe.ninja's Exchange API (PoE1 or PoE2).
 /// Returns (items, core). Item `chaos_value`/`volume` are always converted to chaos.
 ///
@@ -1257,18 +1276,12 @@ async fn fetch_exchange_category(
                 .map(|i| i.name.clone())
                 .unwrap_or_else(|| line.id.clone());
 
-            // Build icon URL: Exchange API returns relative paths, need prefix
+            // Icon: GGG's art where there is any (see exchange_icon_url)
             // DivinationCard items have no image in the Exchange API — use generic card icon
-            let icon = item_info
-                .and_then(|i| i.image.as_ref())
-                .map(|img| {
-                    if img.starts_with("http") {
-                        img.clone()
-                    } else {
-                        format!("https://web.poecdn.com{}", img)
-                    }
-                })
-                .or_else(|| currency_service::get_icon_url(&name, is_poe2))
+            let icon = exchange_icon_url(
+                item_info.and_then(|i| i.image.as_deref()).unwrap_or(""),
+                || currency_service::get_icon_url(&name, is_poe2),
+            )
                 .or_else(|| if api_name == "DivinationCard" {
                     Some("https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvRGl2aW5hdGlvbi9JbnZlbnRvcnlJY29uIiwidyI6MSwiaCI6MSwic2NhbGUiOjF9XQ/f34bf8cbb5/InventoryIcon.png".to_string())
                 } else {
@@ -1998,6 +2011,30 @@ mod poe2_history_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn exchange_icons_prefer_gggs_art_and_never_leave_the_allowed_hosts() {
+        use super::exchange_icon_url;
+        let ggg = || Some("https://web.poecdn.com/gen/image/x/CurrencyModValues.png".to_string());
+        let none = || None;
+        let ninja = "https://assets.poe.ninja/poe2/items/stackablecurrency/currencymodvalues.webp";
+        // poe.ninja before PoE2 1.0 (and PoE1 still): GGG's relative path
+        assert_eq!(
+            exchange_icon_url("/gen/image/y/Divine.png", none).as_deref(),
+            Some("https://web.poecdn.com/gen/image/y/Divine.png")
+        );
+        // PoE2 1.0: poe.ninja's own copy → GGG's art for the same item
+        assert_eq!(exchange_icon_url(ninja, ggg).as_deref(), Some("https://web.poecdn.com/gen/image/x/CurrencyModValues.png"));
+        // ...or poe.ninja's when GGG's list has none (Lineage gems)
+        assert_eq!(exchange_icon_url(ninja, none).as_deref(), Some(ninja));
+        // No image: GGG's art, else nothing
+        assert_eq!(exchange_icon_url("", ggg).as_deref(), Some("https://web.poecdn.com/gen/image/x/CurrencyModValues.png"));
+        assert_eq!(exchange_icon_url("", none), None);
+        // Any other host (the CSP would block it) or a protocol-relative path is dropped
+        assert_eq!(exchange_icon_url("https://cdn.example.com/x.webp", none), None);
+        assert_eq!(exchange_icon_url("//cdn.example.com/x.webp", none), None);
+        assert_eq!(exchange_icon_url("https://assets.poe.ninja.example.com/x.webp", none), None);
+    }
+
     #[test]
     fn unpriced_items_join_their_siblings_category() {
         use crate::services::currency_service::CurrencyEntry;

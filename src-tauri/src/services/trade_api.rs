@@ -1530,7 +1530,8 @@ pub struct TradeResultItem {
     pub name: String,
     pub type_line: String,
     /// The item's art on GGG's image server (the listing's `icon`); only an
-    /// https address on web.poecdn.com (the window's CSP allows no other host)
+    /// https address on web.poecdn.com: a trade listing's art is always GGG's (the
+    /// window's CSP also allows assets.poe.ninja, for poe.ninja's price icons only)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
     /// GGG's `baseType` (a magic item's type line carries its affixes)
