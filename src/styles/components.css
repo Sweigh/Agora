@@ -4578,6 +4578,19 @@ input:checked + .toggle-slider::before {
 }
 
 
+/* How long ago it was listed ("3h"), right of Purchase (TradeResultRow).
+   Muted, read text size; a minimum width so the prices beside it don't shift
+   between "5m" and "12d" (the ages start at the same x down the list) */
+.rc__age {
+  flex-shrink: 0;
+  min-width: 2.2em;
+  font-size: var(--font-size-sm);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: help;
+}
+
 /* Sold or taken down: crossed out (still readable: the price is worth seeing) */
 .rc__gone {
   padding: 0 6px;
@@ -5362,7 +5375,7 @@ input:checked + .toggle-slider::before {
    the panel's left edge, the price ends under the header's Price. */
 @container rclist (min-width: 900px) {
   .rc {
-    --rc-deal-w: calc(160px * var(--text-scale) + 12px);
+    --rc-deal-w: calc(186px * var(--text-scale) + 12px); /* + the age (Dec 13 2026) */
   }
 
   .rc__deal:not(.rc-head__price) {
@@ -5381,7 +5394,7 @@ input:checked + .toggle-slider::before {
 /* Compact: one line per listing, so the price is always beside Purchase
    (its 13 px price needs less room than Relaxed's 15 px) */
 .rc-list--compact .rc {
-  --rc-deal-w: calc(140px * var(--text-scale) + 12px);
+  --rc-deal-w: calc(166px * var(--text-scale) + 12px); /* + the age (Dec 13 2026) */
 }
 
 .rc-list--compact .rc__deal:not(.rc-head__price) {
@@ -5407,7 +5420,7 @@ input:checked + .toggle-slider::before {
 }
 
 .rc-list--compact.rc-list--buy-icon .rc {
-  --rc-deal-w: calc(108px * var(--text-scale) + 12px);
+  --rc-deal-w: calc(134px * var(--text-scale) + 12px); /* + the age (Dec 13 2026) */
 }
 
 .rc-list--buy-icon .trade-result-row__purchase-btn {

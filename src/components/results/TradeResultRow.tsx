@@ -58,6 +58,8 @@ import {
   type ResultSort,
   rollQuality,
   withSourceBadge,
+  formatAge,
+  listedTitle,
 } from "../../utils/resultColumns";
 
 interface TradeResultRowProps {
@@ -112,6 +114,14 @@ interface TradeResultRowProps {
 /** DOM id of a result card (the "beaten by" link scrolls to it) */
 export const resultCardId = (id: string) => `rc-${id}`;
 
+/** One clock for every card's listing age ("3h"), started by the first card:
+ *  the ages stay current while a list is open */
+const [ageNow, setAgeNow] = createSignal(Date.now());
+let ageTimer: number | undefined;
+function startAgeClock() {
+  if (ageTimer === undefined) ageTimer = window.setInterval(() => setAgeNow(Date.now()), 60_000);
+}
+
 /** A listing's name, shown up to this many characters (then "…") */
 const NAME_MAX = 20;
 
@@ -142,6 +152,13 @@ export function TradeResultRow(props: TradeResultRowProps) {
 
   const detailed = () => props.density === "detailed";
   const compact = () => props.density === "compact";
+
+  /** How long ago it was listed ("now", "12m", "3h", "5d"; "" if unknown):
+   *  beside Purchase on every card (user, Dec 13 2026: how fast items like it
+   *  sell). Before, it was only in the details. */
+  startAgeClock();
+  const age = () => formatAge(props.result.listed_time, ageNow());
+  const ageWords = (a: string) => (a === "now" ? "Listed just now" : `Listed ${a} ago`);
 
   const handleRowClick = (e: MouseEvent) => {
     if (detailed()) return; // every listing's details are open already
@@ -338,7 +355,7 @@ export function TradeResultRow(props: TradeResultRowProps) {
       </Show>
     </div>
 
-    <Show when={props.onPurchaseClick}>
+    <Show when={props.onPurchaseClick || age()}>
       <div class="rc__actions">
       <Show when={props.onPurchaseClick}>
         <PurchaseButton
@@ -349,6 +366,16 @@ export function TradeResultRow(props: TradeResultRowProps) {
           isTradeAuthed={props.isTradeAuthed}
           note={props.purchaseNote}
         />
+      </Show>
+      {/* The listing's age, right of Purchase: beside the price on one line
+          (Compact, wide lists), so the ages line up down the list */}
+      <Show when={age()}>
+        {(a) => (
+          <span class="rc__age" data-tip={`${ageWords(a())}\n${listedTitle(props.result.listed_time)}`}>
+            <span aria-hidden="true">{a()}</span>
+            <span class="rc-sr">{ageWords(a())}</span>
+          </span>
+        )}
       </Show>
       </div>
     </Show>
@@ -486,8 +513,8 @@ export function TradeResultRow(props: TradeResultRowProps) {
                   </span>
                 )}
               </Show>
-              {/* The listing's age is in the details (with the seller): it
-                  informs but doesn't decide a purchase (user, Dec 3 2026) */}
+              {/* The listing's age is beside Purchase (the deal panel), since
+                  Dec 13 2026; it was only in the details (Dec 3) */}
             </div>
           </div>
 

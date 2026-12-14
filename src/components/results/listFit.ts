@@ -53,8 +53,14 @@ function fitDeal(list: HTMLElement) {
   }
   let price = 0;
   for (const el of list.querySelectorAll(".rc__price-col > *")) price = Math.max(price, outerWidth(el));
+  // Purchase and the listing's age side by side: their sum (+ the gap), the
+  // widest card's (it was the widest child, when Purchase was alone)
   let button = 0;
-  for (const el of list.querySelectorAll(".rc:not(.rc--head) .rc__actions > *")) button = Math.max(button, outerWidth(el));
+  for (const actions of list.querySelectorAll<HTMLElement>(".rc:not(.rc--head) .rc__actions")) {
+    const kids = Array.from(actions.children).map(outerWidth).filter((w) => w > 0);
+    const sum = kids.reduce((a, b) => a + b, 0) + Math.max(0, kids.length - 1) * px(getComputedStyle(actions).columnGap);
+    button = Math.max(button, sum);
+  }
   // The header's "Price ▲": its label and arrow, NOT the sort button (width: 100%)
   let head = 0;
   for (const el of list.querySelectorAll(".rc-head__price .rc-head__label, .rc-head__price .rc-head__arrow")) head += outerWidth(el);

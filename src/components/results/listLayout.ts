@@ -19,7 +19,7 @@ export const MIN_WIDE_PX = 560;
  *  Compact keeps three columns as long as the lead, the item column at its
  *  minimum (100 × scale), the searched stat columns (58 × scale each, at most
  *  two counted, + the "+N" room) and the deal with Purchase as an icon fit:
- *  ~214 px × text scale + 80 + 58 × scale a column (Dec 5 2026, user: a
+ *  ~240 px × text scale (with the listing age) + 80 + 58 × scale a column (Dec 5 2026, user: a
  *  stacked list squeezed the stats under the name and left the space before
  *  the price empty; the stats come first, the name gives way, "…" + tooltip).
  *  `cols`: the searched columns; one stat used to be counted as two, which
@@ -27,7 +27,8 @@ export const MIN_WIDE_PX = 560;
  *  day). Before: max(560, 480 × scale + 70). */
 export function fitsWide(width: number, scale = 1, compact = false, facts = 0, cols = 2): boolean {
   const stats = Math.min(Math.max(cols, 1), 2) * 58 * scale;
-  const min = compact ? 214 * scale + 80 + stats + factsWidth(scale, facts) : MIN_WIDE_PX;
+  // (+ 26 × scale: the listing's age beside Purchase, Dec 13 2026)
+  const min = compact ? 240 * scale + 80 + stats + factsWidth(scale, facts) : MIN_WIDE_PX;
   return width >= min;
 }
 
@@ -46,12 +47,13 @@ export function factsWidth(scale: number, facts: number): number {
  *  searched stats still don't get the width they want does Purchase become an
  *  icon. Stacked (narrow) lists always use the icon. Pure; keep the numbers in
  *  step with components.css (Compact: .rc padding 8 + 8, lead 28 × scale, grid
- *  gaps 2 × 10, deal 140 × scale + 12, body gap 14, item minimum 100 × scale,
+ *  gaps 2 × 10, deal 166 × scale + 12 (with the age), body gap 14, item minimum 100 × scale,
  *  each stat 120 × scale + 12 gap, "+N" room 30 × scale). */
 export function compactBuyIcon(width: number, scale: number, totalCols: number, wide: boolean, facts = 0): boolean {
   if (width <= 0) return false;
   if (!wide) return true;
-  const body = width - 2 - 16 - 28 * scale - 20 - (140 * scale + 12);
+  // (deal: 140 × scale + 26 × scale for the listing's age, Dec 13 2026)
+  const body = width - 2 - 16 - 28 * scale - 20 - (166 * scale + 12);
   const stats = body - 100 * scale - 14 - factsWidth(scale, facts);
   return stats < statsWant(scale, totalCols);
 }
