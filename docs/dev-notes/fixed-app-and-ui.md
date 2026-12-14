@@ -405,6 +405,13 @@ The header's API usage / blocked indicator (`RateLimitIndicator.tsx`) had its ow
 **Fix:** `.trade-tabs { position: relative; z-index: var(--z-dropdown) }`. Checked in the web demo with the form placed over the Search Items chip: covered at 30 of 180 points without the fix, none with it.
 **Prevention:** an element with `backdrop-filter`, `filter`, `transform`, `opacity` < 1 or `isolation` is a stacking context: a popup inside it can't rise above later content unless the element itself has a z-index. Give such bars a z-index when they hold popups.
 
+### Rates Popup Behind the Trade Tabs, Again (Fixed — Dec 13 2026)
+
+**What happened (user screenshot):** hovering the title bar's rates ("1 div = 103 ex") opened the 0.1–1.0 div breakdown, but the Trade tab bar's "Search" tab was drawn across it. This had been fixed on Dec 4.
+**Cause:** the fix above. Both bars are glass (`backdrop-filter`), so each is a stacking context and they're ranked against each other by their own z-index, whatever the popup's `z-index: 1000` says. Dec 4 gave the title bar `z-index: 20` for its popup. Dec 10 gave `.trade-tabs` `var(--z-dropdown)` = **100** for its Save form, which lifted the whole tab bar over the title bar and its popup.
+**Fix:** `.trade-tabs { z-index: 15 }`: still above the filter chips (they have none), now below the title bar's 20. The title bar wasn't raised instead: above 100 it would cover the window's top resize edge (`.resize-handle` 100/101). Comments on both rules say so. Checked in the web demo with the popup forced open over the tab bar: the "Search" tab and its count cut through the popup at 100, and the popup is whole at 15. (A hit test can't check this: the popup has `pointer-events: none`, so `elementsFromPoint` never lists it. Look at it instead.) **Untested in the app.**
+**Prevention:** two popup-holding glass bars rank by their own z-index. Before giving one a z-index, check the others in the same stacking context (`grep z-index` in `layout.css` and `views.css`): the title bar (20) must stay above every content bar. Don't use a shared token like `--z-dropdown` on a whole bar: it's meant for the popup inside.
+
 ### Evasion Not Under Its Header Without Searched Stats (Fixed — Dec 10 2026)
 
 **What happened:** a search with no stat filters (a unique by name, e.g. Alpha's Howl) listed each card's Evasion in the middle of the card, under the name, while the header showed "EV" in its own narrow column at the left with "No stats searched" beside it.

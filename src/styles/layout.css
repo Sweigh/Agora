@@ -245,7 +245,7 @@ html[data-resizing="ne"] *, html[data-resizing="sw"] * { cursor: nesw-resize !im
   padding-top: var(--spacing-sm);
   padding-bottom: calc(var(--spacing-sm) + 4px);
   box-shadow: inset 0 -1px 0 var(--glass-line);
-  z-index: 20; /* its glass (backdrop-filter) makes it a stacking context: the rates popup inside must stay above the content */
+  z-index: 20; /* its glass (backdrop-filter) makes it a stacking context: the rates popup inside must stay above the content. Every glass bar below it (e.g. .trade-tabs: 15) needs a LOWER z-index; above 100 it would cover the top resize handles */
 }
 
 .window-chrome button {

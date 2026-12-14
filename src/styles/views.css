@@ -97,9 +97,13 @@
   backdrop-filter: var(--glass-blur);
   /* backdrop-filter makes the bar a stacking context, so its popups (the Save
      form) only stack inside it: without a z-index of its own, the filter chips
-     below (position: relative) were drawn over the Save form */
+     below (position: relative) were drawn over the Save form.
+     Any positive z-index lifts it over the chips; it must stay BELOW the title
+     bar's 20 (layout.css .window-chrome), or the bar covers the title bar's
+     rates popup (it was --z-dropdown = 100 until Dec 13 2026: fixed-app-and-ui.md
+     "Rates Popup Behind the Trade Tabs, Again"). */
   position: relative;
-  z-index: var(--z-dropdown);
+  z-index: 15;
 }
 
 .trade-tabs__tab {
