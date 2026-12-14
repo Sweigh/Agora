@@ -330,3 +330,30 @@ PoE2 Nov 2026: 39 regular + 21 desecrated + 8 delirium listed, 6 reward hidden.
 **Note:** highlight tiers are saved by stat id (or text-hash id) **and** text. A tier set on a mod that no longer exists stays in the config, but its line no longer appears in the list.
 
 ---
+
+### Identically Worded "more Spell Damage" Stats Searched the Wrong Weapon Type (Fixed — Dec 13 2026)
+
+**What happened (user report, PoE2 1.0):** price checks of staves with "% more Spell Damage" came back with 0 results, though the game had listings. This held even with that stat as the only filter, at ≥ 43% (staff rolls reach 99%). A hand-built search with the stat found nothing either.
+
+**Cause:** 1.0 gave each weapon type its own "more" stat (`staff_` / `wand_` / `foci_mod_all_spell_damage_+%_final`). GGG's trade list words all three identically, "#% more Spell Damage", with no "(Staves)" qualifier for `select_best_candidate` to use, so the text match took whichever GGG listed first. On Dec 12 that was 586295982, the **wand** stat: every staff search on it found 0, while a wand search found 73. On Dec 13 GGG reordered the list, so 2886964002 (staves) came first and wands and foci would have broken instead. The stat picker showed three identical lines. The numbers couldn't be looked up anywhere:
+- RePoE's 1.0 export (Dec 12, 20:07 UTC) came out with empty wordings and **0** trade links. `repoe_stats_service::refresh` refused it ("only N linked stats") and kept the pre-1.0 map, which doesn't have these stats.
+- No public page lists them.
+- GGG's numbers aren't a Murmur2 / Murmur3 hash of the stat id or wording (tried with the usual seeds).
+
+**How the mapping was found (Agora's own `api_trade_log.txt`):**
+- Two staff listings carry `stat.explicit.stat_2886964002` / `stat.crafted.stat_2886964002`: a hybrid 19–21% roll ("Wizard's") and a crafted 51–57% one ("Professor's").
+- A wand search on 586295982 found 73 listings; staff searches on it found none.
+- 3217704906 is therefore the foci one.
+
+**Fix (`trade_api.rs`):**
+- `MORE_SPELL_DAMAGE_BY_CLASS` maps Item Class to the stat: Staves → 2886964002, Wands → 586295982, Foci → 3217704906. Quarterstaves are a different class and keep whatever matched.
+- `switch_poe2_entry_id` switches a match on any of the three to the item's own stat, in every category (explicit / fractured / crafted / desecrated). It goes through `switch_entry_id_checked`, so a number GGG drops is never sent.
+- `poe2_stat_display_text` adds the weapon type in the stat picker (`search_filter_entries`, where "staves" can also be typed) and on saved / live search cards (`get_stat_texts`): "#% more Spell Damage (Staves)".
+- Test: `more_spell_damage_searches_the_weapon_types_own_stat`.
+
+**Untested in the app.** "#% more Spell Fire Damage" also has two identically worded stats (2819922232, 1727490735), and no game stat explained them yet; left as is.
+
+**Prevention:**
+- After a content update, check `FiltersTwo.json` for texts that appear more than once in one category. There were 32 in Explicit on Dec 13; most are keystones or unique-specific and were already handled by `switch_poe2_entry_id`.
+- A new identically worded group needs a rule like this one. Find which item carries which number from the `hash` fields of fetched listings in `api_trade_log.txt` (`"hash":"stat.explicit.stat_…"` next to the item's `baseType`). Never guess from the list order, which GGG changes.
+- Don't trust RePoE right after a patch: its export can be broken for a day or more.

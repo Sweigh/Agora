@@ -3695,7 +3695,59 @@ fn switch_poe2_entry_id(id: &str, flag: &crate::parser::ItemFlag, item_name: &st
         };
     }
 
+    // "#% more Spell Damage" (PoE2 1.0): one trade stat per weapon type, all
+    // worded the same, so the text match takes whichever GGG lists first.
+    if let Some(switched) = more_spell_damage_for_class(&result, &flag.item_class) {
+        result = switched;
+    }
+
     result
+}
+
+/// GGG's three "#% more Spell Damage" trade stats (PoE2 1.0): the game has one
+/// stat per weapon type (`staff_` / `wand_` / `foci_mod_all_spell_damage_+%_final`)
+/// and the trade site words them identically, with no "(Staves)" qualifier.
+/// Found from Agora's own trade log (Dec 12–13 2026): staff listings carry
+/// 2886964002 (a crafted 51–57% and a hybrid 19–21% roll), a wand search on
+/// 586295982 found 73 listings while every staff search on it found none, so
+/// 3217704906 is the foci one. See fixed-items-and-mods.md "Identically Worded
+/// "more Spell Damage" Stats Searched the Wrong Weapon Type".
+/// (Item Class, trade stat number) — the class as the clipboard names it.
+const MORE_SPELL_DAMAGE_BY_CLASS: [(&str, &str); 3] = [
+    ("Staves", "2886964002"),
+    ("Wands", "586295982"),
+    ("Foci", "3217704906"),
+];
+
+/// The weapon type's own "more Spell Damage" stat for a match on any of the
+/// three, keeping the category ("explicit.", "fractured.", "crafted.",
+/// "desecrated."). None for other stats or other item classes.
+fn more_spell_damage_for_class(id: &str, item_class: &str) -> Option<String> {
+    let (category, number) = id.rsplit_once(".stat_")?;
+    if !MORE_SPELL_DAMAGE_BY_CLASS.iter().any(|(_, n)| *n == number) {
+        return None;
+    }
+    let class = item_class.trim();
+    let (_, own) = MORE_SPELL_DAMAGE_BY_CLASS.iter().find(|(c, _)| c.eq_ignore_ascii_case(class))?;
+    (*own != number).then(|| format!("{}.stat_{}", category, own))
+}
+
+/// The weapon type a PoE2 trade stat is for, when GGG words several stats the
+/// same and only the type tells them apart ("Staves" for 2886964002): shown
+/// after the text in the stat picker and on saved / live search cards, so a
+/// hand-built search can pick the right one.
+pub(crate) fn poe2_stat_class_label(id: &str) -> Option<&'static str> {
+    let (_, number) = id.rsplit_once("stat_")?;
+    MORE_SPELL_DAMAGE_BY_CLASS.iter().find(|(_, n)| *n == number).map(|(c, _)| *c)
+}
+
+/// A PoE2 stat's text as Agora shows it: GGG's wording, plus the weapon type
+/// for identically worded stats ("#% more Spell Damage (Staves)").
+pub(crate) fn poe2_stat_display_text(id: &str, text: &str) -> String {
+    match poe2_stat_class_label(id) {
+        Some(class) => format!("{} ({})", text, class),
+        None => text.to_string(),
+    }
 }
 
 /// Context-dependent stat ID switching for PoE1
@@ -5963,6 +6015,29 @@ mod socket_tests {
 mod tests {
     use super::*;
     use crate::services::config_service::normalize_mod_text;
+
+    /// PoE2 1.0's three identically worded "#% more Spell Damage" stats: each
+    /// weapon type searches its own, in every category, whichever one the
+    /// text match picked (GGG reordered them on Dec 13 2026).
+    #[test]
+    fn more_spell_damage_searches_the_weapon_types_own_stat() {
+        let flag = |class: &str| crate::parser::ItemFlag { item_class: class.into(), weapon: true, ..Default::default() };
+        for picked in ["explicit.stat_586295982", "explicit.stat_3217704906", "explicit.stat_2886964002"] {
+            assert_eq!(switch_poe2_entry_id(picked, &flag("Staves"), "Golem Branch"), "explicit.stat_2886964002");
+            assert_eq!(switch_poe2_entry_id(picked, &flag("Wands"), "Doom Bane"), "explicit.stat_586295982");
+            assert_eq!(switch_poe2_entry_id(picked, &flag("Foci"), "Rune Song"), "explicit.stat_3217704906");
+        }
+        assert_eq!(switch_poe2_entry_id("crafted.stat_586295982", &flag("Staves"), "x"), "crafted.stat_2886964002");
+        assert_eq!(switch_poe2_entry_id("desecrated.stat_2886964002", &flag("Wands"), "x"), "desecrated.stat_586295982");
+        // Not a staff: Quarterstaves are a different class
+        assert_eq!(switch_poe2_entry_id("explicit.stat_586295982", &flag("Quarterstaves"), "x"), "explicit.stat_586295982");
+        // Other stats are untouched
+        assert_eq!(switch_poe2_entry_id("explicit.stat_1050105434", &flag("Staves"), "x"), "explicit.stat_1050105434");
+
+        assert_eq!(poe2_stat_display_text("explicit.stat_2886964002", "#% more Spell Damage"), "#% more Spell Damage (Staves)");
+        assert_eq!(poe2_stat_display_text("fractured.stat_3217704906", "#% more Spell Damage"), "#% more Spell Damage (Foci)");
+        assert_eq!(poe2_stat_display_text("explicit.stat_1050105434", "# to maximum Mana"), "# to maximum Mana");
+    }
 
     /// The listing re-check: `null` slots are gone listings (fetch keeps the
     /// request order, verified Dec 1 2026)

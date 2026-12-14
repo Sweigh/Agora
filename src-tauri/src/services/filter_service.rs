@@ -485,7 +485,14 @@ pub fn search_filter_entries(query: &str, is_poe2: bool, limit: usize) -> Vec<Fi
     for category in &data.result {
         let label_words = search_words(&category.label);
         for entry in &category.entries {
-            let text_words = search_words(&entry.text);
+            // Identically worded stats carry their weapon type ("… (Staves)"),
+            // which can also be typed ("spell damage staves")
+            let text = if is_poe2 {
+                crate::services::trade_api::poe2_stat_display_text(&entry.id, &entry.text)
+            } else {
+                entry.text.clone()
+            };
+            let text_words = search_words(&text);
             let id_kind = entry.id.split('.').next().unwrap_or("").to_lowercase();
             let starts = |w: &str| {
                 text_words.iter().any(|t| t.starts_with(w))
@@ -495,7 +502,7 @@ pub fn search_filter_entries(query: &str, is_poe2: bool, limit: usize) -> Vec<Fi
             if words.iter().all(|w| starts(w)) {
                 out.push(FilterSearchResult {
                     id: entry.id.clone(),
-                    text: entry.text.clone(),
+                    text,
                     category: category.label.clone(),
                 });
                 if out.len() == limit {

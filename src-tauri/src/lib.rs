@@ -2143,7 +2143,8 @@ async fn get_stat_texts(ids: Vec<String>, is_poe2: bool) -> Result<Vec<filter_se
             Some(e) => {
                 let mut cat = e.entry_type.clone();
                 if let Some(first) = cat.get_mut(0..1) { first.make_ascii_uppercase(); }
-                filter_service::FilterSearchResult { id, text: e.text, category: cat }
+                let text = if is_poe2 { services::trade_api::poe2_stat_display_text(&id, &e.text) } else { e.text };
+                filter_service::FilterSearchResult { id, text, category: cat }
             }
             None => filter_service::FilterSearchResult { text: id.clone(), id, category: String::new() },
         })
