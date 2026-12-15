@@ -351,7 +351,7 @@ PoE2 Nov 2026: 39 regular + 21 desecrated + 8 delirium listed, 6 reward hidden.
 - `poe2_stat_display_text` adds the weapon type in the stat picker (`search_filter_entries`, where "staves" can also be typed) and on saved / live search cards (`get_stat_texts`): "#% more Spell Damage (Staves)".
 - Test: `more_spell_damage_searches_the_weapon_types_own_stat`.
 
-**Untested in the app.** "#% more Spell Fire Damage" also has two identically worded stats (2819922232, 1727490735), and no game stat explained them yet; left as is.
+**Confirmed in the app (1.0.12, Dec 14 2026, user): a wand search finds listings.** Staves and foci not reported yet. "#% more Spell Fire Damage" also has two identically worded stats (2819922232, 1727490735), and no game stat explained them yet; left as is.
 
 **Prevention:**
 - After a content update, check `FiltersTwo.json` for texts that appear more than once in one category. There were 32 in Explicit on Dec 13; most are keystones or unique-specific and were already handled by `switch_poe2_entry_id`.
