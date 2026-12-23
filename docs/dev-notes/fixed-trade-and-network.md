@@ -377,6 +377,15 @@ The official API's stash endpoints are documented "PoE1 only". The legacy `chara
 
 **Prevention:** never put a value on a stat without "#" in its trade wording; numbers in a mod line aren't always a value or a range.
 
+### Live Search Never Connected: Slow Live Server (Fixed — Dec 22 2026)
+
+**Issue (user report):** live searches stayed on connecting / reconnecting; `live_search_log.txt` said only `Dropped("connect timed out")`.
+**Cause:** GGG's live server took **15–40 s** to answer the websocket handshake (measured with curl, logged out, some 10 tries: TCP + TLS 0.1 s, then 15–39 s until the 401, on PoE1's and PoE2's address and on a made-up one alike; now and then 0.4 s). Agora hung up after 15 s. Nothing of Agora's own: it had connected within 1 s on Dec 10.
+**Fix:** `CONNECT_TIMEOUT` 90 s; after 6 s the search says the trade site is slow to answer (`with_slow_notice`), and the log gets how long the answer took.
+**In the app (Dec 22 2026, 21:15):** connected within a second on the old address, logged in. The server was quick again, so the long wait itself is only covered by a unit test; no listing arrived in the 17 s it ran.
+**Background: PoE2's trade site moved to `pathofexile2.com/trade`** (about Dec 13 2026). Players report "Disconnected from server" for live search on the old `/trade2` page; other tools moved their browser links there and keep the API on `www.pathofexile.com/api/trade2`, as Agora does. The new site's paths are `/api/trade/live/poe2/<league>/<id>` and `/api/trade/fetch/<id>?query=…&realm=poe2`. On `www.pathofexile.com` the new fetch path answered `null` for a listing `/api/trade2` returned, so don't mix them. Moving fully means a login on `pathofexile2.com` (a POESESSID is only ever sent to pathofexile.com today).
+**Prevention:** a timeout must say which step it cut off: time DNS / TCP / TLS / answer separately before suspecting the address or the login, and test a made-up path as a control.
+
 ### Broad Live Search Lost Listings to Expired Tokens (Fixed — Dec 10 2026)
 
 **What happened:** a broad PoE2 live search ("Lvling rings", 10 000 listings) kept the API meter near full with "delayed" notices, and `live_search_log.txt` showed `fetching 10 new listing(s) failed: ... 400 "Token is invalid"` 30 s after the search had already switched to one token per fetch.

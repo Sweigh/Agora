@@ -38,7 +38,12 @@ use super::{browser_bridge, http, rate_limit_service, trade_api};
 pub const MAX_LIVE_SEARCHES: usize = 10;
 /// Reconnect when nothing (not even a server ping) arrived for this long
 const IDLE_RECONNECT: Duration = Duration::from_secs(600);
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+/// GGG's live server can take long to answer the handshake: 15-40 s measured on
+/// Dec 22 2026, both games (TCP and TLS were done in 0.1 s). It was 15 s, so
+/// Agora hung up before the answer, every time.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(90);
+/// Say why it's taking so long after this
+const SLOW_CONNECT: Duration = Duration::from_secs(6);
 const MAX_RECONNECTS: u32 = 8;
 /// Ids taken from one "new" message (a burst beyond this is ignored)
 const MAX_IDS_PER_MESSAGE: usize = 50;
@@ -557,6 +562,17 @@ async fn run(app: AppHandle, id: String) {
     }
 }
 
+/// `fut` with a time limit (None = too slow), calling `on_slow` once if it isn't
+/// done after `slow`
+async fn with_slow_notice<F: std::future::Future>(fut: F, slow: Duration, limit: Duration, on_slow: impl FnOnce()) -> Option<F::Output> {
+    tokio::pin!(fut);
+    if let Ok(out) = tokio::time::timeout(slow, &mut fut).await {
+        return Some(out);
+    }
+    on_slow();
+    tokio::time::timeout(limit.saturating_sub(slow), fut).await.ok()
+}
+
 async fn connect_and_listen(
     app: &AppHandle,
     id: &str,
@@ -584,17 +600,26 @@ async fn connect_and_listen(
     h.insert("Origin", HeaderValue::from_static("https://www.pathofexile.com"));
     h.insert("User-Agent", HeaderValue::from_static(http::USER_AGENT));
 
-    let ws = match tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(req)).await {
-        Err(_) => return Outcome::Dropped("connect timed out".into()),
-        Ok(Err(tungstenite::Error::Http(resp))) => {
+    let started = std::time::Instant::now();
+    let status = if *attempt == 0 { "connecting" } else { "reconnecting" };
+    let answer = with_slow_notice(tokio_tungstenite::connect_async(req), SLOW_CONNECT, CONNECT_TIMEOUT, || {
+        update_status(app, id, status, Some("The trade site's live search is slow to answer; this can take a minute.".into()));
+    })
+    .await;
+    if started.elapsed() >= SLOW_CONNECT {
+        log(&format!("{}: the live server took {} s to answer", id, started.elapsed().as_secs()));
+    }
+    let ws = match answer {
+        None => return Outcome::Dropped(format!("no answer in {} s", CONNECT_TIMEOUT.as_secs())),
+        Some(Err(tungstenite::Error::Http(resp))) => {
             if rate_limit_service::is_challenge_header(resp.headers().get("cf-mitigated").and_then(|v| v.to_str().ok())) {
                 return Outcome::Challenged;
             }
             let retry_after = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|s| s.trim().parse().ok());
             return classify_handshake(resp.status().as_u16(), retry_after);
         }
-        Ok(Err(e)) => return Outcome::Dropped(e.to_string()),
-        Ok(Ok((ws, _))) => ws,
+        Some(Err(e)) => return Outcome::Dropped(e.to_string()),
+        Some(Ok((ws, _))) => ws,
     };
 
     // NO client pings: pathofexile.com closes the socket with 1008 (policy
@@ -984,6 +1009,20 @@ mod tests {
         assert_eq!(q.last().map(String::as_str), Some("new4"));
         let mut q = Vec::new();
         assert_eq!(push_newest(&mut q, vec!["a".into()], 40), 0);
+    }
+
+    #[tokio::test]
+    async fn a_slow_server_is_waited_for() {
+        let ms = Duration::from_millis;
+        let run = |takes: u64| async move {
+            let mut told = false;
+            let out = with_slow_notice(async { tokio::time::sleep(ms(takes)).await; 7 }, ms(100), ms(600), || told = true).await;
+            (out, told)
+        };
+        let (quick, slow, never) = tokio::join!(run(1), run(250), run(5000));
+        assert_eq!(quick, (Some(7), false));
+        assert_eq!(slow, (Some(7), true), "still connects, and says why it waits");
+        assert_eq!(never, (None, true));
     }
 
     #[test]
