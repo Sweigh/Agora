@@ -108,6 +108,24 @@ A price-checked unique shows poe.ninja's price at once, in a card under the item
 - **Number inputs** use `components/trade/NumberBox.tsx`: wheel only while focused; uncontrolled while focused, because a controlled `type=number` wipes "1." mid-typing.
 - **Saved searches** and **live search**: see their own sections below.
 
+### The Tab Bar Stays in Reach (Dec 22 2026, user's request)
+
+**Problem:** the whole Trade view scrolled, tab bar included, so after picking mods at the bottom the user had to scroll up to press Search. All tabs also shared that one scroll position: results could open partway down, and going back to Filters lost the place.
+- **Each tab's content scrolls by itself** (`.trade-tab-content`, `views.css`) under a bar that never moves; `.app-shell__view` no longer scrolls in the Trade view. The content reaches over the view's padding and reserves the 8px scrollbar, so it lines up with the bar.
+- **Every tab keeps its place.** A new item starts at the top of Filters, a new search at the top of the results (`toTop` in `TradeView.tsx`; a hidden element can't be scrolled, so it waits until its tab is shown).
+- **Why not `position: sticky`:** the shared scroll position would have stayed, and the results' own sticky header would have needed the bar's height, which changes when it wraps in a narrow window.
+- Checked in the web demo (headless Edge, 1100 x 720 and 640 x 600): Search clickable from the bottom, places kept, new search / new item at the top, Compare → Show, the Save form, the Trade Site area's size. Untested in the app.
+
+### Exceptional Items (Dec 22 2026, user's request)
+
+What makes a PoE2 weapon or armour piece exceptional starts switched on, with the item's value as the minimum (`exceptionalFilters` in `utils/tradeFilters.ts`, used by `initStatFiltersFromItem`):
+- **Total Augment Sockets** when it has more than its class normally holds: 2 for body armours and two-handed weapons (bows, crossbows, quarterstaves, staves, talismans too), 1 for the rest. The limits come from community guides, not game data; staves are the least certain (sources disagree on caster weapons).
+- **Item Quality** when it's over 20%.
+- Read from the values, so magic / rare / corrupted items made from such a base count too (the word "Exceptional" is only on Normal items). A Normal "Exceptional" item with neither switches its sockets on.
+- Left out: jewellery (catalysts take some of it past 20%) and PoE1 (sockets / links still switch on at 5+).
+
+Before, sockets switched on at 5+ in both games, which PoE2 gear never reaches, and quality only for gems. Untested in the app.
+
 ### Result Cards (Redesigned Dec 1 2026 for comparison)
 
 - **Short headers for flat added damage** (Dec 11 2026, user's request): `shortLabel` drops "Adds # to #" and "to Attacks", so "Adds # to # Cold Damage to Attacks" reads "Cold Dmg" (the shared prefix had pushed the element past the header's width: "ADDS # TO # PHYS DMG TO…"). The value ("11–18") shows it's flat, and the "%" forms keep their "#%" ("#% inc Phys Dmg"); "to Spells" becomes "Spell Fire Dmg". The full wording stays in the header's tooltip; a stat listed under the values reads "Cold Dmg 11–18". Checked through Vite on nine stat texts.

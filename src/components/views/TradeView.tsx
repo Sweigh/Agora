@@ -563,6 +563,20 @@ export function TradeView(props: TradeViewProps) {
   }));
   onCleanup(() => window.clearTimeout(pingTimer));
 
+  // Each tab scrolls by itself and keeps its place. A new item starts at the top
+  // of the filters, a new search at the top of the results; a hidden element
+  // can't be scrolled, so that waits until its tab is shown.
+  let filtersEl: HTMLDivElement | undefined;
+  let resultsEl: HTMLDivElement | undefined;
+  const toTop = new Set<TradeTab>();
+  const scrollShownTab = () => {
+    const el = props.activeTab === 'filters' ? filtersEl : props.activeTab === 'results' ? resultsEl : undefined;
+    if (el && toTop.delete(props.activeTab)) el.scrollTop = 0;
+  };
+  createEffect(on(() => props.additionalFilterResetKey, () => { toTop.add('filters'); scrollShownTab(); }, { defer: true }));
+  createEffect(on(() => props.isSearching, (searching) => { if (searching) { toTop.add('results'); scrollShownTab(); } }, { defer: true }));
+  createEffect(on(() => props.activeTab, scrollShownTab, { defer: true }));
+
   // Show content once an item is loaded OR the lookup hotkey has been pressed
   const showContent = () => Boolean(props.item) || Boolean(props.tradeViewActivated);
 
@@ -760,7 +774,7 @@ export function TradeView(props: TradeViewProps) {
           </div>
 
           {/* Filters Tab Content - always rendered, hidden via CSS for scroll preservation */}
-          <div class="trade-tab-content" classList={{ 'trade-tab-content--hidden': props.activeTab !== 'filters' }}>
+          <div class="trade-tab-content" ref={filtersEl} classList={{ 'trade-tab-content--hidden': props.activeTab !== 'filters' }}>
             {/* Item Header (name, rarity, influences, class/base, display-only stats) */}
             <Show when={props.item && props.isExampleItem}>
               <p class="trade-view__example" role="note">
@@ -932,7 +946,7 @@ export function TradeView(props: TradeViewProps) {
           </Show>
 
           {/* Results Tab Content - always rendered, hidden via CSS for scroll preservation */}
-          <div class="trade-tab-content" classList={{ 'trade-tab-content--hidden': props.activeTab !== 'results' }}>
+          <div class="trade-tab-content" ref={resultsEl} classList={{ 'trade-tab-content--hidden': props.activeTab !== 'results' }}>
             {/* Trade Results */}
             <Show when={props.tradeResults.length > 0 || props.isSearching || props.searchError || props.hasSearched}>
               <TradeResults

@@ -20,6 +20,7 @@
  */
 
 import type { ItemData, StatFilters } from "../types";
+import { mapItemClassToCategory } from "./itemCategoryMap";
 
 // ---------------------------------------------------------------------------
 // GGG definition types
@@ -353,6 +354,29 @@ export function isGroupOpenByDefault(groupId: string, item: ItemData | null): bo
   return groupId === "type_filters" && !item;
 }
 
+/** PoE2 classes that normally hold two augment sockets; other gear holds one. */
+const TWO_SOCKET_CATEGORIES = new Set([
+  "armour.chest", "weapon.twosword", "weapon.twoaxe", "weapon.twomace", "weapon.warstaff",
+  "weapon.talisman", "weapon.bow", "weapon.crossbow", "weapon.staff",
+]);
+
+/** What makes a PoE2 weapon or armour piece exceptional: more sockets than its
+ *  class normally holds, or quality over 20%. Those filters start switched on.
+ *  Read from the values, not only the "Exceptional" name, which an item loses
+ *  once it's magic or rare. Jewellery is left out: catalysts take some of it
+ *  past 20% quality. */
+export function exceptionalFilters(item: ItemData): { sockets: boolean; quality: boolean } {
+  const category = item.is_poe2 ? mapItemClassToCategory(item.item_class ?? "", true) : "";
+  if (!/^(weapon|armour)\b/.test(category)) return { sockets: false, quality: false };
+  const count = item.socket_count ?? 0;
+  const quality = (item.quality ?? 0) > 20;
+  const sockets = count > (TWO_SOCKET_CATEGORIES.has(category) ? 2 : 1);
+  // Named Exceptional with neither: its sockets are the reason (a class whose
+  // normal number isn't what's listed here)
+  const named = !!item.flag.normal && (item.name ?? "").startsWith("Exceptional ");
+  return { sockets: sockets || (named && !quality && count > 0), quality };
+}
+
 /** StatFilters as sent to the backend: fields the UI now handles generically
  *  are switched off so the typed path never sends them a second time. */
 export function typedStatFiltersForSend(sf: StatFilters, isPoe2: boolean): StatFilters {
@@ -365,24 +389,29 @@ export function typedStatFiltersForSend(sf: StatFilters, isPoe2: boolean): StatF
 }
 
 /** Generic selections implied by the item, so the UI shows what the backend's
- *  item-aware path sends anyway (PoE1 blighted maps, scourge tier). */
+ *  item-aware path sends anyway (PoE1 blighted maps, scourge tier), and states
+ *  that decide what the item is worth (twice corrupted, sanctified, unrevealed). */
 export function initialSelections(item: ItemData | null, isPoe2: boolean): FilterSelectionState {
   const s = emptySelections();
-  if (!item || isPoe2) return s;
+  if (!item) return s;
   const set = (gid: string, fid: string, v: Partial<GenericFilterValue>) => {
     const g = (s.groups[gid] ??= { disabled: false, filters: {} });
     g.filters[fid] = { ...emptyGenericValue(), ...v };
   };
+  // Twice corrupted: find twice-corrupted items (Corrupted: Yes comes from the typed toggle)
+  if (item.flag.twice_corrupted) set("misc_filters", "twice_corrupted", { option: "true" });
+  if (isPoe2) {
+    // Sanctified: its values were rerolled and it can't be modified, like corrupted
+    if (item.flag.sanctified) set("misc_filters", "sanctified", { option: "true" });
+    // Unrevealed desecrated mod: no stat to search; the trade site's
+    // "Unrevealed" filter is misc_filters.veiled (PoE1's veiled mods are stats)
+    if (item.flag.veiled) set("misc_filters", "veiled", { option: "true" });
+    return s;
+  }
+  // PoE1 only from here (PoE2 sockets are typed: see exceptionalFilters)
   if (item.flag.map && item.flag.blight_ravaged) set("map_filters", "map_uberblighted", { option: "true" });
   else if (item.flag.map && item.flag.blighted) set("map_filters", "map_blighted", { option: "true" });
   if (item.flag.gem && item.flag.imbued) set("misc_filters", "gem_imbued", { option: "true" });
-  // Twice corrupted: find twice-corrupted items (Corrupted: Yes comes from the typed toggle)
-  if (item.flag.twice_corrupted) set("misc_filters", "twice_corrupted", { option: "true" });
-  // Sanctified (PoE2): its values were rerolled and it can't be modified, like corrupted
-  if (item.is_poe2 && item.flag.sanctified) set("misc_filters", "sanctified", { option: "true" });
-  // PoE2 unrevealed desecrated mod: no stat to search; the trade site's
-  // "Unrevealed" filter is misc_filters.veiled (PoE1's veiled mods are stats)
-  if (item.is_poe2 && item.flag.veiled) set("misc_filters", "veiled", { option: "true" });
   // Sockets / Link Groups: pre-filled from the item; switched on for 5+ (as before)
   if (item.socket_count) set("socket_filters", "sockets", { enabled: item.socket_count >= 5, min: item.socket_count });
   if (item.largest_link) set("socket_filters", "links", { enabled: item.largest_link >= 5, min: item.largest_link });

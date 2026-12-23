@@ -204,6 +204,13 @@ The Mods-view "Copy" regex (`utils/stashRegex.ts`) is what players rely on to ke
 
 **Prevention:** build stash-search text only from game text (`game_lines`), never from trade wording. Keep snippets within a line and free of regex specials. Never drop anything without reporting it.
 
+### PoE2 Item States Never Preset Their Filter (Fixed — Dec 22 2026)
+
+**Issue:** sanctified, twice-corrupted and unrevealed PoE2 items were searched without their filter, although the notes said it was preset.
+**Cause:** `initialSelections` (`utils/tradeFilters.ts`) returned at its first line for PoE2 (it was PoE1-only at first); the PoE2 states were added below that line and never ran.
+**Fix:** shared states first, then the PoE2 block, then PoE1 only. Checked by running the function on sample items of both games; untested in the app.
+**Prevention:** adding a case to a function with an early return: run it once with a matching item.
+
 ### Sanctified Items (Fixed — Dec 1 2026)
 
 A PoE2 item ending in "Sanctified" has rerolled values that can lie **outside their tier range** ("187(189-208)% increased Spell Damage", "63(49-54)%"), and it can't be modified any more. It wasn't recognised at all.

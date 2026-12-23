@@ -59,7 +59,7 @@ import { ModHighlightTier } from "./types";
 // Utils
 import { mapItemClassToCategory } from "./utils/itemCategoryMap";
 import { computeSmartDefaults } from "./utils/smartDefaults";
-import { emptyGenericValue, emptySelections, initialSelections, toApiSelections, typedStatFiltersForSend } from "./utils/tradeFilters";
+import { emptyGenericValue, emptySelections, exceptionalFilters, initialSelections, toApiSelections, typedStatFiltersForSend } from "./utils/tradeFilters";
 import type { FilterGroupDef, FilterSelectionState } from "./utils/tradeFilters";
 import { defaultMainGroup, toApiMainGroup, toApiStatGroups } from "./utils/statGroups";
 import { applyTransparency, clampTransparency, holdSolid, releaseHold, revealWindow, setGuiding, setPointerInside, setResizing, setSolidOnHover, setSolidOnShow } from "./utils/transparency";
@@ -291,8 +291,12 @@ function AppRefactored() {
     if (item.more_scarabs) filters.more_scarabs.min = item.more_scarabs;
     if (item.socket_count) {
       filters.sockets.min = item.socket_count;
-      if (item.socket_count >= 5) filters.sockets.enabled = true;
+      if (!item.is_poe2 && item.socket_count >= 5) filters.sockets.enabled = true;
     }
+    // PoE2 exceptional gear: extra sockets, quality over 20%
+    const exceptional = exceptionalFilters(item);
+    if (exceptional.sockets) filters.sockets.enabled = true;
+    if (exceptional.quality) filters.quality.enabled = true;
     if (item.largest_link) {
       filters.links.min = item.largest_link;
       if (item.largest_link >= 5) filters.links.enabled = true;

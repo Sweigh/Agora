@@ -338,9 +338,17 @@
   cursor: help;
 }
 
-/* Tab content area */
+/* Tab content area: each tab scrolls by itself, so the tab bar above (Search!)
+   stays in reach and every tab keeps its own place. It reaches over the view's
+   padding, so the scrollbar sits at the window's edge and focus rings aren't cut. */
 .trade-tab-content {
-  /* Inherits scroll from parent */
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 calc(-1 * var(--spacing-lg)) calc(-1 * var(--spacing-lg));
+  /* the scrollbar (8px, base.css) keeps its own room, so the content lines up with the bar */
+  scrollbar-gutter: stable;
+  padding: 3px calc(var(--spacing-lg) - 8px) var(--spacing-lg) var(--spacing-lg);
 }
 
 .trade-tab-content--hidden {
@@ -349,8 +357,10 @@
 
 /* Browser tab fills remaining space so the native webview has a measurable container */
 .trade-tab-content--browser {
-  flex: 1;
   min-height: 200px;
+  scrollbar-gutter: auto;
+  margin: 0;
+  padding: 0;
 }
 
 /* (Search/Browser buttons removed — Results and Trade Site tabs trigger searches directly) */
