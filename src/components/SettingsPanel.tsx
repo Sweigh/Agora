@@ -375,6 +375,17 @@ export function SettingsPanel(props: Props) {
   };
 
   // Update auto-close on blur setting
+  const [verifiedSearches, setVerifiedSearches] = createSignal(true);
+  invoke<boolean>("get_verified_searches").then(setVerifiedSearches).catch(() => {});
+  const updateVerifiedSearches = async (enabled: boolean) => {
+    setVerifiedSearches(enabled);
+    try {
+      await invoke('set_verified_searches', { enabled });
+    } catch (e) {
+      console.error('Failed to save the verified searches setting:', e);
+    }
+  };
+
   const updateAutoCloseOnBlur = async (enabled: boolean) => {
     setAutoCloseOnBlur(enabled);
     try {
@@ -1031,6 +1042,13 @@ export function SettingsPanel(props: Props) {
                 note={autostartError() ? <p class="settings-error" role="alert">{autostartError()}</p> : undefined}
               >
                 <Toggle id="settings-autostart" checked={autostart()} onChange={updateAutostart} />
+              </SettingRow>
+              <SettingRow
+                label="Verified Searches"
+                for="settings-verified-searches"
+                tip="Searches run in a logged-out browser view that has passed Cloudflare's check, up to GGG's posted limits. Off: Agora searches directly and stops at 28 requests (searches and result pages) in 15 minutes, because Cloudflare blocks it for 10 minutes after 30."
+              >
+                <Toggle id="settings-verified-searches" checked={verifiedSearches()} onChange={updateVerifiedSearches} />
               </SettingRow>
               <SettingRow
                 label="Hide When You Click the Game"

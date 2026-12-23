@@ -273,6 +273,8 @@ async function respond(cmd, a) {
     case "take_pending_guide": return null;
     case "take_window_reveal": return false;
     case "get_cloudflare_check_state": return "native";
+    case "get_search_check_state": return "off";
+    case "get_verified_searches": return true;
     case "get_update_status": return { current_version: APP_VERSION, configured: true, available: null, installing: false, portable: false };
     case "check_for_update": return null;
     case "get_release_history": return releaseHistory();

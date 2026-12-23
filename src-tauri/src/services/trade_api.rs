@@ -4311,6 +4311,23 @@ async fn trade_request(
     trade_request_inner(endpoint, url, json_body, session, background, None, false).await
 }
 
+/// One line per trade request in `%APPDATA%\Agora\request_log.txt` (no search
+/// contents): when, by which route, the answer and GGG's counters. Weeks of
+/// history, to see which route gets blocked and after how many requests.
+fn log_trade_request(
+    endpoint: rate_limit_service::EndpointType,
+    route: &str,
+    status: u16,
+    headers: &reqwest::header::HeaderMap,
+) {
+    let Some(dir) = dirs::config_dir() else { return };
+    let counters = headers.get("x-rate-limit-ip-state").and_then(|v| v.to_str().ok()).unwrap_or("no GGG headers");
+    crate::services::fs_util::append_capped_log(
+        &dir.join("Agora").join("request_log.txt"),
+        &format!("{} {} [{}] {} {}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"), endpoint.as_str(), route, status, counters),
+    );
+}
+
 /// How long a request waits for the browser view to be (re)cleared before
 /// giving up with "check needed"
 const CHECK_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -4324,12 +4341,25 @@ async fn trade_request_inner(
     cancel: rate_limit_service::CancelCheck<'_>,
     resent: bool,
 ) -> Result<TradeHttp, String> {
-    use crate::services::browser_bridge;
+    use crate::services::{browser_bridge, search_view};
+    // Logged-out requests go through the verified search view when it's ready
+    let anonymous = session.map_or(true, |s| s.is_empty());
+    let via_view = anonymous && search_view::ready().await;
     // Waiting for the user to pass the check: send nothing directly (it would
     // only be checked again, which can prolong the check). The browser view may
     // get through on its own within seconds (no-click checks, or still cleared).
-    if browser_bridge::is_needed() && !browser_bridge::wait_until_active(CHECK_WAIT).await {
+    if !via_view && browser_bridge::is_needed() && !browser_bridge::wait_until_active(CHECK_WAIT).await {
         return Err(browser_bridge::needed_message());
+    }
+    // Outside it, stay under Cloudflare's unposted limit (a search needs room
+    // for its fetch too)
+    let direct = anonymous && !via_view && !browser_bridge::is_active();
+    if direct {
+        let needed = if endpoint == rate_limit_service::EndpointType::TradeSearch { 2 } else { 1 };
+        if let Err(wait_secs) = rate_limit_service::direct_room(needed).await {
+            return Err(search_view::pause(wait_secs));
+        }
+        search_view::resumed();
     }
     match background {
         Some(opts) => rate_limit_service::acquire_background(endpoint, opts).await,
@@ -4343,10 +4373,28 @@ async fn trade_request_inner(
         }
     })?;
 
-    let (status, headers, body) = if browser_bridge::is_active() {
+    if direct {
+        rate_limit_service::record_direct().await;
+    }
+    let route = if via_view {
+        "search view"
+    } else if browser_bridge::is_active() {
+        "browser view"
+    } else if anonymous {
+        "direct"
+    } else {
+        "direct, logged in"
+    };
+
+    let (status, headers, body) = if via_view || browser_bridge::is_active() {
         let body = json_body.map(|b| b.to_string());
         let method = if body.is_some() { "POST" } else { "GET" };
-        match browser_bridge::send(method, url, body.as_deref()).await {
+        let answer = if via_view {
+            search_view::send(method, url, body.as_deref()).await
+        } else {
+            browser_bridge::send(method, url, body.as_deref()).await
+        };
+        match answer {
             Ok(r) => (r.status, r.headers, r.body),
             Err(e) => {
                 rate_limit_service::clear_in_flight(endpoint).await;
@@ -4378,11 +4426,20 @@ async fn trade_request_inner(
 
     // Record response and update adaptive limits from API headers
     rate_limit_service::record_response_headers(endpoint, &headers).await;
+    log_trade_request(endpoint, route, status, &headers);
 
     // Cloudflare browser check, not a GGG limit (see is_cloudflare_challenge)
     let path = url.strip_prefix("https://www.pathofexile.com").unwrap_or(url);
     if rate_limit_service::is_cloudflare_challenge(&headers) {
         rate_limit_service::log_429_parts(endpoint, path, &headers, &body);
+        if via_view {
+            // The pass ran out: this one goes directly (inside the budget)
+            search_view::on_challenge();
+            if resent {
+                return Err(browser_bridge::needed_message());
+            }
+            return Box::pin(trade_request_inner(endpoint, url, json_body, session, background, cancel, true)).await;
+        }
         browser_bridge::on_challenge();
         // Resend once through the browser view if it gets through right away
         if !resent && browser_bridge::wait_until_active(CHECK_WAIT).await {
@@ -4399,7 +4456,12 @@ async fn trade_request_inner(
         rate_limit_service::handle_rate_limited(endpoint, retry_after).await;
         // Full headers + body to rate_limit_log.txt (which limit fired)
         rate_limit_service::log_429_parts(endpoint, path, &headers, &body);
-        return Err(format!("Rate limited (429). Please wait {}s before trying again. {}", retry_after, body));
+        // Without GGG's rate-limit headers it's Cloudflare's own block
+        return Err(if headers.contains_key("x-rate-limit-rules") {
+            format!("Rate limited (429) by the trade site. Please wait {}s before trying again.", retry_after)
+        } else {
+            format!("Rate limited (429): Cloudflare paused Agora's requests for {}s. This isn't one of GGG's posted limits.", retry_after)
+        });
     }
     Ok(TradeHttp { status, body })
 }

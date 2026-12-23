@@ -95,7 +95,12 @@ pub fn needed_message() -> String {
         .to_string()
 }
 
-fn log(line: &str) {
+/// The app handle, once initialised (also for `search_view`)
+pub(super) fn app() -> Option<&'static AppHandle> {
+    APP.get()
+}
+
+pub(super) fn log(line: &str) {
     if let Some(dir) = dirs::config_dir() {
         let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
         super::fs_util::append_capped_log(&dir.join("Agora").join("rate_limit_log.txt"), &format!("[{}] [Cloudflare] {}\n", stamp, line));
@@ -207,7 +212,7 @@ fn js_str(s: &str) -> String {
 }
 
 /// The path of a trade API URL ("/api/..."); nothing else may go through the page
-fn api_path(url: &str) -> Result<&str, String> {
+pub(super) fn api_path(url: &str) -> Result<&str, String> {
     let path = url.strip_prefix(ORIGIN).ok_or("not a pathofexile.com URL")?;
     if !path.starts_with("/api/") {
         return Err("not a trade API path".into());
@@ -219,7 +224,11 @@ fn api_path(url: &str) -> Result<&str, String> {
 /// login and Cloudflare clearance, go with it automatically)
 pub async fn request(method: &str, url: &str, json_body: Option<&str>, timeout: Duration) -> Result<BridgeResponse, String> {
     let path = api_path(url)?;
-    let webview = ensure_bridge()?;
+    fetch_in(&ensure_bridge()?, method, path, json_body, timeout).await
+}
+
+/// Same-origin `fetch()` of `path` in a webview on the trade origin
+pub(super) async fn fetch_in(webview: &tauri::Webview, method: &str, path: &str, json_body: Option<&str>, timeout: Duration) -> Result<BridgeResponse, String> {
     let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
     let init = match json_body {
         Some(b) => format!("{{method:{},credentials:'include',headers:{{'Content-Type':'application/json'}},body:{}}}", js_str(method), js_str(b)),
@@ -233,7 +242,7 @@ pub async fn request(method: &str, url: &str, json_body: Option<&str>, timeout: 
         path = js_str(path),
         init = init
     );
-    execute_script(&webview, start).await?;
+    execute_script(webview, start).await?;
     let poll = format!(
         "(()=>{{const A=window.__agora;if(!A||!({id} in A))return -1;const v=A[{id}];if(!v)return 0;delete A[{id}];return JSON.stringify(v)}})()",
         id = id
@@ -241,7 +250,7 @@ pub async fn request(method: &str, url: &str, json_body: Option<&str>, timeout: 
     let deadline = std::time::Instant::now() + timeout;
     loop {
         tokio::time::sleep(POLL_EVERY).await;
-        let out = execute_script(&webview, poll.clone()).await?;
+        let out = execute_script(webview, poll.clone()).await?;
         match serde_json::from_str::<serde_json::Value>(&out) {
             Ok(serde_json::Value::String(json)) => {
                 let raw: RawResponse = serde_json::from_str(&json).map_err(|e| format!("bad response from the browser view: {}", e))?;
@@ -343,7 +352,7 @@ pub async fn close_socket(id: u64) {
 /// Run a script in the webview and return its result as JSON (WebView2
 /// `ExecuteScript`; promises are not awaited, hence the polling above).
 #[cfg(windows)]
-async fn execute_script(webview: &tauri::Webview, js: String) -> Result<String, String> {
+pub(super) async fn execute_script(webview: &tauri::Webview, js: String) -> Result<String, String> {
     use std::sync::{Arc, Mutex};
     use webview2_com::ExecuteScriptCompletedHandler;
     use windows_core::{HSTRING, PCWSTR};
@@ -385,7 +394,7 @@ async fn execute_script(webview: &tauri::Webview, js: String) -> Result<String, 
 }
 
 #[cfg(not(windows))]
-async fn execute_script(_webview: &tauri::Webview, _js: String) -> Result<String, String> {
+pub(super) async fn execute_script(_webview: &tauri::Webview, _js: String) -> Result<String, String> {
     Err("the browser view fallback is only available on Windows".into())
 }
 

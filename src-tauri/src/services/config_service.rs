@@ -435,6 +435,10 @@ pub struct AgoraTauriConfig {
     #[serde(default = "default_true")]
     pub auto_close_on_blur: bool,
 
+    /// Send logged-out searches through the verified search view (`search_view`)
+    #[serde(default = "default_true")]
+    pub verified_searches: bool,
+
     /// Window maximized when last saved (restored at startup; the saved size
     /// stays the normal, un-maximized size)
     #[serde(default)]
@@ -532,6 +536,7 @@ impl Default for AgoraTauriConfig {
             poe2_install_path: None,
             search_defaults: SearchDefaults::default(),
             auto_close_on_blur: true,
+            verified_searches: true,
             window_pinned: false,
             window_maximized: false,
             descriptive_affix_labels: false,
@@ -1321,6 +1326,14 @@ pub fn get_auto_close_on_blur() -> bool {
 /// Set the auto-close on blur setting
 pub fn set_auto_close_on_blur(enabled: bool) -> Result<(), String> {
     update_config(|config| config.auto_close_on_blur = enabled)
+}
+
+pub fn get_verified_searches() -> bool {
+    get_config().verified_searches
+}
+
+pub fn set_verified_searches(enabled: bool) -> Result<(), String> {
+    update_config(|config| config.verified_searches = enabled)
 }
 
 pub fn get_window_maximized() -> bool {

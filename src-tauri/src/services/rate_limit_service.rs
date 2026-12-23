@@ -93,6 +93,13 @@ pub const FOREGROUND_FETCH_RESERVE_FRACTION: f64 = 0.1;
 /// re-checks can't use the room price checks need.
 const BACKGROUND_FETCH_RESERVE_FRACTION: f64 = 0.55;
 
+/// Cloudflare refuses Agora's direct, logged-out trade requests from the 31st
+/// (searches + fetches together) within 10-15 minutes: 429, Retry-After 600, no
+/// X-Rate-Limit headers (measured Dec 22 2026). Requests outside the verified
+/// view (`search_view`) stay under it: 28, counted over the longer window.
+const DIRECT_MAX: usize = 28;
+const DIRECT_WINDOW: Duration = Duration::from_secs(900);
+
 /// Minimum interval between throttled state-file writes.
 const PERSIST_MIN_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -503,6 +510,16 @@ struct PersistedState {
     emergency_stop_until_ms: Option<i64>,
     #[serde(default)]
     isolated_stops_ms: HashMap<String, i64>,
+    /// Direct, logged-out trade requests (see DIRECT_MAX), Unix ms, oldest first
+    #[serde(default)]
+    direct_ms: Vec<i64>,
+}
+
+/// How long until `needed` more direct requests fit under DIRECT_MAX (None = now)
+fn direct_wait(now: Instant, sent: &VecDeque<Instant>, needed: usize) -> Option<Duration> {
+    let active: Vec<Instant> = sent.iter().copied().filter(|t| *t + DIRECT_WINDOW > now).collect();
+    let over = (active.len() + needed).checked_sub(DIRECT_MAX).filter(|n| *n > 0)?;
+    active.get(over - 1).map(|t| (*t + DIRECT_WINDOW).saturating_duration_since(now))
 }
 
 /// Wall-clock ms of `t`, given a matching (`now_i`, `now_w_ms`) pair.
@@ -590,6 +607,8 @@ struct RateLimiter {
     /// history). A 429/penalty there must not block price checks — see
     /// `is_isolated_endpoint`. Checked by time; no countdown task needed.
     isolated_stops: HashMap<EndpointType, DateTime<Utc>>,
+    /// Direct, logged-out trade requests sent (see DIRECT_MAX)
+    direct_sent: VecDeque<Instant>,
     app_handle: Option<tauri::AppHandle>,
     is_waiting: bool,
     wait_secs: f64,
@@ -612,6 +631,7 @@ impl RateLimiter {
             emergency_stop: false,
             emergency_stop_until: None,
             isolated_stops: HashMap::new(),
+            direct_sent: VecDeque::new(),
             app_handle: None,
             is_waiting: false,
             wait_secs: 0.0,
@@ -667,6 +687,7 @@ impl RateLimiter {
             endpoints,
             emergency_stop_until_ms,
             isolated_stops_ms,
+            direct_ms: self.direct_sent.iter().map(|t| instant_to_wall_ms(*t, now_i, now_w_ms)).collect(),
         }
     }
 
@@ -711,6 +732,17 @@ impl RateLimiter {
             let skip = merged.len().saturating_sub(HIT_LOG_MAX);
             *log = merged.into_iter().skip(skip).collect();
         }
+
+        let window_ms = DIRECT_WINDOW.as_millis() as i64;
+        let mut direct: Vec<Instant> = state
+            .direct_ms
+            .iter()
+            .filter(|&&ms| now_w_ms - ms < window_ms)
+            .map(|&ms| wall_ms_to_instant(ms, now_i, now_w_ms))
+            .chain(self.direct_sent.iter().copied())
+            .collect();
+        direct.sort();
+        self.direct_sent = direct.into();
 
         if let Some(until) = state
             .emergency_stop_until_ms
@@ -1284,6 +1316,30 @@ pub async fn reserve_slot(endpoint: EndpointType) -> Result<(), String> {
     Ok(())
 }
 
+/// Requests that count towards DIRECT_MAX when sent directly
+fn is_trade(endpoint: EndpointType) -> bool {
+    matches!(endpoint, EndpointType::TradeSearch | EndpointType::TradeFetch)
+}
+
+/// Room for `needed` more direct, logged-out trade requests before Cloudflare's
+/// unposted limit (DIRECT_MAX)? Err = seconds until there is.
+pub async fn direct_room(needed: usize) -> Result<(), u64> {
+    let rl = RATE_LIMITER.lock().await;
+    match direct_wait(Instant::now(), &rl.direct_sent, needed) {
+        None => Ok(()),
+        Some(wait) => Err(wait.as_secs() + 1),
+    }
+}
+
+/// Count a direct, logged-out trade request about to be sent
+pub async fn record_direct() {
+    let mut rl = RATE_LIMITER.lock().await;
+    let now = Instant::now();
+    rl.direct_sent.retain(|t| *t + DIRECT_WINDOW > now);
+    rl.direct_sent.push_back(now);
+    rl.mark_dirty();
+}
+
 /// Record a completed response and update rate limit state from API headers.
 /// Always clears in_flight for the endpoint.
 pub async fn record_response(endpoint: EndpointType, response: &reqwest::Response) {
@@ -1452,6 +1508,9 @@ pub async fn send_limited(
     request: reqwest::RequestBuilder,
 ) -> Result<reqwest::Response, String> {
     acquire_slot(endpoint).await?;
+    if is_trade(endpoint) {
+        record_direct().await;
+    }
     send_acquired(endpoint, request).await
 }
 
@@ -1463,7 +1522,15 @@ pub async fn send_limited_background(
     request: reqwest::RequestBuilder,
     opts: &BackgroundOptions<'_>,
 ) -> Result<reqwest::Response, String> {
+    if is_trade(endpoint) {
+        if let Err(secs) = direct_room(1).await {
+            return Err(format!("Paused to stay under Cloudflare's limit. Try again in about {}.", format_minutes(secs * 1000)));
+        }
+    }
     acquire_background(endpoint, opts).await?;
+    if is_trade(endpoint) {
+        record_direct().await;
+    }
     send_acquired(endpoint, request).await
 }
 
@@ -1816,6 +1883,33 @@ mod tests {
     }
 
     #[test]
+    fn direct_requests_stop_before_cloudflares_limit() {
+        let now = Instant::now();
+        let ago = |s: u64| now - Duration::from_secs(s);
+        // 27 sent, the oldest 600 s ago
+        let mut sent: VecDeque<Instant> = (0..27u64).map(|i| ago(600 - i * 20)).collect();
+        assert_eq!(direct_wait(now, &sent, 1), None, "the 28th may go");
+        assert_eq!(direct_wait(now, &sent, 2), Some(Duration::from_secs(300)), "a search needs room for its fetch too");
+        sent.push_back(now);
+        assert_eq!(direct_wait(now, &sent, 1), Some(Duration::from_secs(300)));
+        assert_eq!(direct_wait(now, &sent, 2), Some(Duration::from_secs(320)));
+        // Old ones no longer count
+        let old: VecDeque<Instant> = (0..40u64).map(|i| ago(901 + i)).collect();
+        assert_eq!(direct_wait(now, &old, 2), None);
+    }
+
+    #[test]
+    fn direct_requests_are_remembered_across_a_restart() {
+        let now = Instant::now();
+        let mut rl = RateLimiter::new();
+        rl.direct_sent = vec![now - Duration::from_secs(1000), now - Duration::from_secs(60), now].into();
+        let saved = rl.to_persisted(now, 10_000_000);
+        let mut next = RateLimiter::new();
+        next.apply_persisted(&saved, now, 10_000_000);
+        assert_eq!(next.direct_sent.len(), 2, "the one past the window is dropped");
+    }
+
+    #[test]
     fn test_isolated_stop_does_not_block_trade() {
         let mut rl = RateLimiter::new();
         rl.extend_stop_for(EndpointType::TradeHistory, 3600);
@@ -2071,6 +2165,7 @@ mod tests {
             .collect(),
             emergency_stop_until_ms: Some(now_w - 1), // expired -> ignored
             isolated_stops_ms: [("trade_search".to_string(), now_w + 60_000)].into_iter().collect(), // not isolated -> ignored
+            ..Default::default()
         };
         let mut rl = RateLimiter::new();
         rl.apply_persisted(&state, Instant::now(), now_w);

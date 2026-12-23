@@ -5,8 +5,8 @@
 //! one saved in Windows Credential Manager (pasted in the Stash view). Either is
 //! sent only to pathofexile.com; the webview's is never stored.
 //!
-//! Every Agora webview shares one WebView2 profile (none sets its own data
-//! directory), so the cookie can be read through the main window's webview
+//! Every Agora webview except the logged-out search view (`search_view`) shares
+//! one WebView2 profile, so the cookie can be read through the main window's webview
 //! before the Trade Site tab has been opened this session.
 
 use tauri::{AppHandle, Manager};

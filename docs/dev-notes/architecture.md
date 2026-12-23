@@ -68,6 +68,7 @@ All user-specific and downloaded data is stored in AppData. **Exception:** the P
 ├── PriceHistory\<league>_<poe1|poe2>.json (local price snapshots, compact; thinned with age, kept 150 days; replaced HourlyPriceHistory.json)
 ├── (Data\ItemDescriptions_poe{1,2}.json: in-game currency descriptions from RePoE, re-checked daily with conditional requests)
 ├── (Data\UniquePrices_<league>_poe{1,2}.json: poe.ninja unique prices, refreshed in the background when > 1 h old)
+├── request_log.txt      (one line per trade request: route, status, GGG's counters; since Dec 22 2026)
 ├── rate_limit_log.txt   (full details of every 429 response: searches, fetches, scans; since Dec 1 2026 also price-check searches and result fetches, which weren't logged before)
 └── Data\
     ├── FiltersTwo.json   (API downloaded - refreshed on startup)

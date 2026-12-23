@@ -2101,6 +2101,36 @@ fn get_cloudflare_check_state() -> &'static str {
     services::browser_bridge::state_name()
 }
 
+/// Tauri commands: the verified search view (search_view). State for the banner
+/// ("off" | "unknown" | "verified" | "needed" | "paused"); changes arrive as
+/// `search-check` events. Showing it lets the user pass Cloudflare's check.
+#[tauri::command]
+fn get_search_check_state() -> &'static str {
+    services::search_view::state_name()
+}
+
+#[tauri::command]
+async fn show_search_check(x: f64, y: f64, width: f64, height: f64) -> Result<(), String> {
+    services::search_view::show(x, y, width, height).await
+}
+
+#[tauri::command]
+async fn hide_search_check() {
+    services::search_view::hide();
+}
+
+#[tauri::command]
+fn get_verified_searches() -> bool {
+    config_service::get_verified_searches()
+}
+
+#[tauri::command]
+fn set_verified_searches(enabled: bool) -> Result<(), String> {
+    config_service::set_verified_searches(enabled)?;
+    services::search_view::emit_state();
+    Ok(())
+}
+
 /// Tauri commands: the user's own live-search alert sounds (alert_sound_service)
 #[tauri::command]
 fn list_alert_sounds() -> Vec<String> {
@@ -5230,6 +5260,11 @@ pub fn run() {
             get_window_pinned,
             set_window_pinned,
             get_cloudflare_check_state,
+            get_search_check_state,
+            show_search_check,
+            hide_search_check,
+            get_verified_searches,
+            set_verified_searches,
             toast_clicked,
             start_live_search,
             stop_live_search,
