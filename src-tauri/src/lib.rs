@@ -233,6 +233,24 @@ fn start_window_resize(app: tauri::AppHandle, edge: String) -> Result<(), String
     Ok(())
 }
 
+/// Put a window at a saved position and size (physical pixels). Position first:
+/// moving to a monitor with another scale resizes the window (its size × new /
+/// old scale), so a size set before the move came out smaller at every start.
+/// Setting the size can itself move most of a window that straddles two monitors
+/// to the other one, so look again until it fits.
+fn restore_window_rect(window: &tauri::WebviewWindow, position: Option<(i32, i32)>, size: Option<(u32, u32)>) {
+    for _ in 0..3 {
+        if let Some((x, y)) = position {
+            let _ = window.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(x, y)));
+        }
+        let Some((w, h)) = size else { return };
+        let _ = window.set_size(tauri::Size::Physical(tauri::PhysicalSize::new(w, h)));
+        if window.outer_size().map_or(true, |s| (s.width, s.height) == (w, h)) {
+            return;
+        }
+    }
+}
+
 /// Centre the main window on the monitor under the mouse cursor (where the user
 /// just clicked the tray icon), shrunk to fit that monitor's work area. A
 /// maximized window is restored first. The page saves the new position.
@@ -5099,68 +5117,47 @@ pub fn run() {
 
             // Get the main window
             if let Some(window) = app.get_webview_window("main") {
-                // Restore saved window size first (if any), so the position check
-                // below uses the real window rectangle.
-                // Note: outer_size() returns PhysicalSize, so we restore with Physical too
+                // Restore the saved size and position, in physical pixels like
+                // outer_size() / outer_position() (see restore_window_rect)
                 let (saved_w, saved_h) = config_service::get_window_size();
-                if let (Some(w), Some(h)) = (saved_w, saved_h) {
-                    let _ = window.set_size(tauri::Size::Physical(
-                        tauri::PhysicalSize::new(w, h)
-                    ));
-                    println!("Restored window size: ({}x{})", w, h);
-                }
-
-                // Restore saved window position (if any) — only if it is still on a
-                // connected monitor (monitors unplugged / layout changed since last run
-                // used to restore the overlay off-screen, invisible).
-                // Note: outer_position() returns PhysicalPosition, so we restore with Physical too
                 let (saved_x, saved_y) = config_service::get_window_position();
-                if let (Some(x), Some(y)) = (saved_x, saved_y) {
-                    let (win_w, win_h) = match (saved_w, saved_h) {
-                        (Some(w), Some(h)) => (w, h),
-                        _ => window
-                            .outer_size()
-                            .map(|s| (s.width, s.height))
-                            .unwrap_or((800, 600)),
-                    };
-                    let work_areas: Vec<ScreenRect> = window
-                        .available_monitors()
-                        .unwrap_or_default()
-                        .iter()
-                        .map(|m| {
-                            let wa = m.work_area();
-                            ScreenRect::new(wa.position.x, wa.position.y, wa.size.width, wa.size.height)
-                        })
-                        .collect();
-                    let saved_rect = ScreenRect::new(x, y, win_w, win_h);
-
-                    if work_areas.is_empty() || is_rect_visible_on_any(&saved_rect, &work_areas) {
-                        let _ = window.set_position(tauri::Position::Physical(
-                            tauri::PhysicalPosition::new(x, y)
-                        ));
-                        println!("Restored window position: ({}, {})", x, y);
-                    } else {
-                        println!(
-                            "Saved window position ({}, {}) is off-screen for the current monitors — centering on primary",
-                            x, y
-                        );
-                        let primary = window.primary_monitor().ok().flatten().map(|m| {
-                            let wa = m.work_area();
-                            ScreenRect::new(wa.position.x, wa.position.y, wa.size.width, wa.size.height)
-                        });
-                        match primary {
-                            Some(area) => {
-                                let (cx, cy) = centered_position(&area, win_w, win_h);
-                                let _ = window.set_position(tauri::Position::Physical(
-                                    tauri::PhysicalPosition::new(cx, cy)
-                                ));
-                            }
-                            None => {
-                                let _ = window.center();
-                            }
+                let (win_w, win_h) = match (saved_w, saved_h) {
+                    (Some(w), Some(h)) => (w, h),
+                    _ => window.outer_size().map(|s| (s.width, s.height)).unwrap_or((800, 600)),
+                };
+                let position = match (saved_x, saved_y) {
+                    (Some(x), Some(y)) => {
+                        // Only if it is still on a connected monitor (monitors
+                        // unplugged / layout changed since last run used to restore
+                        // the overlay off-screen, invisible)
+                        let work_areas: Vec<ScreenRect> = window
+                            .available_monitors()
+                            .unwrap_or_default()
+                            .iter()
+                            .map(|m| {
+                                let wa = m.work_area();
+                                ScreenRect::new(wa.position.x, wa.position.y, wa.size.width, wa.size.height)
+                            })
+                            .collect();
+                        if work_areas.is_empty() || is_rect_visible_on_any(&ScreenRect::new(x, y, win_w, win_h), &work_areas) {
+                            Some((x, y))
+                        } else {
+                            println!(
+                                "Saved window position ({}, {}) is off-screen for the current monitors — centering on primary",
+                                x, y
+                            );
+                            window.primary_monitor().ok().flatten().map(|m| {
+                                let wa = m.work_area();
+                                let area = ScreenRect::new(wa.position.x, wa.position.y, wa.size.width, wa.size.height);
+                                centered_position(&area, win_w, win_h)
+                            })
                         }
                     }
-                }
+                    _ => None,
+                };
+                let size = saved_w.and(saved_h).map(|_| (win_w, win_h));
+                restore_window_rect(&window, position, size);
+                println!("Restored window: position {:?}, size {:?}", position, size);
 
                 #[cfg(windows)]
                 {

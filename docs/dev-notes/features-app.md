@@ -115,17 +115,7 @@ unlistenWindowMove = await listen("tauri://move", () => {
 });
 ```
 
-**Backend (`lib.rs` setup):**
-```rust
-// Restore saved window position (if any)
-// Note: outer_position() returns PhysicalPosition, so we restore with Physical too
-let (saved_x, saved_y) = config_service::get_window_position();
-if let (Some(x), Some(y)) = (saved_x, saved_y) {
-    let _ = window.set_position(tauri::Position::Physical(
-        tauri::PhysicalPosition::new(x, y)
-    ));
-}
-```
+**Backend (`lib.rs` setup):** checks that the saved rectangle is still on a connected monitor (else centred on the primary), then `restore_window_rect`: **position first, then size** (see "Window Shrank at Every Start" in `fixed-app-and-ui.md`).
 
 **Maximize button (Dec 1 2026):** the window has no native frame, so the title bar has a maximize/restore button next to the pin (`WindowChrome` `maximized`/`onMaximizeClick`; needs `core:window:allow-toggle-maximize` in `capabilities/default.json`). Its icon follows the real state (`isMaximized` on every resize), however the window was maximized (button, title-bar double-click, Win+Up).
 
