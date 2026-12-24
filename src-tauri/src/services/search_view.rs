@@ -7,9 +7,12 @@
 //! (Dec 22 2026, see "Cloudflare's Unposted Limit" in
 //! fixed-trade-and-network.md). A browser on the same connection isn't refused.
 //!
-//! - The view has its own WebView2 profile (`Agora/search-view` in the local app
-//!   data), separate from the Trade Site tab, so searches never carry the
-//!   user's login.
+//! - The view has its own WebView2 profile (`search-view` in the app's local
+//!   data), separate from the Trade Site tab. Whether searches run as the user's
+//!   account is their choice (`search_account`, recommended: GGG allows a
+//!   signed-in session about twice as much): yes = the Trade Site tab's login is
+//!   copied into this view (`copy_login`), no = it is removed from it. Only
+//!   Cloudflare's page is ever shown here, so nobody signs in by accident.
 //! - Verified = the trade page (`CHECK_PATH`) loads in it. The API can't tell:
 //!   it answers unverified requests too, and quietly counts them.
 //! - The USER passes the check, in the view itself (`show`). Agora never answers
@@ -20,7 +23,7 @@
 //!
 //! Either way GGG's posted limits are kept by the rate limiter.
 
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -28,7 +31,7 @@ use once_cell::sync::Lazy;
 use tauri::{Emitter, Manager};
 
 use super::browser_bridge::{self, BridgeResponse};
-use super::{config_service, rate_limit_service};
+use super::{config_service, poe_session, rate_limit_service};
 
 const LABEL: &str = "search-view";
 /// A small, script-free page on the trade origin (same-origin fetch)
@@ -43,10 +46,17 @@ const RETRY_EVERY: Duration = Duration::from_secs(60);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(8);
 /// A search waits at most this long for a pass to be looked at again
 const RECHECK_WAIT: Duration = Duration::from_secs(4);
-const POLL_WHILE_SHOWN: Duration = Duration::from_secs(2);
-/// Has Cloudflare's check page made way for the trade page? (Reads the page on
-/// screen, so waiting for the user sends nothing.)
-const PASSED_JS: &str = "document.readyState==='complete'&&!window._cf_chl_opt&&location.pathname.startsWith('/trade')";
+const POLL_WHILE_SHOWN: Duration = Duration::from_millis(250);
+/// While the check is open, the trade page is asked for at most this often
+const LOOK_WHILE_SHOWN: Duration = Duration::from_secs(2);
+/// A page that hasn't loaded by then is shown as it is (e.g. an error page)
+const SHOW_ANYWAY: Duration = Duration::from_secs(10);
+/// What the view holds while the check is open (reads the page: sends nothing)
+const PAGE_JS: &str = "(()=>{if(!location.pathname.startsWith('/trade'))return 'loading';\
+    if(window._cf_chl_opt)return document.body&&document.body.innerText.trim()?'check':'loading';\
+    return document.readyState==='complete'?'trade':'loading'})()";
+const IDLE_JS: &str = "location.pathname==='/robots.txt'&&document.readyState==='complete'";
+const OFF_SCREEN: tauri::LogicalPosition<f64> = tauri::LogicalPosition { x: -10000.0, y: -10000.0 };
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 const UNKNOWN: u8 = 0;
@@ -56,9 +66,20 @@ const NEEDED: u8 = 2;
 static STATE: AtomicU8 = AtomicU8::new(UNKNOWN);
 /// Searches are held back until the check is passed (the direct budget is used up)
 static PAUSED: AtomicBool = AtomicBool::new(false);
-/// The view is on screen, for the user to pass the check
+/// The check is open in the UI (the view itself may still be loading off-screen)
 static SHOWN: AtomicBool = AtomicBool::new(false);
+/// The view is on screen: only while it holds Cloudflare's page
+static ON_SCREEN: AtomicBool = AtomicBool::new(false);
+/// Where the UI wants the view (x, y, width, height in logical pixels)
+static AREA: Mutex<(f64, f64, f64, f64)> = Mutex::new((0.0, 0.0, 400.0, 300.0));
+/// Counts openings, so an earlier opening's watcher ends
+static OPENED: AtomicU64 = AtomicU64::new(0);
 static LAST_CHECK: Lazy<Mutex<Option<Instant>>> = Lazy::new(|| Mutex::new(None));
+/// Did GGG answer the last request through the view as a signed-in one?
+static SIGNED_IN: AtomicU8 = AtomicU8::new(ACCOUNT_UNKNOWN);
+const ACCOUNT_UNKNOWN: u8 = 0;
+const ACCOUNT_IN: u8 = 1;
+const ACCOUNT_OUT: u8 = 2;
 /// One check at a time
 static CHECKING: Lazy<tokio::sync::Mutex<()>> = Lazy::new(|| tokio::sync::Mutex::new(()));
 
@@ -95,6 +116,103 @@ fn set_state(next: u8) {
     }
 }
 
+#[derive(Clone, serde::Serialize)]
+pub struct AccountState {
+    /// The user's choice (None = not asked yet)
+    choice: Option<bool>,
+    /// What GGG said last (None = no answer since the last change)
+    signed_in: Option<bool>,
+}
+
+pub fn account_state() -> AccountState {
+    AccountState {
+        choice: config_service::get_search_account(),
+        signed_in: match SIGNED_IN.load(Ordering::SeqCst) {
+            ACCOUNT_IN => Some(true),
+            ACCOUNT_OUT => Some(false),
+            _ => None,
+        },
+    }
+}
+
+fn emit_account() {
+    if let Some(app) = browser_bridge::app() {
+        let _ = app.emit_to("main", "search-account", account_state());
+    }
+}
+
+/// `X-Rate-Limit-Rules` names an "Account" rule only for a signed-in request.
+/// None: not GGG's answer (Cloudflare's have no such header).
+fn signed_in_by_rules(headers: &reqwest::header::HeaderMap) -> Option<bool> {
+    let rules = headers.get("x-rate-limit-rules")?.to_str().ok()?;
+    Some(rules.split(',').any(|r| r.trim().eq_ignore_ascii_case("account")))
+}
+
+/// An answer through the view: was it a signed-in one?
+pub fn note_account(headers: &reqwest::header::HeaderMap) {
+    let Some(signed_in) = signed_in_by_rules(headers) else { return };
+    let now = if signed_in { ACCOUNT_IN } else { ACCOUNT_OUT };
+    if SIGNED_IN.swap(now, Ordering::SeqCst) != now {
+        browser_bridge::log(if signed_in { "searches run signed in" } else { "searches run signed out" });
+        emit_account();
+    }
+    // The user chose signed out: take the login away again
+    if signed_in && config_service::get_search_account() == Some(false) {
+        tauri::async_runtime::spawn(async {
+            if let Err(e) = remove_login().await {
+                eprintln!("[SearchView] signing out failed: {}", e);
+            }
+        });
+    }
+}
+
+/// If the user wants searches to run as their account: give the view the Trade
+/// Site tab's login, unless it has it already. (Not wanted, or not asked yet:
+/// does nothing, however often it's called.)
+/// The login only moves between Agora's two browser profiles, both on this
+/// computer; the view sends it to pathofexile.com only (`on_navigation`,
+/// `browser_bridge::api_path`), and it isn't written anywhere else.
+pub async fn copy_login() -> Result<(), String> {
+    if !config_service::get_verified_searches() || config_service::get_search_account() != Some(true) {
+        return Ok(());
+    }
+    let login = poe_session::trade_site_login(browser_bridge::app().ok_or("not initialised")?).await;
+    let view = ensure_view()?;
+    if login.is_empty() || poe_session::same_login(&poe_session::login_in(&view).await?, &login) {
+        return Ok(());
+    }
+    let names = poe_session::names(&login);
+    poe_session::replace_login(&view, login).await?;
+    browser_bridge::log(&format!("search view: Trade Site login copied ({})", names));
+    account_changed();
+    Ok(())
+}
+
+/// Sign the view out. Only when the user chooses it, or when GGG still answers
+/// as signed in: a signed-out view has a session of its own, which stays.
+async fn remove_login() -> Result<(), String> {
+    if !config_service::get_verified_searches() {
+        return Ok(());
+    }
+    let view = ensure_view()?;
+    let names = poe_session::names(&poe_session::login_in(&view).await?);
+    poe_session::replace_login(&view, Vec::new()).await?;
+    browser_bridge::log(&format!("search view: login removed ({})", names));
+    account_changed();
+    Ok(())
+}
+
+fn account_changed() {
+    SIGNED_IN.store(ACCOUNT_UNKNOWN, Ordering::SeqCst);
+    emit_account();
+}
+
+pub async fn set_account(use_account: bool) -> Result<(), String> {
+    config_service::set_search_account(use_account)?;
+    account_changed();
+    if use_account { copy_login().await } else { remove_login().await }
+}
+
 /// How long ago the last check was (None = never)
 fn check_age() -> Option<Duration> {
     LAST_CHECK.lock().ok().and_then(|t| t.map(|t| t.elapsed()))
@@ -115,9 +233,16 @@ fn ensure_view() -> Result<tauri::Webview, String> {
     let url: tauri::Url = IDLE_URL.parse().map_err(|e| format!("{}", e))?;
     let builder = tauri::webview::WebviewBuilder::new(LABEL, tauri::WebviewUrl::External(url))
         .data_directory(profile)
-        .on_navigation(|u| u.scheme() == "https" && u.host_str() == Some("www.pathofexile.com"));
+        .on_navigation(|u| u.scheme() == "https" && u.host_str() == Some("www.pathofexile.com"))
+        // Another page starts to load (the check was passed): off the screen
+        // until `watch_shown` has seen what it is
+        .on_page_load(|view, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) && ON_SCREEN.load(Ordering::SeqCst) {
+                tauri::async_runtime::spawn(async move { take_off(&view) });
+            }
+        });
     window
-        .add_child(builder, tauri::LogicalPosition::new(-10000.0, -10000.0), tauri::LogicalSize::new(400.0, 300.0))
+        .add_child(builder, OFF_SCREEN, tauri::LogicalSize::new(400.0, 300.0))
         .map_err(|e| format!("couldn't create the search view: {}", e))
 }
 
@@ -153,6 +278,10 @@ async fn check() {
     // While the user is passing it, `watch_shown` looks
     if SHOWN.load(Ordering::SeqCst) || !check_due(STATE.load(Ordering::SeqCst), check_age()) {
         return;
+    }
+    // The Trade Site login may have changed (or expired) since
+    if let Err(e) = copy_login().await {
+        eprintln!("[SearchView] copying the login failed: {}", e);
     }
     // A view just created (or reloading) needs a moment before it can answer
     let mut state = look().await;
@@ -240,59 +369,143 @@ pub fn resumed() {
     }
 }
 
-/// Show the view over the given area (logical pixels) so the user can pass the
-/// check, or move it while it's shown.
+/// Open the check over the given area (logical pixels), or move it while it's
+/// open. The view comes on screen once Cloudflare's page has loaded in it
+/// (`watch_shown`): it was put there at once, so its idle page (robots.txt, raw
+/// text) flashed by first.
 pub async fn show(x: f64, y: f64, width: f64, height: f64) -> Result<(), String> {
     let view = ensure_view()?;
-    if !SHOWN.swap(true, Ordering::SeqCst) {
-        let url: tauri::Url = CHECK_URL.parse().map_err(|e| format!("{}", e))?;
-        if let Err(e) = view.navigate(url) {
-            SHOWN.store(false, Ordering::SeqCst);
-            return Err(format!("Failed to open the check: {}", e));
-        }
-        tauri::async_runtime::spawn(watch_shown());
+    if let Ok(mut a) = AREA.lock() {
+        *a = (x, y, width, height);
     }
-    view.set_position(tauri::LogicalPosition::new(x, y)).map_err(|e| e.to_string())?;
-    view.set_size(tauri::LogicalSize::new(width, height)).map_err(|e| e.to_string())
+    if SHOWN.swap(true, Ordering::SeqCst) {
+        if ON_SCREEN.load(Ordering::SeqCst) {
+            place(&view);
+        }
+        return Ok(());
+    }
+    // Its size already now, so the page is laid out when it appears
+    let _ = view.set_size(tauri::LogicalSize::new(width, height));
+    let url: tauri::Url = CHECK_URL.parse().map_err(|e| format!("{}", e))?;
+    if let Err(e) = view.navigate(url) {
+        SHOWN.store(false, Ordering::SeqCst);
+        return Err(format!("Failed to open the check: {}", e));
+    }
+    tauri::async_runtime::spawn(watch_shown(OPENED.fetch_add(1, Ordering::SeqCst) + 1));
+    Ok(())
 }
 
-/// Move the view off-screen and back to its idle page
+fn place(view: &tauri::Webview) {
+    let (x, y, width, height) = AREA.lock().map(|a| *a).unwrap_or((0.0, 0.0, 400.0, 300.0));
+    ON_SCREEN.store(true, Ordering::SeqCst);
+    let _ = view.set_size(tauri::LogicalSize::new(width, height));
+    let _ = view.set_position(tauri::LogicalPosition::new(x, y));
+    // Closed meanwhile
+    if !SHOWN.load(Ordering::SeqCst) {
+        take_off(view);
+    }
+}
+
+fn take_off(view: &tauri::Webview) {
+    ON_SCREEN.store(false, Ordering::SeqCst);
+    let _ = view.set_position(OFF_SCREEN);
+}
+
+/// Close the check: the view goes off-screen and back to its idle page
 pub fn hide() {
     if !SHOWN.swap(false, Ordering::SeqCst) {
         return;
     }
     if let Some(view) = browser_bridge::app().and_then(|a| a.get_webview(LABEL)) {
-        let _ = view.set_position(tauri::LogicalPosition::new(-10000.0, -10000.0));
+        take_off(&view);
         if let Ok(url) = IDLE_URL.parse() {
             let _ = view.navigate(url);
         }
     }
 }
 
-/// While the check is on screen: see whether it's passed
-async fn watch_shown() {
-    while SHOWN.load(Ordering::SeqCst) {
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Page {
+    Loading,
+    Check,
+    /// The trade site itself: the check is (or looks) passed
+    Trade,
+}
+
+fn page_of(answer: Result<String, String>) -> Page {
+    match answer.as_deref() {
+        Ok("\"check\"") => Page::Check,
+        Ok("\"trade\"") => Page::Trade,
+        _ => Page::Loading,
+    }
+}
+
+/// Does this page belong on screen? `still_checked`: Cloudflare said the page
+/// taken for the trade site is its check after all.
+fn belongs_on_screen(page: Page, loading_for: Duration, still_checked: bool) -> bool {
+    match page {
+        Page::Check => true,
+        Page::Trade => still_checked,
+        Page::Loading => loading_for >= SHOW_ANYWAY,
+    }
+}
+
+/// While the check is open: keep the view on screen only for Cloudflare's page,
+/// and close it as soon as it's passed
+async fn watch_shown(opening: u64) {
+    let open = || SHOWN.load(Ordering::SeqCst) && OPENED.load(Ordering::SeqCst) == opening;
+    let mut loading_since = Instant::now();
+    let mut last_look: Option<Instant> = None;
+    let mut still_checked = false;
+    while open() {
         tokio::time::sleep(POLL_WHILE_SHOWN).await;
         let Ok(view) = ensure_view() else { continue };
-        if !matches!(browser_bridge::execute_script(&view, PASSED_JS.into()).await.as_deref(), Ok("true")) {
+        let page = page_of(browser_bridge::execute_script(&view, PAGE_JS.into()).await);
+        if !open() {
+            return;
+        }
+        if page != Page::Loading {
+            loading_since = Instant::now();
+        }
+        if page != Page::Trade {
+            still_checked = false;
+        }
+        let wanted = belongs_on_screen(page, loading_since.elapsed(), still_checked);
+        if wanted != ON_SCREEN.load(Ordering::SeqCst) {
+            if wanted { place(&view) } else { take_off(&view) }
+        }
+        if page != Page::Trade || last_look.is_some_and(|t| t.elapsed() < LOOK_WHILE_SHOWN) {
             continue;
         }
-        if look().await != VERIFIED || !SHOWN.load(Ordering::SeqCst) {
-            continue;
+        last_look = Some(Instant::now());
+        match look().await {
+            VERIFIED if open() => return passed().await,
+            state => still_checked = state == NEEDED,
         }
-        hide();
-        // Requests need the idle page loaded: look again from there
-        let _one = CHECKING.lock().await;
-        for _ in 0..5 {
-            tokio::time::sleep(Duration::from_millis(700)).await;
-            if look().await == VERIFIED {
-                set_state(VERIFIED);
-                return;
+    }
+}
+
+/// The check is passed: requests need the idle page, then searches go through
+async fn passed() {
+    let _one = CHECKING.lock().await;
+    hide();
+    let mut ready = false;
+    if let Ok(view) = ensure_view() {
+        for _ in 0..50 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            if matches!(browser_bridge::execute_script(&view, IDLE_JS.into()).await.as_deref(), Ok("true")) {
+                ready = true;
+                break;
             }
         }
-        lost();
-        return;
     }
+    if ready {
+        set_state(VERIFIED);
+    } else {
+        lost();
+    }
+    // The dialog closes on this, also when the state was the same before
+    emit_state();
 }
 
 #[cfg(test)]
@@ -305,6 +518,32 @@ mod tests {
         assert_eq!(judge(403, true), NEEDED);
         assert_eq!(judge(200, true), NEEDED);
         assert_eq!(judge(503, false), UNKNOWN, "a site error says nothing about the check");
+    }
+
+    #[test]
+    fn an_account_rule_means_signed_in() {
+        let rules = |v: &str| {
+            let mut h = reqwest::header::HeaderMap::new();
+            h.insert("x-rate-limit-rules", v.parse().unwrap());
+            h
+        };
+        assert_eq!(signed_in_by_rules(&rules("Account,Ip")), Some(true));
+        assert_eq!(signed_in_by_rules(&rules("Ip")), Some(false));
+        assert_eq!(signed_in_by_rules(&reqwest::header::HeaderMap::new()), None, "Cloudflare's answers say nothing");
+    }
+
+    /// The idle page (raw text) and the trade site itself must never flash by
+    #[test]
+    fn only_cloudflares_page_comes_on_screen() {
+        let at = |s| Duration::from_secs(s);
+        assert!(belongs_on_screen(Page::Check, at(0), false));
+        assert!(!belongs_on_screen(Page::Loading, at(0), false));
+        assert!(!belongs_on_screen(Page::Trade, at(0), false));
+        assert!(belongs_on_screen(Page::Trade, at(0), true), "still the check after all");
+        assert!(belongs_on_screen(Page::Loading, at(10), false), "an error page beats waiting forever");
+        assert_eq!(page_of(Ok("\"check\"".into())), Page::Check);
+        assert_eq!(page_of(Ok("\"trade\"".into())), Page::Trade);
+        assert_eq!(page_of(Err("reloading".into())), Page::Loading);
     }
 
     /// The UI runs a search again after the check when its error says "browser

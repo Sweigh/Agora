@@ -4321,10 +4321,13 @@ fn log_trade_request(
     headers: &reqwest::header::HeaderMap,
 ) {
     let Some(dir) = dirs::config_dir() else { return };
-    let counters = headers.get("x-rate-limit-ip-state").and_then(|v| v.to_str().ok()).unwrap_or("no GGG headers");
+    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    let counters = header("x-rate-limit-ip-state").unwrap_or("no GGG headers");
+    // "Account" among the rules = GGG answered a signed-in request
+    let rules = header("x-rate-limit-rules").unwrap_or("-");
     crate::services::fs_util::append_capped_log(
         &dir.join("Agora").join("request_log.txt"),
-        &format!("{} {} [{}] {} {}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"), endpoint.as_str(), route, status, counters),
+        &format!("{} {} [{}] {} {} rules={}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"), endpoint.as_str(), route, status, counters, rules),
     );
 }
 
@@ -4427,6 +4430,9 @@ async fn trade_request_inner(
     // Record response and update adaptive limits from API headers
     rate_limit_service::record_response_headers(endpoint, &headers).await;
     log_trade_request(endpoint, route, status, &headers);
+    if via_view {
+        search_view::note_account(&headers);
+    }
 
     // Cloudflare browser check, not a GGG limit (see is_cloudflare_challenge)
     let path = url.strip_prefix("https://www.pathofexile.com").unwrap_or(url);

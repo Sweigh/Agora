@@ -60,6 +60,8 @@ permissions = [
   "allow-get-search-check-state",
   "allow-show-search-check",
   "allow-hide-search-check",
+  "allow-get-search-account",
+  "allow-set-search-account",
   "allow-get-verified-searches",
   "allow-set-verified-searches",
   "allow-toast-clicked",

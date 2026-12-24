@@ -89,6 +89,12 @@ html[data-resizing="ne"] *, html[data-resizing="sw"] * { cursor: nesw-resize !im
   line-height: var(--line-height-relaxed);
 }
 
+.cf-banner__text .info-tip {
+  margin-left: 4px;
+  vertical-align: text-bottom;
+  color: inherit;
+}
+
 .cf-banner__btn {
   flex-shrink: 0;
   padding: 3px 10px;
@@ -105,6 +111,38 @@ html[data-resizing="ne"] *, html[data-resizing="sw"] * { cursor: nesw-resize !im
 
 .cf-banner__btn:hover {
   background: var(--hover);
+}
+
+/* Cloudflare's check for searches: the native view is laid over __area */
+.market-modal.search-check {
+  display: flex;
+  flex-direction: column;
+  width: min(620px, calc(100vw - 32px));
+  height: min(520px, calc(100vh - 32px));
+}
+
+.search-check__text {
+  margin: 0 0 var(--spacing-sm);
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-relaxed);
+}
+
+.search-check__area {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.search-check__actions {
+  justify-content: flex-end;
 }
 
 /* The "stay in my league" answer: a plain outlined button beside the league choices */

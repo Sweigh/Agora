@@ -2137,6 +2137,18 @@ async fn hide_search_check() {
     services::search_view::hide();
 }
 
+/// Do searches run as the user's account? (their choice, and what GGG said last;
+/// changes arrive as `search-account` events)
+#[tauri::command]
+fn get_search_account() -> services::search_view::AccountState {
+    services::search_view::account_state()
+}
+
+#[tauri::command]
+async fn set_search_account(use_account: bool) -> Result<(), String> {
+    services::search_view::set_account(use_account).await
+}
+
 #[tauri::command]
 fn get_verified_searches() -> bool {
     config_service::get_verified_searches()
@@ -2406,6 +2418,14 @@ fn ensure_trade_webview(
             }
             let _ = app_handle_title.emit("purchase-result", status.to_string());
         } else if let Some(status) = title.strip_prefix("AGORA_AUTH_") {
+            if status == "TRUE" {
+                // Signed in on the Trade Site tab: searches may use that login
+                tauri::async_runtime::spawn(async {
+                    if let Err(e) = services::search_view::copy_login().await {
+                        eprintln!("[SearchView] copying the login failed: {}", e);
+                    }
+                });
+            }
             let _ = app_handle_title.emit("trade-auth-status", status.to_string());
         } else if let Some(diag) = title.strip_prefix("AGORA_DIAG_") {
             if diag.starts_with("PURCHASE_") {
@@ -5260,6 +5280,8 @@ pub fn run() {
             get_search_check_state,
             show_search_check,
             hide_search_check,
+            get_search_account,
+            set_search_account,
             get_verified_searches,
             set_verified_searches,
             toast_clicked,

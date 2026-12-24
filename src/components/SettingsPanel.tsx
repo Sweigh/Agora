@@ -1,6 +1,7 @@
 import { createSignal, createEffect, on, For, Show, onMount, onCleanup } from 'solid-js';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
+import { SEARCH_ACCOUNT_TIP, type SearchAccount } from "../types/searchAccount";
 import type { ThemeId } from '../types';
 import type { UpdateInfo } from '../types/update';
 import { availableThemes, DEFAULT_THEME } from '../themes';
@@ -39,6 +40,9 @@ interface Props {
   onUpdateAvailableChange?: (info: UpdateInfo | null) => void;
   /** Settings → Search changed (the saved, repaired values) */
   onSearchDefaultsChange?: (defaults: SearchDefaults) => void;
+  /** Searches as the user's account: their choice, and what GGG said last */
+  searchAccount?: SearchAccount | null;
+  onSearchAccountChange?: (useAccount: boolean) => void;
 }
 
 const BASE_TYPE_OPTIONS: { id: BaseTypeMode; label: string }[] = [
@@ -1046,9 +1050,26 @@ export function SettingsPanel(props: Props) {
               <SettingRow
                 label="Verified Searches"
                 for="settings-verified-searches"
-                tip="Searches run in a logged-out browser view that has passed Cloudflare's check, up to GGG's posted limits. Off: Agora searches directly and stops at 28 requests (searches and result pages) in 15 minutes, because Cloudflare blocks it for 10 minutes after 30."
+                tip="Searches run in a separate browser view that has passed Cloudflare's check, up to GGG's posted limits. Off: Agora searches directly and stops at 28 requests (searches and result pages) in 15 minutes, because Cloudflare blocks it for 10 minutes after 30."
               >
                 <Toggle id="settings-verified-searches" checked={verifiedSearches()} onChange={updateVerifiedSearches} />
+              </SettingRow>
+              <SettingRow
+                label="Search With Your Account (Recommended)"
+                for="settings-search-account"
+                class={verifiedSearches() ? "settings-row--sub" : "settings-row--sub settings-row--idle"}
+                tip={SEARCH_ACCOUNT_TIP}
+                note={props.searchAccount?.choice && props.searchAccount.signed_in === false
+                  ? "Searches are signed out right now: log in on the Trade Site tab."
+                  : props.searchAccount?.choice === false && props.searchAccount.signed_in
+                    ? "GGG still sees your searches as your account's. Agora tries to sign them out after each search."
+                    : undefined}
+              >
+                <Toggle
+                  id="settings-search-account"
+                  checked={props.searchAccount?.choice ?? props.searchAccount?.signed_in ?? false}
+                  onChange={(on) => props.onSearchAccountChange?.(on)}
+                />
               </SettingRow>
               <SettingRow
                 label="Hide When You Click the Game"

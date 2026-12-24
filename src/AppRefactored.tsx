@@ -8,7 +8,7 @@
  * 2. Update App.css import to styles/index.css
  */
 
-import { batch, createSignal, createMemo, onMount, onCleanup, Show, For, createEffect, untrack, on } from "solid-js";
+import { createSignal, createMemo, onMount, onCleanup, Show, For, createEffect, untrack, on } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
@@ -67,6 +67,9 @@ import { DEFAULT_SEARCH_DEFAULTS, defaultBaseType, smartOptionsFrom, withCollaps
 import type { MainGroupState, StatGroupState } from "./utils/statGroups";
 import { PRICE_SORT, isCheapestFirst, nextSort, rollColumns, type ResultSort } from "./utils/resultColumns";
 import { showResultCard } from "./components/results/TradeResults";
+import { SearchCheckDialog } from "./components/SearchCheckDialog";
+import { InfoTip } from "./components/InfoTip";
+import { SEARCH_ACCOUNT_TIP, type SearchAccount } from "./types/searchAccount";
 import type { ItemSearchResult, PseudoKey, PseudoFilterState } from "./types/trade";
 import { PSEUDO_ROWS } from "./components/mods/PseudoModList";
 
@@ -776,6 +779,7 @@ function AppRefactored() {
   let unlistenGameDataRefreshed: UnlistenFn | null = null;
   let unlistenCloudflare: UnlistenFn | null = null;
   let unlistenSearchCheck: UnlistenFn | null = null;
+  let unlistenSearchAccount: UnlistenFn | null = null;
   let unlistenWindowMove: UnlistenFn | null = null;
   let unlistenWindowResize: UnlistenFn | null = null;
   let unlistenStartupNotification: UnlistenFn | null = null;
@@ -1225,7 +1229,7 @@ function AppRefactored() {
     !showSettings() && !ratesPopupOpen() && !guideCoversPage()
     && currentView() === 'trade' && activeTradeTab() === 'browser';
 
-  /** Cloudflare's check for the search view, shown in the Trade Site tab's area */
+  /** Cloudflare's check for the search view, in its own dialog (SearchCheckDialog) */
   const [searchCheckOpen, setSearchCheckOpen] = createSignal(false);
 
   const showTradeWebview = async (url: string) => {
@@ -1249,14 +1253,7 @@ function AppRefactored() {
     await invoke("hide_trade_webview");
   };
 
-  const placeSearchCheck = async () => {
-    if (!browserContainerEl || !searchCheckOpen() || !tradeSiteAreaVisible()) return;
-    const rect = browserContainerEl.getBoundingClientRect();
-    await invoke("show_search_check", { x: rect.left, y: rect.top, width: rect.width, height: rect.height });
-  };
-
   const resizeTradeWebview = async () => {
-    void placeSearchCheck();
     if (!browserContainerEl || !webviewShouldBeVisible()) return;
     const rect = browserContainerEl.getBoundingClientRect();
     await invoke("resize_trade_webview", {
@@ -1337,59 +1334,76 @@ function AppRefactored() {
     setActiveTradeTab('browser');
   };
   // ---- Verified searches (backend: services/search_view.rs) ----------------
-  // Searches go through a logged-out browser view that has passed Cloudflare's
+  // Searches go through their own browser view that has passed Cloudflare's
   // check. Not passed: they go directly, up to Cloudflare's own (unposted)
   // limit, then pause ("paused") until the check is passed or time goes by.
   const [searchCheck, setSearchCheck] = createSignal('unknown');
   const [searchCheckLater, setSearchCheckLater] = createSignal(false);
   const searchCheckBanner = () =>
     !searchCheckOpen() && (searchCheck() === 'paused' || (searchCheck() === 'needed' && !searchCheckLater()));
-  let searchCheckReturnTo: { view: ViewType; tab: TradeTab; settings: boolean } | null = null;
-  const openSearchCheck = () => {
-    searchCheckReturnTo = { view: currentView(), tab: activeTradeTab(), settings: showSettings() };
-    batch(() => {
-      setShowSettings(false);
-      setMapCheckMode(false);
-      setCurrentView('trade');
-      setTradeViewActivated(true);
-      setActiveTradeTab('browser');
-      setSearchCheckOpen(true);
-    });
-  };
   const applySearchCheck = (state: string) => {
     setSearchCheck(state);
     if (state === 'unknown' || state === 'off') setSearchCheckOpen(false);
     if (state !== 'verified') return;
     setSearchCheckLater(false);
-    // Back to where the user was, then finish what the check interrupted
-    const back = searchCheckOpen() ? searchCheckReturnTo : null;
-    searchCheckReturnTo = null;
-    batch(() => {
-      setSearchCheckOpen(false);
-      if (back) {
-        setActiveTradeTab(back.tab);
-        setCurrentView(back.view);
-        setShowSettings(back.settings);
-      }
-    });
+    setSearchCheckOpen(false);
+    // Finish what the check interrupted
     if (cfState() === 'needed') return;
     const resume = cfResume;
     cfResume = null;
     resume?.();
   };
-  // Shown while its area is; leaving the tab closes it
-  createEffect(() => {
-    if (!searchCheckOpen()) return void invoke("hide_search_check").catch(() => {});
-    if (activeTradeTab() !== 'browser' || currentView() !== 'trade' || showSettings()) {
-      setSearchCheckOpen(false);
-    } else if (tradeSiteAreaVisible()) {
-      setTimeout(() => void placeSearchCheck().catch((e) => console.error("Search check:", e)), 0);
-    } else {
-      void invoke("hide_search_check").catch(() => {});
+  // A hotkey brought up something else (a new item, a map check): out of its way
+  createEffect(on([currentView, activeTradeTab, showSettings, mapCheckMode, itemParseKey], () => setSearchCheckOpen(false), { defer: true }));
+  // Searches as the user's account (its Trade Site login) or signed out: their
+  // choice, asked once in a banner after the first passed check.
+  const [searchAccount, setSearchAccount] = createSignal<SearchAccount | null>(null);
+  // (not over the Trade Site tab: the native page would hide the banner's tooltip)
+  const searchAccountBanner = () =>
+    !tradeSiteAreaVisible() && searchCheck() === 'verified' && cfState() !== 'needed' && searchAccount()?.choice === null;
+  /** Chosen, but the Trade Site tab's login isn't there yet: "ask" = is it?,
+      "login" = the login page is open */
+  let accountLogin: 'ask' | 'login' | null = null;
+  let accountLoginTimer: ReturnType<typeof setInterval> | undefined;
+  const endAccountLogin = () => {
+    accountLogin = null;
+    clearInterval(accountLoginTimer);
+  };
+  const accountInUse = () =>
+    showToast({ title: "Searches use your account", message: "Change it any time in Settings → Search With Your Account.", type: "success" });
+  const chooseSearchAccount = async (useAccount: boolean) => {
+    endAccountLogin();
+    try {
+      await invoke("set_search_account", { useAccount });
+    } catch (e) {
+      showToast({ title: "Couldn't change the searches' login", message: String(e), type: "error" });
+      return;
     }
-  });
+    if (!useAccount) return;
+    if (isTradeAuthed() === true) return accountInUse();
+    accountLogin = 'ask';
+    void triggerAuthCheck(false);
+  };
+  /** The Trade Site tab's login status arrived (see chooseSearchAccount) */
+  const continueAccountLogin = (signedIn: boolean) => {
+    if (!accountLogin) return;
+    if (signedIn) {
+      endAccountLogin();
+      accountInUse();
+    } else if (accountLogin === 'ask') {
+      accountLogin = 'login';
+      openTradeLogin();
+      // Notice the login (one page script, no API calls), for up to 5 minutes
+      const until = Date.now() + 300_000;
+      accountLoginTimer = setInterval(() => {
+        if (Date.now() > until) endAccountLogin();
+        else void triggerAuthCheck(false);
+      }, 4000);
+    }
+  };
+  onCleanup(endAccountLogin);
   // The banner changes the content height: keep the native webview aligned
-  createEffect(on([searchCheckBanner, cfState, cfJustPassed, () => newLeagues().length > 0], () => { setTimeout(() => void resizeTradeWebview(), 0); }, { defer: true }));
+  createEffect(on([searchCheckBanner, searchAccountBanner, cfState, cfJustPassed, () => newLeagues().length > 0], () => { setTimeout(() => void resizeTradeWebview(), 0); }, { defer: true }));
 
   // React to tab/view changes: show/hide the native webview
   createEffect(() => {
@@ -1881,6 +1895,8 @@ function AppRefactored() {
       invoke<string>("get_cloudflare_check_state").then(applyCloudflareState).catch(() => {});
       unlistenSearchCheck = await listen<string>("search-check", (e) => applySearchCheck(e.payload));
       invoke<string>("get_search_check_state").then(applySearchCheck).catch(() => {});
+      unlistenSearchAccount = await listen<SearchAccount>("search-account", (e) => setSearchAccount(e.payload));
+      invoke<SearchAccount>("get_search_account").then(setSearchAccount).catch(() => {});
 
       // Window events are emitted per window. A global `listen("tauri://move")`
       // (target Any) also receives move/resize/focus/blur events from the toast,
@@ -1957,6 +1973,7 @@ function AppRefactored() {
       unlistenTradeAuthStatus = await listen<string>("trade-auth-status", (event) => {
         const status = event.payload;
         setIsTradeAuthed(status === "TRUE");
+        continueAccountLogin(status === "TRUE");
       });
 
       // Listen for trade DOM diagnostic events
@@ -2124,6 +2141,7 @@ function AppRefactored() {
     unlistenGameDataRefreshed?.();
     unlistenCloudflare?.();
     unlistenSearchCheck?.();
+    unlistenSearchAccount?.();
     unlistenWindowMove?.();
     unlistenWindowResize?.();
     unlistenStartupNotification?.();
@@ -3944,7 +3962,10 @@ function AppRefactored() {
         </div>
       </Show>
 
-      {/* Browser check for searches (see openSearchCheck) */}
+      {/* Browser check for searches (see applySearchCheck) */}
+      <Show when={searchCheckOpen()}>
+        <SearchCheckDialog onClose={() => setSearchCheckOpen(false)} />
+      </Show>
       <Show when={cfState() !== 'needed' && searchCheckBanner()}>
         <div class="cf-banner" role={searchCheck() === 'paused' ? "alert" : "status"}>
           <span class="cf-banner__text">
@@ -3952,10 +3973,22 @@ function AppRefactored() {
               ? "Searches are paused, because Cloudflare blocks Agora after 30 unverified requests. Pass its browser check to carry on."
               : "Pass Cloudflare's browser check so Agora can search up to GGG's posted limits. Until then it stops at 28 requests in 15 minutes."}
           </span>
-          <button class="cf-banner__btn" onClick={openSearchCheck}>Open the check</button>
+          <button class="cf-banner__btn" onClick={() => setSearchCheckOpen(true)}>Open the check</button>
           <Show when={searchCheck() === 'needed'}>
             <button class="cf-banner__btn cf-banner__btn--quiet" onClick={() => setSearchCheckLater(true)}>Later</button>
           </Show>
+        </div>
+      </Show>
+
+      {/* Searches as the user's account, or signed out (see chooseSearchAccount) */}
+      <Show when={searchAccountBanner()}>
+        <div class="cf-banner cf-banner--ok" role="status">
+          <span class="cf-banner__text">
+            Search with your Path of Exile account? (Recommended)
+            <InfoTip label="Search limits signed in and signed out" sections={SEARCH_ACCOUNT_TIP} />
+          </span>
+          <button class="cf-banner__btn" onClick={() => void chooseSearchAccount(true)}>Use my account</button>
+          <button class="cf-banner__btn cf-banner__btn--quiet" onClick={() => void chooseSearchAccount(false)}>Search signed out</button>
         </div>
       </Show>
 
@@ -4004,6 +4037,8 @@ function AppRefactored() {
                 initialSection={settingsSection()}
                 onUpdateAvailableChange={setAvailableUpdate}
                 onSearchDefaultsChange={applySearchDefaults}
+                searchAccount={searchAccount()}
+                onSearchAccountChange={(on) => void chooseSearchAccount(on)}
               />
             </Show>
             {/* Views stay mounted (hidden) while Settings is open, so they keep

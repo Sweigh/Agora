@@ -439,6 +439,11 @@ pub struct AgoraTauriConfig {
     #[serde(default = "default_true")]
     pub verified_searches: bool,
 
+    /// Searches in the search view run as the user's account (its Trade Site
+    /// login): the user's answer, None until they have been asked
+    #[serde(default)]
+    pub search_account: Option<bool>,
+
     /// Window maximized when last saved (restored at startup; the saved size
     /// stays the normal, un-maximized size)
     #[serde(default)]
@@ -537,6 +542,7 @@ impl Default for AgoraTauriConfig {
             search_defaults: SearchDefaults::default(),
             auto_close_on_blur: true,
             verified_searches: true,
+            search_account: None,
             window_pinned: false,
             window_maximized: false,
             descriptive_affix_labels: false,
@@ -1334,6 +1340,14 @@ pub fn get_verified_searches() -> bool {
 
 pub fn set_verified_searches(enabled: bool) -> Result<(), String> {
     update_config(|config| config.verified_searches = enabled)
+}
+
+pub fn get_search_account() -> Option<bool> {
+    get_config().search_account
+}
+
+pub fn set_search_account(use_account: bool) -> Result<(), String> {
+    update_config(|config| config.search_account = Some(use_account))
 }
 
 pub fn get_window_maximized() -> bool {

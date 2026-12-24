@@ -62,6 +62,8 @@ const COMMANDS: &[&str] = &[
     "get_search_check_state",
     "show_search_check",
     "hide_search_check",
+    "get_search_account",
+    "set_search_account",
     "get_verified_searches",
     "set_verified_searches",
     "toast_clicked",

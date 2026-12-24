@@ -396,9 +396,9 @@ export function HelpView(props: HelpViewProps) {
       q: "A \"browser check\" banner appeared",
       a: () => (
         <>
-          pathofexile.com sometimes asks for a quick check. Click <b>Open the check</b> in the banner, pass it on the
-          trade site, and Agora carries on where you were. Agora searches in its own logged-out view, so you may be
-          asked even if you already passed the check in the Trade Site tab.
+          pathofexile.com sometimes asks for a quick check. Click <b>Open the check</b> in the banner and pass it, and
+          Agora carries on where you were. Agora searches in its own browser view, so you may be asked even if you
+          already passed the check in the Trade Site tab.
         </>
       ),
     },

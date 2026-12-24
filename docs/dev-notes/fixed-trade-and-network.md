@@ -273,17 +273,53 @@ The official API's stash endpoints are documented "PoE1 only". The legacy `chara
 - Other tools hit it too: StashOfExile2 (`soe2/net.py`) caps itself at 12 searches per 5 min.
 
 **Fix:**
-- **`services/search_view.rs`:** logged-out searches and fetches run as same-origin `fetch()` in a hidden webview (`search-view`) that has passed the check. It has **its own WebView2 profile** (`search-view` in the app's local data), so searches never carry the user's login; the user passes the check there separately from the Trade Site tab. Requests with a login (live searches) keep their route.
+- **`services/search_view.rs`:** logged-out searches and fetches run as same-origin `fetch()` in a hidden webview (`search-view`) that has passed the check. It has **its own WebView2 profile** (`search-view` in the app's local data), so it doesn't share the Trade Site tab's login unless the user wants that ("Search With Your Account" below); the user passes the check there separately. Requests with a login (live searches) keep their route.
 - **Verified = `/trade` loads in that view.** Looked at again before a search when the last look is over 5 min old (at most 4 s of waiting, then the search goes directly); while not verified, in the background at most once a minute.
 - **Direct budget** (`rate_limit_service`: `DIRECT_MAX` 28 per `DIRECT_WINDOW` 15 min, searches + fetches, a search needs room for 2; saved in `RateLimitState.json`; the PoE2 scans count too). Used up → `search_view::pause`: the banner asks for the check and the search runs again once it's passed (`resumeAfterCheck`, by the words "browser check"; a pause with nothing to pass must not contain them, tested).
 - **GGG's posted limits** are kept by the limiter on every route, as before.
-- **UI:** banner (states `needed`, `paused`; event `search-check`), "Open the check" shows the view in the Trade Site tab's area and returns afterwards. Waiting for the user reads the page on screen and sends nothing. Settings → Verified Searches (`verified_searches`, on).
+- **UI:** banner (states `needed`, `paused`; event `search-check`), "Open the check" opens it in a dialog of its own (since Dec 24 2026, see "The Check Flashed Raw Text" below). Waiting for the user reads the page in the view; the trade page is asked for only once it seems passed. Settings → Verified Searches (`verified_searches`, on).
 - **Message:** a 429 without GGG's headers now says Cloudflare paused Agora, without raw JSON.
 - **`request_log.txt`:** one line per trade request (time, endpoint, route, status, GGG's counters; no search contents).
 
 **Confirmed in the app (Dec 22 2026, dev build, `request_log.txt`):** the check passes in the view; 31 requests within 6 min went through it (both blocks had come on the 31st, in about 6 and 8 min), 36 within 15 min, 131 in all without a 429. Not tried: a faster or longer run, the pause banner (direct budget used up).
 
+**Correction (Dec 24 2026): that run was signed in.** The view has its own profile, but nothing kept the user from signing in inside it: the trade page, Log in link included, stayed on screen for a moment after the check. Since the check of Dec 22, 19:18, its answers carry limits twice as high (100 fetches / 5 min instead of 50, a 3 h instead of a 6 h window) and a fifth rule (3 per 5 s on searches, 6 per 4 s on fetches), while direct requests kept the anonymous ones to the same minute. Before that the view got the anonymous limits too, so it isn't the check that raises them. Confirmed the same day: `request_log.txt` now ends each line in `rules=`, and the view's answers say `Account,Ip` (direct ones `Ip`). So "31 requests without a block" is shown for this view as it is, not for a verified logged-out one (its longest run was 16 in 10 min).
+
 **Prevention:** a 429 without `X-Rate-Limit` headers isn't GGG's limiter: compare its headers, count ALL direct requests over 15 min, and don't tune GGG margins for it. The user passes the check; never automate it or copy `cf_clearance` into Agora's client.
+
+### The Check Flashed Raw Text and the Trade Site Tab (Fixed — Dec 24 2026)
+
+**Issue (user report):** "Open the check" first showed a moment of raw text, and passing it flashed the Trade Site tab before going back to the search.
+**Cause:** (1) `search_view::show` put the view on screen right after `navigate()`, while it still held its idle page (`robots.txt`). (2) The check borrowed the Trade Site tab: the UI switched there, kept showing it while the passed check was looked at (every 2 s) and the idle page reloaded, then switched back.
+**Fix:** `SearchCheckDialog`, over whatever the user is doing; no tab or view changes. The view comes on screen only while it holds Cloudflare's page (`watch_shown` every 250 ms, `belongs_on_screen`; a new page starting to load takes it off at once), so neither the idle page nor the trade site is shown. A page that doesn't load within 10 s is shown as it is. A hotkey that brings up something else closes the dialog.
+**Checked:** `cargo test`, `tsc`, the dialog in the web demo at 1100 x 720 and 640 x 600 (area, Escape, closing on a pass, the tab stays). **In the app (Dec 24 2026, dev build):** a real check was passed and the view became verified (11:39:30 asked, 11:40:30 passed); whether anything still flashes is for the user to say.
+**Prevention:** `navigate()` returns before the old page is gone: never put a webview on screen until the new page has loaded.
+
+### Search With Your Account (Dec 24 2026)
+
+**Why:** the search view turned out to be signed in, by accident (see the correction above). **User's decision: recommend being signed in, allow both.**
+- **The choice:** `search_account` (config; `None` = not asked). Asked once, in a banner after a passed check: "Use my account" (recommended) / "Search signed out". Settings → "Search With Your Account" changes it. The question is short (user's request); the limits, and that GGG counts the searches as the account's, are in its "i" (`SEARCH_ACCOUNT_TIP`, shared with Settings). Not shown on the Trade Site tab, whose native page would cover the tooltip.
+- **One login:** yes copies the Trade Site tab's login cookies into the search view's profile (`search_view::copy_login`, `poe_session::replace_login`): on the choice, when the tab reports a login, and before each look at the check. Not signed in on the tab: Agora opens its login page and notices the login (`continueAccountLogin`, the login script every 4 s for up to 5 min, no API calls).
+- **No** deletes those cookies from the search view only (never `/logout`, which would end the tab's session too), and again if GGG still answers as signed in.
+- **Signed in or not is read from GGG's answers:** `X-Rate-Limit-Rules` contains `Account` (`note_account`). Limits then: 60 searches and 100 fetches per 5 min instead of 30 and 50.
+- **Not Tauri's `set_cookie`:** the cookie crate drops the domain's leading dot, and WebView2 treats `pathofexile.com` and `.pathofexile.com` as different (not sent to `www.`).
+- **A login is two cookies: `POESESSID` and `POETOKEN`** (a token for the trade API). The first version removed only POESESSID, reported success, and every search stayed signed in (user's test, Dec 24 2026, 11:56: choice off, `rules=Account,Ip`). Both are now copied and removed, as the very cookies the profile holds (exact domain and path), the removal is read back (`replace_login`), and `rate_limit_log.txt` says which cookies went (names only, never values).
+- **Prevention:** check a sign-out by what the site answers (`rules=`), not by the call that deletes something.
+- **Checked:** `cargo test`; `real_webview2_login_is_copied_and_removed` (ignored by default: a real WebView2, made-up cookies, a throwaway profile; Cloudflare's pass survives); `tsc`; the banner, setting and login path in the web demo with faked answers. **Confirmed in the app (Dec 24 2026, dev build):** off → every answer through the view `rules=Ip`, on → `Account,Ip`, no block, and no new Cloudflare check. That test also showed the signed-out view's anonymous session being thrown away after every search (each login check on the Trade Site tab signed it out again): signing out now happens only on the choice, or when GGG still answers as signed in (untested in the app). Unproven: that a signed-out verified view avoids Cloudflare's block.
+
+### PoE2's New Trade Site, pathofexile2.com: Findings and Plan (Dec 24 2026)
+
+**Measured (a few direct, logged-out requests):**
+- **No rate-limit gain.** Same policies and rules on both sites (search 5/10 s, 15/60 s, 30/300 s, 600/6 h; fetch 12/4 s, 16/12 s, 50/300 s, 1000/6 h), and **one shared count per IP**: the first requests on the new site continued Agora's count from the old one in every window.
+- **Logged-out search and fetch work** there (`POST /api/trade/search/poe2/<league>`, `GET /api/trade/fetch/<ids>?query=…&realm=poe2`). A listing has the same id and the same fields on both.
+- `data/stats`, `items`, `static`, `filters` are byte-identical. **`data/leagues` answers 401 logged out** (keep the old address for it).
+- `/trade` isn't behind Cloudflare's check for an unverified client (the old `/trade2` is); `/login` is. So `search_view`'s test "the trade page loads" would prove nothing there.
+- **Unknown:** whether Cloudflare's unposted limit applies there; whether logged-in live search, whisper and the login check work the same.
+
+**Plan (not started; steps 2 and 3 need the user's go-ahead):**
+1. **Links.** `decode_trade_url` accepts `https://pathofexile2.com/trade/search/poe2/<league>/<id>` (today such a link can't be saved in Agora); links that open in the browser use the new site for PoE2.
+2. **Trade Site tab, login, purchase and live search for PoE2, together** (they share the login): `trade_home_url`, `validate_trade_url`, the search page URLs, `build_auth_check_js` (selectors to be re-read on the new page), the host check in `build_direct_purchase_js`, `initiate_purchase`, `live_url` / `Origin`, `poe_session` (a session per site). The user signs in on the new site once. That site's own cookie goes back to it only; the pathofexile.com login still goes only to pathofexile.com (PoE1, stash). CLAUDE.md's session rule changes with it. Old address as a fallback until it's confirmed.
+3. **Searches, fetches and data stay on the old address** while it answers: nothing to gain, and the verified view is proven there. First put the PoE2 host and API base in one place (now ~10 call sites), so a switch is one change if GGG retires `/api/trade2`.
 
 ### Repeated Quick Check Hit GGG's Unpublished Fetch Limit (Mitigated — Dec 5 2026)
 
@@ -383,7 +419,7 @@ The official API's stash endpoints are documented "PoE1 only". The legacy `chara
 **Cause:** GGG's live server took **15–40 s** to answer the websocket handshake (measured with curl, logged out, some 10 tries: TCP + TLS 0.1 s, then 15–39 s until the 401, on PoE1's and PoE2's address and on a made-up one alike; now and then 0.4 s). Agora hung up after 15 s. Nothing of Agora's own: it had connected within 1 s on Dec 10.
 **Fix:** `CONNECT_TIMEOUT` 90 s; after 6 s the search says the trade site is slow to answer (`with_slow_notice`), and the log gets how long the answer took.
 **In the app (Dec 22 2026, 21:15):** connected within a second on the old address, logged in. The server was quick again, so the long wait itself is only covered by a unit test; no listing arrived in the 17 s it ran.
-**Background: PoE2's trade site moved to `pathofexile2.com/trade`** (about Dec 13 2026). Players report "Disconnected from server" for live search on the old `/trade2` page; other tools moved their browser links there and keep the API on `www.pathofexile.com/api/trade2`, as Agora does. The new site's paths are `/api/trade/live/poe2/<league>/<id>` and `/api/trade/fetch/<id>?query=…&realm=poe2`. On `www.pathofexile.com` the new fetch path answered `null` for a listing `/api/trade2` returned, so don't mix them. Moving fully means a login on `pathofexile2.com` (a POESESSID is only ever sent to pathofexile.com today).
+**Background: PoE2's trade site moved to `pathofexile2.com/trade`** (about Dec 13 2026). Players report "Disconnected from server" for live search on the old `/trade2` page; other tools moved their browser links there and keep the API on `www.pathofexile.com/api/trade2`, as Agora does. The new site's paths are `/api/trade/live/poe2/<league>/<id>` and `/api/trade/fetch/<id>?query=…&realm=poe2`. On `www.pathofexile.com` the new fetch path answered `null` for a listing `/api/trade2` returned, so don't mix them. See "PoE2's New Trade Site" above for the plan.
 **Prevention:** a timeout must say which step it cut off: time DNS / TCP / TLS / answer separately before suspecting the address or the login, and test a made-up path as a control.
 
 ### Broad Live Search Lost Listings to Expired Tokens (Fixed — Dec 10 2026)
